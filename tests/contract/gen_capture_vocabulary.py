@@ -201,10 +201,9 @@ def _captures() -> list[Capture]:
                 "alpha",
                 "/work/alpha",
                 "/work/alpha/bettermemory.toml",
-                True,
                 _key(i="9"),
             ),
-            FileSeen("id-2", "beta", "/work", "/work/bettermemory.toml", False, None),
+            FileSeen("id-2", "beta", "/work", "/work/bettermemory.toml", None),
         ),
         file_errors=("bad line",),
         file_tracked=False,
@@ -236,7 +235,6 @@ def _captures() -> list[Capture]:
                 "beta",
                 "/work/beta",
                 "/work/beta/bettermemory.toml",
-                False,
                 None,
             ),
         ),
@@ -373,10 +371,11 @@ def _hostile() -> Iterator[tuple[dict[str, Any], list[str]]]:
         "name": "n",
         "dir": "/work",
         "path": "/work/f",
-        "boundary": True,
         "object": None,
     }
     yield {"files": [fs]}, []
+    # What a release candidate's capture says besides is not read.
+    yield {"files": [dict(fs, boundary=True)]}, []
     for sub in fs:
         yield {"files": [{k: v for k, v in fs.items() if k != sub}]}, []
         for value in (None, 1, "x", ["a", "b", "c"], [], True):
@@ -672,7 +671,6 @@ def _location_json(cap: Capture, machine: str, session: str | None) -> dict[str,
                     "name": r.name,
                     "dir": r.dir,
                     "path": r.path,
-                    "boundary": r.boundary,
                     "object": key(r.object_key),
                 }
                 for r in value

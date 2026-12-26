@@ -132,7 +132,6 @@ pub struct FileSeen {
     pub name: PyStr,
     pub dir: PyStr,
     pub path: PyStr,
-    pub boundary: bool,
     pub key: Option<Key>,
 }
 
@@ -304,7 +303,6 @@ impl Capture {
                                 entry("name", s(&f.name)),
                                 entry("dir", s(&f.dir)),
                                 entry("path", s(&f.path)),
-                                entry("boundary", PyValue::Bool(f.boundary)),
                                 entry("object", key_value(&f.key)),
                             ])
                         })
@@ -489,7 +487,6 @@ fn read(raw: &PyValue) -> R<Capture> {
             name,
             dir,
             path,
-            boundary: truth(f.get("boundary")),
             key: key(f.get("object"), STR_DEPTH_FILES)?,
         });
     }

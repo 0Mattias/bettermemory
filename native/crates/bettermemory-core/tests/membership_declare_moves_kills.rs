@@ -1,6 +1,5 @@
 //! Cases a plausible wrong port of the declared moves and merges fails:
-//! the tenant read before `make_boundary`, the moving set chosen after the
-//! source's row was written, a boundary in the chain ignored, a home row
+//! a merged source left provisional, a home row
 //! rebuilt in another key order or with its rule dropped when None,
 //! Python's truthiness and `str()` replaced by a plain string test, a
 //! decoder error swallowed, an unresolved checkout counted, a target
@@ -14,7 +13,7 @@ mod moves;
 
 use bettermemory_core::membership::Error;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
-use bettermemory_core::unicode::{self, cps};
+use bettermemory_core::unicode::cps;
 use common::membership_rows::{field, lines, name};
 
 const FILE: &str = "membership_declare_moves.jsonl";
@@ -38,13 +37,6 @@ fn c(text: &str) -> PyStr {
     cps(text)
 }
 
-fn tenant(m: &mut moves::Model, pid: &str) -> Option<String> {
-    m.project(&c(pid))
-        .expect("a project")
-        .tenant
-        .map(|t| unicode::to_string(&t).expect("a tenant"))
-}
-
 fn events(m: &moves::Model) -> Vec<PyValue> {
     m.store()
         .inner
@@ -58,59 +50,23 @@ fn events(m: &moves::Model) -> Vec<PyValue> {
 }
 
 #[test]
-fn the_tenant_is_read_after_the_destination_became_a_boundary() {
-    let (mut m, _) = model("boundary");
-    m.merge(&c("Q2"), &c("Q20"), &c("ev")).expect("merged");
-    // Q20 was in Q1's tenant; the boundary source made it a tenant of its own.
-    assert_eq!(tenant(&mut m, "Q20").as_deref(), Some("Q20"));
-    for pid in ["Q3", "Q4", "Q8", "Q10"] {
-        assert_eq!(tenant(&mut m, pid).as_deref(), Some("Q20"), "{pid}");
-    }
-    // An independent boundary and its rows stay.
-    assert_eq!(tenant(&mut m, "Q7").as_deref(), Some("Q5"));
-}
-
-#[test]
-fn the_moving_projects_are_chosen_before_the_source_is_merged() {
-    let (mut m, _) = model("tenant");
+fn a_merged_source_is_no_longer_provisional_and_its_parts_stay_below_it() {
+    let (mut m, _) = model("family");
+    let below = m.project(&c("P3")).expect("P3").parent;
     m.merge(&c("P2"), &c("P20"), &c("ev")).expect("merged");
-    for pid in ["P3", "P4", "P11", "P13"] {
-        assert_eq!(tenant(&mut m, pid).as_deref(), Some("P20"), "{pid}");
-    }
-    // Walled by the boundary P9, and in P5's own tenant: unmoved.
-    assert_eq!(tenant(&mut m, "P8").as_deref(), Some("P1"));
-    assert_eq!(tenant(&mut m, "P6").as_deref(), Some("P5"));
     let src = m.project(&c("P2")).expect("P2");
     assert_eq!(src.merged_into, Some(c("P20")));
     assert_eq!(src.provisional, None, "the merge clears provisional");
-    assert_eq!(src.tenant, Some(c("P1")), "the source keeps its tenant");
+    assert_eq!(m.project(&c("P3")).expect("P3").parent, below);
 }
 
 #[test]
 fn a_merge_to_itself_writes_nothing() {
-    let (mut m, _) = model("tenant");
+    let (mut m, _) = model("family");
     m.merge(&c("P10"), &c("P1"), &c("ev")).expect("no merge");
     m.merge(&c("P22"), &c("P20"), &c("ev")).expect("no merge");
     assert!(events(&m).is_empty());
     assert!(m.rows().is_empty());
-}
-
-#[test]
-fn a_boundary_before_the_source_walls_a_project_off() {
-    let (mut m, _) = model("tenant");
-    let p2 = m.project(&c("P2")).expect("P2");
-    let got = m.merging_projects(&p2).expect("selected");
-    assert_eq!(got, vec![c("P3"), c("P4"), c("P11"), c("P13")]);
-    let p1 = m.project(&c("P1")).expect("P1");
-    let got = m.merging_projects(&p1).expect("selected");
-    assert!(
-        got.contains(&c("P8")),
-        "a boundary source carries its tenant whole"
-    );
-    assert!(
-        !got.contains(&c("P10")),
-        "a merged project is never selected"
-    );
 }
 
 #[test]
@@ -321,7 +277,6 @@ fn a_split_gives_the_token_to_the_checkout_read_anew() {
         m.project(&c("P13")).expect("P13").merged_into,
         Some(new.clone())
     );
-    assert_eq!(m.project(&new).expect("new").tenant, Some(c("P2")));
 }
 
 #[test]

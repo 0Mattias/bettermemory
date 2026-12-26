@@ -141,7 +141,7 @@ fn rejoin(m: &mut Model, tables: &BTreeMap<String, Vec<PyValue>>, head: &str) ->
         held: BTreeSet::from([cps(HEX)]),
     };
     let k = alias::checkout_in(tables, &s("K1"));
-    m.rejoin(&k, &l, Some(&h as &dyn HistoryReader<_>), None)
+    m.rejoin(&k, &l, Some(&h as &dyn HistoryReader<_>))
         .expect("an answer")
 }
 
@@ -157,8 +157,8 @@ fn passed_is_bounded_oldest_first_and_cleared() {
     }
     let keys = ma::passed_keys();
     assert_eq!(keys.len(), KEPT);
-    assert_eq!(keys[0].4, Some(cps("h1")), "the oldest evicted");
-    assert_eq!(keys[KEPT - 1].4, Some(cps(&format!("h{KEPT}"))));
+    assert_eq!(keys[0].3, Some(cps("h1")), "the oldest evicted");
+    assert_eq!(keys[KEPT - 1].3, Some(cps(&format!("h{KEPT}"))));
     ma::clear();
     assert!(ma::passed_keys().is_empty());
 }
@@ -175,8 +175,8 @@ fn holds_is_bounded_oldest_first_and_cleared() {
     }
     let keys = ma::holds_keys();
     assert_eq!(keys.len(), KEPT);
-    assert_eq!(keys[0].4, Some(cps("h1")));
-    assert_eq!(keys[0].7, cps("P2"));
+    assert_eq!(keys[0].3, Some(cps("h1")));
+    assert_eq!(keys[0].6, cps("P2"));
     assert!(ma::passed_keys().is_empty(), "a held join is not passed");
     ma::clear();
     assert!(ma::holds_keys().is_empty());

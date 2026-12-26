@@ -27,7 +27,7 @@ import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -49,7 +49,6 @@ from bettermemory.membership import (
     PROMPT_RECALL,
     REPO,
     SEARCH_AUTO_SCOPE,
-    SEARCH_UNSCOPED,
     SESSION_BRIEF,
     SILENT,
     SURFACES,
@@ -128,7 +127,6 @@ def file_ref(path: Path) -> ProjectFileRef | None:
         name=found.name,
         dir=str(path),
         path=str(found.path),
-        boundary=found.boundary,
         object_key=_object(str(path)),
     )
 
@@ -435,7 +433,7 @@ def test_project_show_prints_the_evidence_and_open_questions(
     up, _rid, _fork, asked = _upstream_and_fork(scene)
     # What another device calls the project is no file's id.
     name = f"{'a' * 64}:{'1' * 32}"
-    for name in (f"sync:{name}", f"heard:{name}", f"waits:{name}"):
+    for name in (f"sync:{name}", f"heard:{name}"):
         scene.model._bind_file(name, str(up.project), evidence="import from laptop")
     capsys.readouterr()
     bm(monkeypatch, "project", "show", str(up.project))
@@ -824,16 +822,16 @@ def test_i29_init_in_a_plain_folder_makes_a_folder_project(
     outside = scene.see(notes)
     assert outside.project == GLOBAL
     typed(monkeypatch, "notes")
-    bm(monkeypatch, "project", "init", "--boundary")
+    bm(monkeypatch, "project", "init")
     out = capsys.readouterr().out
     assert f"and makes {quoted(str(notes))} a folder project" in out
     assert f"bettermemory: {quoted(str(notes))} is a new project" in out
     written = project_file.parse(notes / project_file.PROJECT_FILE_NAME)
-    assert isinstance(written, project_file.ProjectFile) and written.boundary
+    assert isinstance(written, project_file.ProjectFile)
     res = scene.see(notes)
     assert res.outcome == SILENT and res.project not in (None, GLOBAL)
     project = scene.model.project(str(res.project))
-    assert project.folder and project.boundary
+    assert project.folder
     bound = scene.store.membership_rows("project_files", where={"file_id": written.id})
     assert "declaration:os:tester" in bound[0]["evidence"]
 
@@ -1196,103 +1194,6 @@ def _sees(caller: Resolution, home: Home) -> list[str]:
     return [surface for surface in SURFACES if admitted(surface, home, caller)]
 
 
-def test_b9_init_boundary_at_the_root_makes_the_repository_a_tenant(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    app = scene.repo("app", remote=URL)
-    root = scene.see(app)
-    assert root.project is not None
-    at_root = scene.write(root)
-    _init_at(scene, monkeypatch, capsys, app, app.path / "packages" / "web")
-    web = scene.see(app)
-    in_web = scene.write(web)
-    other = scene.repo("other", remote="example.invalid/acme/other")
-    theirs = scene.write(scene.see(other))
-    out = _init_at(scene, monkeypatch, capsys, app, None, "--boundary")
-    assert ", a boundary: nothing crosses it" in out
-    project = scene.model.project(root.project)
-    assert project.boundary and project.tenant == root.project
-    # A part bound before the boundary sits inside it too.
-    assert scene.model.project(str(web.project)).tenant == root.project
-    app.at = None
-    inside = scene.see(app)
-    assert (inside.outcome, inside.project, inside.tenant) == (
-        SILENT,
-        root.project,
-        root.project,
-    )
-    assert _sees(inside, _home(scene, at_root)) == list(SURFACES)
-    assert SEARCH_AUTO_SCOPE in _sees(inside, _home(scene, in_web))
-    app.at = app.path / "packages" / "web"
-    assert SESSION_BRIEF in _sees(scene.see(app), _home(scene, at_root))
-    # Nothing crosses it, the unscoped search included, either way.
-    assert _sees(inside, _home(scene, theirs)) == []
-    outside = scene.see(other)
-    assert _sees(outside, _home(scene, at_root)) == []
-    assert _sees(outside, _home(scene, in_web)) == []
-    # A teammate's clone carrying the committed file joins inside it.
-    clone = scene.clone(app, "teammate")
-    (clone.path / project_file.PROJECT_FILE_NAME).write_bytes(
-        (app.path / project_file.PROJECT_FILE_NAME).read_bytes()
-    )
-    joined = scene.see(clone)
-    assert (joined.outcome, joined.project, joined.tenant) == (
-        SILENT,
-        root.project,
-        root.project,
-    )
-
-
-def test_b9_init_boundary_below_the_root_fences_the_part(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    mono = scene.repo("mono", remote=URL)
-    root = scene.see(mono)
-    at_root = scene.write(root)
-    _init_at(scene, monkeypatch, capsys, mono, mono.path / "packages" / "web")
-    in_web = scene.write(scene.see(mono))
-    out = _init_at(
-        scene, monkeypatch, capsys, mono, mono.path / "packages" / "vault", "--boundary"
-    )
-    assert ", a boundary: nothing crosses it" in out
-    vault = scene.see(mono)
-    assert vault.project is not None and vault.tenant == vault.project
-    project = scene.model.project(vault.project)
-    assert project.boundary and project.parent == root.project
-    in_vault = scene.write(vault)
-    # The boundary outranks D13: the part sees nothing of the root, nor of
-    # its sibling, on any surface; it sees its own.
-    assert _sees(vault, _home(scene, at_root)) == []
-    assert _sees(vault, _home(scene, in_web)) == []
-    assert _sees(vault, _home(scene, in_vault)) == list(SURFACES)
-    # And the root, which reaches its other part, sees nothing of it.
-    mono.at = None
-    top = scene.see(mono)
-    assert _sees(top, _home(scene, in_vault)) == []
-    assert SEARCH_UNSCOPED in _sees(top, _home(scene, in_web))
-    assert SEARCH_AUTO_SCOPE in _sees(top, _home(scene, in_web))
-
-
-def test_b9_the_resolver_carries_a_files_boundary_onto_what_it_binds(
-    scene: Scene,
-) -> None:
-    vault = scene.repo("vault")
-    project_file.write(vault.path, name="vault", boundary=True)
-    part = vault.path / "keys"
-    part.mkdir()
-    project_file.write(part, name="keys", boundary=True)
-    res = scene.see(vault)
-    assert res.project is not None
-    repo_project = scene.model.project(res.project)
-    assert repo_project.boundary and repo_project.tenant == res.project
-    vault.at = part
-    inner = scene.see(vault)
-    assert inner.outcome == SILENT and inner.project not in (None, res.project)
-    sub = scene.model.project(str(inner.project))
-    assert sub.boundary and sub.tenant == sub.id and sub.parent == res.project
-    assert inner.tenant == sub.id
-
-
 def test_b10_project_new_takes_the_checkouts_parts_along(
     scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1329,15 +1230,6 @@ def test_b10_project_new_takes_the_checkouts_parts_along(
         f"checkout {root.checkout}"
         for row in moved
     )
-
-
-def _flag(folder: Path, boundary: bool) -> None:
-    """Edit the folder's committed project file: the same id, the
-    ``boundary`` flag set or removed."""
-    path = folder / project_file.PROJECT_FILE_NAME
-    found = project_file.parse(path)
-    assert isinstance(found, project_file.ProjectFile)
-    path.write_bytes(project_file.render(replace(found, boundary=boundary)))
 
 
 def _file_id(folder: Path) -> str:
@@ -1469,87 +1361,6 @@ def test_b11_new_refuses_a_checkout_whose_root_file_is_bound(
         for row in list(scene.store.membership_log())[log:]
         if row.kind in ("resolution_new", "proposal_answered", "project_minted")
     ]
-
-
-def test_b12_a_root_files_boundary_follows_the_file_and_rebind_lifts_it(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    app = scene.repo("app", remote=URL)
-    _init_at(scene, monkeypatch, capsys, app, None)
-    root = scene.see(app)
-    assert root.project is not None
-    at_root = scene.write(root)
-    other = scene.repo("other", remote="example.invalid/acme/other")
-    # Added later: applied at the next sighting, a logged row and a line.
-    _flag(app.path, True)
-    fenced = scene.see(app)
-    assert any("now declares a boundary" in line for line in fenced.lines)
-    project = scene.model.project(root.project)
-    assert project.boundary and project.tenant == root.project
-    assert fenced.tenant == root.project
-    assert any(
-        row["project"]["id"] == root.project and row["project"]["boundary"] == 1
-        for row in scene.rows("project_put")
-    )
-    assert _sees(scene.see(other), _home(scene, at_root)) == []
-    # Removed: the boundary stays, and the line names what lifts it.
-    _flag(app.path, False)
-    still = scene.see(app)
-    assert any(
-        "no longer declares a boundary" in line
-        and "bettermemory project init --rebind "
-        f"({membership_lines.run_in(str(app.path), _file_id(app.path))})"
-        in line
-        for line in still.lines
-    )
-    assert scene.model.project(root.project).boundary
-    typed(monkeypatch, "app")
-    bm(monkeypatch, "project", "init", "--rebind")
-    out = capsys.readouterr().out
-    assert "and lifts the boundary of" in out and "no longer a boundary" in out
-    lifted = scene.model.project(root.project)
-    assert not lifted.boundary and lifted.tenant is None
-    after = scene.see(app)
-    assert after.tenant is None
-    assert not any("boundary" in line for line in after.lines)
-    assert SEARCH_UNSCOPED in _sees(scene.see(other), _home(scene, at_root))
-
-
-def test_b12_a_parts_boundary_follows_its_file_and_rebind_keeps_the_part(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    mono = scene.repo("mono", remote=URL)
-    root = scene.see(mono)
-    at_root = scene.write(root)
-    vault_dir = mono.path / "packages" / "vault"
-    _init_at(scene, monkeypatch, capsys, mono, vault_dir)
-    part = scene.see(mono)
-    assert part.project is not None
-    in_vault = scene.write(part)
-    _flag(vault_dir, True)
-    fenced = scene.see(mono)
-    assert any("now declares a boundary" in line for line in fenced.lines)
-    assert fenced.tenant == part.project
-    assert _sees(fenced, _home(scene, at_root)) == []
-    _flag(vault_dir, False)
-    still = scene.see(mono)
-    assert any(
-        "bettermemory project init --rebind "
-        f"({membership_lines.run_in(str(vault_dir), _file_id(vault_dir))})" in line
-        for line in still.lines
-    )
-    typed(monkeypatch, "vault")
-    bm(monkeypatch, "project", "init", "--rebind")
-    out = capsys.readouterr().out
-    assert f'bound to project "vault" ({part.project})' in out
-    lifted = scene.model.project(part.project)
-    assert not lifted.boundary and lifted.tenant is None
-    assert lifted.parent == root.project
-    res = scene.see(mono)
-    assert (res.outcome, res.project, res.tenant) == (SILENT, part.project, None)
-    assert SESSION_BRIEF in _sees(res, _home(scene, at_root))
-    mono.at = None
-    assert SEARCH_AUTO_SCOPE in _sees(scene.see(mono), _home(scene, in_vault))
 
 
 def test_x06_e35_a_nested_file_of_another_repository_answered_both_ways(

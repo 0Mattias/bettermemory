@@ -14,7 +14,7 @@ A case holds ``f`` (``content``, ``ask``, ``new`` or ``name``),
 ``tables``, ``fail`` (``[method, n]``: the n-th store call of that
 method raises), ``loc`` (a sighting as `gen_membership_ladder` spells
 it, plus ``ts``, the token status, and ``me``, the manifest as ``[name,
-[[path, size], ...]]``), ``states``, ``tenant`` and, for ``ask``,
+[[path, size], ...]]``), ``states`` and, for ``ask``,
 ``pids``, ``witnesses`` (``[[project, codes], ...]``), ``reason``,
 ``evidence``, ``enclosing`` and ``lines``; for ``new``, ``enclosing``
 and ``lines``. It records ``o`` (the candidates, the name, ``[outcome,
@@ -89,7 +89,6 @@ def _location(spec: dict[str, Any]) -> Any:
 _TEXTS = (
     "loc",
     "states",
-    "tenant",
     "pids",
     "witnesses",
     "reason",
@@ -140,11 +139,10 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
     for key in _TEXTS:
         if key in case:
             out[key] = _lossless(case[key])
-    tenant = case.get("tenant")
     f = case["f"]
     try:
         if f == "content":
-            out["o"] = enc(mr._content_candidates(m, loc, tenant))
+            out["o"] = enc(mr._content_candidates(m, loc))
         elif f == "name":
             out["o"] = mr._display_name(m, loc)
         else:
@@ -157,7 +155,6 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
                     case["reason"],
                     case.get("evidence", ""),
                     list(case.get("enclosing", [])),
-                    tenant,
                     list(case.get("lines", [])),
                 )
             else:
@@ -165,9 +162,7 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
                     m,
                     loc,
                     list(case.get("enclosing", [])),
-                    tenant,
                     list(case.get("lines", [])),
-                    list(case.get("apart", [])),
                 )
             out["o"] = enc([res.outcome, res.project, res.checkout, res.rule])
     except Exception as e:  # noqa: BLE001
@@ -179,13 +174,10 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
 # -- the cases --------------------------------------------------------------------------
 
 _E = [[f"f{i}", i] for i in range(10)]
-# Lone surrogates, as a name, a tenant, a path at the root and a root.
+# Lone surrogates, as a name, a path at the root and a root.
 _LONE = ["\ud800", "\udfff", "/\udc80", "/w/\udc80"]
 _E2 = [["a", 1], ["b", 2]]
 _MINE = ["r", _E2]
-#: The repository's own project file, a boundary, and the row binding it.
-_WALL = [["F1", "wall", "/w/r", True, None]]
-_WALLED = {"project_files": [{"file_id": "F1", "project": "Q", "evidence": "e"}]}
 _ST = ["description", 1, 2, 3, 4]
 _ST2 = ["exclude", 5, 6, 7, 8]
 
@@ -245,10 +237,6 @@ def _content_cases() -> list[Any]:  # noqa: PLR0915
         _content({"me": _MINE, "t": ""}, tables=_one()),
         _content(tables=_one()),
         _content(tables=_tables()),
-        # ENG-441: the repository's own file declares a boundary, and is
-        # bound to a project yet or not.
-        _content({"me": _MINE, "files": _WALL}, tables=_one()),
-        _content({"me": _MINE, "files": _WALL}, tables=_one() | _WALLED),
         # Witnessed, directly and through a merged member.
         _content(tables=_one() | {"project_witnesses": [w]}),
         _content(
@@ -256,16 +244,6 @@ def _content_cases() -> list[Any]:  # noqa: PLR0915
             | {"projects": merged, "project_witnesses": [w | {"project": "M"}]}
         ),
         _content(tables=_one() | {"project_witnesses": [w | {"commit_id": "short"}]}),
-        # Tenants: another's project, and the tenant's own.
-        _content(tables=_one() | {"projects": _projects(_p("T", tenant="away"))}),
-        _content(
-            tables=_one("T") | {"projects": _projects(_p("T", tenant="away"))},
-            tenant="away",
-        ),
-        _content(
-            tables=_one("P") | {"projects": _projects(_p("T", tenant="away"))},
-            tenant="away",
-        ),
         # A merged project's checkout counts for the project it is in.
         _content(tables=_one("M") | {"projects": merged}),
         _content(tables=_one("P") | {"projects": merged}),
@@ -343,21 +321,19 @@ def _content_cases() -> list[Any]:  # noqa: PLR0915
         _content(tables=many),
         # A store failure partway.
         _content(tables=many, fail=["rows", 3]),
-        # Text past ASCII: a lone surrogate in the tenant, the manifest's
+        # Text past ASCII: a lone surrogate in the manifest's
         # name and the view's path, gone and then live; a view at a path
         # past ASCII, live; the own-path rule at a root with a surrogate.
         _content(
             {"me": [_LONE[0], _E2]},
             tables=_one("T", manifest=_mf(_E2, _LONE[0]), path=_LONE[2])
-            | {"projects": _projects(_p("T", tenant=_LONE[1]))},
-            tenant=_LONE[1],
+            | {"projects": _projects(_p("T"))},
         ),
         _content(
             {"me": [_LONE[0], _E2]},
             tables=_one("T", manifest=_mf(_E2, _LONE[0]), path=_LONE[2])
-            | {"projects": _projects(_p("T", tenant=_LONE[1]))},
+            | {"projects": _projects(_p("T"))},
             states={_LONE[2]: "live"},
-            tenant=_LONE[1],
         ),
         _content(
             tables=_one(path="/w/\u00e9t\u00e9"), states={"/w/\u00e9t\u00e9": "live"}
@@ -384,7 +360,7 @@ def _ask(**kw: Any) -> dict[str, Any]:
     return base | kw
 
 
-_FILE = [["F1", "proj", "/w/r", False, None]]
+_FILE = [["F1", "proj", "/w/r", None]]
 
 
 def _bound(pid: str) -> list[Any]:
@@ -395,7 +371,6 @@ def _ask_cases() -> list[Any]:
     merged = _projects(_p("M", merged_into="P"))
     return [
         _ask(),
-        _ask(tenant="away"),
         _ask(pids=[], witnesses=[], reason="content_only", evidence=""),
         # The root file: bound elsewhere, bound to the new project, unbound.
         _ask(loc={"files": _FILE}, tables=_tables(project_files=_bound("Q"))),
@@ -406,7 +381,7 @@ def _ask_cases() -> list[Any]:
             tables=_tables(project_files=_bound("M"), projects=merged),
         ),
         _ask(
-            loc={"kind": "folder", "files": [["F2", "fold", "/w", False, None]]},
+            loc={"kind": "folder", "files": [["F2", "fold", "/w", None]]},
             tables=_tables(project_files=[_bound("Q")[0] | {"file_id": "F2"}]),
         ),
         # An unknown candidate, merged candidates.
@@ -440,7 +415,7 @@ def _ask_cases() -> list[Any]:
             reason="one_\ud800",
             witnesses=[["Q", ["R", "\udc00"]]],
             pids=["Q"],
-            loc={"r": _LONE[3], "files": [["F1", "\ud83d", _LONE[3], False, None]]},
+            loc={"r": _LONE[3], "files": [["F1", "\ud83d", _LONE[3], None]]},
             tables=_tables(projects=[_p("P"), _p("Q", name="\ud800x"), _p("S")]),
         ),
         # Store failures: the proposal's put, its log row.
@@ -471,11 +446,8 @@ def _new_cases() -> list[Any]:
 
     return [
         _new(),
-        _new(tenant="away"),
         _new(tables=seen(_k("K7", "Q"))),
         _new(tables=seen(_k("K7", "Q"), _k("K8", "S"))),
-        _new(tables=seen(_k("K7", "Q"), _k("K8", "S")), apart=["Q"]),
-        _new(tables=seen(_k("K7", "M"), projects=merged), apart=["Q", "M"]),
         _new(tables=seen(_k("K7", "Q"), _k("K8", "S", kind="unresolved"))),
         _new(tables=seen(_k("K8", "S", kind="unresolved"))),
         _new(tables=seen(_k("K7", "M"), projects=merged)),
@@ -506,23 +478,23 @@ def _name(loc: dict[str, Any]) -> dict[str, Any]:
 
 
 #: The project file at /w, the root of a main working tree around /w/r.
-_MAIN = [["F3", "main", "/w", False, None]]
+_MAIN = [["F3", "main", "/w", None]]
 _IN_MAIN = {"kind": "linked", "g": "/w/.git/worktrees/r", "mt": True}
 
 
 def _name_cases() -> list[Any]:
     return [
         _name({"files": _FILE}),
-        _name({"files": [["F1", "", "/w/r", False, None]]}),
-        _name({"files": [["F1", "other", "/w/o", False, None]]}),
+        _name({"files": [["F1", "", "/w/r", None]]}),
+        _name({"files": [["F1", "other", "/w/o", None]]}),
         _name({}),
         _name({"r": "/w/r/"}),
         _name({"r": None, "cwd": "/w/c"}),
         _name({"r": "", "cwd": "/w/c"}),
         _name({"r": "/"}),
         _name({"r": "C:\\w\\proj"}),
-        _name({"kind": "folder", "files": [["F2", "fold", "/w", False, None]]}),
-        _name({"kind": "folder", "files": [["F2", "", "/w/x", False, None]]}),
+        _name({"kind": "folder", "files": [["F2", "fold", "/w", None]]}),
+        _name({"kind": "folder", "files": [["F2", "", "/w/x", None]]}),
         _name({"kind": "folder", "r": "/w/r"}),
         # ENG-441: a linked worktree inside the main working tree, /w.
         _name(_IN_MAIN | {"files": _MAIN}),
@@ -544,7 +516,7 @@ def _drawn(rng: _Lcg) -> dict[str, Any]:
     stamps: list[Any] = [[], [_ST], [_ST2]]
     projects = []
     for p in pool:
-        kw: dict[str, Any] = {"tenant": [None, None, "away"][rng.next(3)]}
+        kw: dict[str, Any] = {}
         if p == "P4" and rng.next(2):
             kw["merged_into"] = "P1"
         projects.append(_p(p, **kw))
@@ -588,7 +560,6 @@ def _drawn(rng: _Lcg) -> dict[str, Any]:
         },
         "loc": loc,
         "states": states,
-        "tenant": [None, None, "away"][rng.next(3)],
     }
 
 

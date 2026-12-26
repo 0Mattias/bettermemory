@@ -45,7 +45,7 @@ def _wire(v: Any) -> Any:
 
 def _project(row: list[Any]) -> Project:
     ident, name, reason = row
-    return Project(ident, name, None, reason, None, None, False, False, "born")
+    return Project(ident, name, None, reason, None, False, "born")
 
 
 def _proposal(row: list[Any]) -> Proposal:

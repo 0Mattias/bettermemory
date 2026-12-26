@@ -134,15 +134,15 @@ _PROJECTS = [
     _p("P1", name="app"),
     _p("P2", name="lib", parent="P1"),
     _p("P3", name="other"),
-    _p("P5", name="org", boundary=1, tenant="P5"),
-    _p("P4", name="svc", parent="P5", tenant="P5"),
+    _p("P5", name="org"),
+    _p("P4", name="svc", parent="P5"),
     _p("P6", name="prov", provisional="indeterminate"),
     _p("P8", name="old", merged_into="P1"),
     _p("P9", name="was", merged_into="P3"),
     _p("P10", name="imported", provisional="import"),
     _p("P11", name="lib2", merged_into="P2"),
-    _p("PB", name="walled", parent="P1", boundary=1, tenant="PB"),
-    _p("PC", name="inner", parent="PB", tenant="PB"),
+    _p("PB", name="inner part", parent="P1"),
+    _p("PC", name="inner", parent="PB"),
 ]
 
 _CHECKOUTS = [
@@ -374,17 +374,6 @@ def _below_cases() -> list[dict[str, Any]]:
                 "file_id": "FN",
                 "replaced": "FB",
                 "directory": d,
-                "outer_tenant": "T9",
-            },
-        ),
-        _c(
-            "below",
-            decl={
-                "action": rb,
-                "file_id": "FN",
-                "replaced": "FB",
-                "directory": d,
-                "boundary": True,
             },
         ),
         _c(
@@ -394,7 +383,6 @@ def _below_cases() -> list[dict[str, Any]]:
                 "file_id": "FN",
                 "replaced": "F1",
                 "directory": d,
-                "boundary": True,
             },
         ),
         _c(
@@ -459,9 +447,6 @@ def _sub_cases() -> list[dict[str, Any]]:
         _c("sub", decl={"action": i, "file_id": "FN"}),
         _c("sub", decl={"action": i, "file_id": "FN", "directory": "/"}),
         _c("sub", decl={"action": i, "file_id": "FN", "directory": ""}),
-        _c(
-            "sub", decl={"action": i, "file_id": "FN", "directory": d, "boundary": True}
-        ),
         _c("sub", "K7", decl={"action": i, "file_id": "FN", "directory": "/w/f/x"}),
         _c("sub", "K7", decl={"action": i, "file_id": "FN"}),
         _c("sub", "K9", decl={"action": i, "file_id": "FN"}),
@@ -541,7 +526,7 @@ def _new_cases() -> list[dict[str, Any]]:
         _c(n, pr="QI1"),
         _c(n, pr="QS1"),
         _c(n, pr="QS1", decl=fid),
-        _c(n, pr="QS1", decl={**fid, "name": "given", "boundary": True}),
+        _c(n, pr="QS1", decl={**fid, "name": "given"}),
         _c(n, pr="QS1", decl={**fid, "name": ""}),
         _c(n, pr="QS2", decl=fid),
         _c(n, pr="QS3", decl=fid),
@@ -552,18 +537,15 @@ def _new_cases() -> list[dict[str, Any]]:
         _c(n, pr="QS7", decl={**fid, "directory": "/w/r/ignored"}),
         _c(n, pr="QR1"),
         _c(n, pr="QR1", decl={**fid, "name": "split", "directory": "/w/r"}),
-        _c(n, pr="QR1", decl={**fid, "boundary": True}),
+        _c(n, pr="QR1", decl=fid),
         _c(n, pr="QD3"),
         _c(n, pr="QD3", decl={"name": ""}),
         _c(n, pr="QD3", decl={**fid, "name": "dup"}),
         _c(n, pr="QF1"),
         _c(n, pr="QF1", decl={**fid, "directory": "/w/r"}),
-        _c(n, pr="QG1", decl={**fid, "boundary": True}),
+        _c(n, pr="QG1", decl=fid),
         _c(n, pr="QN1", k="K4"),
         _c(n, pr="QN1", k="K4", decl={**fid, "directory": "/w/p"}),
-        # The file's boundary is written before the provisional flag is
-        # cleared: the project is read anew before it is put.
-        _c(n, pr="QN1", k="K4", decl={**fid, "boundary": True}),
         _c(n, pr="QG23"),
         _c(n, pr="QG1", k="K10"),
         _c(n, pr="QR1", k="K4", decl=fid),

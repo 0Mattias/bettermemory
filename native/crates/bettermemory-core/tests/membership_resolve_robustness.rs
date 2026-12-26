@@ -63,7 +63,7 @@ fn with_table(case: &PyValue, table: &str, rows: Vec<PyValue>) -> PyValue {
     with(case, "tables", tables)
 }
 
-fn project(bases: &PyValue, id: &str, parent: Option<&str>, boundary: bool) -> PyValue {
+fn project(bases: &PyValue, id: &str, parent: Option<&str>) -> PyValue {
     let row = dec(field(bases, "project"));
     let PyValue::Dict(items) = &row else {
         panic!("a project row")
@@ -76,7 +76,6 @@ fn project(bases: &PyValue, id: &str, parent: Option<&str>, boundary: bool) -> P
             "id" => set("id", s(id)),
             "name" => set("name", s(&id.to_lowercase())),
             "parent" => set("parent", parent.map_or(PyValue::None, s)),
-            "boundary" => set("boundary", PyValue::int(i128::from(boundary))),
             _ => (k, v),
         });
     }
@@ -100,7 +99,7 @@ fn two_thousand_open_questions_on_one_checkout() {
     let ran = run_with(2000);
     assert_eq!(at(&ran.o, 0), s("ask"));
     assert_eq!(at(&ran.o, 4), s("Q00000"));
-    assert_eq!(list(&at(&ran.o, 9)).len(), 2000);
+    assert_eq!(list(&at(&ran.o, 8)).len(), 2000);
     timing::grows_within(
         "the caller's resolution over 200 and 2,000 open questions",
         timing::TENFOLD,
@@ -117,28 +116,22 @@ fn a_project_chain_a_thousand_deep() {
     let base = &rows["rung_two_birth"];
     let chain = |n: usize| {
         let mut ps = Vec::with_capacity(n + 2);
-        ps.push(project(bases, "P1", Some("C1"), false));
+        ps.push(project(bases, "P1", Some("C1")));
         for i in 1..n {
             let parent = if i + 1 < n {
                 Some(format!("C{}", i + 1))
             } else {
                 None
             };
-            ps.push(project(
-                bases,
-                &format!("C{i}"),
-                parent.as_deref(),
-                i + 1 == n,
-            ));
+            ps.push(project(bases, &format!("C{i}"), parent.as_deref()));
         }
-        ps.push(project(bases, "P2", None, false));
+        ps.push(project(bases, "P2", None));
         with_table(base, "projects", ps)
     };
     let deep = chain(1000);
     let ran = run(&deep);
     assert_eq!(at(&ran.o, 0), s("silent"));
     assert_eq!(list(&at(&ran.o, 7)).len(), 1000);
-    assert_eq!(at(&ran.o, 8), s("C999"));
     let small = chain(100);
     let (t_small, t_large) = (timing::once(|| run(&small)), timing::once(|| run(&deep)));
     eprintln!("a chain 100 deep: {t_small:?}; 1,000 deep: {t_large:?}");

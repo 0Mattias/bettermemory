@@ -118,7 +118,6 @@ pub fn home_out(h: &HomeRow) -> PyValue {
             PyValue::Str(h.recorded_project.clone()),
         ),
         (s("chain"), strs(&h.home.chain)),
-        (s("tenant"), val(&h.home.tenant)),
         (s("unresolved"), PyValue::Bool(h.home.unresolved)),
         (s("named"), strs(&named)),
     ])

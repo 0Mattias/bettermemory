@@ -85,7 +85,6 @@ pub struct PortableIdentity {
     pub witnesses: Vec<PyStr>,
     pub remotes: Vec<PyStr>,
     pub folder: bool,
-    pub boundary: bool,
     pub parent: Option<String>,
 }
 
@@ -98,7 +97,6 @@ impl PortableIdentity {
             witnesses: Vec::new(),
             remotes: Vec::new(),
             folder: false,
-            boundary: false,
             parent: None,
         }
     }
@@ -112,7 +110,6 @@ impl PortableIdentity {
             (PyValue::str("witnesses"), list(&self.witnesses)),
             (PyValue::str("remotes"), list(&self.remotes)),
             (PyValue::str("folder"), PyValue::Bool(self.folder)),
-            (PyValue::str("boundary"), PyValue::Bool(self.boundary)),
             (
                 PyValue::str("parent"),
                 match &self.parent {
@@ -126,7 +123,7 @@ impl PortableIdentity {
     /// `from_json(raw)`: the identity, or the ValueError's text. The
     /// checks run in the reference's order: the mapping, the name, the
     /// parent, the remotes' list, the witnesses' list and each witness
-    /// after `strip().lower()`, then the file ids and the two flags.
+    /// after `strip().lower()`, then the file ids and the flag.
     pub fn from_json(raw: &PyValue) -> Result<Self, Malformed> {
         if !matches!(raw, PyValue::Dict(_)) {
             return Err(ascii("a project identity is an object"));
@@ -171,14 +168,13 @@ impl PortableIdentity {
             witnesses: kept,
             remotes: remotes.into_iter().collect(),
             folder: flag(raw, "folder")?,
-            boundary: flag(raw, "boundary")?,
             parent,
         })
     }
 
     /// `digest()`: the first 24 hex digits of the SHA-256 of
     /// `json.dumps` (keys sorted, ASCII) of the name, the sorted file ids
-    /// and remotes, the witnesses in order and the two flags.
+    /// and remotes, the witnesses in order and the flag.
     pub fn digest(&self) -> String {
         let sorted = |v: &[PyStr]| {
             let mut v = v.to_vec();
@@ -194,7 +190,9 @@ impl PortableIdentity {
             ),
             (PyValue::str("remotes"), sorted(&self.remotes)),
             (PyValue::str("folder"), PyValue::Bool(self.folder)),
-            (PyValue::str("boundary"), PyValue::Bool(self.boundary)),
+            // Kept in the digest a release candidate made: without it no export
+            // it wrote would be known again.
+            (PyValue::str("boundary"), PyValue::Bool(false)),
         ]);
         let options = DumpOptions {
             sort_keys: true,

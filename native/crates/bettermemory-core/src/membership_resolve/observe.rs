@@ -6,7 +6,7 @@
 //!
 //! Effects are arguments. `loc.history` is [`SightReads::history`] and the
 //! iteration orders the re-tally reads are the caller's, as `_first_sight`
-//! takes them. `membership_alias.rejoin(self, k, loc, tenant)` is the
+//! takes them. `membership_alias.rejoin(self, k, loc)` is the
 //! `rejoin` argument: the binding passes [`Membership::rejoin`] with the
 //! same reader, which keeps the bound here at [`MembershipLog`].
 
@@ -29,13 +29,12 @@ use crate::membership_rows::{root_file, signature};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::unicode::cps;
 
-/// `membership_alias.rejoin(self, k, loc, tenant)`: the lines of an alias
+/// `membership_alias.rejoin(self, k, loc)`: the lines of an alias
 /// clone's project joined, or of the questions that hold the join.
 pub type Rejoin<'a, S> = dyn FnMut(
         &mut Membership<S>,
         &Checkout,
         &Location,
-        Option<&[u32]>,
     ) -> Result2<Vec<PyStr>, <S as crate::membership::MembershipStore>::Error>
     + 'a;
 
@@ -81,14 +80,13 @@ fn first_of_each(items: Vec<PyStr>) -> Vec<PyStr> {
 }
 
 impl<S: MembershipLog> Membership<S> {
-    /// `_observe(k, loc, tenant, first=, strict=)` (1307-1453): the
+    /// `_observe(k, loc, first=, strict=)` (1307-1453): the
     /// checkout as this sighting leaves it and the lines it adds.
     #[allow(clippy::too_many_arguments)]
     pub fn observe(
         &mut self,
         k: Checkout,
         loc: &Location,
-        tenant: Option<&[u32]>,
         first: bool,
         strict: bool,
         reads: SightReads<'_, S::Error>,
@@ -206,7 +204,7 @@ impl<S: MembershipLog> Membership<S> {
                         if loc.file_tracked == Some(true) {
                             evidence.extend(cps(" (tracked at HEAD)"));
                         }
-                        self.bind_file(&f.id, &pid, &evidence, f.boundary, None, Some(&f.dir))?;
+                        self.bind_file(&f.id, &pid, &evidence, None, Some(&f.dir))?;
                     }
                 }
                 Some(bound) if bound != pid && !provisional => {
@@ -215,7 +213,7 @@ impl<S: MembershipLog> Membership<S> {
                         evidence.extend(cps(" at "));
                         evidence.extend(root_text(loc));
                         evidence.extend(cps(", first seen at a clone still asked about"));
-                        self.bind_file(&f.id, &pid, &evidence, f.boundary, None, Some(&f.dir))?;
+                        self.bind_file(&f.id, &pid, &evidence, None, Some(&f.dir))?;
                     } else if !self
                         .open_proposals(Some(&k.id))?
                         .iter()
@@ -270,16 +268,16 @@ impl<S: MembershipLog> Membership<S> {
                     evidence: learned.unwrap_or_else(|| pr.evidence.clone()),
                     ..pr.clone()
                 })?;
-                if let Some(line) = self.observed_answer(&pr, loc, &pid, tenant, strict, reads)? {
+                if let Some(line) = self.observed_answer(&pr, loc, &pid, strict, reads)? {
                     lines.push(line);
                 }
             }
         }
         if !first {
-            self.asked_late(&k, loc, tenant, &p, reads)?;
+            self.asked_late(&k, loc, &p, reads)?;
         }
         if !first && !strict {
-            lines.extend(rejoin(self, &k, loc, tenant)?);
+            lines.extend(rejoin(self, &k, loc)?);
         }
         if (!loc.born() && !truthy(updated.token.as_ref())) || loc.kind == Some(Kind::Folder) {
             if let Some(m) = &loc.manifest {
@@ -464,7 +462,6 @@ impl<S: MembershipLog> Membership<S> {
         pr: &Proposal,
         loc: &Location,
         pid: &[u32],
-        tenant: Option<&[u32]>,
         strict: bool,
         reads: SightReads<'_, S::Error>,
     ) -> Result2<Option<PyStr>, S::Error> {
@@ -472,7 +469,6 @@ impl<S: MembershipLog> Membership<S> {
             self,
             loc,
             reads.history,
-            tenant,
             &[pid.to_vec()],
             reads.remote_order,
             reads.order,

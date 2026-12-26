@@ -377,15 +377,14 @@ pub fn project_from(row: &PyValue) -> Result<Project, Raised> {
         merged_into: text(row, "merged_into", &mut refused)?,
         provisional: text(row, "provisional", &mut refused)?,
         parent: text(row, "parent", &mut refused)?,
-        tenant: text(row, "tenant", &mut refused)?,
         folder: truth(col(row, "folder")?),
-        boundary: truth(col(row, "boundary")?),
         minted: str_col(row, "minted")?,
     };
     finish(p, refused)
 }
 
-/// `_project_row(p)`.
+/// `_project_row(p)`: `tenant` and `boundary` hold what a release candidate
+/// wrote there; nothing reads them.
 pub fn project_row(p: &Project) -> PyValue {
     pairs(vec![
         ("id", s(&p.id)),
@@ -393,9 +392,9 @@ pub fn project_row(p: &Project) -> PyValue {
         ("merged_into", opt(&p.merged_into)),
         ("provisional", opt(&p.provisional)),
         ("parent", opt(&p.parent)),
-        ("tenant", opt(&p.tenant)),
+        ("tenant", PyValue::None),
         ("folder", flag(p.folder)),
-        ("boundary", flag(p.boundary)),
+        ("boundary", flag(false)),
         ("minted", s(&p.minted)),
     ])
 }
@@ -591,6 +590,5 @@ pub struct Tally {
     pub contradictions: Vec<(PyStr, PyStr, PyStr)>,
     pub rekey: Vec<(PyStr, PyStr)>,
     pub superseded: Vec<PyStr>,
-    pub dropped: Vec<PyStr>,
     pub held: Vec<(PyStr, BTreeSet<PyStr>)>,
 }

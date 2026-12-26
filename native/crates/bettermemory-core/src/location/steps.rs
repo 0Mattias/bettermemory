@@ -656,7 +656,6 @@ impl<F: Fs + ?Sized> ProjectFiles for LiveFiles<'_, F> {
             name: f.name.clone(),
             directory: project_file::directory(self.flavour, &f.path),
             path: f.path.clone(),
-            boundary: f.boundary,
         };
         Ok(Walk {
             files: walk.files().into_iter().map(file).collect(),

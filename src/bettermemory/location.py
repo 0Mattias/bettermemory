@@ -495,7 +495,6 @@ def _walk_files(
             name=f.name,
             dir=str(f.directory),
             path=str(f.path),
-            boundary=f.boundary,
             key=object_key(str(f.directory)),
         )
         for f in walk.files
@@ -583,7 +582,7 @@ def _capture_uncached(
                 # git dies here too, and there is a repository: a linked
                 # worktree whose repository was moved, until `git worktree
                 # repair`. Read as a folder outside one, what was saved in
-                # it was global, a boundary around the repository or not.
+                # it was global.
                 return _indeterminate(
                     real,
                     f"its .git names a git directory that {lost}; for a "
@@ -954,8 +953,7 @@ def _files_moved(cwd: str) -> bool:
     stamps the repository's own files, and the walk above a root is kept by
     time alone, so ``project init`` in a folder above would else go unseen
     by a running daemon for `CACHE_SECONDS`: what is saved below it
-    meanwhile would be filed outside the project, or outside its boundary,
-    for good. One stat for each folder up to the file system's root; the
+    meanwhile would be filed outside the project for good. One stat for each folder up to the file system's root; the
     folder is resolved here only while no capture of `cwd` is kept, which
     holds it resolved."""
     with _CACHE_LOCK:
@@ -1499,7 +1497,6 @@ def to_location(
                 name=f.name,
                 dir=f.dir,
                 path=f.path,
-                boundary=f.boundary,
                 object_key=key(f.key),
             )
             for f in cap.files

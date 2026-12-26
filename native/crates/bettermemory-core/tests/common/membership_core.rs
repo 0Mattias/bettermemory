@@ -480,9 +480,7 @@ pub fn answer(m: &mut Model, op: &str, a: &PyValue) -> Result<PyValue, Error<PyS
                 &g("reason").expect("a reason"),
                 g("provisional"),
                 g("parent"),
-                g("tenant"),
                 flag("folder"),
-                flag("boundary"),
             )?;
             project_out(&p)
         }

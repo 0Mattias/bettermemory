@@ -30,26 +30,19 @@ REMOVED = "The staging queue of the ledger listens on port 5555."
 
 
 class Places:
-    """Two projects, a sub-project of the first, one behind a boundary inside
-    it and one beside it, and a folder outside any."""
+    """Two projects, a sub-project of the first, and a folder outside any."""
 
     def __init__(self, h: Harness, base: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         self.h, self.monkeypatch = h, monkeypatch
         root = checkout(
             base / "a",
-            files={
-                f"part/{PROJECT_FILE_NAME}": project_file("part"),
-                f"vault/{PROJECT_FILE_NAME}": project_file("vault", boundary=True),
-            },
+            files={f"part/{PROJECT_FILE_NAME}": project_file("part")},
         )
-        walled = {PROJECT_FILE_NAME: project_file("client", boundary=True)}
         (base / "plain").mkdir()
         self.paths = {
             "a": root,
             "part": root / "part",
-            "vault": root / "vault",
             "b": checkout(base / "b"),
-            "client": checkout(base / "client", files=walled),
             "plain": base / "plain",
         }
 
@@ -101,7 +94,7 @@ WRITES: list[tuple[str, dict[str, Any]]] = [
 ]
 
 
-async def _says_nothing(places: Places, owner: str, *, updates: bool) -> None:
+async def _says_nothing(places: Places, owner: str) -> None:
     """Save what `owner`'s memories say, and the opposite, where the caller
     stands: each goes in, and no answer holds an id or a reason of theirs."""
     h = places.h
@@ -115,19 +108,16 @@ async def _says_nothing(places: Places, owner: str, *, updates: bool) -> None:
     for body, args in WRITES:
         done = await h.write(body, **args)
         assert done["status"] == "committed", done
-        answers = [done]
-        if updates:
-            h.store.forget([done["id"]])
-            mine = (await h.write("Lunch is served at noon."))["id"]
-            edit = {"id": mine, "content": body, "standing": 0.9}
-            answers.append(await call_tool(h.server, "memory_update", edit))
-            assert answers[-1]["status"] == "committed", answers[-1]
-            done = answers[-1]
-        text = json.dumps(answers)
+        h.store.forget([done["id"]])
+        mine = (await h.write("Lunch is served at noon."))["id"]
+        edit = {"id": mine, "content": body, "standing": 0.9}
+        edited = await call_tool(h.server, "memory_update", edit)
+        assert edited["status"] == "committed", edited
+        text = json.dumps([done, edited])
         assert not [i for i in ids if i in text], text
         assert "their own reason" not in text
-        assert h.store.load_one(done["id"]).links == []
-        h.store.forget([done["id"]])
+        assert h.store.load_one(edited["id"]).links == []
+        h.store.forget([edited["id"]])
 
 
 @pytest.mark.parametrize(
@@ -135,45 +125,15 @@ async def _says_nothing(places: Places, owner: str, *, updates: bool) -> None:
     [
         ("a", "b"),
         ("a", "part"),
-        ("a", "client"),
-        ("a", "vault"),
-        ("vault", "a"),
-        ("client", "a"),
+        ("b", "a"),
         ("plain", "a"),
-        ("plain", "client"),
     ],
 )
 async def test_a_save_says_nothing_of_another_project(
     places: Places, caller: str, owner: str
 ) -> None:
     places.at(caller)
-    await _says_nothing(places, owner, updates=True)
-
-
-@pytest.mark.parametrize("origin", [None, Origin(cwd=None)])
-async def test_a_caller_whose_place_is_not_read_hears_nothing_from_behind_a_boundary(
-    places: Places, origin: Origin | None
-) -> None:
-    places.stand(origin)
-    await _says_nothing(places, "client", updates=False)
-
-
-@pytest.mark.parametrize(
-    ("caller", "owner", "told"),
-    [("a", "b", True), ("a", "client", False), ("client", "a", False)],
-)
-async def test_a_scope_behind_a_boundary_is_not_suggested(
-    places: Places, caller: str, owner: str, told: bool
-) -> None:
-    places.seed(owner, "The importer reads csv files.", "projects:acmeledger")
-    places.at(caller)
-    for body in (
-        "The acmeledger importer reads xml files.",
-        f"The importer lives in {places.paths[owner]}/src/importer.py on disk.",
-    ):
-        res = await places.h.write(body, scopes=["projects:mine"])
-        assert res["status"] == ("scope_mismatch" if told else "committed"), res
-        assert ("projects:acmeledger" in json.dumps(res)) is told
+    await _says_nothing(places, owner)
 
 
 async def test_a_change_saved_outside_any_project_replaces_nothing_inside_one(
@@ -189,7 +149,7 @@ async def test_a_change_saved_outside_any_project_replaces_nothing_inside_one(
 
 @pytest.mark.parametrize(
     ("writer", "owner", "elsewhere"),
-    [("a", "plain", ["b", "client", "plain"]), ("part", "a", ["a"])],
+    [("a", "plain", ["b", "plain"]), ("part", "a", ["a"])],
 )
 async def test_a_change_in_one_project_leaves_the_old_value_to_the_others(
     places: Places, writer: str, owner: str, elsewhere: list[str]

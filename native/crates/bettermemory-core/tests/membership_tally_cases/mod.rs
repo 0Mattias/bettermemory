@@ -236,7 +236,6 @@ fn answer(t: Tally) -> PyValue {
         ),
         PyValue::List(t.rekey.iter().map(|(a, b)| strings([a, b])).collect()),
         strings(&t.superseded),
-        strings(&t.dropped),
         pairs(&t.held),
     ])
 }
@@ -353,10 +352,6 @@ pub fn run(header: &PyValue, case: &PyValue) -> (PyValue, Option<PyValue>) {
                 spec,
                 store: Rc::clone(&store),
             });
-        let tenant = case
-            .get("tenant")
-            .filter(|v| **v != PyValue::None)
-            .map(text);
         let result = if let Some(fail) = case.get("fail_read") {
             let fail = name(fail);
             let fault_history = history.as_ref().map(|native| FaultHistory {
@@ -367,7 +362,6 @@ pub fn run(header: &PyValue, case: &PyValue) -> (PyValue, Option<PyValue>) {
             tally_with_reads(
                 &mut model,
                 &loc,
-                tenant.as_deref(),
                 &values(case.get("exclude")),
                 &mut TallyReads {
                     history: fault_history
@@ -383,7 +377,6 @@ pub fn run(header: &PyValue, case: &PyValue) -> (PyValue, Option<PyValue>) {
                 &mut model,
                 &loc,
                 history.as_ref().map(|h| h as &dyn HistoryReader<PyStr>),
-                tenant.as_deref(),
                 &values(case.get("exclude")),
                 &ordered,
                 &history_order(case),

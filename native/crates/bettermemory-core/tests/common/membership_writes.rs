@@ -177,7 +177,6 @@ pub fn file(spec: &PyValue) -> ProjectFileRef {
         name: a_str(&v[1]),
         dir,
         path,
-        boundary: v[3] == PyValue::Bool(true),
         object_key: None,
     }
 }
@@ -219,38 +218,11 @@ pub fn answer_writes(
                 &g("file_id").expect("an id"),
                 &g("project").expect("a project"),
                 &g("evidence").expect("evidence"),
-                a.get("boundary") == Some(&PyValue::Bool(true)),
                 g("checkout").as_deref(),
                 g("directory").as_deref(),
             )?;
             PyValue::None
         }
-        "file_flag" => {
-            let a = list(a);
-            strs(m.file_flag(&file(&a[0]), &a_str(&a[1]))?)
-        }
-        "lift_boundary" | "make_boundary" => {
-            let a = list(a);
-            let (p, o) = (a_str(&a[0]), text(&a[1]));
-            if op == "lift_boundary" {
-                m.lift_boundary(&p, o.as_deref())?;
-            } else {
-                m.make_boundary(&p, o.as_deref())?;
-            }
-            PyValue::None
-        }
-        "projects_all" => PyValue::List(
-            m.all_projects()?
-                .values()
-                .map(|p| {
-                    PyValue::List(vec![
-                        PyValue::Str(p.id.clone()),
-                        PyValue::Bool(p.boundary),
-                        p.tenant.clone().map_or(PyValue::None, PyValue::Str),
-                    ])
-                })
-                .collect(),
-        ),
         "refresh_object" => {
             let a = list(a);
             let k = m.checkout(&a_str(&a[0]))?;

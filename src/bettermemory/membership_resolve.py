@@ -43,9 +43,7 @@ from .location_witness import NeedWitnesses
 from .membership_alias import planned, rejoin
 from .membership_lines import (
     line_legacy,
-    line_across_boundary,
     line_asked_there,
-    line_came_inside,
     line_content_crowded,
     line_deferred,
     line_file_contradiction,
@@ -54,7 +52,6 @@ from .membership_lines import (
     line_joined,
     line_new,
     line_new_folder,
-    line_outside_wall,
     line_remote_diverged,
     line_subproject,
     line_unreadable,
@@ -78,7 +75,6 @@ from .membership_records import (
     HB,
     HF,
     INDETERMINATE,
-    LINKED,
     LIVE,
     NEW,
     OPEN,
@@ -150,12 +146,9 @@ if TYPE_CHECKING:
 # -- the tally --------------------------------------------------------------------------
 
 
-def _tally(
-    self: Membership, loc: Location, tenant: str | None, exclude: Collection[str] = ()
-) -> _Tally:
+def _tally(self: Membership, loc: Location, exclude: Collection[str] = ()) -> _Tally:
     """Every witness the location shows for each project, with the
-    contradictions of design 3.3, the boundary and the token's own
-    rules applied."""
+    contradictions of design 3.3 and the token's own rules applied."""
     t = _Tally()
     cands: dict[str, set[str]] = defaultdict(set)
     t.held = self._held(loc, exclude)
@@ -232,15 +225,6 @@ def _tally(
                 if held_here >= 2 and 2 * held_here >= len(blobs):
                     cands[pid].add(HB)
                     break
-    # The boundary: nothing joins across it. One the repository's own file
-    # is the first to declare has no known project inside but those with a
-    # checkout in its folder, a deleted clone of this one's say.
-    walls = self._new_walls(loc)
-    for pid in list(cands):
-        apart = bool(walls) and not self._seen_in(pid, walls)
-        if apart or self.project(pid).tenant != tenant:
-            t.dropped.append(pid)
-            del cands[pid]
     # The token's own rules.
     for pid in list(cands):
         if T not in cands[pid]:
@@ -759,8 +743,7 @@ def _resolve(self: Membership, loc: Location, strict: bool) -> Resolution:
             rule="indeterminate",
             lines=(line_unreadable(loc.cwd, loc.detail),),
         )
-    enclosing, tenant, enclosing_lines = self._enclosing(loc)
-    tenant = self._filed_tenant(loc, tenant)
+    enclosing, enclosing_lines = self._enclosing(loc)
     if loc.evicted:
         # A known checkout needs neither HEAD nor config: its object
         # decides, as on every prompt. First sight waits for the file.
@@ -773,7 +756,6 @@ def _resolve(self: Membership, loc: Location, strict: bool) -> Resolution:
                 f"object:{how}:file_evicted",
                 SILENT,
                 enclosing,
-                tenant,
                 enclosing_lines,
             )
         self._event(
@@ -799,77 +781,54 @@ def _resolve(self: Membership, loc: Location, strict: bool) -> Resolution:
             checkout=None,
             rule="outside_repository",
             chain=tuple(enclosing),
-            tenant=tenant,
             lines=tuple(enclosing_lines),
         )
     if loc.kind == FOLDER:
-        res = self._resolve_folder(loc, enclosing, tenant)
+        res = self._resolve_folder(loc, enclosing)
     else:
-        res = self._resolve_repository(loc, enclosing, tenant, strict)
+        res = self._resolve_repository(loc, enclosing, strict)
     return dataclasses.replace(res, lines=(*enclosing_lines, *res.lines))
 
 
-def _enclosing(
-    self: Membership, loc: Location
-) -> tuple[list[str], str | None, list[str]]:
+def _enclosing(self: Membership, loc: Location) -> tuple[list[str], list[str]]:
     """The folder projects above the repository (workspaces), each
-    bound from its file at first sight, nearest first; the nearest
-    boundary among them is the tenant.
+    bound from its file at first sight, nearest first.
 
     A linked worktree inside its repository's main working tree has that
     tree's own files above it, and they are no workspaces (ENG-441). The
     one at the main root names the repository: a workspace minted from it
     became the main checkout's project and never the worktree's. One below
     it names a sub-project of the main checkout's (`_subproject`), which
-    the worktree does not stand in. All are passed over, bound or not, and
-    a boundary they declare with them: a worktree in the file's project has
-    that project on its own chain (`_caller`), and one that is not, split
-    off with `project new` or in a repository whose file is a copy of
-    another's, reads nothing through it."""
+    the worktree does not stand in. All are passed over, bound or not: a
+    worktree in the file's project has that project on its own chain
+    (`_caller`), and one that is not, split off with `project new` or in a
+    repository whose file is a copy of another's, reads nothing through it."""
     chain: list[str] = []
-    tenant: str | None = None
     lines: list[str] = []
     main = loc.main_root
     outer = list(reversed(loc.enclosing_files))  # outermost first
     for depth, f in enumerate(outer):
         if main is not None and _inside(f.dir, main):
             continue
-        pid, imported = self._bound_by(f.id)
+        pid = self._file_binding(f.id)
         if pid is None:
             p = self._mint_project(
                 f.name or _basename(f.dir),
                 reason="folder_file_first_sight",
                 folder=True,
-                tenant=tenant,
                 parent=chain[-1] if chain else None,
             )
             self._bind_file(
                 f.id,
                 p.id,
                 evidence=f"first sight of {f.path}",
-                boundary=f.boundary,
                 directory=f.dir,
             )
             pid = p.id
             _keep_folder(self, loc, outer[: depth + 1], pid)
-            lines.append(line_folder_project(f.dir, p.name, boundary=f.boundary))
-        else:
-            if imported and f.boundary and self.project(pid).boundary:
-                # An import made the boundary before its file was here: what
-                # is in the folder goes inside now, as at a file's first
-                # sight, and the binding says so from here on.
-                self._take_inside(pid, around=f.dir, outer=tenant)
-                self._bind_file(
-                    f.id, pid, evidence=f"first sight of {f.path}", directory=f.dir
-                )
-                if not self._checkouts_of(pid):
-                    _keep_folder(self, loc, outer[: depth + 1], pid)
-            lines.extend(self._file_flag(f, pid))
-        pid = self._canon(pid)
-        chain.append(pid)
-        if self.project(pid).boundary:
-            tenant = pid
-    return list(reversed(chain)), tenant, lines
+            lines.append(line_folder_project(f.dir, p.name))
+        chain.append(self._canon(pid))
+    return list(reversed(chain)), lines
 
 
 def _keep_folder(
@@ -891,70 +850,6 @@ def _keep_folder(
         files=tuple(reversed(files)),
     )
     self._register(folder, project_id, "folder_file_first_sight")
-
-
-def _filed_tenant(self: Membership, loc: Location, tenant: str | None) -> str | None:
-    """A repository whose root file is bound to a tenant sits inside
-    it (B9): its clones are tallied there, so they join it, and nothing
-    outside it is a candidate."""
-    rf = loc.root_file if loc.kind != FOLDER else None
-    if rf is None:
-        return tenant
-    bound = self._file_binding(rf.id)
-    if bound is None or not self.project(bound).boundary:
-        return tenant
-    return bound
-
-
-def _main_tenant(self: Membership, loc: Location, tenant: str | None) -> str | None:
-    """`_filed_tenant` at the first sight of a linked worktree inside its
-    main working tree: with no file of its own bound, the file at the main
-    root is its repository's, and bound to a tenant puts it inside that one
-    as it puts the main checkout there (ENG-441)."""
-    mf, rf = loc.main_file, loc.root_file
-    if mf is None or (rf is not None and self._file_binding(rf.id) is not None):
-        return tenant
-    bound = self._file_binding(mf.id)
-    if bound is None or not self.project(bound).boundary:
-        return tenant
-    return bound
-
-
-def _declares_boundary(self: Membership, loc: Location) -> bool:
-    """Whether the repository's own project file is the first to declare a
-    boundary (`_new_walls`)."""
-    return bool(self._new_walls(loc))
-
-
-def _new_walls(self: Membership, loc: Location) -> list[str]:
-    """The folders of the repository's own project files, at its root and at
-    the main working tree's around a linked worktree, that say
-    ``boundary = true`` and are bound to no project yet, and with one the
-    main working tree's own. The project such a file will name is a tenant,
-    and at first sight only a project seen in one of these folders
-    (`_seen_in`) is a candidate for it: the file was read only after the
-    match, and the tenant it then made held whatever other clone the
-    evidence had named (ENG-441)."""
-    if loc.kind == FOLDER:
-        return []
-    walls = [
-        f.dir
-        for f in (loc.root_file, loc.main_file)
-        if f is not None and f.boundary and self._file_binding(f.id) is None
-    ]
-    return [*walls, loc.main_root] if walls and loc.main_root else walls
-
-
-def _seen_in(self: Membership, project_id: str, folders: Sequence[str]) -> bool:
-    """Whether a checkout of the project was last seen here in one of
-    `folders`, live or not, which a boundary there takes inside
-    (`Membership._make_boundary`). Its `git_dir` does not count: that is
-    where it was first seen, and a clone moved since is another's there."""
-    for k in self._checkouts_of(project_id):
-        views = k.views_on(self.machine)
-        if views and any(_inside(views[-1].path, d) for d in folders):
-            return True
-    return False
 
 
 def _of_store(self: Membership, loc: Location) -> list[Checkout]:
@@ -1035,9 +930,7 @@ def _bind_main_file(
         if self._split_off(pid):
             return
         to, evidence = pid, f"linked worktree {k.id} inside {mf.dir}"
-    self._bind_file(
-        mf.id, to, evidence=evidence, boundary=mf.boundary, directory=mf.dir
-    )
+    self._bind_file(mf.id, to, evidence=evidence, directory=mf.dir)
 
 
 def _repositorys(self: Membership, project_id: str, store: Sequence[Checkout]) -> bool:
@@ -1135,29 +1028,16 @@ def _split_off(self: Membership, project_id: str) -> bool:
     return False
 
 
-def _apart_from(self: Membership, project_id: str) -> set[str]:
-    """The projects this one matched at its first sight, and only the
-    boundary its own file declares kept it apart from (`_new`), merges
-    followed. Its first line offers the join with each."""
-    for row in self._store.membership_log(["project_minted"]):
-        payload = json.loads(row.payload)
-        if isinstance(payload, dict) and payload.get("project") == project_id:
-            return {self._canon(str(p)) for p in payload.get("apart") or ()}
-    return set()
-
-
 def _split_before(self: Membership, loc: Location, pid: str) -> str | None:
     """The main checkout's project, where a client from before ENG-441 took
     the file at the main root for a workspace's and so split it from the
     linked worktree's, `pid`. The worktree goes on reading that project's
-    memories as it did. None where the split was asked for (`project new`)
-    and where the two are in different tenants."""
+    memories as it did. None where the split was asked for (`project new`)."""
     mf = loc.main_file
     bound = self._file_binding(mf.id) if mf is not None else None
     if bound is None or bound == pid:
         return None
-    theirs = self.project(bound)
-    if not theirs.folder or theirs.tenant != self.project(pid).tenant:
+    if not self.project(bound).folder:
         return None
     held = any(
         c.kind == PRIMARY and self._canon(c.project) == bound
@@ -1168,51 +1048,6 @@ def _split_before(self: Membership, loc: Location, pid: str) -> str | None:
     return None if self._split_off(pid) else bound
 
 
-def _passed_wall(self: Membership, loc: Location, project_id: str) -> str | None:
-    """The tenant the project sits in, where a file inside the main working
-    tree around a linked worktree declares it. `_enclosing` passes that file
-    over, and the next boundary out is not the one the project's memories
-    are filed in: a worktree split off in a repository behind a boundary, or
-    known to an older client below a sub-project's, keeps its own (ENG-441)."""
-    main, tenant = loc.main_root, self.project(project_id).tenant
-    if main is None or tenant is None:
-        return None
-    passed = (f for f in loc.enclosing_files if _inside(f.dir, main))
-    return tenant if any(self._file_binding(f.id) == tenant for f in passed) else None
-
-
-def _across_the_wall(
-    self: Membership, loc: Location, k: Checkout, caller: str, wall: str
-) -> str:
-    """A checkout in the folder of a boundary its project is not in: moved
-    there, made there as a linked worktree, or joined to a project outside.
-    Its session is in the boundary (D17), so it was shown nothing the
-    project holds, what it had just saved included. Where every other
-    checkout seen here is in that folder too, or is a worktree of this one,
-    the project goes inside, as it does where the boundary's file comes
-    after it (`_make_boundary`). Returns the line that says so, or that what
-    is saved here is not found here."""
-    root = loc.root or loc.cwd
-    pid = self._canon(k.project)
-    at = next(
-        (f.dir for f in loc.enclosing_files if self._file_binding(f.id) == wall), None
-    )
-    others = [
-        views[-1].path
-        for x in self._checkouts_of(pid)
-        if x.id != k.id and not x.retired and (views := x.views_on(self.machine))
-        if k.kind == LINKED
-        or x.kind != LINKED
-        or x.common_object_key != k.common_object_key
-    ]
-    if at is not None and all(_inside(path, at) for path in others):
-        self._to_tenant(pid, wall)
-    p, w = self.project(caller), self.project(wall)
-    if p.tenant == wall:
-        return line_came_inside(root, p.name, caller, w.name, wall)
-    return line_outside_wall(root, p.name, caller, w.name, wall)
-
-
 def _caller(
     self: Membership,
     k: Checkout,
@@ -1220,7 +1055,6 @@ def _caller(
     rule: str,
     outcome: str,
     enclosing: Sequence[str],
-    tenant: str | None,
     lines: Sequence[str] = (),
     *,
     proposal: str | None = None,
@@ -1228,7 +1062,7 @@ def _caller(
     witnesses: Mapping[str, Collection[str]] | None = None,
 ) -> Resolution:
     """The caller's resolution at checkout `k`: its sub-project where a
-    nested file names one, its chain and tenant, and every open
+    nested file names one, its chain, and every open
     proposal of the checkout named (which turns SILENT into ASK), the
     questions about another project that offer to join it to `k`'s and
     that no sighting showed where they were moved to `k` first
@@ -1238,39 +1072,12 @@ def _caller(
     _asked_here(self, k)
     self._settle_part_questions(k)
     pid = self._canon(k.project)
-    own_file: list[str] = []
-    rf = loc.root_file
-    if rf is not None and self._file_binding(rf.id) == pid:
-        own_file = self._file_flag(rf, pid)
-    mf = loc.main_file
-    if (
-        mf is not None
-        and (rf is None or rf.id != mf.id or mf.boundary)
-        and self._file_binding(mf.id) == pid
-    ):
-        own_file = [*own_file, *self._file_flag(mf, pid)]
     sub, sub_lines = self._subproject(loc, k, pid)
-    sub_lines = [*own_file, *sub_lines]
     caller = sub or pid
     own = self.chain_of(caller)
     split = self._split_before(loc, pid)
     chain = [*own, split] if split is not None and split not in own else list(own)
     chain += [e for e in enclosing if e not in chain]
-    # The tenant is where the caller's project is, or the nearest around the
-    # folder. The one the repository's own file names (`_filed_tenant`) is
-    # not that where the checkout was moved out of it (`project join`): it
-    # hid from the checkout all it had saved (ENG-441).
-    tenant = next((c for c in chain if self.project(c).boundary), None)
-    if tenant is not None and tenant not in own:
-        tenant = self._passed_wall(loc, caller) or tenant
-        if caller != GLOBAL and self.project(caller).tenant != tenant:
-            sub_lines.append(_across_the_wall(self, loc, k, caller, tenant))
-    if tenant is None and caller != GLOBAL:
-        # A known checkout may lie outside the workspace that assigned
-        # its project a tenant. Keep that affiliation unless a boundary
-        # here explicitly supplies one; an unknown clone still passes
-        # the tenant-filtered evidence ladder before reaching this call.
-        tenant = self.project(caller).tenant
     out = [*lines, *sub_lines]
     for pr in self._open_proposals(k.id):
         if _copy_is_gone(self, pr):
@@ -1303,7 +1110,6 @@ def _caller(
         candidates=tuple(candidates),
         witnesses={p: tuple(sorted(c)) for p, c in (witnesses or {}).items()},
         chain=tuple(chain),
-        tenant=tenant,
         lines=tuple(out),
     )
 
@@ -1345,7 +1151,6 @@ def _resolve_repository(
     self: Membership,
     loc: Location,
     enclosing: list[str],
-    tenant: str | None,
     strict: bool,
 ) -> Resolution:
     k, how, first, settled = _rung_two(self, loc)
@@ -1356,13 +1161,13 @@ def _resolve_repository(
             _ask_which(self, k, first)
         if settled is not None:
             _retire_into(self, settled, k, "heal")
-        k, lines = self._observe(k, loc, tenant, strict=strict)
+        k, lines = self._observe(k, loc, strict=strict)
         rule = "object" if how == "birth" else f"object+{how}"
-        return self._caller(k, loc, rule, SILENT, enclosing, tenant, lines)
+        return self._caller(k, loc, rule, SILENT, enclosing, lines)
     k = self._folder_became_repository(loc)
     if k is not None:
-        k, lines = self._observe(k, loc, tenant, strict=strict)
-        return self._caller(k, loc, "rekeyed:F+O", SILENT, enclosing, tenant, lines)
+        k, lines = self._observe(k, loc, strict=strict)
+        return self._caller(k, loc, "rekeyed:F+O", SILENT, enclosing, lines)
     base, rule = self._by_common(loc)
     codes = {S}
     if base is None:
@@ -1373,7 +1178,7 @@ def _resolve_repository(
         pid = self._store_project(loc, pid)
     if pid is not None:
         k = self._register(loc, pid, rule)
-        k, lines = self._observe(k, loc, tenant, strict=strict)
+        k, lines = self._observe(k, loc, strict=strict)
         self._event(
             "resolution_joined",
             checkout=k.id,
@@ -1386,13 +1191,10 @@ def _resolve_repository(
             rule,
             SILENT,
             enclosing,
-            tenant,
             lines,
             witnesses={pid: codes},
         )
-    res, superseded = self._first_sight(
-        loc, enclosing, self._main_tenant(loc, tenant), strict
-    )
+    res, superseded = self._first_sight(loc, enclosing, strict)
     if superseded and res.checkout is not None:
         # The token belongs to another line: this checkout gets its own,
         # so its copies are not taken for that line's (E21 g).
@@ -1493,12 +1295,11 @@ def _first_sight(
     self: Membership,
     loc: Location,
     enclosing: list[str],
-    tenant: str | None,
     strict: bool,
 ) -> tuple[Resolution, bool]:
     """Rungs 4 to 6 for a checkout seen for the first time. Returns the
     resolution and whether the token it carries was superseded."""
-    t = self._tally(loc, tenant)
+    t = self._tally(loc)
     cands = t.cands
     lines: list[str] = []
     for pid in t.superseded:
@@ -1509,15 +1310,6 @@ def _first_sight(
             evidence="history disagrees",
         )
     superseded = bool(t.superseded) and loc.token is not None
-    # Kept out by the boundary the repository's own file declares alone: a
-    # join opens no other wall.
-    apart: list[str] = []
-    if t.dropped and self._declares_boundary(loc):
-        apart = [p for p in t.dropped if self.project(p).tenant == tenant]
-    for pids, joins in ([p for p in t.dropped if p not in apart], []), (apart, apart):
-        if pids:
-            names = [self._name(p) for p in pids]
-            lines.append(line_across_boundary(loc.root or loc.cwd, names, joins))
     witnesses = {p: sorted(c) for p, c in cands.items()}
     if t.contradictions:
         reason = t.contradictions[0][0]
@@ -1525,9 +1317,7 @@ def _first_sight(
             {c[1] for c in t.contradictions} | {p for p in cands if _HISTORY & cands[p]}
         )
         evidence = "; ".join(c[2] for c in t.contradictions)
-        res = self._ask(
-            loc, pids, witnesses, reason, evidence, enclosing, tenant, lines
-        )
+        res = self._ask(loc, pids, witnesses, reason, evidence, enclosing, lines)
         return res, superseded
     strength = {p: self._strength(loc, p, c) for p, c in cands.items()}
     strong = [p for p, n in strength.items() if n >= 2]
@@ -1571,9 +1361,7 @@ def _first_sight(
         if len(best) == 1:
             strong = best
     if len(strong) == 1:
-        return self._join(
-            loc, strong[0], t, witnesses, enclosing, tenant, lines
-        ), superseded
+        return self._join(loc, strong[0], t, witnesses, enclosing, lines), superseded
     if len(strong) > 1:
         evidence = "; ".join(
             f"{self._name(p)}: "
@@ -1591,12 +1379,11 @@ def _first_sight(
             "several_projects",
             evidence,
             enclosing,
-            tenant,
             lines,
         )
         return res, superseded
     weak = sorted(p for p, n in strength.items() if n >= 1 or (strict and cands[p]))
-    content = [] if weak else self._content_candidates(loc, tenant)
+    content = [] if weak else self._content_candidates(loc)
     if len(content) > CONTENT_MAX:
         lines.append(
             line_content_crowded(loc.root or loc.cwd, len(content), CONTENT_MAX)
@@ -1618,11 +1405,9 @@ def _first_sight(
         reason = "one_witness" if weak else "content_only"
         if strict and any(strength.get(p, 0) >= 2 for p in pids):
             reason = "a3_history_join"
-        res = self._ask(
-            loc, pids, witnesses, reason, evidence, enclosing, tenant, lines
-        )
+        res = self._ask(loc, pids, witnesses, reason, evidence, enclosing, lines)
         return res, superseded
-    return self._new(loc, enclosing, tenant, lines, apart), superseded
+    return self._new(loc, enclosing, lines), superseded
 
 
 def _join(
@@ -1632,7 +1417,6 @@ def _join(
     t: _Tally,
     witnesses: Mapping[str, Collection[str]],
     enclosing: list[str],
-    tenant: str | None,
     lines: list[str],
 ) -> Resolution:
     """Rung 4: joined silently; with B the recorded checkout is
@@ -1648,7 +1432,7 @@ def _join(
             # birth time read now, so the view is live by it from here
             # on (`view_state` reads another birth time as replaced).
             k = self._refresh_object(k, loc)
-            k, more = self._observe(k, loc, tenant)
+            k, more = self._observe(k, loc)
             _tell_left(self, k, loc)
             return self._caller(
                 k,
@@ -1656,7 +1440,6 @@ def _join(
                 "same_object:" + "+".join(codes),
                 SILENT,
                 enclosing,
-                tenant,
                 [*lines, *more],
                 witnesses=witnesses,
             )
@@ -1679,7 +1462,7 @@ def _join(
                 git_dir=loc.git_dir,
             )
         )
-        k, more = self._observe(k, loc, tenant)
+        k, more = self._observe(k, loc)
         _tell_left(self, k, loc)
         return self._caller(
             k,
@@ -1687,12 +1470,11 @@ def _join(
             "rekeyed:" + "+".join(codes),
             SILENT,
             enclosing,
-            tenant,
             [*lines, *more],
             witnesses=witnesses,
         )
     k = self._register(loc, pid, rule)
-    k, more = self._observe(k, loc, tenant)
+    k, more = self._observe(k, loc)
     self._event("resolution_joined", checkout=k.id, project=pid, witnesses=codes)
     self._close_found(pid)
     _tell_left(self, k, loc)
@@ -1702,7 +1484,6 @@ def _join(
         rule,
         SILENT,
         enclosing,
-        tenant,
         [*lines, *more],
         witnesses=witnesses,
         candidates=sorted(t.cands),
@@ -1717,11 +1498,7 @@ def _tell_left(self: Membership, k: Checkout, loc: Location) -> None:
     what is kept apart as the ones it read were."""
     pid = self._canon(k.project)
     for left in self.left_at(loc.remote_keys):
-        if (
-            left == pid
-            or self.project(left).tenant != self.project(pid).tenant
-            or self._asked_between(pid, left)
-        ):
+        if left == pid or self._asked_between(pid, left):
             continue
         memories, episodes = self._record_counts(left)
         if not memories + episodes:
@@ -1773,22 +1550,20 @@ def _tell_left(self: Membership, k: Checkout, loc: Location) -> None:
         )
 
 
-def _content_candidates(
-    self: Membership, loc: Location, tenant: str | None
-) -> list[str]:
+def _content_candidates(self: Membership, loc: Location) -> list[str]:
     """C, for a commit-less checkout with no token: commit-less projects
-    of this tenant with no live checkout here, whose recorded content
+    with no live checkout here, whose recorded content
     has this folder name and these files (or both are empty). A
     checkout at its own path with other init stamps is another
     repository (A2), never a candidate."""
     mine = loc.manifest
-    if loc.born or loc.token or mine is None or self._declares_boundary(loc):
+    if loc.born or loc.token or mine is None:
         return []
     out: list[str] = []
     # One read of the witnesses and one of the checkouts for every project
     # (ENG-159), where each project read its own, and its members, again.
     witnessed = self._witnessed()
-    bare = [p for p in self.projects() if p.tenant == tenant and p.id not in witnessed]
+    bare = [p for p in self.projects() if p.id not in witnessed]
     held = self._checkouts_by_project([p.id for p in bare], machine=loc.machine)
     for p in bare:
         ks = held.get(p.id, [])
@@ -1825,17 +1600,16 @@ def _ask(
     reason: str,
     evidence: str,
     enclosing: list[str],
-    tenant: str | None,
     lines: list[str],
 ) -> Resolution:
     """Rung 5: a provisional project of its own for the checkout and
     one durable proposal; nothing of another project is delivered here
     and what is written here stays with it until answered."""
     p = self._mint_project(
-        self._display_name(loc), reason="pending", provisional=reason, tenant=tenant
+        self._display_name(loc), reason="pending", provisional=reason
     )
     k = self._register(loc, p.id, f"ask:{reason}")
-    k, more = self._observe(k, loc, tenant, first=True)
+    k, more = self._observe(k, loc, first=True)
     rf = loc.root_file
     filed = rf is not None and self._file_binding(rf.id) not in (None, p.id)
     candidates = [self._canon(x) for x in pids]
@@ -1864,7 +1638,6 @@ def _ask(
         f"ask:{reason}",
         ASK,
         enclosing,
-        tenant,
         [*lines, *more],
         proposal=pr.id,
         candidates=candidates,
@@ -1876,14 +1649,10 @@ def _new(
     self: Membership,
     loc: Location,
     enclosing: list[str],
-    tenant: str | None,
     lines: list[str],
-    apart: Collection[str] = (),
 ) -> Resolution:
     """Rung 6: a new project, said so, naming any checkout seen at this
-    path before and the command that joins it, but for one in a project of
-    `apart`, which matched and which a line of `lines` names already. The
-    log keeps `apart` (`_apart_from`)."""
+    path before and the command that joins it."""
     path = loc.root or loc.cwd
     previous = [
         x
@@ -1896,11 +1665,9 @@ def _new(
         )
         if x.kind != UNRESOLVED
     ]
-    p = self._mint_project(
-        self._display_name(loc), reason="new", tenant=tenant, apart=apart
-    )
+    p = self._mint_project(self._display_name(loc), reason="new")
     k = self._register(loc, p.id, "new")
-    k, more = self._observe(k, loc, tenant, first=True)
+    k, more = self._observe(k, loc, first=True)
     line = line_new(
         path,
         p.name,
@@ -1912,7 +1679,6 @@ def _new(
                 self._canon(x.project),
             )
             for x in previous
-            if self._canon(x.project) not in apart
         ],
         unwritten=None if _unwritten(loc) is None else loc.token_status,
     )
@@ -1925,7 +1691,6 @@ def _new(
         "new:reused_path" if previous else "new",
         NEW,
         enclosing,
-        tenant,
         [*lines, *more, line],
     )
 
@@ -1944,7 +1709,6 @@ def _observe(
     self: Membership,
     k: Checkout,
     loc: Location,
-    tenant: str | None,
     *,
     first: bool = False,
     strict: bool = False,
@@ -2032,7 +1796,6 @@ def _observe(
                     pid,
                     evidence=f"checkout {k.id} at {loc.root}"
                     + (" (tracked at HEAD)" if loc.file_tracked else ""),
-                    boundary=rf.boundary,
                     directory=rf.dir,
                 )
         elif bound != pid and not p.provisional:
@@ -2044,7 +1807,6 @@ def _observe(
                     pid,
                     evidence=f"checkout {k.id} at {loc.root}, first seen at a "
                     "clone still asked about",
-                    boundary=rf.boundary,
                     directory=rf.dir,
                 )
             elif not any(
@@ -2098,7 +1860,7 @@ def _observe(
                     pr, signature=sig, candidates=named, evidence=evidence
                 )
             )
-            t = self._tally(loc, tenant, exclude={pid})
+            t = self._tally(loc, exclude={pid})
             strong = [q for q, c in t.cands.items() if self._strength(loc, q, c) >= 2]
             if len(strong) == 1 and not t.contradictions and not strict:
                 codes = t.cands[strong[0]]
@@ -2118,9 +1880,9 @@ def _observe(
                     )
                 )
     if not first:
-        _asked_late(self, k, loc, tenant, p)
+        _asked_late(self, k, loc, p)
     if not first and not strict:
-        lines.extend(rejoin(self, k, loc, tenant))  # an alias clone (ENG-207)
+        lines.extend(rejoin(self, k, loc))  # an alias clone (ENG-207)
     if (not loc.born and not updated.token) or loc.kind == FOLDER:
         if loc.manifest is not None and loc.manifest != updated.manifest:
             updated = dataclasses.replace(updated, manifest=loc.manifest)
@@ -2134,9 +1896,7 @@ def _observe(
     return updated, lines
 
 
-def _asked_late(
-    self: Membership, k: Checkout, loc: Location, tenant: str | None, p: Project
-) -> None:
+def _asked_late(self: Membership, k: Checkout, loc: Location, p: Project) -> None:
     """The first-sight question of a repository opened before it was connected
     (``git init``, a session, then the remote and a pull): new when first
     seen, for good, though from this sighting on it holds the commits and
@@ -2154,7 +1914,7 @@ def _asked_late(
         return
     if loc.head == k.last_head and remotes == set(k.remotes):
         return
-    if p.provisional or p.tenant != tenant or p.parent or p.folder or p.boundary:
+    if p.provisional or p.parent or p.folder:
         return
     others = {
         self._canon(str(row["project"]))
@@ -2172,7 +1932,7 @@ def _asked_late(
         return
     if _settled_by_hand(self, p.id, [c.id for c in store]):
         return
-    t = self._tally(loc, tenant, exclude={p.id})
+    t = self._tally(loc, exclude={p.id})
     found = [
         q
         for q, c in t.cands.items()
@@ -2356,7 +2116,6 @@ def _subproject(
             and bound is not None
             and bound == self._canon(accepted)
         ):
-            lines.extend(self._file_flag(f, bound))
             parent = base = bound
             continue
         if bound is None:
@@ -2364,13 +2123,11 @@ def _subproject(
                 f.name or _basename(f.dir),
                 reason="nested_file",
                 parent=parent,
-                tenant=self.project(parent).tenant,
             )
             self._bind_file(
                 f.id,
                 sp.id,
                 evidence=f"nested file {f.path} in checkout {k.id}",
-                boundary=f.boundary,
                 checkout=k.id,
                 directory=f.dir,
             )
@@ -2380,7 +2137,6 @@ def _subproject(
         if base in self.chain_of(bound):
             original = _copied_from(self, f, loc)
             if original is None or _said_one_part(self, f.id, f.dir, original):
-                lines.extend(self._file_flag(f, bound))
                 parent = bound
                 continue
         if not any(
@@ -2518,7 +2274,7 @@ def _copy_is_gone(self: Membership, pr: Proposal) -> bool:
 
 
 def _resolve_folder(
-    self: Membership, loc: Location, enclosing: list[str], tenant: str | None
+    self: Membership, loc: Location, enclosing: list[str]
 ) -> Resolution:
     """A folder project (a plain folder with a project file): O of the
     folder; at first sight F with C counts as two (E23 d, e), F alone
@@ -2531,7 +2287,6 @@ def _resolve_folder(
             checkout=None,
             rule="outside_repository",
             chain=tuple(enclosing),
-            tenant=tenant,
         )
     k, _how = self._by_object(loc)
     if k is None:
@@ -2540,21 +2295,19 @@ def _resolve_folder(
         k = self._touch_view(k, loc)
         if loc.manifest is not None and loc.manifest != k.manifest:
             k = self._put_checkout(dataclasses.replace(k, manifest=loc.manifest))
-        return self._caller(k, loc, "folder_object", SILENT, enclosing, tenant)
+        return self._caller(k, loc, "folder_object", SILENT, enclosing)
     bound = self._file_binding(f.id)
     if bound is None:
         p = self._mint_project(
             f.name or _basename(loc.root or loc.cwd),
             reason="folder_file_first_sight",
             folder=True,
-            tenant=tenant,
             parent=enclosing[0] if enclosing else None,
         )
         self._bind_file(
             f.id,
             p.id,
             evidence=f"first sight of {f.path}",
-            boundary=f.boundary,
             directory=f.dir,
         )
         k = self._register(loc, p.id, "new_folder")
@@ -2565,7 +2318,6 @@ def _resolve_folder(
             "new_folder",
             NEW,
             enclosing,
-            tenant,
             [line_new_folder(loc.root or loc.cwd, p.name, p.id)],
         )
     if self._declared_folder(f.id, bound, loc):
@@ -2578,7 +2330,7 @@ def _resolve_folder(
             project=bound,
             witnesses=[F, "declaration"],
         )
-        return self._caller(k, loc, "declared_folder", SILENT, enclosing, tenant)
+        return self._caller(k, loc, "declared_folder", SILENT, enclosing)
     codes = {F}
     rekey: Checkout | None = None
     for kk in self._checkouts_of(bound):
@@ -2590,27 +2342,11 @@ def _resolve_folder(
         if at_path and self.live_view(kk) is None:
             codes.add(B)
             rekey = kk
-    bp = self.project(bound)
-    if bp.boundary:
-        expected = self.project(self._canon(bp.parent)).tenant if bp.parent else None
-    else:
-        expected = bp.tenant
-    if expected != tenant:
-        return self._ask(
-            loc,
-            [bound],
-            {bound: codes},
-            "boundary",
-            "a project of another boundary",
-            enclosing,
-            tenant,
-            [],
-        )
     if rekey is not None and _same_number(rekey.object_key, loc.object_key):
         # B20: the folder's own object, its file confirming it: no
         # re-key row and no key change.
         k = self._touch_view(rekey, loc)
-        return self._caller(k, loc, "folder_object", SILENT, enclosing, tenant)
+        return self._caller(k, loc, "folder_object", SILENT, enclosing)
     if rekey is not None:
         old = rekey.object_key
         rekey = self._put_checkout(
@@ -2632,7 +2368,6 @@ def _resolve_folder(
             "rekeyed:" + "+".join(sorted(codes)),
             SILENT,
             enclosing,
-            tenant,
         )
     if len(codes) >= 2:
         rule = "join:" + "+".join(sorted(codes))
@@ -2643,9 +2378,7 @@ def _resolve_folder(
             project=bound,
             witnesses=sorted(codes),
         )
-        return self._caller(
-            k, loc, rule, SILENT, enclosing, tenant, witnesses={bound: codes}
-        )
+        return self._caller(k, loc, rule, SILENT, enclosing, witnesses={bound: codes})
     return self._ask(
         loc,
         [bound],
@@ -2653,7 +2386,6 @@ def _resolve_folder(
         "one_witness",
         WORDS[F] + " and none of its files",
         enclosing,
-        tenant,
         [],
     )
 

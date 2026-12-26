@@ -20,7 +20,6 @@ from bettermemory.membership import (
     GLOBAL,
     INDETERMINATE,
     SEARCH_AUTO_SCOPE,
-    SEARCH_UNSCOPED,
     Declaration,
 )
 
@@ -313,10 +312,10 @@ def test_a_checkout_that_leaves_twice_takes_its_own_along_twice(
 # ---------------------------------------------------------------------------
 
 
-def _another_process_writes(folder: Path, *, boundary: bool) -> None:
+def _another_process_writes(folder: Path) -> None:
     """`bettermemory project init` beside a running daemon, whose kept
     captures no command clears."""
-    project_file.write(folder, name=folder.name, boundary=boundary)
+    project_file.write(folder, name=folder.name)
 
 
 def test_a_project_file_above_a_plain_folder_counts_at_once(
@@ -327,26 +326,25 @@ def test_a_project_file_above_a_plain_folder_counts_at_once(
     other = make_repo(tmp_path / "other")
     lab.write("before", docs)
     assert lab.project_of("before") == GLOBAL
-    _another_process_writes(docs.parent, boundary=True)
+    _another_process_writes(docs.parent)
     lab.write("after", docs)
     assert lab.project_of("after") == lab.view(docs)[0].project != GLOBAL
     elsewhere = lab.view(other)[0]
     assert "after" not in lab.admitted(elsewhere, SEARCH_AUTO_SCOPE)
-    assert "after" not in lab.admitted(elsewhere, SEARCH_UNSCOPED)
 
 
-def test_a_boundary_written_above_holds_for_the_next_repository(
+def test_a_project_file_written_above_counts_for_the_next_repository(
     tmp_path: Path, lab: Lab
 ) -> None:
     acme = tmp_path / "acme"
     acme.mkdir()
     app = make_repo(acme / "app")
     lab.write("app", app)
-    _another_process_writes(acme, boundary=True)
+    _another_process_writes(acme)
     second = make_repo(acme / "app2")
     # Opened first: the walk above `acme` was read for its neighbour.
     seen = lab.write("second", second)
-    assert seen.tenant is not None
+    assert len(seen.chain) == 2
     location.forget()
     assert _brief(lab, second) == ["second"]
 
@@ -354,7 +352,7 @@ def test_a_boundary_written_above_holds_for_the_next_repository(
 def test_a_project_file_removed_above_counts_at_once(tmp_path: Path, lab: Lab) -> None:
     docs = tmp_path / "acme" / "docs"
     docs.mkdir(parents=True)
-    _another_process_writes(docs.parent, boundary=False)
+    _another_process_writes(docs.parent)
     lab.write("inside", docs)
     (docs.parent / project_file.PROJECT_FILE_NAME).unlink()
     assert lab.view(docs)[0].project == GLOBAL

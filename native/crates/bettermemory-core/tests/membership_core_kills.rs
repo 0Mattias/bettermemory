@@ -70,7 +70,7 @@ fn a_failed_call_leaves_no_partial_puts() {
     let mut m = over(vec![project("P001", "a", None, None)]);
     let before = m.store().0.borrow().tables.clone();
     let got: Result<(), _> = m.call(|m| {
-        m.mint_project(&cps("x"), &cps("new"), None, None, None, false, false)?;
+        m.mint_project(&cps("x"), &cps("new"), None, None, false)?;
         m.put_project(
             bettermemory_core::membership_rows::project_from(&project("P009", "y", None, None))
                 .unwrap(),
@@ -204,7 +204,7 @@ fn reads_here_only_with_the_location_liveness() {
 fn members_index_is_rebuilt_after_a_rolled_back_call() {
     let mut m = over(vec![project("P001", "a", None, None)]);
     let minted: Result<(), _> = m.call(|m| {
-        let p = m.mint_project(&cps("x"), &cps("new"), None, None, None, false, false)?;
+        let p = m.mint_project(&cps("x"), &cps("new"), None, None, false)?;
         assert_eq!(m.members(&p.id)?, vec![p.id.clone()]);
         Err(Error::Raised(Raised {
             class: "_Boom",

@@ -52,9 +52,7 @@ pub fn health(spec: &PyValue) -> Health<PyValue> {
                 provisional: opt(&p[2]),
                 merged_into: None,
                 parent: None,
-                tenant: None,
                 folder: false,
-                boundary: false,
                 minted: cps("born"),
             }
         })

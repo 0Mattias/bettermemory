@@ -73,59 +73,13 @@ if TYPE_CHECKING:
 
 
 def _merge(self: Membership, source: str, target: str, *, evidence: str) -> None:
-    """Merge project identities and carry their tenant-affiliated children.
-
-    Select before following the merge: afterwards the source's parent
-    chain names the destination, and an already-boundary destination has
-    no boundary-creation transition left to move the children (ENG-281).
-    """
+    """Merge one project into another: its row names the one it went into."""
     src, dst = self._canon(source), self._canon(target)
     if src == dst:
         return
     project = self.project(src)
-    moving = _merging_projects(self, project)
     self._put_project(dataclasses.replace(project, merged_into=dst, provisional=None))
-    joined = self.project(dst)
-    walls = project.boundary and not joined.boundary
-    # The tenant `dst` leaves for a wall of its own, for `_unmerge`.
-    outer = {"outer": joined.tenant} if walls else {}
-    self._event("project_merged", project=src, into=dst, evidence=evidence, **outer)
-    if walls:
-        # The file that made it a tenant names the merged project now. What
-        # was used in its folders here goes inside, as where that file says so.
-        self._make_boundary(dst)
-        for k in self._checkouts_of(dst):
-            if not k.retired and (path := self.live_view(k)) is not None:
-                self._take_inside(dst, around=path, outer=joined.tenant)
-    tenant = self.project(dst).tenant
-    for pid in moving:
-        current = self.project(pid)
-        if current.tenant != tenant:
-            self._put_project(dataclasses.replace(current, tenant=tenant))
-
-
-def _merging_projects(self: Membership, source: Project) -> list[str]:
-    """Children in the source's tenant, excluding independent boundaries.
-
-    A tenant also owns repository projects with no parent link to its
-    folder project, so merging that boundary transfers its tenant rows
-    rather than just its parent-linked descendants.
-    """
-    out: list[str] = []
-    previous = source.id if source.boundary else self.canonical(source.tenant)
-    for project in self._all_projects().values():
-        if project.merged_into is not None or project.id == source.id:
-            continue
-        if self.canonical(project.tenant) != previous:
-            continue
-        chain = self.chain_of(project.id)
-        if source.boundary:
-            out.append(project.id)
-        elif source.id in chain and not any(
-            self.project(pid).boundary for pid in chain[: chain.index(source.id)]
-        ):
-            out.append(project.id)
-    return out
+    self._event("project_merged", project=src, into=dst, evidence=evidence)
 
 
 def declare(self: Membership, decl: Declaration) -> Declared:
@@ -315,13 +269,9 @@ def _declare(self: Membership, decl: Declaration) -> str | None:
             decl.file_id,
             pid,
             evidence=f"{by}: bettermemory project {decl.action}",
-            boundary=decl.boundary,
             directory=decl.directory,
         )
         if decl.action == "init_rebind":
-            if not decl.boundary:
-                # The fresh file sets the project's boundary (B12).
-                self._lift_boundary(pid, decl.outer_tenant)
             for x in self._open_proposals(k.id):
                 if x.kind == FILE_CONTRADICTION:
                     self._close(x, "rebind", by)
@@ -337,8 +287,7 @@ def _declare_below_root(
     root names a part, D13): the file names a part of the project
     enclosing that folder, never the checkout, which keeps its project.
     ``init_rebind`` binds the fresh file to the part the replaced file
-    named (its boundary set from the fresh file, B12), or makes a new
-    part when that file named none; ``init`` and ``init_new`` with no
+    named, or makes a new part when that file named none; ``init`` and ``init_new`` with no
     question of that folder open make a new part."""
     assert decl.file_id is not None
     part = (
@@ -352,12 +301,9 @@ def _declare_below_root(
         decl.file_id,
         part,
         evidence=f"{by}: bettermemory project init --rebind in {decl.directory}",
-        boundary=decl.boundary,
         checkout=k.id,
         directory=decl.directory,
     )
-    if not decl.boundary:
-        self._lift_boundary(part, decl.outer_tenant)
     return part
 
 
@@ -368,7 +314,7 @@ def _declare_subproject(
     design 2.1, a project file below the root names a sub-project): a
     sub-project of ``decl.target``, the project enclosing that folder
     as the caller's resolution there found it, else of the checkout's
-    project, in its tenant, with the file the command wrote bound to
+    project, with the file the command wrote bound to
     it, as the first sight of a nested file binds one (X5). Below a
     folder project's root the part is a folder project inside it
     (I31), registered at its folder's first sight
@@ -381,7 +327,6 @@ def _declare_subproject(
         decl.name or _basename(decl.directory or "") or self._checkout_name(k),
         reason="declared_subproject",
         parent=parent,
-        tenant=self.project(parent).tenant,
         folder=k.kind == FOLDER,
     )
     self._bind_file(
@@ -389,7 +334,6 @@ def _declare_subproject(
         sp.id,
         evidence=f"{by}: bettermemory project {_COMMANDS[decl.action]} in "
         f"{decl.directory}",
-        boundary=decl.boundary,
         checkout=k.id,
         directory=decl.directory,
     )
@@ -485,14 +429,12 @@ def _answer_new(
             name,
             reason="declared_subproject",
             parent=parent,
-            tenant=self.project(parent).tenant,
         )
         self._bind_file(
             decl.file_id,
             sp.id,
             evidence=f"{by}: bettermemory project init --new in "
             f"{pr.evidence.get('dir')}",
-            boundary=decl.boundary,
             checkout=k.id,
             directory=str(pr.evidence.get("dir") or "") or None,
         )
@@ -509,7 +451,6 @@ def _answer_new(
                 decl.file_id,
                 mine,
                 evidence=f"{by}: bettermemory project init --new",
-                boundary=decl.boundary,
                 directory=decl.directory,
             )
         return mine
@@ -519,7 +460,6 @@ def _answer_new(
             decl.file_id,
             mine,
             evidence=f"{by}: bettermemory project init --new",
-            boundary=decl.boundary,
             directory=decl.directory,
         )
     self._close(pr, "new", by)
@@ -586,14 +526,11 @@ def _left_there(self: Membership, k: Checkout) -> list[Checkout]:
 def _join_checkout(self: Membership, k: Checkout, target: str, by: str) -> str:
     """``project join`` with no question open: the checkout's project
     merged into the target when the checkout is the only one left
-    (`_left_there`), or when only the boundary its own file declares kept
-    the two apart at first sight (`membership_resolve._new`): one checkout
-    moved out of it would leave the wall behind. Else the checkout moved
-    there."""
+    (`_left_there`). Else the checkout moved there."""
     mine, dst = self._canon(k.project), self._canon(target)
     if mine == dst:
         return dst
-    if not _left_there(self, k) or dst in self._apart_from(mine):
+    if not _left_there(self, k):
         self._merge(mine, dst, evidence=by)
     else:
         self._move_checkout(k, dst, by)
@@ -628,9 +565,8 @@ def _unmerge(self: Membership, target: str, by: str) -> str:
     """The agent's ``unjoin_project``: the merge of project `target`
     undone, its records its own again; one project row and one
     ``project_unmerged`` row. What was written meanwhile in the project's
-    own checkouts goes back with it (`_written_meanwhile`), and each side
-    is in the boundary it was in (`_walls_back`). A project not merged into
-    another raises ValueError."""
+    own checkouts goes back with it (`_written_meanwhile`). A project not
+    merged into another raises ValueError."""
     p = self.project(target)
     if p.merged_into is None:
         raise ValueError(f"project {target} is not merged into another")
@@ -645,74 +581,17 @@ def _unmerge(self: Membership, target: str, by: str) -> str:
                 "home", {**row, "project": p.id, "rule": f"{row['rule']}|{by}:unjoin"}
             )
         self._reparent_parts(k, parts, p.id, by, "project unjoin")
-    _walls_back(self, p, was, merge)
     return p.id
 
 
 def _last_merge(self: Membership, project_id: str) -> dict[str, Any]:
-    """The payload of the project's last ``project_merged`` row, without
-    its ``outer`` where a file was bound to the merged project since: that
-    file's command said whether the project is a boundary."""
+    """The payload of the project's last ``project_merged`` row."""
     merge: dict[str, Any] = {}
-    for row in self._store.membership_log(["project_merged", "project_file_bound"]):
+    for row in self._store.membership_log(["project_merged"]):
         payload = json.loads(row.payload)
-        if row.kind == "project_merged":
-            if payload.get("project") == project_id:
-                merge = payload
-        elif merge and self._canon(str(payload.get("project"))) == self._canon(
-            project_id
-        ):
-            merge.pop("outer", None)
+        if payload.get("project") == project_id:
+            merge = payload
     return merge
-
-
-def _merged_through(self: Membership, at: str) -> list[str]:
-    """The projects merged into `at`, by way of others included, `at`
-    itself merged on or not."""
-    out = []
-    for pid in self._members(at):
-        up = self.project(pid).merged_into
-        while up is not None and up != at:
-            up = self.project(up).merged_into
-        if up is not None:
-            out.append(pid)
-    return out
-
-
-def _walls_back(
-    self: Membership, p: Project, was: str, merge: Mapping[str, Any]
-) -> None:
-    """The tenants a merge of `p` into `was` moved, as they were before it,
-    now that it is undone. The merge made `was` a boundary where `p` is one
-    (its row then names the tenant around it, ``outer``), which it stays only
-    where another boundary merged into it is left; so did a merge of `was`
-    into another. And it took what sat in `p` along: left there, a
-    sub-project's memories were found from the other side and no longer from
-    its own folder."""
-    at: str | None = was
-    while at is not None and "outer" in merge:
-        if any(self.project(m).boundary for m in _merged_through(self, at)):
-            break
-        joined = self.project(at)
-        if joined.merged_into is None:
-            self._lift_boundary(at, merge["outer"])
-        else:
-            self._put_project(
-                dataclasses.replace(joined, boundary=False, tenant=merge["outer"])
-            )
-            merge = _last_merge(self, at)
-        at = joined.merged_into
-    here = self.project(self._canon(was)).tenant
-    if p.boundary:
-        self._take_inside(p.id, around=None, outer=here)
-        for k in self._checkouts_of(p.id):
-            if not k.retired and (path := self.live_view(k)) is not None:
-                self._take_inside(p.id, around=path, outer=here)
-        return
-    if here == p.tenant:
-        return
-    for pid in _merging_projects(self, dataclasses.replace(p, tenant=here)):
-        self._put_project(dataclasses.replace(self.project(pid), tenant=p.tenant))
 
 
 def _written_meanwhile(
@@ -761,9 +640,7 @@ def _split(self: Membership, k: Checkout, name: str, by: str) -> str:
     a project of their own, and the checkout gets a token of its own."""
     old = self._canon(k.project)
     parts = self.parts_in(k.id)
-    p = self._mint_project(
-        name, reason="declared_split", tenant=self.project(old).tenant
-    )
+    p = self._mint_project(name, reason="declared_split")
     self._rehome_checkout(k, p.id, by, parts={part.id for part, _f, _d in parts})
     self._reparent_parts(k, parts, p.id, by, "project new")
     if self.project(old).provisional and not self._checkouts_of(old):
@@ -994,7 +871,6 @@ def session_resolution(
             own = self.chain_of(project)
             around = hooked[len(self.chain_of(prior.project)) :]
             chain = list(dict.fromkeys([*own, *around]))
-        tenant = next((c for c in chain if self.project(c).boundary), prior.tenant)
         self._event(
             "resolution_session",
             checkout=k.id,
@@ -1009,7 +885,6 @@ def session_resolution(
         checkout=k.id,
         rule="session_resolved",
         chain=tuple(chain),
-        tenant=tenant,
         rows=rows,
     )
 
@@ -1159,10 +1034,6 @@ def _answer_import(
         if target == imported:
             target = mine
         self._merge(imported, target, evidence=f"{by}: import question {pr.id}")
-        # The file that says so may be read first in a folder further in.
-        for fid in pr.evidence.get("file_ids") or ():
-            if self._file_binding(fid) is None:
-                self._bind_file(fid, target, evidence=f"import question {pr.id}")
         answer, result = f"join:{target}", target
     else:
         p = self.project(imported)

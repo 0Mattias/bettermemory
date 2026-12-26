@@ -2,8 +2,7 @@
 //! rung taken out of the reference's order, a folder resolved as a
 //! repository, a retry inside a caller's batch or one too many, a SILENT
 //! outcome where an open question makes it ASK, the rows read outside the
-//! call, `_caller`'s tenant choice (ENG-252 and ENG-281) as the
-//! reference makes it, a declared folder matched through the spelling
+//! call, a declared folder matched through the spelling
 //! `prefetch_declared` kept, and `_caller`'s sort of the witness codes,
 //! its GLOBAL caller and its empty proposal.
 
@@ -55,13 +54,10 @@ fn first_sight_before_the_shared_object_store_is_caught() {
     let case = &rows["by_common"];
     assert!(same(&run(case).o, field(case, "o")));
     let wrong = run_by(case, &mut |m, r, at, strict, _| {
-        let (enclosing, tenant, _) = m.enclosing(at)?;
+        let (enclosing, _) = m.enclosing(at)?;
         let reads: SightReads<'_, _> = r.rungs.reads;
-        let t = tenant.as_deref();
-        Ok(
-            m.first_sight(&mut r.rungs, at, &enclosing, t, strict, reads)?
-                .0,
-        )
+        Ok(m.first_sight(&mut r.rungs, at, &enclosing, strict, reads)?
+            .0)
     });
     assert!(!same(&wrong.o, field(case, "o")));
     assert_eq!(at(field(case, "o"), 3), s("common_object"));
@@ -73,7 +69,7 @@ fn a_folder_resolved_as_a_repository_is_caught() {
     let case = &rows["folder_known"];
     assert!(same(&run(case).o, field(case, "o")));
     let wrong = run_by(case, &mut |m, r, at, strict, _| {
-        m.resolve_repository(r, at, &[], None, strict)
+        m.resolve_repository(r, at, &[], strict)
     });
     assert!(!same(&wrong.o, field(case, "o")));
     assert_eq!(at(field(case, "o"), 3), s("folder_object"));
@@ -134,7 +130,7 @@ fn an_open_question_turns_silent_into_ask_and_shows_its_line_once() {
     assert!(same(&o, field(case, "o")));
     assert_eq!(at(&o, 0), s("ask"));
     assert_eq!(at(&o, 4), s("Q1"));
-    assert_eq!(list(&at(&o, 9)).len(), 1);
+    assert_eq!(list(&at(&o, 8)).len(), 1);
     let quiet = &rows["rung_two_birth"];
     assert_eq!(at(field(quiet, "o"), 0), s("silent"));
     assert_eq!(at(field(quiet, "o"), 4), PyValue::None);
@@ -150,37 +146,16 @@ fn the_rows_are_read_inside_the_call() {
         "by_common",
     ] {
         let o = run(&rows[n]).o;
-        assert!(!list(&at(&o, 10)).is_empty(), "{n}");
+        assert!(!list(&at(&o, 9)).is_empty(), "{n}");
     }
-    assert!(list(&at(&run(&rows["outside"]).o, 10)).is_empty());
+    assert!(list(&at(&run(&rows["outside"]).o, 9)).is_empty());
 }
 
 #[test]
-fn eng_252_a_known_checkout_keeps_its_project_tenant() {
+fn a_parent_and_a_folder_above_are_in_the_chain() {
     let rows = rows();
-    let case = &rows["ENG-252"];
-    let o = run(case).o;
-    assert!(same(&o, field(case, "o")));
-    assert_eq!(at(&o, 8), s("W1"));
-    assert_eq!(at(&o, 7), PyValue::List(vec![s("P1")]));
-}
-
-#[test]
-fn eng_281_a_sub_project_keeps_its_own_tenant() {
-    let rows = rows();
-    let case = &rows["ENG-281"];
-    let o = run(case).o;
-    assert!(same(&o, field(case, "o")));
-    assert_eq!(at(&o, 1), s("P2"));
-    assert_eq!(at(&o, 8), s("W1"));
-}
-
-#[test]
-fn a_boundary_in_the_chain_or_above_is_the_tenant() {
-    let rows = rows();
-    for n in ["caller_boundary_in_chain", "caller_boundary_in_enclosing"] {
+    for n in ["caller_parent_in_chain", "caller_parent_in_enclosing"] {
         let o = run(&rows[n]).o;
-        assert_eq!(at(&o, 8), s("B1"), "{n}");
         assert_eq!(at(&o, 7), PyValue::List(vec![s("P1"), s("B1")]), "{n}");
     }
 }
@@ -193,7 +168,7 @@ fn an_evicted_unknown_checkout_waits_for_head() {
         assert!(same(&o, field(&rows[n], "o")), "{n}");
         assert_eq!(at(&o, 0), s("deferred"), "{n}");
         // `loc.root or loc.cwd`: an empty root names the cwd.
-        let line = name(&list(&at(&o, 9))[0]);
+        let line = name(&list(&at(&o, 8))[0]);
         assert!(line.contains("\"/w/c\": \"HEAD\""), "{n}: {line}");
     }
 }
@@ -250,13 +225,12 @@ fn the_caller_sorts_each_project_s_witness_codes() {
 }
 
 #[test]
-fn a_global_caller_s_tenant_is_not_read() {
+fn a_global_caller_is_answered() {
     let rows = rows();
     let case = &rows["caller_direct_global"];
     let o = run(case).o;
     assert!(same(&o, field(case, "o")));
     assert_eq!(at(&o, 1), s("global"));
-    assert_eq!(at(&o, 8), PyValue::None);
 }
 
 #[test]

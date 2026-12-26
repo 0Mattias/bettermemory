@@ -411,9 +411,7 @@ class Lab:
         location.forget()
         return str(done.project)
 
-    def init_file(
-        self, directory: Path, name: str, *, new: bool = False, boundary: bool = False
-    ) -> str:
+    def init_file(self, directory: Path, name: str, *, new: bool = False) -> str:
         """`bettermemory project init [--new]` in `directory`
         (`cli/project_cmd._init`): the project file written (replacing one
         there, `--rebind`, unless `new`) and the declaration made with the
@@ -425,9 +423,7 @@ class Lab:
         res = self.caller(directory).resolution
         path = directory / project_file.PROJECT_FILE_NAME
         existing = project_file.parse(path) if path.exists() else None
-        written = project_file.write(
-            directory, name=name, boundary=boundary, rebind=existing is not None
-        )
+        written = project_file.write(directory, name=name, rebind=existing is not None)
         location.forget()
         model = self._declaring()
         checkout = res.checkout
@@ -462,7 +458,6 @@ class Lab:
                 file_id=written.id,
                 name=name,
                 directory=str(directory),
-                boundary=boundary,
                 replaced=(
                     existing.id
                     if isinstance(existing, project_file.ProjectFile)

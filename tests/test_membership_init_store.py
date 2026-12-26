@@ -3,8 +3,7 @@ that reads or writes the store from there on, failing as the store fails,
 ends in one line, never a traceback (ENG-207's review of round 10).
 
 The file is written before the folder's first sight, the read of the
-checkout that sight made, the read of the boundaries a rebind keeps
-outside, the declaration and the report of it; `tests/test_membership_cli.py`
+checkout that sight made, the declaration and the report of it; `tests/test_membership_cli.py`
 fails the first sight and the declaration, and these fail the rest. Each
 line names the step, the error by its class (SQLite's apart from a file's,
 so an error of a file the step read is not called the store's), the file
@@ -27,7 +26,7 @@ from bettermemory.history import quoted
 from bettermemory.membership import GLOBAL
 from bettermemory.store import Store
 
-from .test_membership_cli import URL, Scene, _coded, bm, refused, scene, typed
+from .test_membership_cli import Scene, _coded, refused, scene, typed
 
 __all__ = ["scene"]
 
@@ -95,26 +94,6 @@ def _file_id(path: Path) -> str:
     found = project_file.parse(path)
     assert isinstance(found, project_file.ProjectFile)
     return found.id
-
-
-def test_the_read_of_the_boundaries_a_rebind_keeps_outside(
-    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """A rebind reads the chain of the project it keeps, and the
-    boundaries on the caller's chain outside it, once the file is
-    rewritten."""
-    app = scene.repo("app", remote=URL)
-    scene.see(app)
-    typed(monkeypatch, "app")
-    bm(monkeypatch, "project", "init")
-    capsys.readouterr()
-    _after_write(monkeypatch, mb.Membership, "chain_of")
-    typed(monkeypatch, "app")
-    err = refused(monkeypatch, capsys, "project", "init", "--rebind")
-    assert err.startswith(
-        f"bettermemory: the read of the boundaries above it failed ({_IO_READ}); wrote "
-    )
-    assert err.endswith("declared nothing: the next session decides")
 
 
 def test_the_report_of_the_declaration_says_it_stands(

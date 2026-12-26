@@ -14,9 +14,7 @@ the user in ``--said``, which the row keeps. `init` is the one caller of `projec
 bettermemory writes into a working tree (design 1.1). Where it writes
 decides what the file names (design 2.1, decision D13): at a repository's
 root, the repository's project; below the root, a new sub-project of the
-project enclosing that folder; in a plain folder, a folder project. A file
-with `boundary = true` makes the project it binds a tenant wherever it lies
-(B9); `--rebind` sets the project's boundary from the fresh file (B12).
+project enclosing that folder; in a plain folder, a folder project.
 
 A checkout that leaves its project (`new`, or a `join` that moves it)
 takes along the parts whose files were bound inside it (B10). A part whose
@@ -36,7 +34,7 @@ import json
 import os
 import sqlite3
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TypeVar
@@ -109,7 +107,7 @@ def add_subparser(
     folder.add_argument(
         "id",
         metavar="ID",
-        help="An open question's id (Q12) or a project file's id (bmp_...).",
+        help="An open question's id (Q12).",
     )
 
     text = (
@@ -202,13 +200,6 @@ def add_subparser(
         metavar="N",
         help="The display name the file carries. Default: the folder's name.",
     )
-    init.add_argument(
-        "--boundary",
-        action="store_true",
-        help="Make the project the file names a tenant boundary that nothing "
-        "crosses, at a repository's root, below it or in a plain folder; a "
-        "replaced file keeps its boundary.",
-    )
     return parser
 
 
@@ -251,7 +242,7 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
 
         unjoin(args.id, json_out=args.json)
     elif command == "init":
-        _init(new=args.new, rebind=args.rebind, name=args.name, boundary=args.boundary)
+        _init(new=args.new, rebind=args.rebind, name=args.name)
     else:
         sub_parser.error(f"unknown project command: {command!r}")
 
@@ -516,8 +507,6 @@ def _markers(model: Membership, p: Project) -> str:
         marks.append(f"provisional: {p.provisional}")
     if p.folder:
         marks.append("folder")
-    if p.boundary:
-        marks.append("boundary")
     if p.parent:
         marks.append(f"part of {named(model, p.parent)}")
     return f" [{'; '.join(marks)}]" if marks else ""
@@ -693,17 +682,12 @@ def _folder(ref: str, parser: argparse.ArgumentParser) -> None:
     always preserves `os.fsencode`'s exact bytes for a filesystem-aware
     caller. The lookup opens the store read-only and resolves no checkout.
     """
-    from .. import location, project_file
+    from .. import location
     from ..membership import Membership
     from ._common import open_read_only, read_only_store_path
 
-    if ref.startswith(project_file.ID_PREFIX):
-        folder = _file_folder(ref)
-    else:
-        with open_read_only(parser, read_only_store_path(parser)) as store:
-            folder = _question_folder(
-                Membership(store, location.process_machine().id), ref
-            )
+    with open_read_only(parser, read_only_store_path(parser)) as store:
+        folder = _question_folder(Membership(store, location.process_machine().id), ref)
     if not os.path.isabs(folder) or "\0" in folder:
         refuse(f"the stored folder {quoted(folder)} is not an absolute directory path")
     try:
@@ -820,28 +804,6 @@ def _backslash_folders(path: str) -> list[str]:
     return sorted(found)
 
 
-def _file_folder(file_id: str) -> str:
-    """The folder at or above the working directory that holds the
-    project file `file_id`, the nearest: the folder a boundary's line names
-    (`membership_lines.line_boundary_dropped`), which a sighting there
-    found the file in."""
-    from .. import project_file
-
-    try:
-        here = Path(os.getcwd())
-    except OSError as exc:
-        refuse(
-            f"the working directory cannot be read ({exc.strerror}); nothing printed"
-        )
-    for directory in (here, *here.parents):
-        found = project_file.parse(directory / project_file.PROJECT_FILE_NAME)
-        if isinstance(found, project_file.ProjectFile) and found.id == file_id:
-            return str(directory)
-    refuse(
-        f"no project file {quoted(file_id)} at or above {quoted(str(here))}; nothing printed"
-    )
-
-
 # ---------------------------------------------------------------------------
 # Declarations
 # ---------------------------------------------------------------------------
@@ -861,12 +823,11 @@ def _question_for(
 
 def _along(model: Membership, k: Checkout, mine: str, target: str) -> str:
     """The checkouts a join takes along with `k`: its whole project's, where
-    no other is left, or only its own boundary kept the two apart
-    (`_join_checkout`)."""
+    no other is left (`_join_checkout`)."""
     from ..membership_declare import _left_there
 
     others = [x for x in model._checkouts_of(mine) if x.id != k.id]
-    if _left_there(model, k) and target not in model._apart_from(mine):
+    if _left_there(model, k):
         return ""
     return ", ".join(f"{x.id} at {_where(x)}" for x in others)
 
@@ -1139,14 +1100,6 @@ def _init_position(
     return k, below, bound
 
 
-def _outer_boundary(model: Membership, keeps: str, chain: Sequence[str]) -> str | None:
-    """The first boundary on the caller's `chain` outside the chain of the
-    project a rebind keeps (`keeps`), which the declaration names as the
-    tenant it sits in; None where there is none."""
-    own = model.chain_of(keeps)
-    return next((c for c in chain if c not in own and model.project(c).boundary), None)
-
-
 def _init_proposal(
     model: Membership, k: Checkout | None, new: bool, below: bool, cwd: str
 ) -> Proposal | None:
@@ -1182,7 +1135,6 @@ def _print_init_plan(
     names: str,
     display: str,
     cwd: str,
-    boundary: bool,
     enclosing: str | None,
     new: bool,
     pr: Proposal | None,
@@ -1192,10 +1144,9 @@ def _print_init_plan(
     from ..membership import FOLDER
 
     verb = "replaces" if existing is not None else "writes"
-    shape = f"name {quoted(display)}" + (", a boundary" if boundary else "")
     print(
         f"bettermemory project init {verb} {quoted(str(path))}{names} with a new "
-        f"id ({shape})"
+        f"id (name {quoted(display)})"
     )
     if k is None:
         print(f"  and makes {quoted(cwd)} a folder project")
@@ -1243,11 +1194,8 @@ def _print_init_done(
     path: Path,
     written: ProjectFile,
     enclosing: str | None,
-    boundary: bool,
-    fence: str,
     new: bool,
     pr: Proposal | None,
-    lifted: bool,
 ) -> None:
     """Print what ``project init`` wrote and what it is bound to."""
     from ..membership import FOLDER
@@ -1256,13 +1204,9 @@ def _print_init_done(
         kind = "a folder project" if k.kind == FOLDER else "a sub-project"
         print(
             f"bettermemory: wrote {quoted(str(path))} ({written.id}), {kind} "
-            f"{named(model, done.project)} of {named(model, enclosing)}"
-            + (
-                fence
-                if boundary
-                else ": a session here gets its own and its parents' memories, "
-                "never a sibling's"
-            )
+            f"{named(model, done.project)} of {named(model, enclosing)}: "
+            "a session here gets its own and its parents' memories, "
+            "never a sibling's"
             + (
                 f"; checkout {k.id} keeps project {named(model, k.project)}"
                 if new
@@ -1272,17 +1216,15 @@ def _print_init_done(
         )
         return
     answered = f"; question {pr.id} answered" if pr is not None else ""
-    if lifted:
-        fence = ", no longer a boundary"
     print(
         f"bettermemory: wrote {quoted(str(path))} ({written.id}), bound to "
         "project "
-        f"{named(model, done.project)}{fence}{answered}{_token_said(ctx, done)}; "
+        f"{named(model, done.project)}{answered}{_token_said(ctx, done)}; "
         "commit it so every clone and CI runner finds the project"
     )
 
 
-def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
+def _init(*, new: bool, rebind: bool, name: str | None) -> None:
     from .. import location, project_file
     from ..membership import Declaration
 
@@ -1311,11 +1253,6 @@ def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
             "project init --rebind; a project of its own: bettermemory project init "
             "--new"
         )
-    # A replaced file keeps its boundary; `--boundary` sets one anywhere (B9).
-    boundary = boundary or (
-        isinstance(existing, project_file.ProjectFile) and existing.boundary
-    )
-    fence = ", a boundary: nothing crosses it" if boundary else ""
     k, below, bound = _init_position(model, res, cwd, existing, rebind, path)
     pr = _init_proposal(model, k, new, below, cwd)
     kept = bound if below and rebind else None
@@ -1329,24 +1266,14 @@ def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
         names=names,
         display=display,
         cwd=cwd,
-        boundary=boundary,
         enclosing=enclosing,
         new=new,
         pr=pr,
         kept=kept,
     )
-    keeps = None if part else model.canonical(kept or (k.project if k else None))
-    lifted = (
-        rebind and not boundary and keeps is not None and model.project(keeps).boundary
-    )
-    if lifted:
-        print(
-            f"  and lifts the boundary of {named(model, keeps)}: the fresh file "
-            "declares none"
-        )
     try:
         written = project_file.write(
-            directory, name=display, boundary=boundary, rebind=existing is not None
+            directory, name=display, rebind=existing is not None
         )
     except (OSError, ValueError) as exc:
         refuse(f"could not write {quoted(str(path))}: {exc}; nothing changed")
@@ -1370,14 +1297,6 @@ def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
         action = "init"
     else:
         action = "init_new" if new else "init_rebind" if rebind else "init"
-    outer: str | None = None
-    if rebind and keeps is not None:
-        kept_id, chain = keeps, res.chain
-        outer = _stored(
-            lambda: _outer_boundary(model, kept_id, chain),
-            "the read of the boundaries above it",
-            written,
-        )
     declaration = Declaration(
         action,
         principal(),
@@ -1387,8 +1306,6 @@ def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
         file_id=written.id,
         name=display,
         directory=cwd,
-        boundary=boundary,
-        outer_tenant=outer,
         replaced=(
             existing.id if isinstance(existing, project_file.ProjectFile) else None
         ),
@@ -1414,11 +1331,8 @@ def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
             path=path,
             written=written,
             enclosing=enclosing,
-            boundary=boundary,
-            fence=fence,
             new=new,
             pr=pr,
-            lifted=lifted,
         ),
         "the report of what it declared",
         written,

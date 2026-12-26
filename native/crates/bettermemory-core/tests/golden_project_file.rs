@@ -33,7 +33,6 @@ fn check_render(r: &Value) {
     let project = ProjectFile {
         id: cps("bmp_0123456789ABCDEFGHJKMNPQRS"),
         name,
-        boundary: r["b"].as_bool().unwrap(),
         path: cps("/x"),
     };
     let got = render(&project).map(|b| String::from_utf8(b).unwrap());

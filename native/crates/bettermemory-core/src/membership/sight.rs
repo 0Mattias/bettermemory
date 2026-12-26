@@ -22,7 +22,7 @@ use super::shared_heal::MembershipLog;
 use super::vocab::{A, B, C, CONTENT_MAX, F, HISTORY, R, SILENT};
 use super::{key_error, Error, Membership};
 use crate::capture::location::Location;
-use crate::membership_lines::{line_across_boundary, line_content_crowded, WORDS};
+use crate::membership_lines::{line_content_crowded, WORDS};
 use crate::membership_records::records::{
     Checkout, HistoryReader, IndependentReader, NeedIndependent, Specific,
 };
@@ -60,7 +60,6 @@ pub struct Ask<'a> {
     pub reason: &'a [u32],
     pub evidence: &'a [u32],
     pub enclosing: &'a [PyStr],
-    pub tenant: Option<&'a [u32]>,
     pub lines: &'a [PyStr],
 }
 
@@ -69,7 +68,6 @@ pub struct Call<'a> {
     pub rule: &'a [u32],
     pub outcome: &'a str,
     pub enclosing: &'a [PyStr],
-    pub tenant: Option<&'a [u32]>,
     pub lines: &'a [PyStr],
     pub proposal: Option<&'a [u32]>,
     pub candidates: &'a [PyStr],
@@ -79,42 +77,38 @@ pub struct Call<'a> {
 /// The rungs `_first_sight` and `_join` call that later units build:
 /// each is given the model, as the reference's are its methods.
 pub trait SightRungs<S: MembershipLog> {
-    /// `_ask(loc, pids, witnesses, reason, evidence, enclosing, tenant, lines)`.
+    /// `_ask(loc, pids, witnesses, reason, evidence, enclosing, lines)`.
     fn ask(
         &mut self,
         m: &mut Membership<S>,
         loc: &Location,
         ask: Ask<'_>,
     ) -> SightResult<Resolution, S::Error>;
-    /// `_new(loc, enclosing, tenant, lines, apart)` (rung 6).
+    /// `_new(loc, enclosing, lines)` (rung 6).
     fn new_project(
         &mut self,
         m: &mut Membership<S>,
         loc: &Location,
         enclosing: &[PyStr],
-        tenant: Option<&[u32]>,
         lines: &[PyStr],
-        apart: &[PyStr],
     ) -> SightResult<Resolution, S::Error>;
-    /// `_content_candidates(loc, tenant)`: project ids.
+    /// `_content_candidates(loc)`: project ids.
     fn content_candidates(
         &mut self,
         m: &mut Membership<S>,
         loc: &Location,
-        tenant: Option<&[u32]>,
     ) -> SightResult<Vec<PyStr>, S::Error>;
-    /// `_observe(k, loc, tenant, first=..., strict=...)`: the checkout and
+    /// `_observe(k, loc, first=..., strict=...)`: the checkout and
     /// the lines the sighting adds.
     fn observe(
         &mut self,
         m: &mut Membership<S>,
         k: Checkout,
         loc: &Location,
-        tenant: Option<&[u32]>,
         first: bool,
         strict: bool,
     ) -> SightResult<(Checkout, Vec<PyStr>), S::Error>;
-    /// `_caller(k, loc, rule, outcome, enclosing, tenant, lines, ...)`.
+    /// `_caller(k, loc, rule, outcome, enclosing, lines, ...)`.
     fn caller(
         &mut self,
         m: &mut Membership<S>,
@@ -145,7 +139,6 @@ impl<E> Copy for SightReads<'_, E> {}
 struct Joining<'a> {
     witnesses: &'a Witnesses,
     enclosing: &'a [PyStr],
-    tenant: Option<&'a [u32]>,
     lines: &'a [PyStr],
 }
 
@@ -186,7 +179,7 @@ fn root_or_cwd(loc: &Location) -> &PyStr {
 }
 
 impl<S: MembershipLog> Membership<S> {
-    /// `_first_sight(loc, enclosing, tenant, strict)` (954-1064): rungs 4
+    /// `_first_sight(loc, enclosing, strict)` (954-1064): rungs 4
     /// to 6 for a checkout seen for the first time, and whether the token
     /// it carries was superseded.
     pub fn first_sight(
@@ -194,7 +187,6 @@ impl<S: MembershipLog> Membership<S> {
         rungs: &mut dyn SightRungs<S>,
         loc: &Location,
         enclosing: &[PyStr],
-        tenant: Option<&[u32]>,
         strict: bool,
         reads: SightReads<'_, S::Error>,
     ) -> SightResult<(Resolution, bool), S::Error> {
@@ -202,7 +194,6 @@ impl<S: MembershipLog> Membership<S> {
             self,
             loc,
             reads.history,
-            tenant,
             &[],
             reads.remote_order,
             reads.order,
@@ -219,27 +210,6 @@ impl<S: MembershipLog> Membership<S> {
             )?;
         }
         let superseded = !t.superseded.is_empty() && loc.token.is_some();
-        // Kept out by the boundary the repository's own file declares alone: a
-        // join opens no other wall.
-        let own = !t.dropped.is_empty() && self.declares_boundary(loc)?;
-        let mut apart: Vec<PyStr> = Vec::new();
-        let mut rest: Vec<PyStr> = Vec::new();
-        for p in &t.dropped {
-            if own && self.project(p)?.tenant.as_deref() == tenant {
-                apart.push(p.clone());
-            } else {
-                rest.push(p.clone());
-            }
-        }
-        for (pids, joins) in [(&rest, &[][..]), (&apart, &apart[..])] {
-            if !pids.is_empty() {
-                let mut named = Vec::with_capacity(pids.len());
-                for p in pids {
-                    named.push(self.name(p)?);
-                }
-                lines.push(line_across_boundary(root_or_cwd(loc), &named, joins));
-            }
-        }
         let mut witnesses: Witnesses = t
             .cands
             .iter()
@@ -266,7 +236,6 @@ impl<S: MembershipLog> Membership<S> {
                     reason: &first.0,
                     evidence: &evidence,
                     enclosing,
-                    tenant,
                     lines: &lines,
                 },
             )?;
@@ -372,7 +341,6 @@ impl<S: MembershipLog> Membership<S> {
             let joining = Joining {
                 witnesses: &witnesses,
                 enclosing,
-                tenant,
                 lines: &lines,
             };
             let res = self.join_in(rungs, loc, &strong[0], &t, joining)?;
@@ -405,7 +373,6 @@ impl<S: MembershipLog> Membership<S> {
                     reason: &cps("several_projects"),
                     evidence: &evidence,
                     enclosing,
-                    tenant,
                     lines: &lines,
                 },
             )?;
@@ -420,7 +387,7 @@ impl<S: MembershipLog> Membership<S> {
             .collect();
         weak.sort();
         let mut content = if weak.is_empty() {
-            rungs.content_candidates(self, loc, tenant)?
+            rungs.content_candidates(self, loc)?
         } else {
             Vec::new()
         };
@@ -433,7 +400,7 @@ impl<S: MembershipLog> Membership<S> {
             content = Vec::new();
         }
         if weak.is_empty() && content.is_empty() {
-            let res = rungs.new_project(self, loc, enclosing, tenant, &lines, &apart)?;
+            let res = rungs.new_project(self, loc, enclosing, &lines)?;
             return Ok((res, superseded));
         }
         let pids = if weak.is_empty() { &content } else { &weak };
@@ -483,14 +450,13 @@ impl<S: MembershipLog> Membership<S> {
                 reason: &cps(reason),
                 evidence: &evidence,
                 enclosing,
-                tenant,
                 lines: &lines,
             },
         )?;
         Ok((res, superseded))
     }
 
-    /// `_join(loc, pid, t, witnesses, enclosing, tenant, lines)`
+    /// `_join(loc, pid, t, witnesses, enclosing, lines)`
     /// (1067-1144): rung 4, joined silently; with B the recorded checkout
     /// is re-keyed to this object instead of a new one registered.
     #[allow(clippy::too_many_arguments)]
@@ -502,13 +468,11 @@ impl<S: MembershipLog> Membership<S> {
         t: &Tally,
         witnesses: &Witnesses,
         enclosing: &[PyStr],
-        tenant: Option<&[u32]>,
         lines: &[PyStr],
     ) -> SightResult<Resolution, S::Error> {
         let joining = Joining {
             witnesses,
             enclosing,
-            tenant,
             lines,
         };
         self.join_in(rungs, loc, pid, t, joining)
@@ -569,7 +533,7 @@ impl<S: MembershipLog> Membership<S> {
                 })?;
                 (k, with("rekeyed:"))
             };
-            let (k, more) = rungs.observe(self, k, loc, j.tenant, false, false)?;
+            let (k, more) = rungs.observe(self, k, loc, false, false)?;
             self.tell_left(&k, loc)?;
             let all: Vec<PyStr> = j.lines.iter().chain(&more).cloned().collect();
             return rungs.caller(
@@ -580,7 +544,6 @@ impl<S: MembershipLog> Membership<S> {
                     rule: &rule,
                     outcome: SILENT,
                     enclosing: j.enclosing,
-                    tenant: j.tenant,
                     lines: &all,
                     proposal: None,
                     candidates: &[],
@@ -590,7 +553,7 @@ impl<S: MembershipLog> Membership<S> {
         }
         let rule = with("join:");
         let k = self.register(loc, pid, &rule)?;
-        let (k, more) = rungs.observe(self, k, loc, j.tenant, false, false)?;
+        let (k, more) = rungs.observe(self, k, loc, false, false)?;
         self.event(
             "resolution_joined",
             vec![
@@ -615,7 +578,6 @@ impl<S: MembershipLog> Membership<S> {
                 rule: &rule,
                 outcome: SILENT,
                 enclosing: j.enclosing,
-                tenant: j.tenant,
                 lines: &all,
                 proposal: None,
                 candidates: &candidates,

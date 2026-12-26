@@ -79,8 +79,8 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
 # -- the cases --------------------------------------------------------------------------
 
 
-def _file(fid: str, name: str, d: str, boundary: bool = False) -> list[Any]:
-    return [fid, name, d, boundary, None]
+def _file(fid: str, name: str, d: str) -> list[Any]:
+    return [fid, name, d, None]
 
 
 _ROOT = _file("F0", "r", "/w/r")
@@ -95,7 +95,7 @@ def _at(*files: list[Any], **kw: Any) -> dict[str, Any]:
 
 
 def _projects(*extra: dict[str, Any]) -> list[dict[str, Any]]:
-    out = {p["id"]: p for p in [_p("P1", tenant="T1"), _p("P2", parent="P1"), _p("P3")]}
+    out = {p["id"]: p for p in [_p("P1"), _p("P2", parent="P1"), _p("P3")]}
     for p in extra:
         out[p["id"]] = p
     return list(out.values())
@@ -156,7 +156,6 @@ def _nested_cases() -> list[dict[str, Any]]:
 
 def _walk_cases() -> list[dict[str, Any]]:
     unnamed = _file("FA", "", "/w/r/a")
-    boundary = _file("FA", "a", "/w/r/a", True)
     return [
         # Nothing nested, a folder, no root: nothing read.
         _sub(),
@@ -165,7 +164,6 @@ def _walk_cases() -> list[dict[str, Any]]:
         # One unbound file, named and unnamed (the folder's basename).
         _sub(_A),
         _sub(unnamed),
-        _sub(boundary),
         # Three nested files, each unbound: each the next one's parent.
         _sub(_C, _B, _A),
         # Bound inside the chain: flagged and the parent.
@@ -242,11 +240,9 @@ def _walk_cases() -> list[dict[str, Any]]:
         ),
         # The dir compared as a path: a trailing slash is the same folder.
         _sub(_A, project_files=[_bind("FA", "P3")], proposals=[_q("Q001", "/w/r/a/")]),
-        # Boundary flags: added, dropped.
-        _sub(boundary, project_files=[_bind("FA", "P2")]),
         _sub(
             _A,
-            projects=_projects(_p("P2", parent="P1", boundary=1, tenant="P2")),
+            projects=_projects(_p("P2", parent="P1")),
             project_files=[_bind("FA", "P2")],
         ),
         # A merged binding: the survivor read.
@@ -261,8 +257,6 @@ def _walk_cases() -> list[dict[str, Any]]:
             project_files=[_bind("FA", "P9")],
             proposals=[_q("Q001", answer="join:P9")],
         ),
-        # The minted part's tenant is the parent's (ENG-281).
-        _sub(_A, projects=_projects(_p("P1", boundary=1, tenant="P1"))),
         _sub(_A, pid="P3"),
         # A pid that is the answer: no parent answered.
         _sub(_A, pid="P2", project_files=[_bind("FA", "P2")]),

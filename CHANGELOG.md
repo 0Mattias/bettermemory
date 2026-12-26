@@ -414,9 +414,8 @@ at the default it had.
 - **And it is in the project you wrote it in.** The same repository on two
   devices is one project, known by its commits and remotes or by the id in
   its file. Where only one of them says so, or you keep a fork of it apart,
-  you are asked. A project the other device has not is made there, and one in
-  a boundary stays in it. (`store::projects`, and natively
-  `membership::portable`)
+  you are asked. A project the other device has not is made there.
+  (`store::projects`, and natively `membership::portable`)
 - **A memory altered in the file stays on that device.** Before a memory
   travels it is held against the signed log. One that was changed around
   bettermemory, or put back to what it said before, is named and not sent
@@ -441,6 +440,11 @@ at the default it had.
 
 #### Removed
 
+- **Walled-off projects.** `bettermemory project init --boundary` is gone, and
+  `boundary = true` in a `bettermemory.toml` does nothing any more: the file
+  still names its project. Nothing is lost. A project that was walled off keeps
+  its memories to itself as every project does, and they no longer stay out of
+  a search over all projects (`auto_scope=False`).
 - **Breaking: the server has five tools, not nine.** `memory_verify`,
   `memory_record_use`, `episode` and `memory_admin` are gone;
   `memory_search`, `memory_show`, `memory_write`, `memory_update` and
@@ -599,9 +603,8 @@ at the default it had.
   memories saved outside repositories after an upgrade.
 - The row that keeps the user's words for a changed rule names the new rule
   too, so a forget of it takes the words along.
-- Memories imported from another store's mirror keep that store's projects
-  and walls: `migrate v8 --from` a mirror leaves them for `membership
-  import` to give.
+- Memories imported from another store's mirror keep that store's projects:
+  `migrate v8 --from` a mirror leaves them for `membership import` to give.
 - A new value written to a `key:` scope is in force although the value
   before it had been put out of force, and other sessions are told of it.
 - `bettermemory project merge` takes a project's name, as `project join`
@@ -727,10 +730,9 @@ at the default it had.
   pairs it files, its event, the mark that it waits for the user and the
   user's words for replacing a rule are one transaction.
   (`handlers/write.py`; `tests/test_write_stop.py`)
-- **A refusal names nothing from behind a boundary.** The gate for scopes
-  suggested names from every project, and a value that is general in one
-  project and replaced in another stays in force where it was. The reply
-  says so. (`handlers/write_gates.py`; `tests/test_write_projects.py`)
+- **A value replaced in one project stays in force in another.** That is
+  so where it is general there, and the reply to the write says it.
+  (`handlers/write_gates.py`; `tests/test_write_projects.py`)
 - **A repeat that says something else is no longer counted as one.** A body
   that shared every word but the value with a stored memory was refused as
   a duplicate and counted as one more time the old value was said. The
@@ -1026,28 +1028,16 @@ at the default it had.
   last one until the client sends that: what it answered since it last did,
   or none, stands.
   (`identity.py`; `tests/test_identity.py`)
-- **An import no longer takes a memory out of its boundary.** An export did
-  not say that a repository in a walled workspace is behind that wall. So
-  `membership import` homed its memories in a new project outside it, where
-  the repository's own clone does not find them and an unscoped search from
-  any other project does. A fork, or a project that `project new` split off,
-  was taken for the one it left where both show the same commits and remote.
-  The export now says both. What is in a boundary there is mapped to a
-  project in the same one here, or made in it. You are asked, instead of the
-  two being taken for one, where two projects there show the same remote, and
-  where a repository or folder is a boundary on one side only. An import also
-  knows a project again that an earlier import made, so you are asked about
-  it once and not after every commit. And a folder's file that comes after an
-  import made its boundary now puts the repositories you used in that folder
-  inside, as it does without an import: they stayed outside, and their own
-  sessions no longer found what was written in them. So does your answer that
-  an imported boundary is a folder of yours, before that file is there. A
-  document whose home names no project was read as shown everywhere, and is
-  refused.
+- **An import no longer takes a fork for what it was forked from.** A fork,
+  or a project that `project new` split off, was taken for the one it left
+  where both show the same commits and remote. The export now says that
+  another project there shows the same remote, and you are asked instead. An
+  import also knows a project again that an earlier import made, so you are
+  asked about it once and not after every commit. A document whose home
+  names no project was read as shown everywhere, and is refused.
   (`membership_portable.py`, `membership_resolve.py`,
   `membership_declare.py`; natively `membership::portable`,
-  `membership::ladder`, `membership_declare`;
-  `tests/test_membership_walls_portable.py`)
+  `membership_declare`; `tests/test_membership_split_portable.py`)
 - **No word of a forgotten memory stays in an unused part of the file.**
   When SQLite moves rows between pages it leaves their old bytes behind,
   also with `secure_delete`, so in about one of 100 forgets under heavy
@@ -1387,21 +1377,6 @@ at the default it had.
   same. (ENG-441; `location.py`, `membership_records.py`,
   `membership_resolve.py`, `tests/test_worktree_recall.py`,
   `tests/test_worktree_projects.py`)
-- **`boundary = true` is read before the first match.** The flag was
-  read only after a new checkout had been matched to a project, so a
-  second clone of a repository that declares it joined the first clone's
-  project by their shared commits, and both ended up inside the boundary
-  together. A file that declares it now keeps every known project out of
-  the match. A clone made in another folder, bringing the first such file,
-  therefore starts empty: its first line says so and names the
-  `bettermemory project join` that brings the memories over. That join takes
-  the clone's worktrees along, so its wall stays whole. A repository deleted
-  and cloned again at its old path keeps its memories, unless only a
-  worktree beside it was ever used there.
-  A boundary declared by a sub-project's file no longer takes
-  in the repository around it where a worktree sits in that sub-project's
-  folder. (ENG-441; `membership_resolve.py`, `membership.py`,
-  `tests/test_worktree_projects.py`)
 - **A nested repository used first no longer splits the one around it.**
   It took the outer checkout's file for a workspace, which it is to it,
   and a worktree of the outer repository used next became a project of its
@@ -1414,8 +1389,7 @@ at the default it had.
   checkout goes to the project its repository began in. And a new
   worktree goes with its main checkout. A repository started with a copy
   of another's project file no longer shows that other project's memories
-  in its worktrees. A checkout joined out of a boundary that its own file
-  declares no longer loses sight of everything it saved. (ENG-441;
+  in its worktrees. (ENG-441;
   `membership_resolve.py`, `tests/test_worktree_projects.py`)
 - **`up` and the shim wait 20 s for a daemon, not 8.** A healthy daemon
   on a starved machine was measured at 11 to 21 s from start to first

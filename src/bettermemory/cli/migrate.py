@@ -196,8 +196,8 @@ def _cli_migrate_v8(
             if store.store_id == theirs:
                 theirs = None
     if theirs is not None:
-        # What `export --mirror` wrote of another store: its projects and
-        # their boundaries are in that store's membership export, and a
+        # What `export --mirror` wrote of another store: its projects
+        # are in that store's membership export, and a
         # record that has a project already gets none from there. A mirror of
         # this very store, which version 8 saved into since
         # (docs/upgrading.md), brings records this store has the projects for.

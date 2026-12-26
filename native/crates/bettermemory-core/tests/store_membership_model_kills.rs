@@ -59,7 +59,7 @@ fn scripted<T>() -> Result<T, Error<WriteError>> {
 }
 
 fn mint(m: &mut Model, name: &str) -> Result<PyStr, Error<WriteError>> {
-    let p = m.mint_project(&cps(name), &cps("r"), None, None, None, false, false)?;
+    let p = m.mint_project(&cps(name), &cps("r"), None, None, false)?;
     Ok(p.id)
 }
 

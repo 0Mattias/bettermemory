@@ -17,7 +17,7 @@ numbered from 1, store id ``S1``) and ``holds``. Each case calls
 `membership_alias._clear` first, then runs its steps over one model. A
 step is ``s``, one of:
 
-- ``["rejoin", checkout id, loc, tenant]``: the checkout built from its
+- ``["rejoin", checkout id, loc]``: the checkout built from its
   table row with no views; answering its lines;
 - ``["planned", projects, loc, checkout id or null]``: answering
   ``[sorted projects, checkout ids]``;
@@ -121,7 +121,7 @@ def _call(m: Any, s: list[Any], full: dict[str, Any], held: list[str]) -> Any:
     loc = _location(s[2], history)
     if s[0] == "rejoin":
         row = next(r for r in full["checkouts"] if r["id"] == s[1])
-        return ma.rejoin(m, _checkout_from(row, ()), loc, s[3])
+        return ma.rejoin(m, _checkout_from(row, ()), loc)
     if s[0] == "planned":
         k = None
         if s[3] is not None:
@@ -220,8 +220,8 @@ def _case(name: str, steps: list[Any], **kw: Any) -> dict[str, Any]:
     }
 
 
-def _rejoin(loc: dict[str, Any] = _LOC, tenant: str | None = None) -> list[Any]:
-    return ["rejoin", "K1", loc, tenant]
+def _rejoin(loc: dict[str, Any] = _LOC) -> list[Any]:
+    return ["rejoin", "K1", loc]
 
 
 def _keys_cases() -> list[dict[str, Any]]:
@@ -243,18 +243,11 @@ def _keys_cases() -> list[dict[str, Any]]:
 
 
 def _merge_cases() -> list[dict[str, Any]]:
-    tenant = _world(
-        projects=[
-            {"id": "P1", "name": "alias", "tenant": "T"},
-            {"id": "P2", "name": "lib", "tenant": "T"},
-        ]
-    )
     return [
         _case("the merge and its line", [_rejoin(), _rejoin()]),
         _case(
-            "the merge under a tenant, from the cwd",
-            [_rejoin(_loc(root=None), "T")],
-            tables=tenant,
+            "the merge from the cwd",
+            [_rejoin(_loc(root=None))],
         ),
         _case(
             "the merge with two aliases and two fetched keys",
@@ -314,7 +307,6 @@ def _passed_cases() -> list[dict[str, Any]]:
                 ["reopen"],
                 _rejoin(),
                 _rejoin(_loc(head="h2")),
-                _rejoin(tenant="T"),
                 ["clear"],
                 _rejoin(),
             ],
@@ -332,7 +324,7 @@ def _refusal_cases() -> list[dict[str, Any]]:
     return [
         _case(
             "refused: an unsettled alias project",
-            [_rejoin(), _rejoin(tenant="T")],
+            [_rejoin()],
             tables=_world(
                 projects=[
                     {"id": "P1", "name": "alias", "parent": "P2"},

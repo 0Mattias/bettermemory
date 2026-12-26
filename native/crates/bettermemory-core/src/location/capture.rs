@@ -45,7 +45,6 @@ pub struct ProjectFile {
     pub name: PyStr,
     pub directory: PyStr,
     pub path: PyStr,
-    pub boundary: bool,
 }
 
 /// `project_file.Walk`, as a capture reads it: the well-formed files and
@@ -197,7 +196,6 @@ pub fn walk_files<P: ProjectFiles + ?Sized>(
             name: f.name.clone(),
             dir: f.directory.clone(),
             path: f.path.clone(),
-            boundary: f.boundary,
             key: key(&f.directory)?,
         });
     }

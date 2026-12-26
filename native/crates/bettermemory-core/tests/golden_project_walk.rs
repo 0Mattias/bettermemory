@@ -91,7 +91,7 @@ fn rel(base: &str, path: &[u32]) -> Value {
 fn spell(base: &str, item: &Found) -> Value {
     match item {
         Found::File(f) => {
-            json!({"p": rel(base, &f.path), "id": text(&f.id), "n": text(&f.name), "b": f.boundary})
+            json!({"p": rel(base, &f.path), "id": text(&f.id), "n": text(&f.name)})
         }
         Found::Error(e) => {
             json!({"p": rel(base, &e.path), "r": e.reason.name(), "d": text(&e.detail)})
@@ -130,7 +130,6 @@ fn unspell(base: &str, v: &Value) -> Found {
     Found::File(ProjectFile {
         id: cps(v["id"].as_str().unwrap()),
         name: cps(v["n"].as_str().unwrap()),
-        boundary: v["b"].as_bool().unwrap(),
         path,
     })
 }
@@ -157,7 +156,6 @@ fn walk_out(base: &str, w: &Walk) -> Value {
         "folder": one(w.folder()),
         "enclosing": files(w.enclosing()),
         "nearest": one(w.nearest()),
-        "boundaries": files(w.boundaries()),
         "place": w.files().iter().map(|f| w.placement(f).unwrap().name()).collect::<Vec<_>>(),
     })
 }
@@ -278,7 +276,6 @@ fn check_write(dir: &Path, row: &Value) {
         &NoCwd,
         &cps(&format!("{base}/{folder}")),
         &name,
-        row["b"].as_bool().unwrap(),
         row["rebind"].as_bool().unwrap(),
         &unhex(row["x"].as_str().unwrap()),
     );

@@ -12,7 +12,7 @@
 //!
 //! Every row is written through the built writers (`move_record`,
 //! `unmerge`, `absorb`, `answer_join`, `answer_new`, `join_checkout`,
-//! `split`, `declare_below_root`, `bind_file`, `lift_boundary`, `close`,
+//! `split`, `declare_below_root`, `bind_file`, `close`,
 //! `event`), so the rows are the reference's byte for byte. The
 //! ValueError texts are the reference's, raised at the reference's point.
 
@@ -334,18 +334,8 @@ impl<S: MembershipLog> Membership<S> {
             pid = self.split(&k, &name, &by)?;
         }
         let evidence = joined(&[&by, &lit(": bettermemory project "), action]);
-        self.bind_file(
-            file_id,
-            &pid,
-            &evidence,
-            decl.boundary,
-            None,
-            decl.directory.as_deref(),
-        )?;
+        self.bind_file(file_id, &pid, &evidence, None, decl.directory.as_deref())?;
         if is(action, "init_rebind") {
-            if !decl.boundary {
-                self.lift_boundary(&pid, decl.outer_tenant.as_deref())?;
-            }
             for x in self.open_proposals(Some(&k.id))? {
                 if is(&x.kind, FILE_CONTRADICTION) {
                     self.close(&x, &lit("rebind"), &by, None)?;

@@ -86,8 +86,6 @@ from . import (
 )
 from .location import continuity, path_liveness, path_liveness_many, view_path
 from .membership_lines import (
-    line_boundary_added,
-    line_boundary_dropped,
     line_deferred,
     line_file_contradiction,
     line_first_sight,
@@ -142,7 +140,6 @@ from .membership_records import (
     OTHER_MACHINE,
     OTHER_MACHINE_SKIP,
     OTHER_PROJECT,
-    OTHER_TENANT,
     OUTSIDE,
     OUTSIDE_POLICY,
     POOL_PREFILTER,
@@ -223,7 +220,6 @@ from .membership_records import (
     _dir_below,
     _dir_key,
     _found_token,
-    _inside,
     _live_key,
     _norm,
     _path_under,
@@ -551,10 +547,7 @@ class Membership:
         reason: str,
         provisional: str | None = None,
         parent: str | None = None,
-        tenant: str | None = None,
         folder: bool = False,
-        boundary: bool = False,
-        apart: Collection[str] = (),
     ) -> Project:
         pid = self._store.next_membership_id("projects", "P")
         p = Project(
@@ -563,9 +556,7 @@ class Membership:
             merged_into=None,
             provisional=provisional,
             parent=parent,
-            tenant=pid if boundary else tenant,
             folder=folder,
-            boundary=boundary,
             minted=self._stamp(),
         )
         self._put_project(p)
@@ -576,8 +567,6 @@ class Membership:
             reason=reason,
             provisional=provisional,
             parent=parent,
-            tenant=p.tenant,
-            **({"apart": list(apart)} if apart else {}),
         )
         return p
 
@@ -730,16 +719,8 @@ class Membership:
         return self._file_binding(file_id)
 
     def _file_binding(self, file_id: str) -> str | None:
-        return self._bound_by(file_id)[0]
-
-    def _bound_by(self, file_id: str) -> tuple[str | None, bool]:
-        """`_file_binding`, and whether an import bound the file, which
-        nobody saw here since."""
         rows = self._store.membership_rows("project_files", where={"file_id": file_id})
-        if not rows:
-            return None, False
-        imported = str(rows[0].get("evidence")).startswith("import from ")
-        return self.canonical(str(rows[0]["project"])), imported
+        return self.canonical(str(rows[0]["project"])) if rows else None
 
     def _bind_file(
         self,
@@ -747,13 +728,11 @@ class Membership:
         project_id: str,
         *,
         evidence: str,
-        boundary: bool = False,
         checkout: str | None = None,
         directory: str | None = None,
     ) -> None:
-        """Bind a project file's id to a project. A file carrying
-        ``boundary = true`` makes that project a tenant wherever the file
-        lies (B9). A file inside a repository below its root names the
+        """Bind a project file's id to a project. A file inside a
+        repository below its root names the
         checkout and folder it was bound in, which `project new` reads to
         take the checkout's parts along (B10)."""
         pid = self._canon(project_id)
@@ -772,108 +751,6 @@ class Membership:
             evidence=evidence,
             **where,
         )
-        if boundary:
-            self._make_boundary(pid, around=directory)
-
-    def _file_flag(self, f: ProjectFileRef, project_id: str) -> list[str]:
-        """B12: a sighting of a bound file whose ``boundary`` flag differs
-        from its project's. A flag added to the file makes the project a
-        tenant now (a logged project row and a line); a flag gone from it
-        does not lift the boundary by itself: the line names the command
-        that does, `project init --rebind` in that folder, which binds a
-        fresh file without it."""
-        pid = self._canon(project_id)
-        p = self.project(pid)
-        if f.boundary and not p.boundary:
-            self._make_boundary(pid, around=f.dir)
-            return [line_boundary_added(f.path, p.name, pid)]
-        if p.boundary and not f.boundary:
-            return [line_boundary_dropped(f.path, p.name, pid, f.dir, f.id)]
-        return []
-
-    def _lift_boundary(self, project_id: str, outer: str | None) -> None:
-        """B12: `project init --rebind` bound a fresh file without the flag
-        to a boundary project: it is no tenant any more, and it and the
-        projects that sat inside it return to `outer`, the tenant around
-        it (its parent's, or for a project with no parent the one the
-        declaration read around the folder). Each changed row is logged."""
-        pid = self._canon(project_id)
-        p = self.project(pid)
-        if not p.boundary:
-            return
-        if p.parent is not None:
-            outer = self.project(self._canon(p.parent)).tenant
-        self._put_project(dataclasses.replace(p, boundary=False, tenant=outer))
-        for q in list(self._all_projects().values()):
-            if q.merged_into is None and q.id != pid and q.tenant == pid:
-                self._put_project(dataclasses.replace(q, tenant=outer))
-
-    def _make_boundary(self, project_id: str, *, around: str | None = None) -> None:
-        """The project becomes a tenant (B9; design 2.1, a file with
-        ``boundary = true``): its records and its sub-projects' sit inside
-        it, and nothing crosses it, D13's sharing included. Each changed
-        project row is logged. A workspace's repositories carry no parent
-        link to its folder project: where `around` declares the boundary,
-        their latest views here place them inside it too, along with
-        their sub-projects. Only projects in the previous tenant move;
-        inner boundaries keep their own tenants (ENG-252)."""
-        pid = self._canon(project_id)
-        p = self.project(pid)
-        if p.boundary:
-            return
-        self._put_project(dataclasses.replace(p, boundary=True, tenant=pid))
-        self._take_inside(pid, around=around, outer=p.tenant)
-
-    def _take_inside(
-        self, project_id: str, *, around: str | None, outer: str | None
-    ) -> None:
-        """Put what sits in the boundary `project_id` inside it: its
-        sub-projects, and of the projects in the tenant `outer` those seen
-        here `around` its folder last (`_make_boundary`)."""
-        pid = project_id
-        enclosed: set[str] = set()
-        if around is not None:
-            for checkout in self.checkouts():
-                views = checkout.views_on(self.machine)
-                if (
-                    checkout.kind != UNRESOLVED
-                    and views
-                    and _inside(views[-1].path, around)
-                ):
-                    enclosed.add(self._canon(checkout.project))
-        # A sub-project is inside its parents, never around them: a worktree
-        # of the repository kept in its folder is no repository of its own
-        # there (ENG-441).
-        enclosed.difference_update(self.chain_of(pid))
-        for q in list(self._all_projects().values()):
-            if q.merged_into is not None or q.id == pid:
-                continue
-            chain = self.chain_of(q.id)
-            if pid in chain:
-                inner = chain[: chain.index(pid)]
-            else:
-                at = next(
-                    (i for i, ancestor in enumerate(chain) if ancestor in enclosed),
-                    None,
-                )
-                if at is None or q.tenant != outer:
-                    continue
-                inner = chain[: at + 1]
-            if any(self.project(x).boundary for x in inner) or q.tenant == pid:
-                continue
-            self._put_project(dataclasses.replace(q, tenant=pid))
-
-    def _to_tenant(self, project_id: str, tenant: str | None) -> None:
-        """Put a project that is no boundary, with its sub-projects down to
-        the next boundary, in `tenant`."""
-        for q in list(self._all_projects().values()):
-            if q.merged_into is not None or q.tenant == tenant:
-                continue
-            chain = self.chain_of(q.id)
-            if project_id in chain and not any(
-                self.project(x).boundary for x in chain[: chain.index(project_id) + 1]
-            ):
-                self._put_project(dataclasses.replace(q, tenant=tenant))
 
     # -- checkouts -------------------------------------------------------------------
 
@@ -1486,21 +1363,14 @@ class Membership:
     resolve = membership_resolve.resolve
     _resolve = membership_resolve._resolve
     _enclosing = membership_resolve._enclosing
-    _filed_tenant = membership_resolve._filed_tenant
-    _main_tenant = membership_resolve._main_tenant
-    _declares_boundary = membership_resolve._declares_boundary
-    _new_walls = membership_resolve._new_walls
-    _seen_in = membership_resolve._seen_in
     _of_store = membership_resolve._of_store
     _main_checkout = membership_resolve._main_checkout
     _bind_main_file = membership_resolve._bind_main_file
     _main_folder = membership_resolve._main_folder
     _repositorys = membership_resolve._repositorys
-    _passed_wall = membership_resolve._passed_wall
     _store_project = membership_resolve._store_project
     _split_before = membership_resolve._split_before
     _began_in = membership_resolve._began_in
-    _apart_from = membership_resolve._apart_from
     _split_off = membership_resolve._split_off
     _caller = membership_resolve._caller
     _resolve_repository = membership_resolve._resolve_repository
@@ -1887,7 +1757,6 @@ class Membership:
     def _home_from(self, row: Mapping[str, Any], scopes: Iterable[str] = ()) -> Home:
         recorded = str(row["project"])
         chain: tuple[str, ...] = ()
-        tenant: str | None = None
         unresolved = False
         named: frozenset[str] = frozenset()
         if recorded == GLOBAL:
@@ -1898,7 +1767,6 @@ class Membership:
             chain = tuple(self.chain_of(project))
             known = self._all_projects().get(project)
             if known is not None:
-                tenant = known.tenant
                 unresolved = known.provisional in UNRESOLVED_STATES
         return Home(
             record_id=str(row["record_id"]),
@@ -1909,7 +1777,6 @@ class Membership:
             decided=str(row["decided"]),
             recorded_project=recorded,
             chain=chain,
-            tenant=tenant,
             unresolved=unresolved,
             named=named,
         )
@@ -2105,7 +1972,6 @@ __all__ = [
     "NEW",
     "O",
     "OTHER_PROJECT",
-    "OTHER_TENANT",
     "OUTSIDE",
     "OUTSIDE_POLICY",
     "POOL_PREFILTER",

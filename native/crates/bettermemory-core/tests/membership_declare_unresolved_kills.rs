@@ -2,7 +2,7 @@
 //! equal stamps kept, the views of every machine or of the location's
 //! machine read for the session's checkout, a store error reading it
 //! taken for a missing checkout, the chain deduplicated by a set, the hooked chain sliced
-//! past its end, the tenant left at the prior one beside a boundary, the
+//! past its end, the
 //! ValueError raised inside the call, the target's name read eagerly
 //! (raising where the reference returns an open question) or never
 //! minted before its raise, an unresolved checkout found at two paths
@@ -139,15 +139,12 @@ fn the_chain_keeps_the_first_of_each_project_in_order() {
     let prior = unresolved::resolution(&spec(&[
         ("project", sv("P2")),
         ("chain", strs(&["P2", "P8", "P1", "P2"])),
-        ("tenant", sv("T0")),
     ]));
     let res = m
         .session_resolution(&loc, &prior, &c("/w/r/sub"))
         .expect("ok")
         .expect("held");
     assert_eq!(texts(&res.chain), ["P2", "P1"]);
-    // No boundary on the chain: the prior tenant stays.
-    assert_eq!(res.tenant, Some(c("T0")));
     assert_eq!(res.outcome, c("silent"));
     assert_eq!(res.rule, c("session_resolved"));
     // The one resolution_session row, as its decimal sequence number.
@@ -166,23 +163,6 @@ fn a_hooked_chain_shorter_than_the_prior_projects_adds_nothing() {
         .expect("held");
     assert_eq!(texts(&res.chain), ["P1"]);
     assert_eq!(res.project, Some(c("P1")));
-}
-
-#[test]
-fn the_tenant_is_the_first_boundary_of_the_chain() {
-    let mut m = model("world");
-    let loc = unresolved::location(&spec(&[("cwd", sv("/w/q/a")), ("session", sv("S1"))]));
-    let prior = unresolved::resolution(&spec(&[
-        ("checkout", sv("K2")),
-        ("project", sv("P4")),
-        ("chain", strs(&["P4", "P5"])),
-        ("tenant", sv("T0")),
-    ]));
-    let res = m
-        .session_resolution(&loc, &prior, &c("/w/q"))
-        .expect("ok")
-        .expect("held");
-    assert_eq!(res.tenant, Some(c("P5")));
 }
 
 #[test]

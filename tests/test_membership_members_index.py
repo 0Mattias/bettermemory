@@ -85,7 +85,7 @@ def _reads_of(
     with monkeypatch.context() as patch:
         patch.setattr(Store, "membership_rows", counted)
         model._projects = None
-        model._content_candidates(loc, None)
+        model._content_candidates(loc)
         candidates = count[0]
         count[0] = 0
         model.health()

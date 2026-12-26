@@ -89,7 +89,7 @@ fn strict_drops_a_held_candidate_with_a_remote_not_only_a_history_only_one() {
 #[test]
 fn strict_keeps_a_held_candidate_its_project_file_names() {
     let tables = format!(r#", "project_files": [{{"file_id": "F1", "project": "P"}}]{HELD_P}"#);
-    let rest = r#", "loc": {"h": "h", "files": [["F1", "n", "/w/r", false, null]]}, "history": {"holds": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}, "strict": true"#;
+    let rest = r#", "loc": {"h": "h", "files": [["F1", "n", "/w/r", null]]}, "history": {"holds": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}, "strict": true"#;
     let (o, _) = go(&first(&tables, rest));
     assert_eq!(rule(&o), "join:F+H");
 }
@@ -102,7 +102,7 @@ fn one_project_at_the_top_strength_joins_without_reading_the_history_order() {
         "declared_remotes": [{{"project": "Q", "remote_key": "up"}}],
         "project_files": [{{"file_id": "F1", "project": "P"}}]{HELD_P}"#
     );
-    let rest = r#", "loc": {"h": "h", "files": [["F1", "n", "/w/r", false, null]]}, "history": {"holds": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}, "keys": ["up"], "shallow": true"#;
+    let rest = r#", "loc": {"h": "h", "files": [["F1", "n", "/w/r", null]]}, "history": {"holds": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}, "keys": ["up"], "shallow": true"#;
     let (o, calls) = go(&first(&tables, rest));
     assert_eq!(rule(&o), "join:F+H+R");
     assert!(called(&calls, "reachable_among").is_empty());
@@ -143,7 +143,7 @@ fn the_witnesses_keep_the_tally_order_and_the_question_its_sorted_projects() {
 #[test]
 fn a_contradiction_asks_the_history_holders_too() {
     let tables = format!(r#", "project_files": [{{"file_id": "F1", "project": "S"}}]{HELD_P}"#);
-    let rest = r#", "loc": {"h": "h", "files": [["F1", "n", "/w/r", false, null]]}, "history": {"holds": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}"#;
+    let rest = r#", "loc": {"h": "h", "files": [["F1", "n", "/w/r", null]]}, "history": {"holds": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}"#;
     let (o, calls) = go(&first(&tables, rest));
     assert_eq!(rule(&o), "ask:file_names_other_history");
     assert_eq!(strs(arg(called(&calls, "ask")[0], 1)), ["P", "S"]);
@@ -169,7 +169,7 @@ fn three_content_candidates_are_asked_and_four_are_not() {
     assert!(name(arg(called(&calls, "ask")[0], 4)).contains("\"s\" (S): has its folder name"));
     let (o, calls) = go(&first("", r#", "content": ["S", "Q", "P", "P"]"#));
     assert_eq!(rule(&o), "new");
-    let line = name(&list(arg(called(&calls, "new")[0], 3))[0]);
+    let line = name(&list(arg(called(&calls, "new")[0], 2))[0]);
     assert!(line.contains(" of 4 commit-less projects"), "{line}");
 }
 
@@ -197,7 +197,7 @@ fn the_join_rule_leaves_out_c_and_its_candidates_are_sorted() {
     ));
     assert_eq!(rule(&o), "join:H+R");
     let caller = called(&calls, "caller")[0];
-    assert_eq!(strs(arg(caller, 8)), ["P", "Q"]);
+    assert_eq!(strs(arg(caller, 7)), ["P", "Q"]);
     let joined = called(&calls, "record")
         .into_iter()
         .find(|c| name(arg(c, 1)) == "resolution_joined")

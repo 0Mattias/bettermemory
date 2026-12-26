@@ -363,7 +363,6 @@ impl ProjectFiles for P<'_> {
                     name: cps(f[1].as_str().unwrap()),
                     directory: cps(dir),
                     path: cps(&format!("{dir}/bettermemory.toml")),
-                    boundary: f[3].as_bool().unwrap(),
                 }
             })
             .collect();
@@ -442,7 +441,7 @@ pub fn capture_json(c: &Capture) -> Value {
         }).collect::<Vec<_>>(),
         "ticks": c.ticks,
         "files": c.files.iter().map(|f| json!([st(&f.id), st(&f.name), st(&f.dir),
-            st(&f.path), f.boundary, kv(&f.key)])).collect::<Vec<_>>(),
+            st(&f.path), kv(&f.key)])).collect::<Vec<_>>(),
         "file_errors": list(&c.file_errors), "file_tracked": c.file_tracked,
         "evicted": c.evicted, "detail": st(&c.detail),
         "manifest": c.manifest.as_ref().map(|m| json!([st(&m.name),

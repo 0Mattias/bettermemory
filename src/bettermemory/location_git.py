@@ -1216,7 +1216,6 @@ class FileSeen:
     name: str
     dir: str
     path: str
-    boundary: bool
     key: Key | None
 
 
@@ -1331,7 +1330,6 @@ class Capture:
                     "name": f.name,
                     "dir": f.dir,
                     "path": f.path,
-                    "boundary": f.boundary,
                     "object": key(f.key),
                 }
                 for f in self.files
@@ -1399,7 +1397,6 @@ class Capture:
                         name=_text(f["name"]),
                         dir=_text(f["dir"]),
                         path=_text(f["path"]),
-                        boundary=bool(f.get("boundary")),
                         key=_key(f.get("object")),
                     )
                     for f in _bounded(raw.get("files"), 64)

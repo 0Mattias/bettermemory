@@ -1,5 +1,5 @@
-"""Membership security (design 3.5; design section 7 rows E12, E21, E34;
-decisions D13, D17, B6, B9): what no surface delivers.
+"""Membership security (design 3.5; design section 7 rows E12 and E21;
+decisions D13 and B6): what no surface delivers.
 
 The lab is real: repositories built with git under ``tmp_path`` with a
 neutral configuration, project files written where the case needs them,
@@ -17,11 +17,8 @@ The places:
 - ``root``: a repository, its own project.
 - ``part`` and ``kit``: folders of ``root`` with a project file each, two
   sub-projects of it (D13).
-- ``vault``: a folder of ``root`` whose project file declares a boundary,
-  a sub-project that is a tenant of its own (B9).
 - ``other``: another repository, another project.
-- ``client``: a repository whose root file declares a boundary, a tenant
-  (E34).
+- ``client``: a repository with a project file, another project.
 - ``plain``: a folder outside any repository, the ``global`` caller.
 - a record written where nothing could be read: its home is the
   provisional project of an unresolved location (B6).
@@ -129,12 +126,9 @@ def _git(cwd: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
-def project_file(name: str, *, boundary: bool = False) -> str:
+def project_file(name: str) -> str:
     """The text of a `bettermemory.toml` binding a fresh project id."""
-    body = f'[project]\nid = "{mint_id()}"\nname = "{name}"\n'
-    if boundary:
-        body += "boundary = true\n"
-    return body
+    return f'[project]\nid = "{mint_id()}"\nname = "{name}"\n'
 
 
 def checkout(
@@ -199,7 +193,6 @@ class Lab:
             files={
                 f"part/{PROJECT_FILE_NAME}": project_file("part"),
                 f"kit/{PROJECT_FILE_NAME}": project_file("kit"),
-                f"vault/{PROJECT_FILE_NAME}": project_file("vault", boundary=True),
             },
         )
         plain = tmp_path / "plain"
@@ -208,11 +201,10 @@ class Lab:
             "root": root,
             "part": root / "part",
             "kit": root / "kit",
-            "vault": root / "vault",
             "other": checkout(tmp_path / "other"),
             "client": checkout(
                 tmp_path / "client",
-                files={PROJECT_FILE_NAME: project_file("client", boundary=True)},
+                files={PROJECT_FILE_NAME: project_file("client")},
             ),
             "plain": plain,
         }
@@ -333,67 +325,14 @@ def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Lab]:
 
 def test_the_lab_resolves_as_the_cases_need(lab: Lab) -> None:
     """The places stand where the cases say: sub-projects on the root's
-    chain, the boundaries tenants, the plain folder outside any project."""
+    chain, the plain folder outside any project."""
     root = lab.caller("root")
-    assert root.project is not None and root.tenant is None
+    assert root.project is not None
     for part in ("part", "kit"):
         res = lab.caller(part)
         assert res.chain[1:] == (root.project,)
-        assert res.tenant is None
-    vault = lab.caller("vault")
-    assert root.project in vault.chain and vault.tenant is not None
-    client = lab.caller("client")
-    assert client.tenant is not None and client.tenant != vault.tenant
     assert lab.caller("plain").project == "global"
     assert len({lab.caller(n).project for n in lab.places}) == len(lab.places)
-
-
-# ---------------------------------------------------------------------------
-# E34 d: a tenant's records cross no boundary, on any surface
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("who", ["root", "part", "kit", "other", "plain"])
-def test_e34_a_tenants_record_reaches_no_caller_outside_it(lab: Lab, who: str) -> None:
-    """E34 d: the client's record (a tenant) and the vault's (a boundary
-    sub-project, B9) reach no caller on the other side of their boundary,
-    scoped or unscoped, ranked or pooled."""
-    for surface, delivered in lab.every_surface(who).items():
-        assert "client" not in delivered, (who, surface)
-        assert "vault" not in delivered, (who, surface)
-
-
-@pytest.mark.parametrize("tenant", ["client", "vault"])
-def test_e34_a_tenants_caller_meets_no_record_outside_it(lab: Lab, tenant: str) -> None:
-    """E34 d, the other way: a tenant's caller is delivered its own records
-    and records written outside any project, nothing of another project,
-    unscoped included."""
-    allowed = {tenant, "plain"}
-    for surface, delivered in lab.every_surface(tenant).items():
-        assert delivered <= allowed, (surface, delivered)
-    assert tenant in lab.ranked(SEARCH_UNSCOPED, tenant)
-    assert tenant in lab.brief(tenant)
-
-
-def test_e34_the_unscoped_search_reaches_other_projects_but_no_tenant(
-    lab: Lab,
-) -> None:
-    """E34 d: the unscoped search widens to other projects of the caller's
-    side of every boundary, never past one."""
-    assert lab.ranked(SEARCH_UNSCOPED, "root") == {
-        "root",
-        "part",
-        "kit",
-        "other",
-        "plain",
-    }
-    assert lab.ranked(SEARCH_UNSCOPED, "plain") == {
-        "root",
-        "part",
-        "kit",
-        "other",
-        "plain",
-    }
 
 
 # ---------------------------------------------------------------------------
@@ -401,9 +340,7 @@ def test_e34_the_unscoped_search_reaches_other_projects_but_no_tenant(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "who", ["root", "part", "kit", "vault", "other", "client", "plain"]
-)
+@pytest.mark.parametrize("who", ["root", "part", "kit", "other", "client", "plain"])
 def test_b6_an_unresolved_home_reaches_no_caller(lab: Lab, who: str) -> None:
     """B6: a record written where nothing could be read lands in a
     provisional project of its own, which no surface delivers to any
@@ -524,13 +461,13 @@ async def test_e21_a_search_by_a_caller_admitted_nothing_says_so(
 
 
 # ---------------------------------------------------------------------------
-# D13 and B9: sub-projects share with the root, except across a boundary
+# D13: sub-projects share with the root
 # ---------------------------------------------------------------------------
 
 
 def test_d13_a_sub_projects_session_gets_its_own_and_its_parents(lab: Lab) -> None:
     """D13 A: a session in a sub-project gets its own records and the
-    root's, never a sibling's; the vault's boundary keeps it apart (B9)."""
+    root's, never a sibling's."""
     assert lab.brief("part") == {"part", "root"}
     assert lab.recall("part") == {"part", "root"}
     assert lab.ranked(SEARCH_AUTO_SCOPE, "part") == {"part", "root", "plain"}
@@ -540,23 +477,12 @@ def test_d13_a_sub_projects_session_gets_its_own_and_its_parents(lab: Lab) -> No
 
 def test_d13_the_roots_search_reaches_its_sub_projects(lab: Lab) -> None:
     """D13 A: the root's search reaches the sub-projects' records; its
-    session brief and recall keep to its own (design 3.5), and the
-    boundary sub-project stays apart on every surface (B9)."""
+    session brief and recall keep to its own (design 3.5)."""
     assert lab.ranked(SEARCH_AUTO_SCOPE, "root") == {"root", "part", "kit", "plain"}
     assert lab.pool(POOL_PREFILTER, "root") == {"root", "part", "kit", "plain"}
     assert lab.ranked(LINKS, "root") == {"root", "part", "kit", "plain"}
     assert lab.brief("root") == {"root"}
     assert lab.recall("root") == {"root"}
-
-
-def test_b9_a_boundary_sub_project_shares_nothing_with_its_root(lab: Lab) -> None:
-    """B9: a boundary outranks D13's sharing: the vault's records do not
-    reach the root's sessions, nor the root's reach the vault."""
-    for surface, delivered in lab.every_surface("root").items():
-        assert "vault" not in delivered, surface
-    for surface, delivered in lab.every_surface("vault").items():
-        assert delivered <= {"vault", "plain"}, (surface, delivered)
-    assert lab.brief("vault") == {"vault"}
 
 
 # ---------------------------------------------------------------------------
@@ -569,16 +495,16 @@ async def test_links_omit_a_target_the_caller_is_not_admitted_to(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, bulk_unavailable: bool
 ) -> None:
     """A hit in the root whose superseding and contradicting records sit
-    in the client (a tenant) shows none of them; the same links from a
+    in the client, another project, shows none of them; the same links from a
     global record show (LINKS admits ``global``). A hit that depends on
-    tenant records reveals neither, and the search never loads the one only
+    records there reveals neither, and the search never loads the one only
     the dependency reaches."""
     target = lab.write("root", "the lanternfish deploy window is tuesday")
-    tenant_links = [
+    their_links = [
         MemoryLink(type="supersedes", target_id=target),
         MemoryLink(type="contradicts", target_id=target),
     ]
-    hidden = lab.write("client", "a tenant's private replacement", links=tenant_links)
+    hidden = lab.write("client", "the client's own replacement", links=their_links)
     original = lab.store.load_one(target)
     lab.store.update(
         original.model_copy(
@@ -592,8 +518,8 @@ async def test_links_omit_a_target_the_caller_is_not_admitted_to(
         "a global replacement",
         links=[MemoryLink(type="supersedes", target_id=target)],
     )
-    # A tenant record reached by nothing but a dependency.
-    depended = lab.write("client", "a tenant's private runbook")
+    # A record of the client's reached by nothing but a dependency.
+    depended = lab.write("client", "the client's own runbook")
     needs_hidden = lab.write(
         "root",
         "the lanternfish rollout checklist",
@@ -654,9 +580,9 @@ async def test_links_omit_a_target_the_caller_is_not_admitted_to(
         wire = json.dumps(hits)
         for secret in (hidden, depended):
             assert secret not in wire
-        assert "a tenant's private" not in wire
+        assert "the client's own" not in wire
         # Nor does the search load the record only a dependency reaches,
-        # or, when the links query fails, the tenant record whose own links
+        # or, when the links query fails, the client's record whose own links
         # name the hit.
         assert depended not in loaded
         assert hidden not in loaded
@@ -669,9 +595,7 @@ async def test_links_omit_a_target_the_caller_is_not_admitted_to(
 
 
 @pytest.mark.parametrize("surface", sorted(SURFACES))
-@pytest.mark.parametrize(
-    "who", ["root", "part", "vault", "other", "client", "plain", "nothing"]
-)
+@pytest.mark.parametrize("who", ["root", "part", "other", "client", "plain", "nothing"])
 def test_the_idf_denominator_is_the_ranked_set(
     lab: Lab, surface: str, who: str
 ) -> None:

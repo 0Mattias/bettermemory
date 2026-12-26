@@ -121,7 +121,6 @@ pub enum Relation {
     Unknown,
     GlobalNamed,
     Global,
-    OtherTenant,
     SameProject,
     SubProject,
     OtherProject,
@@ -133,7 +132,6 @@ impl Relation {
             Relation::Unknown => "unknown",
             Relation::GlobalNamed => "global_named",
             Relation::Global => "global",
-            Relation::OtherTenant => "other_tenant",
             Relation::SameProject => "same_project",
             Relation::SubProject => "sub_project",
             Relation::OtherProject => "other_project",
@@ -332,7 +330,6 @@ pub struct Project {
     pub merged_into: Val,
     pub provisional: Val,
     pub parent: Val,
-    pub tenant: Val,
 }
 
 /// A row before `str()`: what `membership_rows` returns.
@@ -343,7 +340,6 @@ struct RawRow {
     merged_into: Val,
     provisional: Val,
     parent: Val,
-    tenant: Val,
 }
 
 /// The projects table's columns, in order (`_MembershipTable`).
@@ -765,7 +761,6 @@ fn native_row(key: &Val, text: &Val) -> Result<Option<RawRow>, ModelError> {
         merged_into: next(),
         provisional: next(),
         parent: next(),
-        tenant: next(),
     }))
 }
 
@@ -827,7 +822,6 @@ fn read_projects(conn: &Connection) -> Result<Projects, ModelError> {
             merged_into: next(),
             provisional: next(),
             parent: next(),
-            tenant: next(),
         });
     }
     if !native.is_empty() {
@@ -875,7 +869,6 @@ fn read_projects(conn: &Connection) -> Result<Projects, ModelError> {
             merged_into: r.merged_into,
             provisional: r.provisional,
             parent: r.parent,
-            tenant: r.tenant,
         });
     }
     Ok(projects)
@@ -893,7 +886,6 @@ pub struct Resolution {
     pub candidates: Vec<PyStr>,
     pub witnesses: Vec<(PyStr, Vec<PyStr>)>,
     pub chain: Vec<PyStr>,
-    pub tenant: Option<PyStr>,
     pub lines: Vec<PyStr>,
     pub rows: Vec<String>,
     pub remint_token: bool,
@@ -938,7 +930,7 @@ impl Resolution {
         let PyValue::Dict(items) = v else {
             return Err(ResolutionError("not an object".into()));
         };
-        const KNOWN: [&str; 12] = [
+        const KNOWN: [&str; 11] = [
             "outcome",
             "project",
             "checkout",
@@ -947,7 +939,6 @@ impl Resolution {
             "candidates",
             "witnesses",
             "chain",
-            "tenant",
             "lines",
             "rows",
             "remint_token",
@@ -1013,7 +1004,6 @@ impl Resolution {
             candidates: field_list(get("candidates"), "candidates")?,
             witnesses,
             chain: field_list(get("chain"), "chain")?,
-            tenant: field_opt(get("tenant"), "tenant")?,
             lines: field_list(get("lines"), "lines")?,
             rows,
             remint_token,
@@ -1027,7 +1017,6 @@ pub struct Home {
     /// The project it stands for now (merges followed).
     pub project: Val,
     pub chain: Vec<PyStr>,
-    pub tenant: Val,
     /// The provisional project of writes made where nothing could be read
     /// (decision B6).
     pub unresolved: bool,
@@ -1058,15 +1047,6 @@ pub fn relation(home: &Home, caller: &Resolution) -> Relation {
             }
         }
         return Relation::Global;
-    }
-    let caller_tenant = caller.tenant.as_ref().filter(|t| !t.is_empty());
-    let differ = match (home.tenant.truthy(), caller_tenant) {
-        (false, None) => false,
-        (true, Some(t)) => !home.tenant.is_text(t),
-        _ => true,
-    };
-    if differ {
-        return Relation::OtherTenant;
     }
     if *project == global {
         return Relation::OtherProject;
@@ -1132,7 +1112,6 @@ impl<'a> Admission<'a> {
         let mut home = Home {
             project: Val::Text(recorded.to_vec()),
             chain: Vec::new(),
-            tenant: Val::Null,
             unresolved: false,
             named: Vec::new(),
         };
@@ -1145,7 +1124,6 @@ impl<'a> Admission<'a> {
         }
         home.chain = self.model.chain_of(&home.project)?;
         if let Some(known) = self.model.lookup(&home.project) {
-            home.tenant = known.tenant.clone();
             home.unresolved = UNRESOLVED_STATES
                 .iter()
                 .any(|s| known.provisional.is_text(&cps(s)));

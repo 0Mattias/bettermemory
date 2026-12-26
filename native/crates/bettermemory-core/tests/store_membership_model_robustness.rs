@@ -353,7 +353,7 @@ fn a_hundred_thousand_retired_rows_are_read_in_linear_time() {
 fn a_payload_nested_past_the_decoder_raises_from_every_reader() {
     let (_at, b, mut m) = setup("robust-log-deep");
     m.call(|m| {
-        m.mint_project(&cps("alpha"), &cps("r"), None, None, None, false, false)
+        m.mint_project(&cps("alpha"), &cps("r"), None, None, false)
             .map(|_| ())
     })
     .expect("mint");

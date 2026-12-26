@@ -356,9 +356,7 @@ pub struct Project {
     pub merged_into: Option<PyStr>,
     pub provisional: Option<PyStr>,
     pub parent: Option<PyStr>,
-    pub tenant: Option<PyStr>,
     pub folder: bool,
-    pub boundary: bool,
     pub minted: PyStr,
 }
 
@@ -371,6 +369,7 @@ pub const PLACEHOLDER: [&str; 7] = [
     "several_projects",
     "token_shared_no_commit",
     "file_names_other_history",
+    // Asked by a release candidate only: a store can still hold one.
     "boundary",
 ];
 

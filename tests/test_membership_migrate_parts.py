@@ -1058,22 +1058,6 @@ def test_a_folder_that_is_gone_keeps_its_records_with_a_project_live_elsewhere(
     assert _home_of(store, in_lost) == OUTSIDE
 
 
-def test_a_wall_keeps_what_was_written_behind_it_when_its_folder_is_gone(
-    tmp_path: Path, lab: tuple[Store, Config]
-) -> None:
-    """What "no project" holds is read by every project, so a gone folder gives nothing
-    to it out of a project that is a boundary."""
-    store, config = lab
-    client = checkout(tmp_path / "client")
-    project_file.write(client, name="client", boundary=True)
-    project, _ = _live(store, config, client)
-    record = _rootless(store, client / "src", "The contract is at four percent.")
-    remove(client)
-    location.forget()
-    migrate(store, location.process_machine(), now=lambda: _NOW)
-    assert _home_of(store, record)[0] == project
-
-
 def test_a_memory_with_its_remote_and_no_root_goes_to_the_repository_it_is_in(
     tmp_path: Path, lab: tuple[Store, Config]
 ) -> None:

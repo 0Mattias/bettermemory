@@ -8,16 +8,15 @@ with the ``proposal`` kind keyed by id, as `gen_membership_legacy`'s
 `_Stub` adds it), the history a stub reader that logs each read, the
 token writer a stub that logs the checkout it is given and answers the
 case's write, and `membership_alias.rejoin` replaced by a stub that logs
-the tenant it is given (the model, the checkout as given and the
-sighting are asserted to be the caller's own) and answers the case's
-lines.
+that it was called (the model, the checkout as given and the sighting are
+asserted to be the caller's own) and answers the case's lines.
 
 A case holds ``n`` (a name the kills test finds it by, where it has one), ``tables`` (rows spelled against the header's base rows), ``k`` (the id of the checkout observed, read
 from the tables before the model runs), ``loc`` (a sighting as
 `gen_membership_ladder` spells it), ``ex`` (the sighting's ``branch``
 ``b``, ``token_status`` ``ts``, ``file_tracked`` ``ft`` and ``ref_tips``
 ``tips``), ``keys`` (the remote keys), ``history`` (the reader's
-answers: ``holds``, ``objects``, ``fp``, ``blobs``), ``tenant``,
+answers: ``holds``, ``objects``, ``fp``, ``blobs``),
 ``first``, ``strict``, ``log`` (rows ``[kind, payload]`` the membership
 log holds), ``rejoin`` (the stub's lines), ``writer`` (the
 token writer's answer by checkout id; no writer where absent) and
@@ -123,9 +122,9 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
     loc = _sighting(case, reader)
     k = _from_tables(case.get("tables", {}), case.get("k", "K1"))
 
-    def rejoin(model: Any, kk: Any, at: Any, tenant: Any) -> list[str]:
+    def rejoin(model: Any, kk: Any, at: Any) -> list[str]:
         assert model is m and kk is k and at is loc
-        stub.log.append(["rejoin", tenant])
+        stub.log.append(["rejoin"])
         return list(case.get("rejoin", []))
 
     out = dict(case)
@@ -139,7 +138,6 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
                 m,
                 k,
                 loc,
-                case.get("tenant"),
                 first=case.get("first", False),
                 strict=case.get("strict", False),
             )
@@ -165,9 +163,8 @@ def _file(pid: str, fid: str = "F1") -> dict[str, Any]:
     return {"file_id": fid, "project": pid, "evidence": "e"}
 
 
-#: The root project file of a sighting at /w/r, and one that is a boundary.
-_FILES = [["F1", "n", "/w/r", False, None]]
-_BOUNDARY = [["F1", "n", "/w/r", True, None]]
+#: The root project file of a sighting at /w/r.
+_FILES = [["F1", "n", "/w/r", None]]
 
 #: The checkout observed: K1 of P, with its git directory and a token.
 _K1 = {
@@ -398,15 +395,15 @@ def _remote_cases() -> list[dict[str, Any]]:
 
 def _file_cases() -> list[dict[str, Any]]:
     prov = _projects(_p("T", provisional="2026-01-01"), _p("U", provisional=""))
-    folder = {"kind": "folder", "r": None, "files": [["F1", "n", "/w/f", False, None]]}
+    folder = {"kind": "folder", "r": None, "files": [["F1", "n", "/w/f", None]]}
     return [
-        # Unbound: bound here (tracked, a boundary, a folder with no root);
+        # Unbound: bound here (tracked, a folder with no root);
         # on a provisional project only when first.
         _case(loc={"files": _FILES}),
-        _case(n="tracked", loc={"files": _BOUNDARY}, ex={"ft": True}),
+        _case(n="tracked", loc={"files": _FILES}, ex={"ft": True}),
         _case(loc={"files": _FILES}, ex={"ft": False}),
         _case(n="folder", loc=folder),
-        _case(loc={"files": [["F1", "n", "/w/other", False, None]]}),
+        _case(loc={"files": [["F1", "n", "/w/other", None]]}),
         _case(
             n="provisional", loc={"files": _FILES}, projects=prov, k={"project": "T"}
         ),
@@ -559,7 +556,7 @@ def _first_sight_cases() -> list[dict[str, Any]]:
             proposals=[ask | {"signature_json": [_A, ["x"], None, "tok1", False]}],
             **held,
         ),
-        _case(proposals=[ask | {"signature_json": [_A, ["up"]]}], tenant="ten", **held),
+        _case(proposals=[ask | {"signature_json": [_A, ["up"]]}], **held),
         # A merge made two candidates one: asked again with the same
         # signature.
         _case(
@@ -663,7 +660,6 @@ def _late_cases() -> list[dict[str, Any]]:
         _case(n="late-strict", strict=True, **base),
         _case(first=True, **base),
         _case(n="late-same", **base | {"k": seen}),
-        _case(**base | {"tenant": "ten"}),
         _case(**base | {"history": {}}),
         _case(**base | {"keys": ["up", "own"]}),
         _case(**base | {"project_remotes": _rem("P", "Q") + _rem("P", key="own")}),
@@ -710,7 +706,7 @@ def _late_cases() -> list[dict[str, Any]]:
 
 def _rejoin_cases() -> list[dict[str, Any]]:
     return [
-        _case(n="rejoin", rejoin=["alias line"], tenant="ten"),
+        _case(n="rejoin", rejoin=["alias line"]),
         _case(rejoin=["alias line"], strict=True),
         _case(rejoin=["alias line"], first=True),
         _case(rejoin=["one", "two"], loc={"h": _A}),
@@ -721,7 +717,7 @@ def _manifest_cases() -> list[dict[str, Any]]:
     folder = {
         "kind": "folder",
         "r": "/w/f",
-        "files": [["F1", "n", "/w/f", False, None]],
+        "files": [["F1", "n", "/w/f", None]],
     }
     return [
         # Unborn with no token: copied; the same one: kept; none: kept.

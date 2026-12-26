@@ -426,7 +426,7 @@
 //! - [`membership`]: the membership model over its store trait, units 1
 //!   to 3 (its state and plumbing, the projects with merges followed, the
 //!   members index, the witness, file-binding and checkout reads; the
-//!   witness, remote, file-binding, boundary and checkout writes; the
+//!   witness, remote, file-binding and checkout writes; the
 //!   views and their liveness, continuity, the checkout of an object
 //!   store, the history readings), unit 2b (the machine rows and the
 //!   proposals) and unit 4a (the sighting of a known checkout,
@@ -440,7 +440,7 @@
 //!   `membership::rung` (`_token_now`, `_token_read`, `_by_object`,
 //!   `_rung_two` of `membership_resolve.py`), the ladder's plan and leaves
 //!   in `membership::ladder` (`_liveness_plan`, `prefetch_liveness`,
-//!   `_enclosing`, `_filed_tenant`, `_folder_became_repository`), first
+//!   `_enclosing`, `_folder_became_repository`), first
 //!   sight and the silent join in `membership::sight` (`_first_sight`,
 //!   `_join`, with the unbuilt rungs as the trait `SightRungs`), rungs 5
 //!   and 6 in `membership::ask` (`_content_candidates`, `_ask`, `_new`,
@@ -460,8 +460,7 @@
 //! - [`declare`]: `declare.py`'s `declaring_model`, the model a
 //!   declaration opens, with its token writer (`write_token`);
 //! - [`membership_declare`]: the declarations of `membership_declare.py`,
-//!   unit mdecl1: the project merge with its tenant carry (`_merge`,
-//!   `_merging_projects`, `Membership.merge`), `_absorb`, `_unmerge`,
+//!   unit mdecl1: the project merge (`_merge`, `Membership.merge`), `_absorb`, `_unmerge`,
 //!   and (`membership_declare::moves`) the declared checkout moves,
 //!   splits, part reparenting and record moves (`_rehome_checkout`,
 //!   `_move_checkout`, `_join_checkout`, `_split`, `parts_in`,

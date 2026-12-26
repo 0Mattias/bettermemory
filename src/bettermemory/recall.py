@@ -1658,8 +1658,7 @@ def prompt_recall(
     "project"` the PROMPT_RECALL surface, the caller's own project and
     nothing outside a project (design 3.5); under ``"everywhere"`` the
     unscoped search's, every project's records and the global ones, inside
-    a project or outside one, never across a boundary and never an
-    unresolved home, with the pool drawn under the same admission. The
+    a project or outside one, never an unresolved home, with the pool drawn under the same admission. The
     row names it (``admission``). Nothing for a caller whose resolution
     read nothing, is deferred or raised. A delivery is recorded as a `prompt_recall`
     event BEFORE the block is returned: it is a member of the audit's

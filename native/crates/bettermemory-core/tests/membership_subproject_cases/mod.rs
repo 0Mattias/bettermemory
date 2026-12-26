@@ -140,7 +140,7 @@ pub fn d(items: Vec<(&str, PyValue)>) -> PyValue {
 }
 
 /// A project row.
-pub fn project(id: &str, parent: Option<&str>, tenant: Option<&str>) -> PyValue {
+pub fn project(id: &str, parent: Option<&str>) -> PyValue {
     let o = |v: Option<&str>| v.map_or(PyValue::None, s);
     d(vec![
         ("id", s(id)),
@@ -148,7 +148,7 @@ pub fn project(id: &str, parent: Option<&str>, tenant: Option<&str>) -> PyValue 
         ("merged_into", PyValue::None),
         ("provisional", PyValue::None),
         ("parent", o(parent)),
-        ("tenant", o(tenant)),
+        ("tenant", PyValue::None),
         ("folder", PyValue::Int("0".into())),
         ("boundary", PyValue::Int("0".into())),
         ("minted", s("2026-01-01T00:00:00")),
@@ -181,25 +181,19 @@ pub fn binding(file: &str, pid: &str) -> PyValue {
     ])
 }
 
-/// A `sub` case at /w/r over `files` (each `[id, name, dir, boundary]`,
+/// A `sub` case at /w/r over `files` (each `[id, name, dir]`,
 /// nearest first) with the tables given and the checkout K1 of the
 /// golden file's first row.
 pub fn sub_case(
     golden_checkout: &PyValue,
-    files: &[(&str, &str, &str, bool)],
+    files: &[(&str, &str, &str)],
     tables: Vec<(&str, Vec<PyValue>)>,
 ) -> PyValue {
     let mut fs: Vec<PyValue> = files
         .iter()
-        .map(|(i, n, dir, b)| l(vec![s(i), s(n), s(dir), PyValue::Bool(*b), PyValue::None]))
+        .map(|(i, n, dir)| l(vec![s(i), s(n), s(dir), PyValue::None]))
         .collect();
-    fs.push(l(vec![
-        s("F0"),
-        s("r"),
-        s("/w/r"),
-        PyValue::Bool(false),
-        PyValue::None,
-    ]));
+    fs.push(l(vec![s("F0"), s("r"), s("/w/r"), PyValue::None]));
     let mut spelled = vec![(s("checkouts"), l(vec![golden_checkout.clone()]))];
     for (t, rows) in tables {
         spelled.push((s(t), enc(&l(rows))));

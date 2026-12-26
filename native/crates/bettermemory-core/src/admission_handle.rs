@@ -249,7 +249,6 @@ impl AdmissionHandle {
             _ => Home {
                 project: Val::Text(recorded.to_vec()),
                 chain: Vec::new(),
-                tenant: Val::Null,
                 unresolved: false,
                 named: Vec::new(),
             },

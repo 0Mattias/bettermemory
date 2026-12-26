@@ -368,7 +368,6 @@ pub fn capture_json(c: &Capture, lab: &mut Labels) -> Value {
                 st(&f.name),
                 lab.text(&f.dir),
                 lab.text(&f.path),
-                f.boundary,
                 lab.key(&f.key)
             ])
         })

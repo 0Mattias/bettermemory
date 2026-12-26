@@ -1245,7 +1245,7 @@ def foreign_ids(ids: Sequence[str], caller: Caller) -> frozenset[str]:
     """Of `ids`, the memories that do not hold where the caller stands
     (`write_matches.Sight`): another project's, and a sub-project's. One
     with no home yet is not known to be another project's, nor, where the
-    caller's place could not be read, any but one behind a boundary."""
+    caller's place could not be read, any."""
     if not ids:
         return frozenset()
     sight = Sight.of(caller)

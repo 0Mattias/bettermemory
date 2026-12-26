@@ -3,7 +3,7 @@
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/membership_declare/``. This pins
-`_merge` (through `Membership.merge` and directly), `_merging_projects`,
+`_merge` (through `Membership.merge` and directly),
 `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_absorb`,
 `_unmerge`, `_split`, `parts_in`, `_reparent_parts` and `_move_record`
 over the real `Membership` on `_Moves`: the recording store of
@@ -45,7 +45,7 @@ from bettermemory.log import LogRow
 from bettermemory.membership_rows import _project_row
 
 from ._common import jsonl
-from .gen_membership_core import _k, _now, _raised, _spelled, _v
+from .gen_membership_core import _k, _now, _raised, _spelled
 from .gen_membership_rows import _CHECKOUT, _PROJECT, enc
 from .gen_membership_shared_heal import _LogStub
 
@@ -137,8 +137,6 @@ def _call(m: mm.Membership, case: dict[str, Any], k: Any) -> Any:
         return m.merge(a[0], a[1], evidence=a[2])
     if f == "merge_in":
         return md._merge(m, a[0], a[1], evidence=a[2])
-    if f == "merging":
-        return md._merging_projects(m, m.project(a[0]))
     if f == "rehome":
         return md._rehome_checkout(m, k, a[0], a[1], parts=set(a[2]))
     if f == "move":
@@ -210,49 +208,30 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
 
 # -- merges -------------------------------------------------------------------------------
 
-# A folder tenant P1 holding the non-boundary source P2 and the projects
-# around it; P20 and P21 are destinations (P20 a boundary, P21 not).
-_TENANT = [
-    _p("P1", folder=1, boundary=1, tenant="P1"),
-    _p("P2", parent="P1", tenant="P1", provisional="K7"),
-    _p("P3", parent="P2", tenant="P1"),
-    _p("P4", parent="P3", tenant="P1"),
-    _p("P5", parent="P2", boundary=1, tenant="P5"),
-    _p("P6", parent="P5", tenant="P5"),
-    _p("P7", parent="P1", tenant="P1"),
-    _p("P9", parent="P2", boundary=1, tenant="P1"),
-    _p("P8", parent="P9", tenant="P1"),
-    _p("P10", parent="P2", tenant="P1", merged_into="P1"),
+# A folder project P1 holding the source P2 and the projects around it; P20
+# and P21 are destinations.
+_FAMILY = [
+    _p("P1", folder=1),
+    _p("P2", parent="P1", provisional="K7"),
+    _p("P3", parent="P2"),
+    _p("P4", parent="P3"),
+    _p("P5", parent="P2"),
+    _p("P6", parent="P5"),
+    _p("P7", parent="P1"),
+    _p("P9", parent="P2"),
+    _p("P8", parent="P9"),
+    _p("P10", parent="P2", merged_into="P1"),
     _p("P12", merged_into="P1"),
-    _p("P11", parent="P2", tenant="P12"),
-    _p("P13", parent="P2", tenant="P1", folder=1),
-    _p("P20", boundary=1, tenant="P20"),
-    _p("P21", parent="P1", tenant="P1"),
+    _p("P11", parent="P2"),
+    _p("P13", parent="P2", folder=1),
+    _p("P20"),
+    _p("P21", parent="P1"),
     _p("P22", merged_into="P20"),
-]
-
-# A boundary source Q2 with its tenant rows, some with no parent link.
-_BOUNDARY = [
-    _p("Q1", folder=1, boundary=1, tenant="Q1"),
-    _p("Q2", parent="Q1", boundary=1, tenant="Q2"),
-    _p("Q3", parent="Q2", tenant="Q2"),
-    _p("Q4", tenant="Q2"),
-    _p("Q5", parent="Q2", boundary=1, tenant="Q5"),
-    _p("Q6", parent="Q2", tenant="Q2", merged_into="Q3"),
-    _p("Q7", parent="Q5", tenant="Q5"),
-    _p("Q8", tenant="Q9"),
-    _p("Q9", merged_into="Q2"),
-    _p("Q10", parent="Q3", tenant="Q2", provisional="K1"),
-    _p("Q20", parent="Q1", tenant="Q1"),
-    _p("Q21", boundary=1, tenant="Q21"),
-    _p("Q22"),
-    _p("Q23", parent="Q20", tenant="Q1"),
 ]
 
 
 def _merge_cases() -> list[dict[str, Any]]:
-    t = "tenant"
-    b = "boundary"
+    t = "family"
     ev = "declaration:u"
     out: list[dict[str, Any]] = [
         {"f": "merge", "tables": t, "a": ["P2", "P20", ev]},
@@ -268,46 +247,28 @@ def _merge_cases() -> list[dict[str, Any]]:
         {"f": "merge", "tables": t, "a": ["P1", "P20", ev]},
         {"f": "merge", "tables": t, "a": ["P2", "P20", ev], "fail": ["put", 2]},
         {"f": "merge", "tables": t, "a": ["P2", "P20", ev], "fail": ["record", 1]},
-        {"f": "merge", "tables": b, "a": ["Q2", "Q20", ev]},
-        {"f": "merge", "tables": b, "a": ["Q2", "Q21", ev]},
-        {"f": "merge", "tables": b, "a": ["Q2", "Q22", ev]},
-        {"f": "merge", "tables": b, "a": ["Q2", "Q23", ev]},
-        {"f": "merge", "tables": b, "a": ["Q9", "Q20", ev]},
-        {"f": "merge", "tables": b, "a": ["Q2", "Q99", ev]},
-        {"f": "merge", "tables": b, "a": ["Q3", "Q20", ev]},
-        {"f": "merge", "tables": b, "a": ["Q10", "Q21", ev]},
-        # What was used in the folders of the one that becomes a boundary.
-        {"f": "merge", "tables": "used", "a": ["P1", "P2", ev]},
-        {"f": "merge", "tables": "used", "a": ["P1", "P3", ev]},
-        {"f": "merge", "tables": "used", "a": ["P2", "P3", ev]},
         {"f": "merge", "tables": "empty", "a": ["P1", "P2", ev]},
         {"f": "merge_in", "tables": t, "a": ["P2", "P20", ev]},
-        {"f": "merge_in", "tables": b, "a": ["Q2", "Q20", ev]},
     ]
-    for src in ["P1", "P2", "P3", "P5", "P9", "P13", "P21"]:
-        out.append({"f": "merging", "tables": t, "a": [src]})
-    for src in ["Q1", "Q2", "Q3", "Q5", "Q22"]:
-        out.append({"f": "merging", "tables": b, "a": [src]})
-    out.append({"f": "merging", "tables": t, "a": ["P99"]})
     return out
 
 
 # -- checkouts, homes and parts -------------------------------------------------------------
 
 _WORLD_PROJECTS = [
-    _p("P1", folder=1, boundary=1, tenant="P1"),
-    _p("P2", tenant="P2", boundary=1),
-    _p("P3", parent="P1", tenant="P1"),
-    _p("P4", parent="P1", tenant="P1"),
-    _p("P5", parent="P9", tenant="P1"),
-    _p("P6", parent="P7", tenant="P1"),
+    _p("P1", folder=1),
+    _p("P2"),
+    _p("P3", parent="P1"),
+    _p("P4", parent="P1"),
+    _p("P5", parent="P9"),
+    _p("P6", parent="P7"),
     _p("P7", merged_into="P1"),
     _p("P8", parent="P1", merged_into="P3"),
-    _p("P9", tenant="P1"),
-    _p("P10", parent="P1", tenant="P1"),
-    _p("P11", parent="P1", tenant="P1"),
-    _p("P12", parent="P1", tenant="P1"),
-    _p("P13", provisional="K3", tenant="P2"),
+    _p("P9"),
+    _p("P10", parent="P1"),
+    _p("P11", parent="P1"),
+    _p("P12", parent="P1"),
+    _p("P13", provisional="K3"),
     _p("P14", provisional="K4"),
     _p("P15", merged_into="global"),
     _p("P16", merged_into="P2"),
@@ -529,45 +490,6 @@ def _record_cases() -> list[dict[str, Any]]:
     ]
 
 
-#: A boundary P1, a folder P2 and a repository P3 with a clone in its folder,
-#: and what was used in and beside them, here and on another machine.
-_USED: dict[str, list[dict[str, Any]]] = {
-    "projects": [
-        _p("P1", boundary=1, tenant="P1"),
-        _p("P2", folder=1),
-        _p("P3"),
-        _p("P4"),
-        _p("P5"),
-        _p("P6", tenant="P1"),
-        _p("P7", boundary=1, tenant="P7"),
-        _p("P8"),
-    ],
-    "checkouts": [
-        _k("K1", "P2"),
-        _k("K2", "P3"),
-        _k("K3", "P4"),
-        _k("K4", "P5"),
-        _k("K5", "P7"),
-        _k("K6", "P2", retired=1),
-        _k("K7", "P8"),
-        _k("K8", "P2", machine="M2"),
-        _k("K9", "P2"),
-        _k("K10", "P8"),
-    ],
-    "checkout_views": [
-        _v("K1", "/w", 1),
-        _v("K2", "/w/r", 1),
-        _v("K3", "/w/r/in", 1),
-        _v("K4", "/x", 1),
-        _v("K5", "/w/walled", 1),
-        _v("K6", "/x", 1),
-        _v("K7", "/y", 1),
-        _v("K8", "/y", 1, machine="M2"),
-        _v("K9", "/gone", 1),
-        _v("K10", "/gone/r", 2),
-    ],
-}
-
 # A project merged by a declaration and used since: P4 into P2 into P1 into P0.
 _UNDO: dict[str, list[dict[str, Any]]] = {
     "projects": [
@@ -615,10 +537,8 @@ _UNDO_LOG = [
 ]
 
 _SETS: dict[str, dict[str, Any]] = {
-    "used": _USED,
     "empty": {},
-    "tenant": {"projects": _TENANT},
-    "boundary": {"projects": _BOUNDARY},
+    "family": {"projects": _FAMILY},
     "undo": _UNDO,
     "world": _WORLD,
 }

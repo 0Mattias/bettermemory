@@ -1646,7 +1646,7 @@
      "default": null,
      "dest": "id",
      "flags": [],
-     "help": "An open question's id (Q12) or a project file's id (bmp_...).",
+     "help": "An open question's id (Q12).",
      "metavar": "ID",
      "nargs": null,
      "required": true,
@@ -1958,20 +1958,6 @@
      "nargs": null,
      "required": false,
      "type": "str"
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "boundary",
-     "flags": [
-      "--boundary"
-     ],
-     "help": "Make the project the file names a tenant boundary that nothing crosses, at a repository's root, below it or in a plain folder; a replaced file keeps its boundary.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
     }
    ],
    "command": [

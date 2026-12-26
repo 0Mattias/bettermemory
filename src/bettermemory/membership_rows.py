@@ -172,23 +172,24 @@ def _project_from(row: Mapping[str, Any]) -> Project:
         merged_into=row["merged_into"],
         provisional=row["provisional"],
         parent=row["parent"],
-        tenant=row["tenant"],
         folder=bool(row["folder"]),
-        boundary=bool(row["boundary"]),
         minted=str(row["minted"]),
     )
 
 
 def _project_row(p: Project) -> dict[str, Any]:
+    """The project's row. The columns ``tenant`` and ``boundary`` hold what
+    a release candidate wrote there; nothing reads them, and a row written
+    now leaves them empty."""
     return {
         "id": p.id,
         "name": p.name,
         "merged_into": p.merged_into,
         "provisional": p.provisional,
         "parent": p.parent,
-        "tenant": p.tenant,
+        "tenant": None,
         "folder": 1 if p.folder else 0,
-        "boundary": 1 if p.boundary else 0,
+        "boundary": 0,
         "minted": p.minted,
     }
 
@@ -274,5 +275,4 @@ class _Tally:
     contradictions: list[tuple[str, str, str]] = field(default_factory=list)
     rekey: dict[str, str] = field(default_factory=dict)
     superseded: list[str] = field(default_factory=list)
-    dropped: list[str] = field(default_factory=list)
     held: dict[str, set[str]] = field(default_factory=dict)

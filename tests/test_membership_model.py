@@ -43,7 +43,6 @@ from bettermemory.membership import (
     LIVE_LEGACY,
     NEW,
     OTHER_PROJECT,
-    OTHER_TENANT,
     OUTSIDE,
     PRIMARY,
     R,
@@ -450,15 +449,12 @@ def world(tmp_path: Path) -> World:
     return World(tmp_path)
 
 
-def _file(
-    directory: str, *, name: str = "", boundary: bool = False, **extra: object
-) -> ProjectFileRef:
+def _file(directory: str, *, name: str = "", **extra: object) -> ProjectFileRef:
     return ProjectFileRef(
         id=_file_id(),
         name=name or directory.rsplit("/", 1)[-1],
         dir=directory,
         path=f"{directory}/bettermemory.toml",
-        boundary=boundary,
         **extra,  # type: ignore[arg-type]
     )
 
@@ -1540,10 +1536,8 @@ def test_t17_a_shared_bare_repository_cloned_by_path(world: World) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _client(world: World, name: str, *, boundary: bool) -> ProjectFileRef:
-    return _file(
-        f"/clients/{name}", name=name, boundary=boundary, object_key=world.key()
-    )
+def _client(world: World, name: str) -> ProjectFileRef:
+    return _file(f"/clients/{name}", name=name, object_key=world.key())
 
 
 def test_x01_separate_clients_are_new_each_and_meet_only_in_an_unscoped_search(
@@ -1559,47 +1553,19 @@ def test_x01_separate_clients_are_new_each_and_meet_only_in_an_unscoped_search(
     assert world.brief(b, mb.SEARCH_UNSCOPED) == [rid]
 
 
-def test_x02_boundaries_keep_clients_apart_on_every_surface(world: World) -> None:
-    fa, fb = _client(world, "a", boundary=True), _client(world, "b", boundary=True)
-    ra = world.repo("/clients/a/app")
-    ra.files = (fa,)
-    a = world.see(ra)
-    rb = world.repo("/clients/b/app")
-    rb.files = (fb,)
-    b = world.see(rb)
-    rid = world.write(a)
-    home = world.model.home(rid)
-    assert home is not None and relation(home, b) == OTHER_TENANT
-    assert not any(admitted(s, home, b) for s in SURFACES)
-    outside = world.model.resolve(
-        Location(machine=world.machine, cwd="/tmp", state=OUTSIDE)
-    )
-    assert not any(admitted(s, home, outside) for s in SURFACES)
-
-
-def test_x03_one_library_under_two_clients_with_and_without_boundaries(
-    tmp_path: Path,
-) -> None:
-    plain = World(tmp_path / "plain")
-    lib = plain.repo("/clients/a/lib", remote="example.invalid/oss/lib")
-    first = plain.see(lib)
-    assert plain.see(plain.clone(lib, "/clients/b/lib")).project == first.project
-    bounded = World(tmp_path / "bounded")
-    fa, fb = _client(bounded, "a", boundary=True), _client(bounded, "b", boundary=True)
-    lib = bounded.repo("/clients/a/lib", remote="example.invalid/oss/lib")
-    lib.files = (fa,)
-    a = bounded.see(lib)
-    other = bounded.clone(lib, "/clients/b/lib")
-    other.files = (fb,)
-    b = bounded.see(other)
-    assert b.outcome == NEW and b.project != a.project
-    assert any("across a boundary; kept apart" in line for line in b.lines)
+def test_x03_one_library_under_two_clients_is_one_project(world: World) -> None:
+    lib = world.repo("/clients/a/lib", remote="example.invalid/oss/lib")
+    lib.files = (_client(world, "a"),)
+    first = world.see(lib)
+    other = world.clone(lib, "/clients/b/lib")
+    other.files = (_client(world, "b"),)
+    assert world.see(other).project == first.project
 
 
 def test_x04_a_note_in_a_clients_folder_reaches_only_that_clients_repositories(
     world: World,
 ) -> None:
-    fa = _client(world, "a", boundary=True)
+    fa = _client(world, "a")
     repo = world.repo("/clients/a/app")
     repo.files = (fa,)
     in_repo = world.see(repo)
@@ -1619,9 +1585,9 @@ def test_x04_a_note_in_a_clients_folder_reaches_only_that_clients_repositories(
     outside = world.model.resolve(
         Location(machine=world.machine, cwd="/tmp", state=OUTSIDE)
     )
-    assert world.brief(outside, mb.SEARCH_UNSCOPED) == []
+    assert note not in world.brief(outside)
     other = world.see(world.repo("/clients/b/app"))
-    assert note not in world.brief(other, mb.SEARCH_UNSCOPED)
+    assert note not in world.brief(other)
 
 
 def _monorepo(
@@ -2005,7 +1971,6 @@ def _home(
     project: str,
     *,
     chain: tuple[str, ...] = (),
-    tenant: str | None = None,
     named: frozenset[str] = frozenset(),
 ) -> Home:
     return Home(
@@ -2017,7 +1982,6 @@ def _home(
         decided="",
         recorded_project=project,
         chain=chain or ((project,) if project != GLOBAL else ()),
-        tenant=tenant,
         named=named,
     )
 
@@ -2041,7 +2005,6 @@ def test_every_relation_on_every_surface_follows_the_table(surface: str) -> None
             _home(GLOBAL, named=frozenset({"W1", "P2"})),
         ],
         OTHER_PROJECT: [_home("P2"), _home("S2", chain=("S2", "P2"))],
-        OTHER_TENANT: [_home("P3", tenant="T1")],
     }
     for rel, those in homes.items():
         for home in those:
@@ -2052,7 +2015,6 @@ def test_every_relation_on_every_surface_follows_the_table(surface: str) -> None
         (GLOBAL_RELATION, _home(GLOBAL)),
         (GLOBAL_RELATION, _home(GLOBAL, named=frozenset({"P1"}))),
         (OTHER_PROJECT, _home("P2")),
-        (OTHER_TENANT, _home("P3", tenant="T1")),
     ):
         assert relation(home, out) == rel
         assert admitted(surface, home, out) is (rel in outside)
@@ -2088,24 +2050,6 @@ def test_a_global_record_names_projects_by_its_scopes(world: World) -> None:
     assert relation(home, other) == relation(home, outside) == GLOBAL_RELATION
     assert world.model.admit_recall(mine, [rid]).delivered == (rid,)
     assert world.model.admit_recall(other, [rid]).delivered == ()
-
-
-def test_a_tenants_caller_meets_its_own_tenant_only(world: World) -> None:
-    fa = _client(world, "a", boundary=True)
-    one = world.repo("/clients/a/one")
-    one.files = (fa,)
-    two = world.repo("/clients/a/two")
-    two.files = (fa,)
-    r1, r2 = world.see(one), world.see(two)
-    assert r1.tenant == r2.tenant is not None and r1.project != r2.project
-    rid = world.write(r1)
-    home = world.model.home(rid)
-    assert home is not None and relation(home, r2) == OTHER_PROJECT
-    assert world.brief(r2, mb.SEARCH_UNSCOPED) == [rid]
-    outside = world.model.resolve(
-        Location(machine=world.machine, cwd="/tmp", state=OUTSIDE)
-    )
-    assert relation(home, outside) == OTHER_TENANT
 
 
 def test_a_records_home_follows_a_merge(world: World) -> None:

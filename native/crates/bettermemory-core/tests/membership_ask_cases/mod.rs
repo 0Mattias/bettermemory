@@ -122,13 +122,11 @@ pub fn model(case: &PyValue) -> Model {
 /// The case's answer as the generator spells it, run on `m`.
 pub fn answer(m: &mut Model, case: &PyValue) -> PyValue {
     let loc = location(case.get("loc").unwrap_or(&PyValue::Dict(Vec::new())));
-    let tenant = opt_text(case.get("tenant"));
-    let tenant = tenant.as_deref();
     let f = name(field(case, "f"));
     match f.as_str() {
         "name" => return st(&m.display_name(&loc)),
         "content" => {
-            return match m.content_candidates(&loc, tenant) {
+            return match m.content_candidates(&loc) {
                 Ok(c) => enc(&l(c.iter().map(|x| st(x)).collect())),
                 Err(e) => raised(&e),
             };
@@ -137,7 +135,6 @@ pub fn answer(m: &mut Model, case: &PyValue) -> PyValue {
     }
     let enclosing = texts(case.get("enclosing"));
     let lines = texts(case.get("lines"));
-    let apart = texts(case.get("apart"));
     let mut rungs = Stubs {
         content: Vec::new(),
     };
@@ -166,12 +163,11 @@ pub fn answer(m: &mut Model, case: &PyValue) -> PyValue {
                 reason: &reason,
                 evidence: &evidence,
                 enclosing: &enclosing,
-                tenant,
                 lines: &lines,
             },
         )
     } else {
-        m.new_project(&mut rungs, &loc, &enclosing, tenant, &lines, &apart)
+        m.new_project(&mut rungs, &loc, &enclosing, &lines)
     };
     match got {
         Ok(r) => enc(&l(vec![
@@ -186,10 +182,9 @@ pub fn answer(m: &mut Model, case: &PyValue) -> PyValue {
 }
 
 /// The inputs `_lossless` writes in `gen_membership_ask.py`.
-const TEXTS: [&str; 9] = [
+const TEXTS: [&str; 8] = [
     "loc",
     "states",
-    "tenant",
     "pids",
     "witnesses",
     "reason",
@@ -300,15 +295,10 @@ pub fn drawn(rng: &mut Lcg, bases: &PyValue) -> PyValue {
         l(vec![stamp("description", [1, 2, 3, 4])]),
         l(vec![stamp("exclude", [5, 6, 7, 8])]),
     ];
-    let tenants = [PyValue::None, PyValue::None, s("away")];
     let machines = ["M1", "M1", "M2"];
     let mut projects = Vec::new();
     for p in pool {
-        let mut cols = vec![
-            ("id", s(p)),
-            ("name", s(&p.to_lowercase())),
-            ("tenant", tenants[rng.next(3)].clone()),
-        ];
+        let mut cols = vec![("id", s(p)), ("name", s(&p.to_lowercase()))];
         if p == "P4" && rng.next(2) == 1 {
             cols.push(("merged_into", s("P1")));
         }
@@ -369,7 +359,6 @@ pub fn drawn(rng: &mut Lcg, bases: &PyValue) -> PyValue {
     }
     let token = [None, None, None, Some(""), Some("T1")][rng.next(5)];
     loc.push((s("t"), token.map_or(PyValue::None, s)));
-    let tenant = tenants[rng.next(3)].clone();
     let table = |rows: Vec<PyValue>| enc(&l(rows));
     let tables = PyValue::Dict(vec![
         (s("checkout_views"), table(views)),
@@ -382,6 +371,5 @@ pub fn drawn(rng: &mut Lcg, bases: &PyValue) -> PyValue {
         (s("tables"), tables),
         (s("loc"), PyValue::Dict(loc)),
         (s("states"), states),
-        (s("tenant"), tenant),
     ])
 }

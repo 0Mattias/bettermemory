@@ -117,12 +117,11 @@ fn parents_take_any_nonnegative_int_and_no_bool() {
 #[test]
 fn flags_are_bools_only() {
     assert_eq!(
-        err(&doc(vec![
-            ("boundary", PyValue::int(1)),
-            ("folder", PyValue::int(0))
-        ])),
+        err(&doc(vec![("folder", PyValue::int(0))])),
         "a project identity's 'folder' is true or false"
     );
+    // What a release candidate's export says besides is not read.
+    PortableIdentity::from_json(&doc(vec![("boundary", PyValue::int(1))])).unwrap();
 }
 
 #[test]
@@ -151,7 +150,6 @@ fn to_json_keeps_the_reference_key_order() {
         "witnesses",
         "remotes",
         "folder",
-        "boundary",
         "parent",
     ]
     .iter()
@@ -215,7 +213,6 @@ mod outcome_defaults {
         let d = Declaration::new(cps("adopt"), cps("owner"));
         assert_eq!(d.action, cps("adopt"));
         assert_eq!(d.principal, cps("owner"));
-        assert!(!d.boundary);
         for f in [
             &d.checkout,
             &d.proposal,
@@ -224,7 +221,6 @@ mod outcome_defaults {
             &d.name,
             &d.directory,
             &d.record,
-            &d.outer_tenant,
             &d.replaced,
             &d.said,
         ] {

@@ -237,17 +237,15 @@ pub fn answer_with(
     };
     let lines = texts(case.get("rejoin"));
     let given = k.clone();
-    let mut rejoin = |m: &mut Model, kk: &Checkout, at: &Location, tenant: Option<&[u32]>| {
+    let mut rejoin = |m: &mut Model, kk: &Checkout, at: &Location| {
         assert_eq!(*kk, given, "rejoin is given the checkout as given");
         assert_eq!(at.cwd, loc.cwd);
-        m.store().note(l(vec![s("rejoin"), opt(tenant)]));
+        m.store().note(l(vec![s("rejoin")]));
         Ok(lines.clone())
     };
-    let tenant = opt_text(case.get("tenant"));
     let got = m.observe(
         k,
         &loc,
-        tenant.as_deref(),
         flag(case, "first"),
         flag(case, "strict"),
         reads,

@@ -2,7 +2,7 @@
 //! units membership-1 and membership-2: the state of `Membership`, its
 //! store plumbing, its projects with their merges followed, the members
 //! index, the witness and file-binding reads, the checkout reads, and
-//! (`writes`) the evidence, boundary and checkout writes; (`touch`) the
+//! (`writes`) the evidence, file and checkout writes; (`touch`) the
 //! sightings of a known checkout and its token re-mints; (`why`) a
 //! record's home and the membership log rows that decided it.
 //!

@@ -21,7 +21,7 @@ spells it), ``keys`` (the remote keys in the order iterated),
 answer]`` pairs), ``order`` (the held commits, each commit's projects and
 each fingerprint's projects in the order this process iterated their
 sets), ``enclosing``,
-``tenant``, ``strict``, ``content`` (`_content_candidates`' answer) and,
+``strict``, ``content`` (`_content_candidates`' answer) and,
 for ``join``, ``pid``, ``cands`` and ``rekey`` (the tally) and
 ``witnesses``. It records ``o`` (``[outcome, project, checkout, rule,
 superseded]``, ``{"need": commits}`` for `NeedIndependent`, or
@@ -127,7 +127,6 @@ def _rungs(m: Any, log: list[Any], case: dict[str, Any]) -> None:
         reason: str,
         evidence: str,
         enclosing: Any,
-        tenant: Any,
         lines: Any,
     ) -> Any:
         log.append(
@@ -138,24 +137,21 @@ def _rungs(m: Any, log: list[Any], case: dict[str, Any]) -> None:
                 reason,
                 evidence,
                 list(enclosing),
-                tenant,
                 list(lines),
             ]
         )
         return Resolution("ask", None, None, "ask:" + reason)
 
-    def new(loc: Any, enclosing: Any, tenant: Any, lines: Any, apart: Any) -> Any:
-        log.append(["new", list(enclosing), tenant, list(lines), list(apart)])
+    def new(loc: Any, enclosing: Any, lines: Any) -> Any:
+        log.append(["new", list(enclosing), list(lines)])
         return Resolution("new", None, None, "new")
 
-    def content(loc: Any, tenant: Any) -> Any:
-        log.append(["content", tenant])
+    def content(loc: Any) -> Any:
+        log.append(["content"])
         return list(case.get("content", []))
 
-    def observe(
-        k: Any, loc: Any, tenant: Any, *, first: bool = False, strict: bool = False
-    ) -> Any:
-        log.append(["observe", _kv(k), tenant, first, strict])
+    def observe(k: Any, loc: Any, *, first: bool = False, strict: bool = False) -> Any:
+        log.append(["observe", _kv(k), first, strict])
         return k, ["observed " + k.id]
 
     def caller(
@@ -164,7 +160,6 @@ def _rungs(m: Any, log: list[Any], case: dict[str, Any]) -> None:
         rule: str,
         outcome: str,
         enclosing: Any,
-        tenant: Any,
         lines: Any = (),
         *,
         proposal: Any = None,
@@ -178,7 +173,6 @@ def _rungs(m: Any, log: list[Any], case: dict[str, Any]) -> None:
                 rule,
                 outcome,
                 list(enclosing),
-                tenant,
                 list(lines),
                 proposal,
                 list(candidates),
@@ -258,12 +252,9 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         out["order"] = order
     out["tables"] = _spelled(case.get("tables", {}))
     enclosing = list(case.get("enclosing", []))
-    tenant = case.get("tenant")
     try:
         if case["f"] == "first":
-            res, sup = mr._first_sight(
-                m, loc, enclosing, tenant, case.get("strict", False)
-            )
+            res, sup = mr._first_sight(m, loc, enclosing, case.get("strict", False))
         else:
             t = _Tally(
                 cands={p: set(c) for p, c in case["cands"]},
@@ -276,7 +267,6 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
                 t,
                 {p: list(c) for p, c in case["witnesses"]},
                 enclosing,
-                tenant,
                 list(case.get("lines", [])),
             )
             sup = None
@@ -306,7 +296,7 @@ def _file(pid: str) -> dict[str, Any]:
     return {"file_id": "F1", "project": pid, "evidence": "e"}
 
 
-_FILES = [["F1", "n", "/w/r", False, None]]
+_FILES = [["F1", "n", "/w/r", None]]
 
 
 def _first(**kw: Any) -> dict[str, Any]:
@@ -351,41 +341,40 @@ def _first_cases() -> list[dict[str, Any]]:
         "checkout_views": [_v("K5", "/w/q", 1)],
     }
     return [
-        # Rung 6: nothing, then nothing but a project across a boundary.
+        # Rung 6: nothing, then a remote alone.
         _first(),
         _first(
-            projects=_projects(_p("X", tenant="away")),
+            projects=_projects(_p("X")),
             project_remotes=_rem("X"),
             keys=["up"],
             enclosing=["E1", "E2"],
         ),
         _first(
-            projects=_projects(_p("X", tenant="away")),
+            projects=_projects(_p("X")),
             project_remotes=_rem("X"),
             keys=["up"],
             loc={"r": None, "cwd": "/w/c"},
         ),
         _first(
-            projects=_projects(_p("X", tenant="away")),
+            projects=_projects(_p("X")),
             project_remotes=_rem("X"),
             keys=["up"],
             loc={"r": "", "cwd": "/w/c"},
         ),
-        # Across the boundary the repository's own file declares: the line
-        # says it starts empty and names the command, and rung 6 is told.
+        # Beside the repository's own file, bound to none.
         _first(
             projects=_projects(_p("X")),
             project_remotes=_rem("X"),
             keys=["up"],
-            loc={"files": [["F1", "app", "/w/r", True, None]]},
+            loc={"files": [["F1", "app", "/w/r", None]]},
         ),
         # One of its checkouts was last seen in that folder, and another
-        # elsewhere: the first project is a candidate as ever, X is not.
+        # elsewhere: both are candidates.
         _first(
             projects=_projects(_p("Q"), _p("X")),
             project_remotes=[*_rem("Q"), *_rem("X")],
             keys=["up"],
-            loc={"files": [["F1", "app", "/w/r", True, None]]},
+            loc={"files": [["F1", "app", "/w/r", None]]},
             checkouts=[_k("K5", "Q"), _k("K6", "X")],
             checkout_views=[_v("K5", "/w/r/old", 1), _v("K6", "/w/x", 2)],
         ),
@@ -397,7 +386,7 @@ def _first_cases() -> list[dict[str, Any]]:
                 projects=_projects(_p("Q")),
                 project_remotes=_rem("Q"),
                 keys=["up"],
-                loc={"files": [["F1", "app", "/w/r", True, None]]},
+                loc={"files": [["F1", "app", "/w/r", None]]},
                 checkouts=[_k("K5", "Q", git_dir=git_dir)],
                 checkout_views=views,
             )
@@ -406,12 +395,10 @@ def _first_cases() -> list[dict[str, Any]]:
                 ("/w/r/.git/worktrees/t", [_v("K5", "/w/t", 1)]),
             )
         ),
-        # Projects across a boundary that share one fingerprint: named in
-        # the order of the fingerprint's set.
+        # Projects that share one fingerprint: named in the order of the
+        # fingerprint's set.
         _first(
-            projects=_projects(
-                *[_p(p, tenant="away") for p in ("X1", "X2", "X3", "X4")]
-            ),
+            projects=_projects(*[_p(p) for p in ("X1", "X2", "X3", "X4")]),
             project_witnesses=[
                 _w(p, c * 40, i + 1, "fp2")
                 for i, (p, c) in enumerate(zip(("X1", "X2", "X3", "X4"), "defa"))
@@ -438,13 +425,12 @@ def _first_cases() -> list[dict[str, Any]]:
             enclosing=["E1"],
         ),
         _first(
-            projects=[_p(p, tenant="ten") for p in ("P", "Q")] + [_p("X")],
+            projects=[_p(p) for p in ("P", "Q")] + [_p("X")],
             project_remotes=_rem("P", "X"),
             keys=["up"],
             loc=_BORN,
             history={"holds": [_A]},
             project_witnesses=[_w("P", _A, 1)],
-            tenant="ten",
         ),
         # Strict: {H, R} and {Hf, R} and {Hb, R} drop to the question; {H, F} stays.
         _first(
@@ -611,7 +597,7 @@ def _first_cases() -> list[dict[str, Any]]:
             checkouts=[_k("K5", "Q", token="tok1"), _k("K6", "S", token="tok1")],
         ),
         _first(
-            projects=_projects(_p("X", tenant="away")),
+            projects=_projects(_p("X")),
             loc=dict(_BORN, t="tok1", r=None, cwd="/w/c"),
             keys=["up"],
             project_remotes=_rem("X"),
@@ -702,7 +688,6 @@ def _join_cases() -> list[dict[str, Any]]:
             cands=[["P", ["B", "C", "H"]]],
             rekey=[["P", "K1"]],
             witnesses=[["P", ["B", "H"]]],
-            tenant="ten",
             loc={"h": "h", "kind": "linked", "c": ["5", "6", None], "g": "/w/g"},
         ),
         dict(

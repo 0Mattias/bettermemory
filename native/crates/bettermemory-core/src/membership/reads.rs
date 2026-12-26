@@ -119,20 +119,6 @@ impl<S: MembershipStore> Membership<S> {
             .transpose()
     }
 
-    /// `_bound_by(file_id)`: the project, and whether an import bound the
-    /// file, which nobody saw here since.
-    pub fn bound_by(&mut self, file_id: &[u32]) -> Result2<Option<(PyStr, bool)>, S::Error> {
-        let Some(row) = self.file_row(file_id)? else {
-            return Ok(None);
-        };
-        let imported = match row.get("evidence") {
-            Some(PyValue::Str(said)) => said.starts_with(&cps("import from ")),
-            _ => false,
-        };
-        let pid = self.canonical(Some(&str_of(column(&row, "project")?)?))?;
-        Ok(pid.map(|pid| (pid, imported)))
-    }
-
     fn file_row(&self, file_id: &[u32]) -> Result2<Option<PyValue>, S::Error> {
         let rows = self.read(
             "project_files",

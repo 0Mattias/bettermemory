@@ -1,7 +1,6 @@
 """Fixtures: the membership model, unit membership-2 (`membership.py`):
 the evidence writes (`add_witness`, `_add_witness`, `_remotes_of`,
-`_add_remotes`), the boundary writes (`_bind_file`, `_file_flag`,
-`_lift_boundary`, `_make_boundary`) and the checkout writes
+`_add_remotes`), `_bind_file` and the checkout writes
 (`_refresh_object`, `_put_view`, `_register`).
 
 The reference model runs over `gen_membership_core`'s recording store
@@ -90,8 +89,8 @@ def _loc(spec: dict[str, Any]) -> mr.Location:
 
 
 def _file(spec: list[Any]) -> mr.ProjectFileRef:
-    fid, name, d, boundary = spec
-    return mr.ProjectFileRef(fid, name, d, d + "/bettermemory.toml", boundary)
+    fid, name, d = spec
+    return mr.ProjectFileRef(fid, name, d, d + "/bettermemory.toml")
 
 
 def _answer(m: mm.Membership, op: str, a: Any) -> Any:  # noqa: PLR0911
@@ -113,21 +112,10 @@ def _answer(m: mm.Membership, op: str, a: Any) -> Any:  # noqa: PLR0911
             a["file_id"],
             a["project"],
             evidence=a["evidence"],
-            boundary=a.get("boundary", False),
             checkout=a.get("checkout"),
             directory=a.get("directory"),
         )
         return None
-    if op == "file_flag":
-        return m._file_flag(_file(a[0]), a[1])
-    if op == "lift_boundary":
-        m._lift_boundary(a[0], a[1])
-        return None
-    if op == "make_boundary":
-        m._make_boundary(a[0], around=a[1])
-        return None
-    if op == "projects_all":
-        return [[p.id, p.boundary, p.tenant] for p in m._all_projects().values()]
     if op == "refresh_object":
         return _checkout(m._refresh_object(m.checkout(a[0]), _loc(a[1])))
     if op == "put_view":
@@ -220,18 +208,18 @@ _TABLES: dict[str, list[Any]] = {
     "projects": [
         _p("P001", "root"),
         _p("P002", "mid", parent="P001"),
-        _p("P003", "wall", parent="P002", boundary=1, tenant="P003"),
-        _p("P004", "inner", parent="P003", tenant="P003"),
+        _p("P003", "wall", parent="P002"),
+        _p("P004", "inner", parent="P003"),
         _p("P005", "gone", merged_into="P001"),
         _p("P006", "ws"),
         _p("P007", "wschild", parent="P006"),
-        _p("P008", "solo", boundary=1, tenant="P008"),
-        _p("P009", "away", tenant="T9"),
+        _p("P008", "solo"),
+        _p("P009", "away"),
         _p("P010", "full"),
-        _p("P011", "under", parent="P008", tenant="P008"),
-        _p("P012", "liftme", boundary=1, tenant="P012", parent="P009"),
-        _p("P013", "inlift", parent="P012", tenant="P012"),
-        _p("P014", "oldmerge", merged_into="P012", tenant="P012"),
+        _p("P011", "under", parent="P008"),
+        _p("P012", "liftme", parent="P009"),
+        _p("P013", "inlift", parent="P012"),
+        _p("P014", "oldmerge", merged_into="P012"),
     ],
     "checkouts": [
         _k("K1", "P006", object_device=None, object_inode=None, object_birth=None),
@@ -292,10 +280,6 @@ _TABLES: dict[str, list[Any]] = {
 }
 
 
-def _all() -> dict[str, Any]:
-    return {"op": "projects_all"}
-
-
 def _witnesses() -> list[dict[str, Any]]:
     w = "add_witness"
     return [
@@ -345,105 +329,17 @@ def _binds() -> list[dict[str, Any]]:
             "op": b,
             "a": {**base, "file_id": "F4", "checkout": "K2", "directory": "/d"},
         },
-        {"op": b, "a": {**base, "project": "P003", "boundary": True}},
+        {"op": b, "a": {**base, "project": "P003"}},
         {
             "op": b,
             "a": {
                 **base,
                 "file_id": "F5",
                 "project": "P006",
-                "boundary": True,
                 "directory": "/ws",
             },
         },
-        _all(),
     ]
-
-
-def _flags() -> list[dict[str, Any]]:
-    f = "file_flag"
-    return [
-        {"op": f, "a": [["F1", "n", "/w/a", False], "P001"]},
-        {"op": f, "a": [["F1", "n", "/w/a", True], "P003"]},
-        {"op": f, "a": [["F1", "n", "/w/a b", False], "P003"]},
-        {"op": f, "a": [["F1", "n", "/w/a", True], "P005"]},
-        _all(),
-        {"op": f, "a": [["F1", "n", "/w/a", True], "PX"]},
-    ]
-
-
-def _boundaries() -> list[dict[str, Any]]:
-    mk = "make_boundary"
-    lift = "lift_boundary"
-    return [
-        {"op": mk, "a": ["P003", None]},
-        {"op": mk, "a": ["P002", None]},
-        _all(),
-        {"op": lift, "a": ["P002", "OUT"]},
-        _all(),
-        {"op": lift, "a": ["P012", "OUT"]},
-        _all(),
-        {"op": lift, "a": ["P008", "OUT"]},
-        _all(),
-        {"op": lift, "a": ["P001", "OUT"]},
-        {"op": mk, "a": ["P006", "/ws"]},
-        _all(),
-        {"op": mk, "a": ["P009", "/ws/"]},
-        _all(),
-        {"op": mk, "a": ["P001", "/elsewhere"]},
-        _all(),
-        {"op": mk, "a": ["PX", None]},
-        {"op": lift, "a": ["PX", None]},
-    ]
-
-
-def _boundaries2() -> list[dict[str, Any]]:
-    return [
-        {"op": "make_boundary", "a": ["P009", "/ws"]},
-        _all(),
-        {"op": "make_boundary", "a": ["P006", "/ws/r1"]},
-        _all(),
-        {"op": "lift_boundary", "a": ["P006", None]},
-        _all(),
-    ]
-
-
-# An unresolved checkout is the only way into P002, a boundary R (P003)
-# under `around` walls its child P004, and P005 already sits inside P001:
-# making P001 a boundary around /ws moves none of them.
-_WALLS: dict[str, list[dict[str, Any]]] = {
-    "projects": [
-        _p("P001", "outer"),
-        _p("P002", "loose"),
-        _p("P003", "repo", boundary=1),
-        _p("P004", "repochild", parent="P003"),
-        _p("P005", "inside", parent="P001", tenant="P001"),
-    ],
-    "checkouts": [
-        _k("K1", "P002", kind="unresolved"),
-        _k("K2", "P003"),
-    ],
-    "checkout_views": [_v("K1", "/ws/a", 1), _v("K2", "/ws/b", 2)],
-}
-
-
-# The repository P001 has a worktree inside its own sub-project's folder,
-# /ws/app/part: walling the sub-project takes neither the repository nor a
-# project beside it in, and does take the one nested there (ENG-441).
-_NESTED: dict[str, list[dict[str, Any]]] = {
-    "projects": [
-        _p("P001", "app"),
-        _p("P002", "part", parent="P001"),
-        _p("P003", "beside", parent="P001"),
-        _p("P004", "nested"),
-    ],
-    "checkouts": [_k("K1", "P001"), _k("K2", "P001"), _k("K3", "P004")],
-    "checkout_views": [
-        _v("K1", "/ws/app", 1),
-        _v("K2", "/ws/app/part/wt", 2),
-        _v("K3", "/ws/app/part/lib", 3),
-    ],
-}
 
 
 # One short of the bound: the add that reaches it releases nothing.
@@ -462,14 +358,6 @@ def _edge() -> list[dict[str, Any]]:
         {"op": w, "a": ["P001", _hex(900), "head", None]},
         {"op": w, "a": ["P001", _hex(901), "head", None]},
     ]
-
-
-def _nested() -> list[dict[str, Any]]:
-    return [{"op": "make_boundary", "a": ["P002", "/ws/app/part"]}, _all()]
-
-
-def _walls() -> list[dict[str, Any]]:
-    return [{"op": "make_boundary", "a": ["P001", "/ws"]}, _all()]
 
 
 def _refreshes() -> list[dict[str, Any]]:
@@ -551,11 +439,6 @@ def _sequences() -> list[dict[str, Any]]:
         _sequence("witnesses", _TABLES, _witnesses()),
         _sequence("remotes", _TABLES, _remotes()),
         _sequence("binds", _TABLES, _binds()),
-        _sequence("flags", _TABLES, _flags()),
-        _sequence("boundaries", _TABLES, _boundaries()),
-        _sequence("boundaries2", _TABLES, _boundaries2()),
-        _sequence("boundaries_walls", _WALLS, _walls()),
-        _sequence("boundaries_nested", _NESTED, _nested()),
         _sequence("witness_edge", _EDGE, _edge()),
         _sequence("refreshes", _TABLES, _refreshes()),
         _sequence("views", _TABLES, _views()),

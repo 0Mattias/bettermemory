@@ -1,7 +1,6 @@
 //! The declarations of the membership model (`membership_declare.py`),
-//! unit mdecl1: the project merge with its tenant carry (`_merge`,
-//! `_merging_projects`, and `Membership.merge` of `membership.py`
-//! 579-585), the absorb and its undoing (`_absorb`, `_unmerge`), and in
+//! unit mdecl1: the project merge (`_merge`, and `Membership.merge` of
+//! `membership.py`), the absorb and its undoing (`_absorb`, `_unmerge`), and in
 //! [`moves`] the declared checkout moves, splits, part reparenting and
 //! record moves.
 //!
@@ -9,7 +8,7 @@
 //! `pub(crate)` state, as the reference binds each one on the class by
 //! name. Every row is written through the model's own writers
 //! (`put_project`, `put_checkout`, `put`, `event`, `mint_project`,
-//! `make_boundary`, `give_token`), so the rows are the reference's byte
+//! `give_token`), so the rows are the reference's byte
 //! for byte. The functions that read the membership log (`parts_in` and
 //! its callers) are bound on [`MembershipLog`](crate::membership::shared_heal::MembershipLog).
 //!
@@ -59,10 +58,8 @@ impl<S: MembershipStore> Membership<S> {
         self.call(|m| m.merge_in(source, target, evidence))
     }
 
-    /// `_merge(source, target, *, evidence)` (73-96): the source's row
-    /// merged into the target, the moving projects chosen before any
-    /// write, and each given the target's tenant as read after a boundary
-    /// source made the target a boundary.
+    /// `_merge(source, target, *, evidence)`: the source's row merged into
+    /// the target.
     pub fn merge_in(
         &mut self,
         source: &[u32],
@@ -75,91 +72,19 @@ impl<S: MembershipStore> Membership<S> {
             return Ok(());
         }
         let project = self.project(&src)?;
-        let moving = self.merging_projects(&project)?;
-        let boundary = project.boundary;
         self.put_project(Project {
             merged_into: Some(dst.clone()),
             provisional: None,
             ..project
         })?;
-        let joined = self.project(&dst)?;
-        let walls = boundary && !joined.boundary;
-        let mut payload = vec![
-            ("project", s(&src)),
-            ("into", s(&dst)),
-            ("evidence", s(evidence)),
-        ];
-        if walls {
-            // The tenant `dst` leaves for a wall of its own, for `unmerge`.
-            payload.push(("outer", opt(joined.tenant.as_deref())));
-        }
-        self.event("project_merged", payload)?;
-        if walls {
-            // What was used in its folders here goes inside, as where the file
-            // that says so is read.
-            self.make_boundary(&dst, None)?;
-            for k in self.checkouts_of(&dst)? {
-                if k.retired {
-                    continue;
-                }
-                if let Some(path) = self.live_view(&k) {
-                    self.take_inside(&dst, Some(&path), joined.tenant.as_deref())?;
-                }
-            }
-        }
-        let tenant = self.project(&dst)?.tenant;
-        for pid in moving {
-            let current = self.project(&pid)?;
-            if current.tenant != tenant {
-                self.put_project(Project {
-                    tenant: tenant.clone(),
-                    ..current
-                })?;
-            }
-        }
-        Ok(())
-    }
-
-    /// `_merging_projects(source)` (97-120): the projects not merged, the
-    /// source aside, in the store's row order, whose tenant (merges
-    /// followed) is the source's own id for a boundary source and the
-    /// source's tenant otherwise; for a non-boundary source only those
-    /// whose chain holds the source with no boundary before it.
-    pub fn merging_projects(&mut self, source: &Project) -> Result2<Vec<PyStr>, S::Error> {
-        let previous = if source.boundary {
-            Some(source.id.clone())
-        } else {
-            self.canonical(source.tenant.as_deref())?
-        };
-        let all: Vec<Project> = self.all_projects()?.values().cloned().collect();
-        let mut out = Vec::new();
-        for project in all {
-            if project.merged_into.is_some() || project.id == source.id {
-                continue;
-            }
-            if self.canonical(project.tenant.as_deref())? != previous {
-                continue;
-            }
-            let chain = self.chain_of(Some(&project.id))?;
-            if source.boundary {
-                out.push(project.id);
-                continue;
-            }
-            let Some(at) = chain.iter().position(|pid| *pid == source.id) else {
-                continue;
-            };
-            let mut walled = false;
-            for pid in &chain[..at] {
-                if self.project(pid)?.boundary {
-                    walled = true;
-                    break;
-                }
-            }
-            if !walled {
-                out.push(project.id);
-            }
-        }
-        Ok(out)
+        self.event(
+            "project_merged",
+            vec![
+                ("project", s(&src)),
+                ("into", s(&dst)),
+                ("evidence", s(evidence)),
+            ],
+        )
     }
 
     /// `_absorb(k, target, by, *, said)` (554-576): project `target`

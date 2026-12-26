@@ -228,7 +228,7 @@ _ABC = _dirs("/w/c", "/w/a", "/w/b")
 
 
 def _prefetch_cases() -> list[dict[str, Any]]:
-    two = _at(r="/w/g", cwd="/w/g", files=[["F2", "gold", "/w/g", False, None]])
+    two = _at(r="/w/g", cwd="/w/g", files=[["F2", "gold", "/w/g", None]])
     return [
         # Outside a span nothing is read and `beside` runs.
         _case(span=False, log=_ABC, reads=["/x"]),

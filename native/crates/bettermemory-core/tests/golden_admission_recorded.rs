@@ -19,7 +19,7 @@ use common::parity::Ledger;
 
 const FILE: &str = "admission_recorded.jsonl";
 const TABLES: [&str; 3] = ["projects", "checkouts", "checkout_views"];
-const FIELDS: [&str; 12] = [
+const FIELDS: [&str; 11] = [
     "outcome",
     "project",
     "checkout",
@@ -28,7 +28,6 @@ const FIELDS: [&str; 12] = [
     "candidates",
     "witnesses",
     "chain",
-    "tenant",
     "lines",
     "rows",
     "remint_token",
@@ -57,7 +56,6 @@ fn spelled(r: &Resolution) -> PyValue {
         strs(&r.candidates),
         PyValue::Dict(r.witnesses.iter().map(|(k, v)| (s(k), strs(v))).collect()),
         strs(&r.chain),
-        o(&r.tenant),
         strs(&r.lines),
         PyValue::Tuple(
             r.rows

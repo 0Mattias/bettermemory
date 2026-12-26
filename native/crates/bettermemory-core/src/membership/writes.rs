@@ -1,21 +1,17 @@
-//! The evidence, boundary and checkout writes of the model
+//! The evidence and checkout writes of the model
 //! (`membership.py` 637-720, 731-842 and 885-971): a witness commit with
 //! its blobs and the bound that releases the oldest, the remote keys, a
-//! project file bound, a boundary made or lifted, a checkout's object
-//! read anew, a view put and a checkout registered.
+//! project file bound, a checkout's object read anew, a view put and a checkout registered.
 
 use std::collections::BTreeSet;
 
 use super::reads::full_sha;
 use super::vocab::WITNESS_BOUND;
 use super::{column, raise, str_of, Membership, MembershipStore, Query, Result2};
-use crate::capture::location::{Location, ObjectKey, ProjectFileRef};
-use crate::capture::paths::{inside, norm};
+use crate::capture::location::{Location, ObjectKey};
+use crate::capture::paths::norm;
 use crate::capture::Kind;
-use crate::membership_lines::{line_boundary_added, line_boundary_dropped};
-use crate::membership_records::records::{
-    Checkout, HistoryReader, Project, View, PRIMARY, UNRESOLVED,
-};
+use crate::membership_records::records::{Checkout, HistoryReader, View, PRIMARY};
 use crate::membership_records::same_number;
 use crate::pyvalue::{repr_str, PyStr, PyValue};
 use crate::unicode::cps;
@@ -206,14 +202,12 @@ impl<S: MembershipStore> Membership<S> {
         Ok(())
     }
 
-    /// `_bind_file(file_id, project_id, evidence=, boundary=, checkout=,
-    /// directory=)` (731-764).
+    /// `_bind_file(file_id, project_id, evidence=, checkout=, directory=)`.
     pub fn bind_file(
         &mut self,
         file_id: &[u32],
         project_id: &[u32],
         evidence: &[u32],
-        boundary: bool,
         checkout: Option<&[u32]>,
         directory: Option<&[u32]>,
     ) -> Result2<(), S::Error> {
@@ -237,177 +231,7 @@ impl<S: MembershipStore> Membership<S> {
         if let Some(d) = directory {
             payload.push(("dir", s(d)));
         }
-        self.event("project_file_bound", payload)?;
-        if boundary {
-            self.make_boundary(&pid, directory)?;
-        }
-        Ok(())
-    }
-
-    /// `_file_flag(f, project_id)` (765-780): B12's lines.
-    pub fn file_flag(
-        &mut self,
-        f: &ProjectFileRef,
-        project_id: &[u32],
-    ) -> Result2<Vec<PyStr>, S::Error> {
-        let pid = self.canon(project_id)?;
-        let p = self.project(&pid)?;
-        if f.boundary && !p.boundary {
-            self.make_boundary(&pid, Some(&f.dir))?;
-            return Ok(vec![line_boundary_added(&f.path, &p.name, &pid)]);
-        }
-        if p.boundary && !f.boundary {
-            return Ok(vec![line_boundary_dropped(
-                &f.path, &p.name, &pid, &f.dir, &f.id,
-            )]);
-        }
-        Ok(Vec::new())
-    }
-
-    fn snapshot(&mut self) -> Result2<Vec<Project>, S::Error> {
-        Ok(self.all_projects()?.values().cloned().collect())
-    }
-
-    /// `_lift_boundary(project_id, outer)` (781-797).
-    pub fn lift_boundary(
-        &mut self,
-        project_id: &[u32],
-        outer: Option<&[u32]>,
-    ) -> Result2<(), S::Error> {
-        let pid = self.canon(project_id)?;
-        let p = self.project(&pid)?;
-        if !p.boundary {
-            return Ok(());
-        }
-        let outer = match &p.parent {
-            Some(parent) => {
-                let up = self.canon(parent)?;
-                self.project(&up)?.tenant
-            }
-            None => outer.map(<[u32]>::to_vec),
-        };
-        self.put_project(Project {
-            boundary: false,
-            tenant: outer.clone(),
-            ..p
-        })?;
-        for q in self.snapshot()? {
-            if q.merged_into.is_none() && q.id != pid && q.tenant.as_deref() == Some(&pid[..]) {
-                self.put_project(Project {
-                    tenant: outer.clone(),
-                    ..q
-                })?;
-            }
-        }
-        Ok(())
-    }
-
-    /// `_make_boundary(project_id, around=)` (798-842).
-    pub fn make_boundary(
-        &mut self,
-        project_id: &[u32],
-        around: Option<&[u32]>,
-    ) -> Result2<(), S::Error> {
-        let pid = self.canon(project_id)?;
-        let p = self.project(&pid)?;
-        if p.boundary {
-            return Ok(());
-        }
-        let outer = p.tenant.clone();
-        self.put_project(Project {
-            boundary: true,
-            tenant: Some(pid.clone()),
-            ..p
-        })?;
-        self.take_inside(&pid, around, outer.as_deref())
-    }
-
-    /// `_take_inside(project_id, around=, outer=)`: what sits in the boundary
-    /// `pid` goes inside it, its sub-projects and, of the projects in the
-    /// tenant `outer`, those seen here `around` its folder last.
-    pub fn take_inside(
-        &mut self,
-        pid: &[u32],
-        around: Option<&[u32]>,
-        outer: Option<&[u32]>,
-    ) -> Result2<(), S::Error> {
-        let pid = pid.to_vec();
-        let mut enclosed: BTreeSet<PyStr> = BTreeSet::new();
-        if let Some(around) = around {
-            let machine = self.machine.clone();
-            for checkout in self.checkouts(None)? {
-                let unresolved = checkout.kind == cps(UNRESOLVED);
-                let last = checkout.views_on(&machine).last().map(|v| v.path.clone());
-                if let Some(path) = last {
-                    if !unresolved && inside(&path, around) {
-                        enclosed.insert(self.canon(&checkout.project)?);
-                    }
-                }
-            }
-        }
-        // A sub-project is inside its parents, never around them: a worktree
-        // of the repository kept in its folder is no repository of its own
-        // there (ENG-441).
-        for x in self.chain_of(Some(&pid))? {
-            enclosed.remove(&x);
-        }
-        for q in self.snapshot()? {
-            if q.merged_into.is_some() || q.id == pid {
-                continue;
-            }
-            let chain = self.chain_of(Some(&q.id))?;
-            let inner = match chain.iter().position(|x| *x == pid) {
-                Some(i) => &chain[..i],
-                None => match chain.iter().position(|x| enclosed.contains(x)) {
-                    Some(at) if q.tenant.as_deref() == outer => &chain[..=at],
-                    _ => continue,
-                },
-            };
-            let mut walled = false;
-            for x in inner {
-                if self.project(x)?.boundary {
-                    walled = true;
-                    break;
-                }
-            }
-            if walled || q.tenant.as_deref() == Some(&pid[..]) {
-                continue;
-            }
-            self.put_project(Project {
-                tenant: Some(pid.clone()),
-                ..q
-            })?;
-        }
-        Ok(())
-    }
-
-    /// `_to_tenant(project_id, tenant)`: a project that is no boundary, with
-    /// its sub-projects down to the next boundary, put in `tenant`.
-    pub fn to_tenant(
-        &mut self,
-        project_id: &[u32],
-        tenant: Option<&[u32]>,
-    ) -> Result2<(), S::Error> {
-        for q in self.snapshot()? {
-            if q.merged_into.is_some() || q.tenant.as_deref() == tenant {
-                continue;
-            }
-            let chain = self.chain_of(Some(&q.id))?;
-            let Some(at) = chain.iter().position(|x| x == project_id) else {
-                continue;
-            };
-            let mut walled = false;
-            for x in &chain[..=at] {
-                walled = walled || self.project(x)?.boundary;
-            }
-            if !walled {
-                self.put_project(Project {
-                    tenant: tenant.map(<[u32]>::to_vec),
-                    ..q
-                })?;
-            }
-        }
-        Ok(())
+        self.event("project_file_bound", payload)
     }
 
     /// `_refresh_object(k, loc)` (885-910): the object keys read anew
