@@ -249,6 +249,9 @@ impl ReadAnchor for Anchored<'_> {
     fn convicting(&self) -> bool {
         self.anchor.convicting()
     }
+    fn roots(&self) -> Vec<PyStr> {
+        self.anchor.roots()
+    }
     fn absolute(&self, path: &[u32]) -> (Option<PyStr>, String) {
         if self.anchor.translate.is_none() {
             return (Some(path.to_vec()), "absolute".to_string());

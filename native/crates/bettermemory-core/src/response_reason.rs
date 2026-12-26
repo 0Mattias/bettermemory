@@ -179,6 +179,7 @@ pub struct CheckReason {
     pub untrusted: Option<String>,
     pub contradicted_by: PyValue,
     pub rejections: PyValue,
+    pub check_failed: PyValue,
 }
 
 impl Default for CheckReason {
@@ -196,6 +197,7 @@ impl Default for CheckReason {
             untrusted: None,
             contradicted_by: empty(),
             rejections: empty(),
+            check_failed: PyValue::None,
         }
     }
 }
@@ -230,6 +232,14 @@ pub fn check_reason(a: &CheckReason) -> R<Option<PyStr>> {
         if !in_set(path, &anchored)? {
             prose.push(path.clone());
         }
+    }
+    if truthy(&a.check_failed) {
+        let class = text(&a.check_failed)?;
+        parts.push(sentence(
+            "The files it names could not be checked (",
+            class,
+            ").",
+        ));
     }
     if !anchored.is_empty() {
         parts.push(sentence(
@@ -341,6 +351,7 @@ pub fn verdict_and_reason(row: &[(PyValue, PyValue)]) -> R<(PyValue, Option<PySt
     let contradicted_by = or_empty(get(row, "_contradicted_by"));
     let untrusted = untrusted(row)?;
     let objected = truthy(&contradicted_by)
+        || or_dict_get(get(row, "path_drift"), "failed")?.is_some_and(truthy)
         || get(row, "recent_negative_outcomes").is_some_and(truthy)
         || get(row, "trust_unavailable").is_some_and(truthy)
         || untrusted.is_some();
@@ -411,6 +422,9 @@ pub fn row_reason(
         untrusted: untrusted.map(str::to_owned),
         contradicted_by: contradicted_by.clone(),
         rejections: or_empty(get(row, "recent_negative_outcomes")),
+        check_failed: or_dict_get(drift, "failed")?
+            .cloned()
+            .unwrap_or(PyValue::None),
     })
 }
 

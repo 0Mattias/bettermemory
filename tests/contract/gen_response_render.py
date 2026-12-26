@@ -64,7 +64,8 @@ _DRIFT_FIELDS = (
 def _parse_claim(raw: str) -> Any:
     for kind in ("path", "absent", "symbol"):
         if raw.startswith(kind + ":"):
-            return SimpleNamespace(kind=kind, rel_path=raw[len(kind) + 1 :])
+            rel = raw[len(kind) + 1 :]
+            return SimpleNamespace(kind=kind, rel_path=rel, render=lambda: raw)
     raise ValueError(raw)
 
 
@@ -81,7 +82,7 @@ def _patched(sep: str | None) -> Iterator[None]:
 
 def _drift(d: dict[str, Any]) -> Any:
     fields = {k: list(d.get(k, [])) for k in _DRIFT_FIELDS}
-    return SimpleNamespace(**fields, anchor=d.get("anchor"))
+    return SimpleNamespace(**fields, anchor=d.get("anchor"), root=None)
 
 
 def _memory(**f: Any) -> dict[str, Any]:

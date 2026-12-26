@@ -19,8 +19,8 @@ and the working directory while the case runs):
 - ``w``: ``worktree_root`` (absent: None), with ``@`` at its start
   standing for the case's directory; ``a``: an anchor, ``[root,
   convicting]`` (absent: none), its root spelled as ``w``;
-- ``n``: for each file that `Path.read_text` reads (with
-  ``errors="replace"``), ``h`` the SHA-256 of that text in UTF-8 and
+- ``n``: for each file that can be read, as `claims.module_text` reads
+  it, ``h`` the SHA-256 of that text in UTF-8 and
   ``v`` the names `_top_level_names` and `_all_names` answer of
   `ast.parse` of it, sorted, or null where it raises (null where the file
   cannot be read); a native test answers its own `ast.parse` by these,
@@ -56,6 +56,7 @@ from typing import Any
 from unittest import mock
 
 from bettermemory import symbols
+from bettermemory.claims import module_text
 
 from ._common import jsonl
 from .gen_fs_realpath import refuse_root
@@ -85,7 +86,7 @@ def _root(spelled: str | None, here: str) -> str | None:
 
 def _names(path: Path) -> Any:
     try:
-        source = path.read_text(encoding="utf-8", errors="replace")
+        source = module_text(path.read_bytes())
     except OSError:
         return None
     digest = hashlib.sha256(source.encode("utf-8", "surrogatepass")).hexdigest()

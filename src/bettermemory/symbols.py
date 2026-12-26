@@ -90,6 +90,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .claims import module_text
+
 if TYPE_CHECKING:
     from .verify import ClaimAnchor
 
@@ -436,7 +438,7 @@ def _module_bindings(
     try:
         if path.stat().st_size > _MAX_MODULE_BYTES:
             return None
-        source = path.read_text(encoding="utf-8", errors="replace")
+        source = module_text(path.read_bytes())
     except (OSError, ValueError):
         return None
     try:

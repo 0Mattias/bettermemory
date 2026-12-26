@@ -109,6 +109,7 @@ pub fn gate(
             normalize_for_compare: &norm,
             path_exists: &exists,
             absent_by_sparsity: &mut sparse,
+            unread: &|_: &[u32]| None,
         };
         unverifiable_attestations(
             &host,

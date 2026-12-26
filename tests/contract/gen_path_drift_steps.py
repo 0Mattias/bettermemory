@@ -59,6 +59,7 @@ def _case(
     seen = set(s)
     with (
         patch.object(pds, "_path_exists", exists),
+        patch.object(pds, "_unread", lambda _path: None),
         patch.object(pds, "_is_multi_segment_routelike", routelike),
     ):
         pds._check_body_candidates(
@@ -73,6 +74,7 @@ def _case(
             dropped_as_route=buckets[5],
             seen=seen,
             keys=keys,
+            unread={},
         )
     return {
         "c": c,

@@ -14,12 +14,13 @@ use std::cell::Cell;
 use bettermemory_core::anchor_host::{
     citations_with, expanduser_bytes, ClaimRead, HostDrift, HostReads, Kept,
 };
-use bettermemory_core::attestation_paths::{Kind, PathRefs, Raised};
+use bettermemory_core::attestation_paths::{Kind, PathRefs, Paths, Raised};
 use bettermemory_core::fsdata::{Flavour, StdFs};
 use bettermemory_core::gitfile_rule::discovery::Rule;
 use bettermemory_core::gitfile_rule::follow::NoRecords;
 use bettermemory_core::gitfile_rule::gitdir::Ctx;
 use bettermemory_core::githead::discovery::Env;
+use bettermemory_core::search::hit::Drift;
 use bettermemory_core::verify::anchors::AnchorError;
 use bettermemory_core::verify_anchoring::anchor::ClaimAnchor;
 use bettermemory_core::verify_anchoring::detect::DriftReads;
@@ -27,7 +28,7 @@ use bettermemory_core::verify_anchoring::passes::{ClaimReads, ReadAnchor};
 use bettermemory_core::verify_anchoring::report::PathDriftReport;
 use bettermemory_core::verify_anchoring::skip::SkipMemo;
 use bettermemory_core::verify_candidates::scan::UserHome;
-use common::anchor_host::{class, cps, detect, nobody, world, NoPaths, World, GIT};
+use common::anchor_host::{class, cps, detect, world, NoPaths, World, GIT};
 
 fn tree() -> World {
     let lines = common::jsonl("anchor_host_posix.jsonl");
@@ -77,6 +78,45 @@ fn with_reads<T>(
     f(&mut reads)
 }
 
+/// `f` over a `HostDrift` whose user names are [`refusing`]'s.
+fn with_drift<T>(
+    cwd: &str,
+    flavour: Flavour,
+    f: impl FnOnce(&mut HostDrift<'_, StdFs, StdFs, NoRecords>) -> T,
+) -> T {
+    let ctx = Ctx {
+        fs: &StdFs,
+        flavour,
+        cwd: cwd.as_bytes(),
+    };
+    let rule = Rule {
+        ctx: &ctx,
+        answers: &StdFs,
+        records: &NoRecords,
+        env: None,
+        git: &GIT,
+    };
+    let env = Env::default();
+    let mut memo = SkipMemo::new();
+    let home = cps(cwd);
+    f(&mut HostDrift::new(
+        &rule,
+        &env,
+        Some(&home),
+        &refusing,
+        cwd.as_bytes(),
+        &mut memo,
+        &NoPaths,
+    ))
+}
+
+fn nothing() -> Paths {
+    Paths {
+        kind: Kind::Plain,
+        items: vec![],
+    }
+}
+
 fn at(root: &str, s: &str) -> Vec<u32> {
     cps(&s.replace('@', root))
 }
@@ -88,24 +128,14 @@ fn anchored(root: &str, rule: &str) -> ClaimAnchor {
 #[test]
 fn the_kept_raise_is_raised_after_the_read() {
     let w = tree();
-    let anchor = anchored("~nosuchuser/w", "checkout");
-    let read = ClaimRead {
-        anchor: &anchor,
-        paths: &NoPaths,
-    };
-    let mut memo = SkipMemo::new();
-    let got = detect(
-        Flavour::Posix,
-        &w.root,
-        Some(&w.root),
-        &mut memo,
-        "",
-        &["src/x.py".to_owned()],
-        &[],
-        None,
-        Some(&read as &dyn ReadAnchor),
-    );
-    assert_eq!(class(&got.unwrap_err()), "RuntimeError");
+    let got = with_drift(&w.root, Flavour::Posix, |drift| {
+        let refused = Paths {
+            kind: Kind::Literal,
+            items: vec![cps("~bad/x.py")],
+        };
+        drift.detect(&cps("See /a/b now."), &refused, &nothing(), None, None)
+    });
+    assert_eq!(class(&got.unwrap_err()), "ValueError");
 }
 
 #[test]
@@ -156,10 +186,8 @@ fn the_first_raise_is_kept() {
     let kept = Kept::default();
     with_reads(&w.root, Flavour::Posix, &kept, |reads| {
         assert!(!reads.path_exists(&cps("~nosuchuser/x.py")));
-        assert_eq!(reads.key(&cps("~bad/x.py")), cps("~bad/x.py"));
-        assert!(!reads.absent_by_sparsity(&cps("~bad/x.py")));
     });
-    assert_eq!(class(&kept.take().unwrap()), "RuntimeError");
+    assert!(kept.take().is_none());
     let kept = Kept::default();
     with_reads(&w.root, Flavour::Posix, &kept, |reads| {
         assert_eq!(reads.key(&cps("~bad/x.py")), cps("~bad/x.py"));
@@ -245,62 +273,30 @@ fn a_citation_error_is_kept_and_nothing_is_matched_after_it() {
 }
 
 #[test]
-fn the_verdict_closure_keeps_its_first_error() {
+fn the_verdict_closure_answers_a_failed_read_and_keeps_a_decline() {
     let w = tree();
-    let ctx = Ctx {
-        fs: &StdFs,
-        flavour: Flavour::Posix,
-        cwd: w.root.as_bytes(),
-    };
-    let rule = Rule {
-        ctx: &ctx,
-        answers: &StdFs,
-        records: &NoRecords,
-        env: None,
-        git: &GIT,
-    };
-    let env = Env::default();
-    let mut memo = SkipMemo::new();
-    let home = cps(&w.root);
-    let mut drift = HostDrift::new(
-        &rule,
-        &env,
-        Some(&home),
-        &nobody,
-        w.root.as_bytes(),
-        &mut memo,
-        &NoPaths,
-    );
-    let src = cps("src/x.py");
+    let bad = cps("~bad/x.py");
     let vp = PathRefs {
-        kind: Kind::Plain,
-        items: vec![&src[..]],
+        kind: Kind::Literal,
+        items: vec![&bad[..]],
     };
     let none = PathRefs {
         kind: Kind::Plain,
         items: vec![],
     };
-    let bad = anchored("~nosuchuser/w", "checkout");
-    let body = cps(&format!("See {}/w/src/gone.py now.", w.root));
-    let mut closure =
-        |b: &Vec<u32>,
-         v: &PathRefs<'_>,
-         a: &PathRefs<'_>,
-         r: Option<&[u32]>,
-         c: Option<&ClaimAnchor>| { drift.verdict_drift(b, v, a, r, c) };
-    assert_eq!(
-        closure(&cps(""), &vp, &none, None, Some(&bad)),
-        PathDriftReport::default()
-    );
-    assert_eq!(
-        closure(&body, &none, &none, None, None),
-        PathDriftReport::default()
-    );
-    assert_eq!(class(&drift.take_error().unwrap()), "RuntimeError");
-    assert!(drift.take_error().is_none());
-    let report = drift.verdict_drift(&body, &none, &none, None, None);
-    assert_eq!(report.missing, vec![format!("{}/w/src/gone.py", w.root)]);
-    assert!(drift.take_error().is_none());
+    with_drift(&w.root, Flavour::Posix, |drift| {
+        let got = drift.verdict_drift(&cps("See /a/b now."), &vp, &none, None, None);
+        assert_eq!(got.failed.as_deref(), Some("ValueError"));
+        assert!(drift.take_error().is_none());
+    });
+    with_drift(&w.root, Flavour::Windows, |drift| {
+        for _ in 0..2 {
+            let got = drift.verdict_drift(&cps("See /a/b now."), &vp, &none, None, None);
+            assert_eq!(got, PathDriftReport::default());
+        }
+        assert_eq!(class(&drift.take_error().unwrap()), "NotPorted");
+        assert!(drift.take_error().is_none());
+    });
 }
 
 #[test]

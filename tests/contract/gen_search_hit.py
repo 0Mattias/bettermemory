@@ -7,7 +7,7 @@ The native build reads it in
 `_query_biased_snippet`, `_relevance_label`, `round(score, 4)` and
 `attestation_paths.record_paths`.
 
-`detect_path_drift` is a stand-in that logs its call and answers the
+`path_drift_or_failed` is a stand-in that logs its call and answers the
 row's report, so no row reads the disk: the drift read itself is pinned
 by ``verify_anchoring_detect.jsonl``. An `Anchoring` is a stand-in that
 logs ``prime`` and ``for_record`` and answers each id's anchor from a
@@ -197,7 +197,7 @@ def _hit_case(
     claim = (
         None if anchor is None else va.ClaimAnchor(root=anchor[0], rule=anchor[1] or "")
     )
-    with mock.patch.object(search, "detect_path_drift", detect):
+    with mock.patch.object(search, "path_drift_or_failed", detect):
         hit = search._build_hit(
             memories[i],
             score,
@@ -527,7 +527,7 @@ def _outer_case(
 
     o: Any
     try:
-        with mock.patch.object(search, "detect_path_drift", detect):
+        with mock.patch.object(search, "path_drift_or_failed", detect):
             if f == "search":
                 o = [_compact(h) for h in search.search(ranked, q, now=_NOW, **args)]
             else:

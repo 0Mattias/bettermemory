@@ -634,6 +634,8 @@ class MemoryHit(BaseModel):
     path_drift_present_but_attested_absent: list[str] = []
     path_drift_dropped_as_route_paths: list[str] = []
     path_drift_claim_anchored_missing_paths: list[str] = []
+    #: The error that ended this hit's file check (`PathDriftReport.failed`).
+    path_check_failed: str | None = None
     category: Category | None = None
     query_unique: int = 0
 

@@ -17,7 +17,7 @@ standing reads `standing_rows`, `body_of`, `returned_rows`), the caller
 `_handlers.capture_origin` answers ``caller``; each logs that it ran,
 so the log shows they run after the record is loaded), the drift passes
 (`commit_legs._DriftPass` is `gen_commit_legs`' scripted pass over
-``passes``), the path-drift read (`verdict.detect_path_drift` answers
+``passes``), the path-drift read (`verdict.path_drift_or_failed` answers
 ``drift``), the objections (`_response.contradicting_ids` answers
 ``contra``, `recent_rejections` ``rej``), the clock (`utcnow` answers
 ``T1``, then ``T2``, one iterator over a case's shows), whether the
@@ -230,7 +230,7 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         mock.patch.object(Admission, "of", of),
         mock.patch.object(_handlers, "capture_origin", capture),
         mock.patch.object(hshow, "utcnow", lambda: next(clock)),
-        mock.patch.object(bverdict, "detect_path_drift", detect),
+        mock.patch.object(bverdict, "path_drift_or_failed", detect),
         mock.patch.object(_response, "contradicting_ids", contradicting),
         mock.patch.object(_response, "recent_rejections", rejections),
         mock.patch.object(

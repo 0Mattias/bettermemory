@@ -33,6 +33,7 @@ from bettermemory.claims import (
     governed_claim_paths,
     claim_level_drift,
     claim_paths,
+    claim_reason_is_indeterminate,
     claims_gone_false,
     load_claims,
     parse_claim,
@@ -373,9 +374,32 @@ def test_oracle_accepts_unordered_literals_in_any_spelling(tree: Path) -> None:
     assert _reason(tree, "pkg/unordered.py::LABELS={'a': 1, 'b': 2}") is None
 
 
-def test_oracle_first_binding_wins_on_rebound_name(tree: Path) -> None:
-    assert _reason(tree, "pkg/mod.py::REBOUND='first'") is None
-    assert _reason(tree, "pkg/mod.py::REBOUND='second'") is not None
+def test_a_name_bound_twice_holds_its_last_value(tree: Path) -> None:
+    assert _reason(tree, "pkg/mod.py::REBOUND='second'") is None
+    reason = _reason(tree, "pkg/mod.py::REBOUND='first'")
+    assert reason is not None and "is currently `'second'`" in reason
+
+
+def test_a_file_is_read_in_its_own_encoding(tree: Path) -> None:
+    """A byte order mark did not parse, and the bytes of an old encoding were
+    quoted back as the value the file holds."""
+    marked, old, named = (tree / "pkg" / f"{n}.py" for n in ("bom", "old", "named"))
+    marked.write_bytes(b"\xef\xbb\xbfN = 1\r\ndef f(): ...\r\n")
+    old.write_bytes("CITY = 'Málaga'\nN = 1\n".encode("cp1252"))
+    named.write_bytes("# coding: latin-1\nCITY = 'Málaga'\n".encode("latin-1"))
+    assert _reason(tree, "pkg/bom.py::N=1") is None
+    assert _reason(tree, "pkg/bom.py::f") is None
+    assert _reason(tree, "pkg/named.py::CITY='Málaga'") is None
+    assert _reason(tree, "pkg/old.py::N=1") is None
+    reason = _reason(tree, "pkg/old.py::CITY='Málaga'")
+    assert reason is not None and claim_reason_is_indeterminate(reason)
+
+
+@pytest.mark.parametrize("value", ["1e999", "...", "(1, -1e999)"])
+def test_a_value_no_literal_spells_is_refused(value: str) -> None:
+    """It was stored as `inf` or `Ellipsis`, which no read took back."""
+    with pytest.raises(ValueError, match="cannot be kept"):
+        parse_claim(f"pkg/mod.py::X={value}")
 
 
 def test_oracle_refuses_annotated_assignment_as_literal(tree: Path) -> None:
@@ -924,7 +948,6 @@ def test_a_claim_follows_symlinks_because_resolution_does(tmp_path: Path) -> Non
 
 
 def test_a_contradiction_is_never_reported_as_indeterminate(tmp_path: Path) -> None:
-    from bettermemory.claims import claim_reason_is_indeterminate
 
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "mod.py").write_text("TIMEOUT = 30\n")
@@ -951,7 +974,6 @@ def test_every_could_not_read_reason_carries_the_marker(tmp_path: Path) -> None:
     that failed after the stat did: each is the marker, by name, so the
     verify refusal and the restore strip can tell "the tree contradicts
     this" from "the tree could not be read for this"."""
-    from bettermemory.claims import claim_reason_is_indeterminate
 
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "mod.py").write_text("def handler(): pass\n")
@@ -992,17 +1014,18 @@ def test_only_what_the_tree_contradicts_has_gone_false(tmp_path: Path) -> None:
         "broken.py::N=1",
         "!a.py",
     ]
+    gone = str(tmp_path / "gone.py")
     assert claims_gone_false([("m", stored, tmp_path)]) == {
         "m": [
-            "a.py::N=1: `N` in 'a.py' is currently `2`, not `1`",
-            "a.py::g: `g` is not a top-level def/class in 'a.py'",
-            "gone.py::N=1: the file is gone",
-            "gone.py: the file is gone",
+            ("a.py::N=1: `N` in 'a.py' is currently `2`, not `1`", None),
+            ("a.py::g: `g` is not a top-level def/class in 'a.py'", None),
+            ("gone.py::N=1: the file is gone", gone),
+            ("gone.py: the file is gone", gone),
         ]
     }
     # A sparse checkout leaves files out that are not gone.
     left_out = claims_gone_false([("m", stored, tmp_path)], left_out=lambda _: True)
-    assert not any("gone" in said for said in left_out["m"])
+    assert not any(found.gone for found in left_out["m"])
 
 
 def test_one_call_reads_a_bounded_amount_of_source(

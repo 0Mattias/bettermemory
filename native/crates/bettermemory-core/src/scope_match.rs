@@ -31,7 +31,7 @@ use crate::pyre::tree::{IGNORECASE, UNICODE};
 use crate::pyvalue::PyStr;
 use crate::unicode::{is_alnum, is_space, lower, py_strip};
 use crate::verify_candidates::keys::home_ignores_case;
-use crate::verify_candidates::scan::{normalize_for_compare, CompareError, UserHome};
+use crate::verify_candidates::scan::{expanded_path, HomeError, UserHome};
 use crate::verify_candidates::validate::fold_altsep;
 
 pub mod detect;
@@ -155,11 +155,9 @@ fn slice(text: &[u32], from: usize, to: usize) -> &[u32] {
 pub fn folded_home(home: Option<&[u32]>) -> Result<PyStr, ScopeError> {
     posix()?;
     let mut unknown = |_: &[u32]| UserHome::Unknown;
-    match normalize_for_compare(&[TILDE], home, &mut unknown) {
-        Ok(spelled) => Ok(fold(&spelled)),
-        Err(CompareError::Home(_)) => Ok(PyStr::new()),
-        Err(CompareError::NotPorted) => Err(ScopeError::NotPorted),
-    }
+    Ok(expanded_path(&[TILDE], home, &mut unknown)
+        .map(|spelled| fold(&spelled))
+        .unwrap_or_else(|HomeError| PyStr::new()))
 }
 
 /// `counter.most_common(1)[0][0]`: the highest count, the first counted on

@@ -15,7 +15,8 @@
 use std::collections::BTreeSet;
 
 use crate::attestation_paths::{
-    interpret_path, joined_path, path_mode, placeholder_spelling, Host, Mode, Paths, Raised,
+    absolute_spelling, interpret_path, joined_path, path_mode, placeholder_spelling,
+    reference_path, Host, Mode, Paths, Raised,
 };
 use crate::config::pure_path;
 use crate::fsdata::realpath::{realpath, Unresolved};
@@ -25,10 +26,9 @@ use crate::gitfile_rule::hostpath::text::{isabs, join};
 use crate::pyvalue::PyStr;
 use crate::unicode;
 use crate::verify_anchoring::anchor::CONVICTING_ANCHORS;
-use crate::verify_candidates::validate::{escapes_root, normalize_candidate};
+use crate::verify_candidates::validate::{anchored_candidate, escapes_root, refused_spelling};
 
 const SLASH: u32 = b'/' as u32;
-const BACKSLASH: u32 = b'\\' as u32;
 
 /// What `_unverifiable_at` reads of a `ClaimAnchor`: `root`,
 /// `convicting`, `declared_root` (only whether it is None is read) and
@@ -41,18 +41,12 @@ pub trait AnchorView {
 }
 
 /// The module functions the write gate calls: `_normalize_for_compare`,
-/// `_path_exists` and `_absent_by_sparsity`.
+/// `_path_exists`, `_absent_by_sparsity` and `_unread`.
 pub struct Reads<'a> {
     pub normalize_for_compare: &'a dyn Fn(&[u32]) -> PyStr,
     pub path_exists: &'a dyn Fn(&[u32]) -> bool,
     pub absent_by_sparsity: &'a mut dyn FnMut(&[u32]) -> bool,
-}
-
-fn starts(s: &[u32], prefix: &str) -> bool {
-    s.len() >= prefix.len()
-        && s.iter()
-            .zip(prefix.chars())
-            .all(|(&a, b)| a == u32::from(b))
+    pub unread: &'a dyn Fn(&[u32]) -> Option<&'static str>,
 }
 
 fn flavour_of(host: &dyn Host) -> Flavour {
@@ -63,20 +57,9 @@ fn flavour_of(host: &dyn Host) -> Flavour {
     }
 }
 
-/// `_is_absolute_attestation(s)`: a `/` or `~` start, `$HOME/` or
-/// `${HOME}/`, or a drive letter (`str.isalpha`, the crate's table), a
-/// colon and either slash.
+/// `_is_absolute_attestation(s)`: [`absolute_spelling`].
 pub fn is_absolute_attestation(s: &[u32]) -> bool {
-    if starts(s, "/") || starts(s, "~") {
-        return true;
-    }
-    if starts(s, "$HOME/") || starts(s, "${HOME}/") {
-        return true;
-    }
-    s.len() >= 3
-        && unicode::is_alpha(s[0])
-        && s[1] == u32::from(b':')
-        && (s[2] == SLASH || s[2] == BACKSLASH)
+    absolute_spelling(s)
 }
 
 /// `str(PurePath(text))` under `flavour`. The POSIX form is written over
@@ -150,14 +133,20 @@ pub fn pure_text(flavour: Flavour, text: &[u32]) -> Result<PyStr, Raised> {
     }
 }
 
-/// `_join_under(root, rel)`: None when `rel` escapes; else
-/// `_normalize_candidate(str(Path(root) / rel))`, its IndexError raised.
+/// `_join_under(root, rel)`: `str(Path(root) / reference_path(rel))`, or
+/// None when `rel` escapes, names no path, or the joined path is refused.
 pub fn join_under(flavour: Flavour, root: &[u32], rel: &[u32]) -> Result<Option<PyStr>, Raised> {
     if escapes_root(rel) {
         return Ok(None);
     }
-    let joined = pure_text(flavour, &join(flavour, root, &[rel]))?;
-    normalize_candidate(&joined).map_err(|_| Raised::Index)
+    let Some(below) = reference_path(rel)? else {
+        return Ok(None);
+    };
+    let joined = pure_text(flavour, &join(flavour, root, &[&below]))?;
+    if refused_spelling(&joined) {
+        return Ok(None);
+    }
+    Ok(anchored_candidate(&joined).map(<[u32]>::to_vec))
 }
 
 fn real(fs: &dyn RealFs, path: &[u8], cwd: &[u8]) -> Result<Option<Vec<u8>>, Raised> {
@@ -186,9 +175,11 @@ impl<F: Fs + ?Sized> RealFs for FlavouredFs<'_, F> {
         realpath(self.fs, self.flavour, path, cwd)
     }
 
-    /// `os.path.isdir`: `os.stat` follows links; any error is False.
+    /// `answers` and `os.path.isdir`: `os.stat` follows links; any error is
+    /// False.
     fn isdir(&self, path: &[u8]) -> bool {
-        matches!(self.fs.stat(path), Ok(st) if st.kind == Kind::Directory)
+        self.fs.answers(path)
+            && matches!(self.fs.stat(path), Ok(st) if st.kind == Kind::Directory)
     }
 
     fn flavour(&self) -> Flavour {
@@ -323,7 +314,8 @@ pub fn unverifiable_attestations(
             continue;
         };
         let Some(resolved) = resolved else { continue };
-        if !(reads.path_exists)(&(reads.normalize_for_compare)(&resolved)) {
+        let path = (reads.normalize_for_compare)(&resolved);
+        if !(reads.path_exists)(&path) && !(stored && (reads.unread)(&path).is_some()) {
             bad.push(resolved);
         }
     }
@@ -370,6 +362,9 @@ pub fn unverifiable_at(
             (joined, refuses)
         };
         if (reads.path_exists)(&(reads.normalize_for_compare)(&target)) {
+            continue;
+        }
+        if stored && (reads.unread)(&(reads.normalize_for_compare)(&target)).is_some() {
             continue;
         }
         if refuses && !(reads.absent_by_sparsity)(&target) {

@@ -196,11 +196,15 @@ pub fn staleness_verdict_from_report(
     commit_drift_count: Option<i64>,
 ) -> &'static str {
     let n = |v: &Vec<String>| i64::try_from(v.len()).unwrap_or(i64::MAX);
-    compute_staleness_verdict(
+    let verdict = compute_staleness_verdict(
         verification,
         n(&path_drift.claim_anchored_missing),
         commit_drift_count,
         n(&path_drift.missing),
         n(&path_drift.present_but_attested_absent),
-    )
+    );
+    if path_drift.failed.is_some() && verdict == "fresh" {
+        return "spot_check_recommended";
+    }
+    verdict
 }

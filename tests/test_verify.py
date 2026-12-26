@@ -22,7 +22,6 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -891,13 +890,15 @@ def test_single_segment_extensionless_routes_skipped() -> None:
 
 
 def test_single_segment_with_extension_still_extracted() -> None:
-    """`/foo.txt` IS a plausible filesystem citation — the extension is
-    the distinguishing feature. Should still hit the stat path and
-    surface as missing when the file doesn't exist."""
-    body = "Touched `/this-file-should-not-exist-xyz123.flag` as a marker."
+    """`/foo.txt` is looked at, and reads as a web address when it is not
+    there: `/robots.txt` and `/index.html` are written the same way, and
+    nobody keeps files at the root. An attested one is still missing."""
+    gone = "/this-file-should-not-exist-xyz123.flag"
+    body = f"Touched `{gone}` as a marker."
     report = detect_path_drift(body)
-    assert "/this-file-should-not-exist-xyz123.flag" in report.checked
-    assert "/this-file-should-not-exist-xyz123.flag" in report.missing
+    assert report.dropped_as_route == (gone,)
+    assert report.missing == ()
+    assert gone in detect_path_drift(body, verified_paths=[gone]).missing
 
 
 def test_multi_segment_extensionless_still_extracted(tmp_path: Path) -> None:
@@ -1025,37 +1026,29 @@ def test_backtick_takes_precedence_over_bare(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_oserror_during_exists_treated_as_missing(tmp_path: Path) -> None:
-    """If `Path.exists()` raises (permission denied, ELOOP), we don't crash.
+def test_a_look_the_system_refuses_is_not_a_missing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused look says nothing of whether the file is there.
 
-    The cited path is built from `tmp_path` rather than a hardcoded
-    `/tmp/...` so its PARENT genuinely exists on every platform. Since
-    3.25.2 an extensionless leading-slash candidate whose parent is
-    absent reads as an application route
-    (`_is_multi_segment_routelike`), and `/tmp` does not exist on
-    Windows — the old fixture passed on POSIX and silently changed what
-    this test exercised on the windows-latest leg.
-    """
+    The cited path is built from `tmp_path`, so its folder is there on every
+    platform and the path does not read as an application route."""
     target = tmp_path / "some-real-looking-path"
-    body = f"See `{target}` for the thing."
-    raised: list[bool] = []
+    real = os.stat
 
-    class _Boom:
-        def expanduser(self) -> _Boom:
-            return self
-
-        def exists(self) -> bool:
-            raised.append(True)
+    def refuse(path: Any, *args: Any, **more: Any) -> os.stat_result:
+        if str(path) == str(target):
             raise PermissionError("nope")
+        return real(path, *args, **more)
 
-    with patch("bettermemory.verify_candidates.Path", lambda _x: _Boom()):
-        report = detect_path_drift(body)
-    # The patch reached the existence check: `_path_exists` reads
-    # `verify_candidates.Path`, and the target is absent unpatched too.
-    assert raised, "the patched Path never reached _path_exists"
-    # The candidate was checked; PermissionError -> missing bucket.
-    assert str(target) in report.checked
-    assert str(target) in report.missing
+    monkeypatch.setattr(os, "stat", refuse)
+    report = detect_path_drift(f"See `{target}` for the thing.")
+    assert report.missing == ()
+    assert report.unconfirmed == (str(target),)
+    assert report.unconfirmed_reasons == ("not_readable",)
+    assert report.to_dict()["unconfirmed"] == [
+        {"path": str(target), "reason": "not_readable"}
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -1246,22 +1239,28 @@ def test_arbitrary_text_inside_backticks_is_rejected() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _seen_on_a_drive(report: PathDriftReport) -> tuple[str, ...]:
+    """The drive paths the check read out of the text: missing on a machine
+    with drives, and another machine's on one without."""
+    if os.name == "nt":
+        return report.missing
+    assert report.missing == ()
+    return report.dropped_as_route
+
+
 def test_windows_path_in_backticks_detected() -> None:
     """The drive-prefix branch of the validator covers Windows paths even
-    when the test runs on macOS — Path() handles them as POSIX-style on
-    non-Windows, so existence will be False (we're checking shape, not
-    going to find the path)."""
+    where there are no drives: it is seen there, and since no machine of that
+    kind can hold it, it is not called missing."""
     body = "Lives at `C:\\Users\\me\\config.txt` on the laptop."
     report = detect_path_drift(body)
-    assert any("C:" in c for c in report.checked)
-    # Won't exist on a non-Windows test box, so it's flagged as missing.
-    assert report.missing  # non-empty
+    assert any("C:" in c for c in _seen_on_a_drive(report))
 
 
 def test_windows_forward_slash_path_in_backticks_detected() -> None:
     body = "See `D:/data/foo` on the dev box."
     report = detect_path_drift(body)
-    assert any("D:" in c for c in report.checked)
+    assert any("D:" in c for c in _seen_on_a_drive(report))
 
 
 # ---------------------------------------------------------------------------
@@ -2655,7 +2654,7 @@ def test_windows_drive_spaced_path_in_backticks_extracted() -> None:
     most common spaced path on Windows was silently dropped."""
     body = r"installed under `C:\Program Files\bettermemory-test-noexist` there"
     report = detect_path_drift(body)
-    assert "C:\\Program Files\\bettermemory-test-noexist" in report.checked
+    assert "C:\\Program Files\\bettermemory-test-noexist" in _seen_on_a_drive(report)
 
 
 def test_url_route_suppressed_by_domain_cross_reference() -> None:
@@ -2852,7 +2851,7 @@ def test_tilde_and_absolute_spellings_dedup_to_one_claim() -> None:
 def test_windows_spaced_path_with_continuation_extracted() -> None:
     body = r"runtime at `C:\Program Files\bm-noexist\node.exe` per IT policy"
     report = detect_path_drift(body)
-    assert "C:\\Program Files\\bm-noexist\\node.exe" in report.checked
+    assert "C:\\Program Files\\bm-noexist\\node.exe" in _seen_on_a_drive(report)
 
 
 def test_three_word_terminal_spaced_dir_in_backticks(tmp_path: Path) -> None:

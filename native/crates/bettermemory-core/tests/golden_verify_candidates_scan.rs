@@ -12,7 +12,8 @@ mod common;
 use std::collections::HashMap;
 
 use bettermemory_core::verify_candidates::scan::{
-    getpwnam_refuses, normalize_for_compare, scan_candidates, Candidate, ScanError, UserHome,
+    getpwnam_refuses, normalize_for_compare, scan_candidates, Candidate, CompareError, ScanError,
+    UserHome,
 };
 use common::jsonl;
 use common::parity::Ledger;
@@ -83,21 +84,13 @@ fn scan(body: &[u32], home: Option<&[u32]>, users: &Users) -> Result<Vec<Candida
     scan_candidates(body, home, &mut |n: &[u32]| lookup(users, n))
 }
 
-fn raised(e: ScanError) -> &'static str {
-    match e {
-        ScanError::Index(_) => "IndexError",
-        ScanError::Home(_) => "RuntimeError",
-        ScanError::NotPorted => unreachable!("this file runs on Unix only"),
-    }
-}
-
 fn answer(got: Result<Vec<Candidate>, ScanError>) -> Value {
     match got {
         Ok(c) => json!(c
             .iter()
             .map(|(p, a, s)| json!([spell(p), a, s]))
             .collect::<Vec<_>>()),
-        Err(e) => json!({ "raise": raised(e) }),
+        Err(ScanError::NotPorted) => unreachable!("this file runs on Unix only"),
     }
 }
 
@@ -123,7 +116,7 @@ fn sweep(row: &Value, home: Option<&[u32]>, users: &Users) {
                         );
                     }
                 }
-                Err(e) => out.extend_from_slice(format!("!{}", raised(e)).as_bytes()),
+                Err(ScanError::NotPorted) => unreachable!("this file runs on Unix only"),
             }
             out.push(b'\n');
             digest.update(&out);
@@ -169,7 +162,7 @@ fn check(row: &Value, users: &Users) {
     let got = match row["f"].as_str().unwrap() {
         "nfc" => match normalize_for_compare(&body, home, &mut |n: &[u32]| lookup(users, n)) {
             Ok(r) => spell(&r),
-            Err(_) => json!({"raise": "RuntimeError"}),
+            Err(CompareError::NotPorted) => unreachable!("this file runs on Unix only"),
         },
         "scan" => answer(scan(&body, home, users)),
         f => panic!("unknown function {f}"),
@@ -206,10 +199,6 @@ fn verify_candidates_scan_every_case() {
         assert!(all.iter().any(|r| r["f"] == f));
     }
     assert!(all.iter().any(|r| r.get("sha256").is_some()));
-    assert!(all
-        .iter()
-        .any(|r| r["r"] == json!({"raise": "RuntimeError"})));
-    assert!(all.iter().any(|r| r["r"] == json!({"raise": "IndexError"})));
 }
 
 #[test]

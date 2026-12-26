@@ -11,7 +11,7 @@ the runner's SQLite and the tokenizer past ASCII, and the callers resolve
 in git repositories made on the runner. The caller is outside any
 repository: `capture_origin` answers None and `caller_anchoring` answers
 no anchoring, so the commit legs read nothing and no record is anchored.
-The verdict's `detect_path_drift` answers the empty report, as the
+The verdict's `path_drift_or_failed` answers the empty report, as the
 unrooted read of such a caller does, unless the row's ``extra`` names
 ``missing`` paths: then each is checked and missing, and cited by a claim
 (``claim_anchored_missing``), so the verdict's calendar status decides
@@ -443,7 +443,7 @@ def _run(store: Store, admissions: Any, case: tuple[Any, ...]) -> dict[str, Any]
             mock.patch.object(hs, "caller_anchoring", lambda *a, **k: (None, None)),
             mock.patch.object(
                 verdict_mod,
-                "detect_path_drift",
+                "path_drift_or_failed",
                 lambda *a, **k: PathDriftReport(
                     checked=tuple(extra.get("missing", ())),
                     missing=tuple(extra.get("missing", ())),

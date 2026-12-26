@@ -7,8 +7,6 @@
 //! The one regular expression on this path, `_LINE_SUFFIX_RE`, is matched
 //! by hand (`line_suffix`); `_DRIVE_PREFIX_RE` is two comparisons.
 
-use std::fmt;
-
 use super::{
     MAX_BODY_SCAN_BYTES, MAX_PATH_LENGTH, PLACEHOLDER_PATHS, PLACEHOLDER_PREFIXES, TRAILING_PUNCT,
     WELLKNOWN_ROUTE_SEGMENTS,
@@ -21,19 +19,6 @@ const COLON: u32 = ':' as u32;
 const SPACE: u32 = ' ' as u32;
 const TAB: u32 = '\t' as u32;
 const NEWLINE: u32 = '\n' as u32;
-
-/// The `IndexError` `_command_shaped` raises when a spaced candidate holds
-/// nothing but whitespace (`parts[0]` of an empty split).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct IndexError;
-
-impl fmt::Display for IndexError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("list index out of range")
-    }
-}
-
-impl std::error::Error for IndexError {}
 
 fn cps(text: &str) -> Vec<u32> {
     text.chars().map(u32::from).collect()
@@ -327,14 +312,16 @@ fn drive_shaped(s: &[u32]) -> bool {
 
 /// `_command_shaped`: a candidate holding a space or a tab whose first
 /// word crosses at most one boundary, or with a later slashless word that
-/// is a dash flag or alphabetic and lowercase first. A candidate whose
-/// split is empty raises `IndexError`, as the reference does.
-pub fn command_shaped(s: &[u32]) -> Result<bool, IndexError> {
+/// is a dash flag or alphabetic and lowercase first. One that is nothing but
+/// blanks (escaped spaces around punctuation, trimmed) is no path either.
+pub fn command_shaped(s: &[u32]) -> bool {
     if !s.contains(&SPACE) && !s.contains(&TAB) {
-        return Ok(false);
+        return false;
     }
     let parts = split_ws(s);
-    let first = *parts.first().ok_or(IndexError)?;
+    let Some(&first) = parts.first() else {
+        return true;
+    };
     let mut boundaries = count(first, SLASH) + count(first, BACKSLASH);
     if drive_shaped(first) {
         boundaries += 1;
@@ -347,7 +334,7 @@ pub fn command_shaped(s: &[u32]) -> Result<bool, IndexError> {
             && !p.contains(&BACKSLASH)
             && (p[0] == '-' as u32 || (is_alpha_str(p) && is_lower(p[0])))
     });
-    Ok(boundaries <= 1 || arglike)
+    boundaries <= 1 || arglike
 }
 
 /// `_anchored_candidate`: `s` read by its home, root or drive anchor, or
@@ -403,23 +390,32 @@ pub fn line_suffix(s: &[u32]) -> Option<&[u32]> {
 }
 
 /// `_normalize_candidate`: the spelling a check reads, or None when the
-/// candidate is no path claim. Raises (`Err`) where `_command_shaped`
-/// does.
-pub fn normalize_candidate(raw: &[u32]) -> Result<Option<Vec<u32>>, IndexError> {
+/// candidate is no path claim.
+pub fn normalize_candidate(raw: &[u32]) -> Option<Vec<u32>> {
+    normalized(raw, false)
+}
+
+/// `_normalize_candidate(raw, named=True)`: of a text the caller gave as a
+/// path, so that one like a command line is a path.
+pub fn normalize_named(raw: &[u32]) -> Option<Vec<u32>> {
+    normalized(raw, true)
+}
+
+fn normalized(raw: &[u32], named: bool) -> Option<Vec<u32>> {
     if raw.is_empty() || raw.len() > MAX_PATH_LENGTH + 64 {
-        return Ok(None);
+        return None;
     }
     let mut s = trim_candidate(raw);
     if s.is_empty() || s.len() > MAX_PATH_LENGTH {
-        return Ok(None);
+        return None;
     }
     if refused_spelling(&s) || contains_seq(&s, "://") {
-        return Ok(None);
+        return None;
     }
     let first_slash = index_of(&s, '/');
     if let (Some(at), Some(colon)) = (index_of(&s, '@'), index_of(&s, ':')) {
         if at < colon && first_slash.is_none_or(|f| at < f) {
-            return Ok(None);
+            return None;
         }
     }
     if let Some(group) = line_suffix(&s) {
@@ -428,10 +424,10 @@ pub fn normalize_candidate(raw: &[u32]) -> Result<Option<Vec<u32>>, IndexError> 
     if s.iter()
         .any(|&c| "*?<>{}".chars().any(|g| c == u32::from(g)))
     {
-        return Ok(None);
+        return None;
     }
-    if command_shaped(&s)? {
-        return Ok(None);
+    if !named && command_shaped(&s) {
+        return None;
     }
-    Ok(anchored_candidate(&s).map(<[u32]>::to_vec))
+    anchored_candidate(&s).map(<[u32]>::to_vec)
 }

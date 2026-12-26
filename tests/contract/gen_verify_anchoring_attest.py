@@ -107,6 +107,7 @@ def _world(nt: bool, log: list[str]) -> Iterator[None]:
         mock.patch.object(va, "Path", PureWindowsPath if nt else PurePosixPath),
         mock.patch.object(va, "_normalize_for_compare", norm),
         mock.patch.object(va, "_path_exists", exists),
+        mock.patch.object(va, "_unread", lambda _path: None),
         mock.patch.object(va, "_absent_by_sparsity", sparse),
     ):
         yield

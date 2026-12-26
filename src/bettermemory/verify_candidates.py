@@ -3,12 +3,13 @@
 The per-body caps and citation budgets, the extraction regexes with their
 ReDoS notes, the candidate scan (`_scan_candidates`) and validator
 (`_normalize_candidate`) with the route, home and placeholder rules,
-`_normalize_for_compare`, `_path_exists`, and the body parse memo
+`_normalize_for_compare`, `_path_exists`, `_unread`, and the body parse memo
 (`_CANDIDATES`, `_ANCHORS`, `BODY_PARSE_ENTRIES`) with its registered
 clearer. A test that patches `_scan_candidates`, `BODY_PARSE_ENTRIES` or
 `Path` for the existence check patches this module, where the readers are.
 It lives apart from `verify.py` to keep each module under the package's
-2,000-line bound (ENG-96). It imports nothing from the verify family,
+2,000-line bound (ENG-96). It asks the disk through `disk_answers`, and
+imports nothing from the verify family,
 which imports it; `verify.py` re-exports the names callers import from it.
 """
 
@@ -23,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from . import _caches
+from .disk_answers import GONE, absence, answers
 
 
 # ---------------------------------------------------------------------------
@@ -376,12 +378,16 @@ def _normalize_for_compare(raw: str) -> str:
     to (it could have been verified from a different machine; its
     existence is the responsibility of the disk check that runs
     separately).
+
+    A ``~name`` whose home is unknown (``~$report.docx``, the lock file an
+    office program leaves) is that spelling and nothing more:
+    `Path.expanduser` raises RuntimeError for it.
     """
     if not raw:
         return ""
     try:
         return str(Path(raw).expanduser())
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
         return raw
 
 
@@ -400,7 +406,8 @@ def _claim_key(path: str) -> str:
     on ``/tmp/x/src/gone.py``, read the same file again and reported it
     ``claim_anchored_missing``, the one path signal that escalates a
     verdict. On Windows a short 8.3 name or another case of a component
-    is the same mismatch, and ``normcase`` folds the case.
+    is the same mismatch, and ``normcase`` folds the case. A path below a
+    disk that does not answer keeps its expanded spelling.
 
     Resolved at read time, never memoised with a body's parse: what a
     link points to is the disk's, not the body's. A spelling this
@@ -417,6 +424,8 @@ def _claim_key(path: str) -> str:
         return os.path.normcase(path)
     expanded = os.path.expanduser(path)
     if not os.path.isabs(expanded):
+        return os.path.normcase(expanded)
+    if not answers(expanded):
         return os.path.normcase(expanded)
     try:
         return os.path.normcase(os.path.realpath(expanded))
@@ -462,6 +471,8 @@ class _ClaimKeys:
             return os.path.normcase(path)
         expanded = os.path.expanduser(path)
         if not os.path.isabs(expanded):
+            return os.path.normcase(expanded)
+        if not answers(expanded):
             return os.path.normcase(expanded)
         try:
             if os.name == "nt":
@@ -649,7 +660,13 @@ def _scan_candidates(body: str) -> list[tuple[str, bool, bool]]:
     # the relative-citation anchor scan).
     body = _bounded_scan_text(body)
 
-    route_segments = {m.group(1) for m in _DOMAIN_ROUTE_RE.finditer(body)}
+    # A dotted folder in a path (`/opt/node-v20.11/etc`) is no domain.
+    route_segments = {
+        m.group(1)
+        for m in _DOMAIN_ROUTE_RE.finditer(body)
+        if body[m.start() - 1 : m.start()] != "/"
+        or body[max(m.start() - 2, 0) : m.start()] == "//"
+    }
 
     def _is_route(candidate: str) -> bool:
         if not candidate.startswith("/") or not route_segments:
@@ -791,6 +808,9 @@ def _command_shaped(s: str) -> bool:
     # entry.
     if " " in s or "\t" in s:
         parts = s.split()
+        if not parts:
+            # Escaped spaces around punctuation, trimmed to blanks alone.
+            return True
         first = parts[0]
         boundaries = first.count("/") + first.count("\\")
         if (
@@ -845,14 +865,15 @@ def _anchored_candidate(s: str) -> str | None:
     return None
 
 
-def _normalize_candidate(raw: str) -> str | None:
+def _normalize_candidate(raw: str, *, named: bool = False) -> str | None:
     """Trim trailing punctuation and validate. Returns None if the
     candidate doesn't look like a real path.
 
     Validation is intentionally cheap — we don't try to enforce filesystem
     syntax beyond shape. The disk check that follows is the source of truth
     for "does this path exist"; the validator's job is to keep prose like
-    "I/O" or "yes/no" out of the candidate set."""
+    "I/O" or "yes/no" out of the candidate set. `named` says that the caller
+    gave `raw` as a path, so that one like a command line is a path."""
     # Length gate FIRST, before the trailing-trim loops below. Those loops
     # rstrip one char per iteration with a full string copy each time, so a
     # multi-KB adversarial candidate would pay O(n^2) work only to be
@@ -913,7 +934,7 @@ def _normalize_candidate(raw: str) -> str | None:
     if any(ch in s for ch in "*?<>{}"):
         return None
 
-    if _command_shaped(s):
+    if not named and _command_shaped(s):
         return None
 
     return _anchored_candidate(s)
@@ -1157,7 +1178,13 @@ def _is_multi_segment_routelike(s: str) -> bool:
     Three escapes keep real filesystem drift reportable:
 
     * **An extension on the terminal segment** (`/srv/app/config.yaml`)
-      reads as a file, not a route.
+      reads as a file, not a route, where this machine has the folder the
+      path starts at. `/api/v1/openapi.json`, `/static/js/app.js` and a
+      container's `/app/config.yaml` start at none, and every memory naming
+      one was told that a file is missing from the moment it was saved. So
+      was one naming a file at the root itself (`/wp-login.php`), where
+      nobody keeps files. A drive path read on a machine without drives is
+      another machine's in the same way.
     * **A home-rooted candidate** (`~/projects/old/src`, and its expanded
       twin `/Users/me/projects/old/src`) is never a route: application
       routes are not served out of a user's home directory. Without this
@@ -1184,7 +1211,7 @@ def _is_multi_segment_routelike(s: str) -> bool:
     `~`); everything below is the accepted remainder.
 
     THE ACCEPTED FALSE NEGATIVE, BY SHAPE (not by story). Every
-    candidate matching ALL FOUR of these is dropped as a route no matter
+    extensionless candidate matching ALL FOUR of these is dropped as a route no matter
     what it actually is:
 
       1. leading `/`, at least two segments;
@@ -1234,12 +1261,16 @@ def _is_multi_segment_routelike(s: str) -> bool:
     the host could never confirm. Tests that assert the unattested
     `missing` half must gate on the root existing.
     """
-    if not s.startswith("/") or s.count("/") < 2:
+    if not s.startswith("/"):
+        # A drive path, read where there are no drives.
+        return os.name != "nt" and _DRIVE_PREFIX_RE.match(s) is not None
+    if _is_under_home(s):
         return False
     parent, _, last = s.rpartition("/")
     if "." in last:
-        return False
-    if _is_under_home(s):
+        top = s.split("/", 2)[1] if parent else ""
+        return not top or not os.path.isdir(f"/{top}")
+    if not parent:
         return False
     # `os.path.isdir` rather than `Path(...).is_dir()`: it swallows OSError
     # and ValueError internally and simply returns False, so an unstattable
@@ -1279,12 +1310,19 @@ def _is_placeholder_path(s: str) -> bool:
 
 
 def _path_exists(candidate: str) -> bool:
-    """Stat a candidate path. Returns False on any OSError so a weird
-    path on disk (broken symlink loop, permission denied, ENOTDIR) doesn't
-    crash retrieval. False here means "couldn't confirm existence", which
-    folds into the `missing` bucket — semantically correct for a staleness
-    signal."""
+    """Whether something is at a candidate path. False says that nothing was
+    found, which is no more than that until `_unread` was asked: a refused
+    look and a disk that says nothing end here too, and neither ends a
+    search."""
     try:
-        return Path(candidate).expanduser().exists()
-    except (OSError, ValueError):
+        path = str(Path(candidate).expanduser())
+    except (OSError, ValueError, RuntimeError):
         return False
+    return absence(path) is None
+
+
+def _unread(candidate: str) -> str | None:
+    """Why nobody can tell whether `candidate`, which `_path_exists` did not
+    find, is there (`disk_answers.absence`), or None when it is gone."""
+    why = absence(os.path.expanduser(candidate))
+    return None if why == GONE else why

@@ -144,6 +144,7 @@ def _world(nt: bool, reads: _Reads) -> Iterator[None]:
         scripted(nt),
         mock.patch.object(va, "Path", PureWindowsPath if nt else PurePosixPath),
         mock.patch.object(va, "_path_exists", reads.exists),
+        mock.patch.object(va, "_unread", lambda _path: None),
         mock.patch.object(va, "_absent_by_sparsity", reads.sparse),
         mock.patch.object(va, "_once_here", reads.tracked),
         mock.patch.object(va, "_name_once_here", reads.named),
@@ -169,6 +170,8 @@ def _anchor(spec: tuple[str | None, str, bool]) -> Any:
         rule=rule,
         convicting=convicting,
         absolute=absolute,
+        origin_root=None,
+        recorded_roots=(),
         # A record written at the root: its folder has no native twin yet.
         placed=lambda cited: cited,
     )
@@ -309,6 +312,7 @@ def _rows() -> list[dict[str, Any]]:
                             expected_absent=out.expected_absent,
                             seen=out.seen,
                             keys=reads.key,
+                            unread={},
                         )
                     rows.append(
                         {
@@ -356,6 +360,7 @@ def _rows() -> list[dict[str, Any]]:
                             claim_anchored=out.claim_anchored,
                             seen=out.seen,
                             keys=reads.key,
+                            unread={},
                         )
                     rows.append(
                         {
@@ -411,6 +416,7 @@ def _rows() -> list[dict[str, Any]]:
                 expected_absent=out.expected_absent,
                 seen=out.seen,
                 keys=reads.key,
+                unread={},
             )
         rows.append(
             {

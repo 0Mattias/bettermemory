@@ -40,7 +40,9 @@ use crate::verify_anchoring::attest::{
     resolves_under, unverifiable_attestations, worktree_root_is_live, AnchorView, FlavouredFs,
     Reads, RealFs,
 };
-use crate::verify_anchoring::detect::{detect_path_drift, DriftError, DriftReads, Effects};
+use crate::verify_anchoring::detect::{
+    detect_path_drift, or_failed, DriftError, DriftReads, Effects,
+};
 use crate::verify_anchoring::passes::{CitationMatches, ClaimReads, ReadAnchor};
 use crate::verify_anchoring::report::PathDriftReport;
 use crate::verify_anchoring::skip::{
@@ -78,7 +80,6 @@ pub fn key_error(e: keys::Raised) -> DriftError {
     match e {
         keys::Raised::Value => Raised::Value(Vec::new()).into(),
         keys::Raised::Recursion => Raised::Other("RecursionError".into()).into(),
-        keys::Raised::Home(h) => ScanError::Home(h).into(),
         keys::Raised::NotPorted => Raised::NotPorted.into(),
     }
 }
@@ -279,6 +280,17 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized> ClaimReads for HostReads<'
         self.keys_bool(answer)
     }
 
+    fn unread(&mut self, path: &[u32]) -> Option<&'static str> {
+        if self.stopped() {
+            return None;
+        }
+        let lookup = self.lookup;
+        keys::unread(self.rule.ctx.fs, path, self.home, &mut |n| lookup(n)).unwrap_or_else(|e| {
+            self.kept.keep(key_error(e));
+            None
+        })
+    }
+
     /// `_absent_by_sparsity(path)`: its `os.path.expanduser` raises first
     /// (a refused name), then `os.fsencode`'s UnicodeEncodeError.
     fn absent_by_sparsity(&mut self, path: &[u32]) -> bool {
@@ -449,6 +461,9 @@ impl ReadAnchor for ClaimRead<'_> {
     fn convicting(&self) -> bool {
         self.anchor.convicting()
     }
+    fn roots(&self) -> Vec<PyStr> {
+        self.anchor.roots()
+    }
     fn absolute(&self, path: &[u32]) -> (Option<PyStr>, String) {
         if self.anchor.translate.is_none() {
             return (Some(path.to_vec()), "absolute".to_string());
@@ -516,8 +531,8 @@ impl<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> HostDrift<'a, F, A, R>
         }
     }
 
-    /// The verdict's `detect_path_drift` (`PathDriftFn`, `PathDrift`): the
-    /// report, or the empty report with the first error kept for the
+    /// The verdict's `path_drift_or_failed` (`PathDriftFn`, `PathDrift`):
+    /// the report, or the empty report with the first decline kept for the
     /// caller to raise right after the verdict ([`HostDrift::take_error`]);
     /// nothing is read once an error is kept.
     pub fn verdict_drift(
@@ -544,7 +559,7 @@ impl<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> HostDrift<'a, F, A, R>
             worktree_root,
             read.as_ref().map(|r| r as &dyn ReadAnchor),
         );
-        answer.unwrap_or_else(|e| {
+        or_failed(answer).unwrap_or_else(|e| {
             self.error = Some(e);
             PathDriftReport::default()
         })
@@ -592,6 +607,7 @@ impl<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> HostDrift<'a, F, A, R>
         };
         let exists = |p: &[u32]| reads.borrow_mut().path_exists(p);
         let mut sparse = |p: &[u32]| reads.borrow_mut().absent_by_sparsity(p);
+        let unread = |p: &[u32]| reads.borrow_mut().unread(p);
         let paths = self.paths;
         let read = anchor.map(|anchor| ClaimRead { anchor, paths });
         let answer = unverifiable_attestations(
@@ -604,6 +620,7 @@ impl<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> HostDrift<'a, F, A, R>
                 normalize_for_compare: &normalize,
                 path_exists: &exists,
                 absent_by_sparsity: &mut sparse,
+                unread: &unread,
             },
         );
         match kept.take() {

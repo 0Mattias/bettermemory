@@ -18,6 +18,7 @@ the caller's project, in the transaction that writes the stamp (design
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -36,12 +37,13 @@ from .._response import isoformat, isoformat_optional
 from ..claims import check_claim, claim_reason_is_indeterminate, load_claims
 from ..commit_anchors import project_commit_anchors
 from ..control_tokens import refuse_control_tokens
-from ..githead import locate
+from ..disk_answers import answers
 from ..models import Memory
 from ..origin import head_sha
 from ..store import ConcurrentUpdateError
 from ..symbols import SymbolDriftReport, check_symbol_citations
 from ..time_utils import isoformat_utc
+from ..verdict import linked_worktree
 from ..verify import (
     Anchoring,
     ClaimAnchor,
@@ -62,7 +64,7 @@ from ._shared import (
 )
 
 from ..verify_anchoring import _is_absolute_attestation
-from ..verify_candidates import _claim_key
+from ..verify_candidates import _claim_key, _unread
 from ..verify_trees import uncommitted
 
 if TYPE_CHECKING:
@@ -561,8 +563,9 @@ def _refuse_unseen_attestations(
             else unverifiable_attestations(verified_paths, worktree_root=live_root)
         )
         if unseen:
+            where = "cannot be seen" if any(map(_unread, unseen)) else "do not exist"
             raise ValueError(
-                f"cannot attest {len(unseen)} path(s) that do not exist on this "
+                f"cannot attest {len(unseen)} path(s) that {where} on this "
                 f"machine: {', '.join(unseen)}. "
                 f"{from_the_top(live_root, unseen)}Attest only paths you actually "
                 "checked here; if a path is missing on purpose, name it with "
@@ -621,31 +624,24 @@ def _verify_claims(
     return normalized_claims
 
 
-def _linked_worktree(snapshot: Memory, anchor: ClaimAnchor | None) -> str | None:
-    """The root of the caller's checkout where it is another working tree of
-    the home checkout's repository (``git worktree add``), or None.
-
-    That is the tree the caller looked at, and the one the commit leg counts
-    in for a caller who stands there (`commit_legs.counted_at_caller`, which
-    asks for a remote, as here). Checked and stamped at the home checkout, the
-    count ran from the home's HEAD to the caller's and held the branch's own
-    commit after every check, and the home read fresh on the word of a caller
-    who had looked at another version."""
-    if (
-        anchor is None
-        or not anchor.convicting
-        or anchor.root is None
-        or anchor.caller_root is None
-        or anchor.caller_root == anchor.root
-        or snapshot.origin is None
-        or snapshot.origin.repo is None
-    ):
-        return None
-    home = locate(Path(anchor.root), walk=False)
-    here = locate(Path(anchor.caller_root), walk=False)
-    if home is None or here is None or home.commondir != here.commondir:
-        return None
-    return anchor.caller_root
+def _all_here(
+    memory: Memory,
+    anchor: ClaimAnchor,
+    *,
+    paths: tuple[str, ...],
+    absent: tuple[str, ...],
+    claims: list[str],
+) -> bool:
+    """Whether the checkout at `anchor` has every file the record names and
+    holds every claim. A stand-in's absence convicts nobody, so nothing else
+    says that a file named here was not seen by this check."""
+    report = detect_path_drift(
+        memory.body, verified_paths=paths, absent_paths=absent, anchor=anchor
+    )
+    if report.failed or report.missing or report.unconfirmed or anchor.root is None:
+        return False
+    root = Path(anchor.root)
+    return all(check_claim(claim, root) is None for claim in load_claims(claims))
 
 
 def _verified_head(
@@ -653,8 +649,11 @@ def _verified_head(
     anchoring: Anchoring | None,
     anchor: ClaimAnchor | None,
     origin_root: str | None,
+    all_here: Callable[[], bool] = lambda: False,
 ) -> str | None:
-    """Take the snapshot and where it was read; return the HEAD the stamp names, or None."""
+    """Take the snapshot and where it was read; return the HEAD the stamp
+    names, or None. `all_here` answers for the caller's own checkout of the
+    project, where the home's is gone (`_all_here`)."""
     # The stamp's anchor: the commit the tree the checks above read stands
     # at, so the record says which tree state it was verified at and the
     # commit-drift leg can count from there in reachability space. None
@@ -664,18 +663,22 @@ def _verified_head(
     # zero cannot establish a verification cut and reads unconfirmed.
     # The basis stays the record's: under an anchor, a record whose origin
     # names a repository and a tree is stamped at the home checkout's live
-    # view, and a read that does not convict stamps nothing.
+    # view. Where that checkout has none here (a worktree since removed),
+    # it is stamped at the caller's checkout of the project, the tree the
+    # check read and the one its commits are counted in from then on, when
+    # everything the record names is there.
+    # Any other stand-in stamps nothing.
     if anchor is not None:
         return (
             head_sha(Path(anchor.root))
-            if anchor.convicting
-            and anchor.root is not None
+            if anchor.root is not None
             and snapshot.origin is not None
             and (
                 snapshot.origin.repo is not None
                 or snapshot.origin.worktree_root is not None
             )
             and _record_root(snapshot, anchoring) is not None
+            and (anchor.convicting or (anchor.declared_root is not None and all_here()))
             else None
         )
     return (
@@ -898,7 +901,7 @@ async def memory_verify(
         )
     # The claims and the commit are the caller's where it stands in another
     # working tree of the home's repository; the paths stay the home's.
-    linked = _linked_worktree(snapshot, anchor)
+    linked = linked_worktree(snapshot, anchor)
     seen = replace(anchor, root=linked) if anchor and linked else anchor
     normalized_claims = _verify_claims(claims, snapshot, origin_root, seen)
 
@@ -940,7 +943,30 @@ async def memory_verify(
     symbol_drift = check_symbol_citations(
         snapshot.body, worktree_root=origin_root, anchor=anchor
     )
-    verified_head = _verified_head(snapshot, anchoring, seen, origin_root)
+    verified_head = _verified_head(
+        snapshot,
+        anchoring,
+        seen,
+        origin_root,
+        lambda: (
+            seen is not None
+            and _all_here(
+                snapshot,
+                seen,
+                paths=record_paths(snapshot)
+                if checked_paths is None
+                else checked_paths,
+                absent=(
+                    record_paths(snapshot, absent=True)
+                    if absent_targets is None
+                    else LiteralPaths(path for path in absent_targets.values() if path)
+                ),
+                claims=snapshot.claims
+                if normalized_claims is None
+                else normalized_claims,
+            )
+        ),
+    )
     outcome = _stamp_or_stale(
         deps,
         id,
@@ -1025,20 +1051,7 @@ def _spelled_in_tree(target: str, root: str | None) -> str:
 
 def _stands(target: str) -> bool:
     """Whether an absolute path is on this machine now."""
-    return os.path.isabs(target) and os.path.lexists(target)
-
-
-def _unread(target: str) -> bool:
-    """Whether this process may not ask if an absolute path is there."""
-    if not os.path.isabs(target):
-        return False
-    try:
-        os.stat(target)
-    except (FileNotFoundError, NotADirectoryError):
-        return False
-    except (OSError, ValueError):
-        return True
-    return False
+    return os.path.isabs(target) and answers(target) and os.path.lexists(target)
 
 
 def _as_found(
@@ -1093,7 +1106,7 @@ def _as_found(
             absent = was_absent
             if key in there:
                 absent = False
-            elif _unread(target):
+            elif os.path.isabs(target) and _unread(target):
                 pass
             elif key in gone:
                 absent = True

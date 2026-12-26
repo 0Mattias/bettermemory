@@ -89,6 +89,7 @@ pub fn hit(h: &MemoryHit) -> Value {
             "path_drift_claim_anchored_missing_paths",
             ts(&h.path_drift_claim_anchored_missing_paths)
         ],
+        ["path_check_failed", ot(&h.path_check_failed)],
         ["category", cat(&h.category)],
         ["query_unique", h.query_unique],
     ])
@@ -123,6 +124,8 @@ pub fn report(rep: &Value) -> PathDriftReport {
         unconfirmed_reasons: strs(&rep["unconfirmed_reasons"]),
         present_but_attested_absent: strs(&rep["present_but_attested_absent"]),
         anchor: rep["anchor"].as_str().map(str::to_string),
+        failed: rep["failed"].as_str().map(str::to_owned),
+        root: None,
     }
 }
 

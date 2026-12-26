@@ -19,7 +19,8 @@ use crate::gitfile_rule::hostpath::text::{join, normcase, normpath};
 use crate::pyvalue::PyStr;
 use crate::unicode;
 use crate::verify_candidates::validate::{
-    escapes_root, is_placeholder_path, normalize_candidate, refused_spelling, trim_candidate,
+    escapes_root, is_placeholder_path, normalize_candidate, normalize_named, refused_spelling,
+    trim_candidate,
 };
 use crate::verify_candidates::MAX_PATH_LENGTH;
 
@@ -70,8 +71,6 @@ pub type PathRefs<'a> = Paths<&'a [u32]>;
 /// What a call raises.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Raised {
-    /// `IndexError` from `_normalize_candidate`; no clause here catches it.
-    Index,
     /// `ValueError`, with its message where the code here words it.
     Value(PyStr),
     /// An `OSError` (or a `RuntimeError`) of the host's call.
@@ -256,7 +255,12 @@ pub fn interpret_path(
             }
         }
     }
-    reference_path(raw)
+    let found = reference_path(raw)?;
+    if found.is_none() && mode == Mode::Auto && literal.is_some() {
+        // `notes/todo list`, named as a path, is no command line.
+        return read_reference(raw, normalize_named);
+    }
+    Ok(found)
 }
 
 /// `_may_be_literal(path)`: `os.lstat` answered, or raised anything but
@@ -287,8 +291,13 @@ pub fn joined_path(
     }
 }
 
-/// `absolute_spelling(path)`.
+/// `absolute_spelling(path)`: a `/`, `~`, `$HOME/` or `${HOME}/` start, or
+/// a drive letter (`str.isalpha`, the crate's table), a colon and either
+/// slash. `~$` opens no home: an office program names its lock files so.
 pub fn absolute_spelling(path: &[u32]) -> bool {
+    if starts(path, "~$") {
+        return false;
+    }
     ["/", "~", "$HOME/", "${HOME}/"]
         .iter()
         .any(|p| starts(path, p))
@@ -328,12 +337,20 @@ fn strip(text: &[u32]) -> &[u32] {
 
 /// `reference_path(raw)`.
 pub fn reference_path(raw: &[u32]) -> Result<Option<PyStr>, Raised> {
+    read_reference(raw, normalize_candidate)
+}
+
+/// `reference_path(raw, named=)`, `normalize` the validator it reads with.
+fn read_reference(
+    raw: &[u32],
+    normalize: fn(&[u32]) -> Option<PyStr>,
+) -> Result<Option<PyStr>, Raised> {
     let spelled = strip(raw);
     if spelled.is_empty() {
         return Ok(None);
     }
     if absolute_spelling(spelled) {
-        return normalize_candidate(spelled).map_err(|_| Raised::Index);
+        return Ok(normalize(spelled));
     }
     if escapes_root(spelled) {
         return Ok(None);
@@ -341,8 +358,7 @@ pub fn reference_path(raw: &[u32]) -> Result<Option<PyStr>, Raised> {
     let prefix = cps(&format!("{REFERENCE_ROOT}/"));
     let mut joined = prefix.clone();
     joined.extend_from_slice(spelled);
-    let joined = normalize_candidate(&joined).map_err(|_| Raised::Index)?;
-    Ok(joined
+    Ok(normalize(&joined)
         .filter(|j| j.starts_with(&prefix))
         .map(|j| j[prefix.len()..].to_vec()))
 }

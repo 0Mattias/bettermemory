@@ -34,7 +34,8 @@ use crate::verify_anchoring::passes::{
     relative_attestation_keys, AnchoredRead, CitationMatches, ClaimReads, ReadAnchor,
 };
 use crate::verify_anchoring::report::PathDriftReport;
-use crate::verify_candidates::scan::{extract_candidates, Candidate, ScanError, UserLookup};
+use crate::verify_anchoring::spaced::absolute_candidates;
+use crate::verify_candidates::scan::{Candidate, ScanError, UserLookup};
 
 /// The module functions a drift read calls beyond the passes' own.
 pub trait DriftReads: ClaimReads {
@@ -73,6 +74,22 @@ impl From<ScanError> for DriftError {
     fn from(e: ScanError) -> Self {
         DriftError::Scan(e)
     }
+}
+
+/// `path_drift_or_failed`: an error in one record's check is that record's
+/// (`PathDriftReport::failed`, its class), not the end of the search or the
+/// show it is part of. A decline is no error of the reference's and stays.
+pub fn or_failed(answer: Result<PathDriftReport, DriftError>) -> Result<PathDriftReport, DriftError> {
+    let class = match answer {
+        Err(DriftError::Raised(Raised::Value(_))) => "ValueError".to_owned(),
+        Err(DriftError::Raised(Raised::Os(class))) => class.name().to_owned(),
+        Err(DriftError::Raised(Raised::Other(class))) => class,
+        other => return other,
+    };
+    Ok(PathDriftReport {
+        failed: Some(class),
+        ..PathDriftReport::default()
+    })
 }
 
 fn flavour_of(host: &dyn Host) -> Flavour {
@@ -125,7 +142,8 @@ pub fn detect_path_drift(
     if let Some(anchor) = anchor {
         return detect_anchored(fx, body, verified_paths, absent_paths, anchor);
     }
-    let candidates = extract_candidates(body, fx.home, fx.lookup)?;
+    let recorded: Vec<PyStr> = worktree_root.map(<[u32]>::to_vec).into_iter().collect();
+    let candidates = absolute_candidates(body, &recorded, fx.home, fx.lookup)?;
     let anchor_root = match worktree_root {
         Some(root) if fx.reads.root_is_live(root)? => Some(pure_text(flavour_of(fx.host), root)?),
         _ => None,
@@ -186,6 +204,7 @@ pub fn detect_unanchored(
                     String::new()
                 })
             },
+            &mut |p| reads.borrow_mut().unread(&cps(p)),
         );
     }
     if declined.get() {
@@ -199,6 +218,8 @@ pub fn detect_unanchored(
         expected_absent: b.expected_absent.iter().map(|p| cps(p)).collect(),
         dropped_as_route: b.dropped_as_route.iter().map(|p| cps(p)).collect(),
         seen: b.seen.iter().map(|p| cps(p)).collect(),
+        unconfirmed: b.unread.iter().map(|(p, _)| cps(p)).collect(),
+        reasons: b.unread.iter().map(|(_, why)| (*why).to_owned()).collect(),
         ..AnchoredRead::default()
     };
     check_anchored_attestations(
@@ -219,12 +240,19 @@ pub fn detect_unanchored(
         expected_absent: texts(&out.expected_absent)?,
         dropped_as_route: texts(&out.dropped_as_route)?,
         claim_anchored_missing: texts(&out.claim_anchored)?,
+        unconfirmed: texts(&out.unconfirmed)?,
+        unconfirmed_reasons: out.reasons,
+        root: anchor_root.map(text).transpose()?,
         ..PathDriftReport::default()
     })
 }
 
-/// `_AnchoredRead.report(rule)`.
-pub fn anchored_report(out: &AnchoredRead, rule: &str) -> Result<PathDriftReport, Raised> {
+/// `_AnchoredRead.report(anchor)`, `rule` and `root` the anchor's.
+pub fn anchored_report(
+    out: &AnchoredRead,
+    rule: &str,
+    root: Option<&[u32]>,
+) -> Result<PathDriftReport, Raised> {
     Ok(PathDriftReport {
         checked: texts(&out.checked)?,
         missing: texts(&out.missing)?,
@@ -236,6 +264,8 @@ pub fn anchored_report(out: &AnchoredRead, rule: &str) -> Result<PathDriftReport
         unconfirmed_reasons: out.reasons.clone(),
         present_but_attested_absent: texts(&out.present_absent)?,
         anchor: Some(rule.to_owned()),
+        failed: None,
+        root: root.map(text).transpose()?,
     })
 }
 
@@ -263,7 +293,8 @@ pub fn detect_anchored(
         None => HashSet::new(),
     };
     let reads = &mut *fx.reads;
-    for (path, drop_if_missing, bare_spaced) in extract_candidates(body, fx.home, fx.lookup)? {
+    let candidates = absolute_candidates(body, &anchor.roots(), fx.home, fx.lookup)?;
+    for (path, drop_if_missing, bare_spaced) in candidates {
         let norm = reads.key(&path);
         let attested = verified_set.contains(&norm) || absent_set.contains(&norm);
         let (target, rule) = anchor.absolute(&path);
@@ -297,7 +328,7 @@ pub fn detect_anchored(
             if drop_if_missing {
                 continue;
             }
-            if reads.routelike(&target) {
+            if reads.unread(&target).is_none() && reads.routelike(&target) {
                 out.dropped_as_route.push(path);
                 continue;
             }
@@ -306,7 +337,9 @@ pub fn detect_anchored(
             continue;
         }
         if !exists {
-            if absent_set.contains(&norm) {
+            if let Some(why) = reads.unread(&target) {
+                out.unconfirm(&target, why);
+            } else if absent_set.contains(&norm) {
                 out.checked.push(target.clone());
                 out.expected_absent.push(target);
             } else {
@@ -333,7 +366,11 @@ pub fn detect_anchored(
     if anchor.root().is_some() {
         read_citations(host, reads, anchor, body, fx.matches, &mut out)?;
     }
-    Ok(anchored_report(&out, &anchor.rule())?)
+    Ok(anchored_report(
+        &out,
+        &anchor.rule(),
+        anchor.root().as_deref(),
+    )?)
 }
 
 /// `holds_commit(root, sha)`: the store of the checkout at `root`

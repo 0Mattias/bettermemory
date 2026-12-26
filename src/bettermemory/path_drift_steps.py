@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from .verify_candidates import _is_multi_segment_routelike, _path_exists
+from .verify_candidates import _is_multi_segment_routelike, _path_exists, _unread
 
 
 def _check_body_candidates(
@@ -39,6 +39,7 @@ def _check_body_candidates(
     dropped_as_route: list[str],
     seen: set[str],
     keys: Callable[[str], str],
+    unread: dict[str, str],
 ) -> None:
     """Take the body's candidates; sort each into the buckets handed in, return None."""
     for path, drop_if_missing, bare_spaced in candidates:
@@ -81,7 +82,7 @@ def _check_body_candidates(
                 # An existing candidate is kept: existence proves the
                 # prefix is a real path regardless of the prose after it.
                 continue
-            if _is_multi_segment_routelike(path):
+            if _unread(path) is None and _is_multi_segment_routelike(path):
                 # An application route, not a deleted file. `_is_route`
                 # upstream can only suppress routes when the SAME body
                 # also happens to carry a domain-qualified URL to learn a
@@ -120,6 +121,9 @@ def _check_body_candidates(
         if norm in seen:
             continue
         seen.add(norm)
+        if not exists and (why := _unread(path)) is not None:
+            unread[path] = why
+            continue
         checked.append(path)
         if not exists:
             if norm in absent_set:
@@ -132,12 +136,12 @@ def _check_body_candidates(
                 # Two outcomes, split by the route rule above:
                 #
                 #   * Reaches this line and reads `missing` — a perpetual
-                #     drift signal — when the citation carries an extension
-                #     (`/data/compose/.env`) or its parent happens to exist
-                #     locally (`/opt/gophish`, on a host that has `/opt`).
-                #   * Never reaches this line at all, since 3.25.2: any
-                #     extensionless non-home citation whose parent is absent
-                #     locally (`/srv/docker/gitea`, `/mnt/tank/media`) reads
+                #     drift signal — when this host has the folder the
+                #     citation starts at (`/srv/app/.env`) or, without an
+                #     extension, its parent (`/opt/gophish`, on a host that
+                #     has `/opt`).
+                #   * Never reaches this line at all: any other non-home
+                #     citation (`/srv/docker/gitea`, `/mnt/tank/media`) reads
                 #     as an application route and is DROPPED — not reported
                 #     missing, not even `checked`. It IS recorded in
                 #     `dropped_as_route`, which an in-process caller can

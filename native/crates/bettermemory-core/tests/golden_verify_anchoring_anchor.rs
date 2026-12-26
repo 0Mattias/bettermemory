@@ -226,6 +226,8 @@ fn report_case(case: &Value) -> Value {
         unconfirmed_reasons: strs(&r["unconfirmed_reasons"]),
         present_but_attested_absent: strs(&r["present_but_attested_absent"]),
         anchor: opt(&r["anchor"]),
+        failed: r["failed"].as_str().map(str::to_owned),
+        root: None,
     };
     let dict = match rep.to_dict() {
         Err(_) => json!("ValueError"),

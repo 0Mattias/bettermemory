@@ -1682,6 +1682,30 @@ Fixed:
   and a long history no longer has to fit in memory.
 - `log verify` and `log export` report a row that somebody changed to something
   that isn't text, and go on. They stopped there with an error.
+- A memory with an odd run of backslashes in its text, or one marked absent
+  under a name like `~$report.docx`, no longer makes every search that finds
+  it fail. A file check that breaks is said on that memory alone.
+- A deleted file is noticed in a project that lies below a folder like `work
+  in progress` or `code - personal`, too. A full path below a folder such as
+  `my app` is no longer read up to the space and called missing.
+- A file is called missing only when the system says that it is not there. A
+  folder you may not open, a drive that is not connected and a sparse checkout
+  set up in an included git config no longer count as that.
+- A memory that names a file on a network drive that does not answer holds a
+  search up for a second, once, instead of for as long as the drive is silent.
+- `memory verify --path` looks for a name like `notes/todo list` too. It took
+  one with a space for a command and recorded it as present.
+- `memory_show` lists a file in a folder like `.github` once, and no longer
+  puts a claim about `a.py` on another folder's `a.py`.
+- A web address like `/api/v1/openapi.json`, or a path inside a container like
+  `/app/config.yaml`, is no longer called a missing file.
+- A claim about a value reads the file as Python does: with a byte order mark,
+  in the encoding it names, and by the last of two assignments. A value such
+  as `1e999`, which could never be read back, is refused.
+- A checked memory asks for a new check as soon as a file it claims is
+  deleted, not only once the deletion is committed.
+- A memory saved in a worktree that is gone can be checked again from the main
+  folder and reads `fresh` after it.
 
 Changed:
 

@@ -39,7 +39,7 @@ real `commit_legs.CommitLegs`, with `commit_legs._DriftPass`, the
 admission and the anchoring replaced by the scripted ones of
 `gen_commit_legs` (``passes``, ``adm``, ``anc``, ``caller`` as that
 generator spells them; ``unstamped`` drops the record's stamp), and
-`verdict.detect_path_drift` by a script
+`verdict.path_drift_or_failed` by a script
 answering ``pd``. The loaded record is a record of `gen_commit_legs`
 (``rec``) with ``id``, its stamp ``SINCE``. ``o.log`` holds every call the
 scripted pass, admission and anchoring saw, and ``["pd", body, root,
@@ -294,7 +294,7 @@ def _legs_case(case: dict[str, Any], texts: list[str]) -> dict[str, Any]:
     with (
         mock.patch.dict(os.environ, env, clear=True),
         mock.patch.object(cl, "_DriftPass", _pass_class(world, admission)),
-        mock.patch.object(verdict_mod, "detect_path_drift", detect),
+        mock.patch.object(verdict_mod, "path_drift_or_failed", detect),
     ):
         o = _run(case, deps, origin, anchoring, admission)
     o["log"] = world.log

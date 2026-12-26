@@ -12,7 +12,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::attestation_paths::absolute_spelling;
 use crate::events::truthy;
+use crate::gitfile_rule::hostpath::text::normpath;
+use crate::githead::Flavour;
 use crate::location_witness::py_eq;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::Memory;
@@ -68,6 +71,8 @@ pub struct PathDriftLists {
     pub dropped_as_route: Vec<PyStr>,
     pub checked: Vec<PyStr>,
     pub anchor: Option<PyStr>,
+    /// The folder relative paths were read at.
+    pub root: Option<PyStr>,
 }
 
 /// `parse_claim` raised `ValueError`.
@@ -351,22 +356,26 @@ impl States {
         }
     }
 
-    /// `spelled(path)`: the key the read already holds for a spelling
-    /// whose tail matches, else the spelling.
-    fn spelled(&self, path: &[u32], sep: Option<char>) -> PyStr {
-        if self.at.contains_key(path) {
+    /// `spelled(path)`: the key the read already holds for a relative
+    /// spelling, read below `root`, or for a report without one the first key
+    /// that ends in it; else the spelling.
+    fn spelled(&self, path: &[u32], root: Option<&[u32]>, sep: Option<char>) -> PyStr {
+        if self.at.contains_key(path) || absolute_spelling(path) {
             return path.to_vec();
         }
-        let s = slashed(path, sep);
-        let start = s
-            .iter()
-            .position(|&c| c != '.' as u32 && c != '/' as u32)
-            .unwrap_or(s.len());
-        let mut tail = vec!['/' as u32];
-        tail.extend_from_slice(&s[start..]);
+        let slash = '/' as u32;
+        let mut whole = root.map_or_else(PyStr::new, |r| slashed(r, sep));
+        while whole.last() == Some(&slash) {
+            whole.pop();
+        }
+        whole.push(slash);
+        whole.extend(normpath(Flavour::Posix, &slashed(path, sep)));
         self.order
             .iter()
-            .find(|(key, _)| slashed(key, sep).ends_with(&tail))
+            .find(|(key, _)| {
+                let key = slashed(key, sep);
+                key == whole || (root.is_none() && key.ends_with(&whole))
+            })
             .map_or_else(|| path.to_vec(), |(key, _)| key.clone())
     }
 }
@@ -425,12 +434,13 @@ pub fn path_states(
         }
     }
     let f = &memory.fields;
+    let root = drift.root.as_deref();
     for (paths, finding) in [
         (&f.verified_paths, "attested"),
         (&f.verified_absent_paths, "attested absent"),
     ] {
         for path in paths {
-            let key = st.spelled(path, sep);
+            let key = st.spelled(path, root, sep);
             if !st.at.contains_key(&key) {
                 st.add(&key, cps(finding));
             }
@@ -441,7 +451,7 @@ pub fn path_states(
             if let Some(t) = target.as_ref().filter(|t| *t != spelling) {
                 let mut finding = cps("target ");
                 finding.extend_from_slice(t);
-                let key = st.spelled(spelling, sep);
+                let key = st.spelled(spelling, root, sep);
                 st.add(&key, finding);
             }
         }
@@ -455,7 +465,7 @@ pub fn path_states(
         };
         match finding {
             Some((rel, text)) => {
-                let key = st.spelled(&rel, sep);
+                let key = st.spelled(&rel, root, sep);
                 st.add(&key, cps(text));
             }
             None => claims.push(raw.clone()),
