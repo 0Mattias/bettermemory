@@ -950,8 +950,9 @@ def _contradictions(self: Store) -> dict[str, datetime]:
 
 
 def renewed_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
-    """The last time each of `memory_ids` was opened (a ``show`` row) or
-    used by a reply (a ``use`` row whose outcome is ``applied`` or
+    """The last time each of `memory_ids` was opened (a ``show`` row), put
+    back in force by the user (a ``restore`` row that is no refusal) or used by
+    a reply (a ``use`` row whose outcome is ``applied`` or
     ``corrected`` and which the server did not write by itself, ``auto``),
     by id; ids never opened or used are absent. What `lifetimes` reads on
     a prompt, kept like `contradicted_at`'s answer."""
@@ -961,8 +962,9 @@ def renewed_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
     newest = _newest_stamps(
         self,
         "_renewed_held",
-        "kind IN ('show', 'use')",
-        "(kind = 'show' OR (json_extract(payload, '$.outcome') "
+        "kind IN ('show', 'use', 'restore')",
+        "(kind = 'show' OR (kind = 'restore' AND "
+        "json_type(payload, '$.status') IS NULL) OR (json_extract(payload, '$.outcome') "
         "IN ('applied', 'corrected') "
         "AND json_type(payload, '$.auto') IS NOT 'true'))",
         lambda fields: (

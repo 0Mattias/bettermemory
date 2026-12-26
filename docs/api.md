@@ -208,7 +208,7 @@ The hooks show a memory unasked for a lifetime after its last use (`src/betterme
 
 A hunch has a lifetime of 30 days, though the hooks show no hunch at any age.
 
-What starts the lifetime again: `memory_show`, `memory_update` of anything but `standing` alone, a verification, a `bettermemory rename-scope` that touches the memory, a write that repeats the memory (a `duplicate`), and a reply that used it (a use the Stop hook settled as `applied` from the reply's words). The reply uses a memory when a sentence of it stands there, or most of its telling words do; a memory shorter than a sentence of six words, or written without spaces, is looked for whole. What does not: being shown by a hook, being returned by a search, and the automatic `applied` of a hit the reply did not use. A log an earlier build wrote can also hold a `corrected` use, which starts it, and `ignored` and `contradicted` ones, which do not.
+What starts the lifetime again: `memory_show`, `memory_update` of anything but `standing` alone, a verification, `bettermemory tombstones restore`, a `bettermemory rename-scope` that touches the memory, a write that repeats the memory (a `duplicate`), and a reply that used it (a use the Stop hook settled as `applied` from the reply's words). The reply uses a memory when a sentence of it stands there, or most of its telling words do; a memory shorter than a sentence of six words, or written without spaces, is looked for whole. What does not: being shown by a hook, being returned by a search, and the automatic `applied` of a hit the reply did not use. A log an earlier build wrote can also hold a `corrected` use, which starts it, and `ignored` and `contradicted` ones, which do not.
 
 ### The outside-input label and `bettermemory outside (list | confirm ID)`
 
@@ -327,7 +327,7 @@ A restore also puts back the index rows of the links into the record, which its 
 
 ### `bettermemory tombstones list [--scope S]... [--json]`
 
-Lists the removed memories a restore can bring back, newest removal first, with their ids, scopes, summaries, removal times, reasons and sessions; `--scope` keeps those carrying at least one of the scopes named. The store as a whole is read, whichever folder it is run from. `tombstones prune` [forgets](#what-a-forget-erases) old ones.
+Lists the removed memories a restore can bring back, newest removal first, and before them the facts out of force since what replaced them was removed, which `tombstones restore ID` puts back (`--json` has the removed ones alone), with their ids, scopes, summaries, removal times, reasons and sessions; `--scope` keeps those carrying at least one of the scopes named. The store as a whole is read, whichever folder it is run from. `tombstones prune` [forgets](#what-a-forget-erases) old ones.
 
 ### `bettermemory rollback --by-actor <client> [--since <ISO_TS>] [--apply --yes] [--json]`
 

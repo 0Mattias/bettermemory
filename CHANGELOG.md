@@ -1498,8 +1498,13 @@ Fixed:
   review", unless the agent says that it is meant to last.
 - A state you cleared from a key, and that is true again later, is stored.
 - "30s" and "30 seconds" in short sentences are one memory, not two.
+- `bettermemory tombstones list` names the facts out of force because what
+  replaced them was removed, and `restore` says when a newer memory still
+  stands in a restored one's place. A restored memory comes up by itself again.
 - `rename-scope` from a `key:` to a plain scope says that nothing replaces
   those memories any more, and names the ones that read as a passing state.
+- An undone capture that was stopped halfway no longer leaves the facts it had
+  replaced out of force.
 - What a session writes down about a memory forgotten meanwhile, such as the
   paths it checked, no longer stays in the log.
 - `bettermemory memory move` of a memory that a merge brought along keeps it in
