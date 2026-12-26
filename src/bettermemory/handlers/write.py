@@ -80,6 +80,7 @@ from ..store_schema import absent_text
 from ..supersession import SupersessionMatch, SupersessionReport
 from . import _guard
 from . import everywhere as _everywhere
+from . import rules_alike as _alike
 from . import write_settle as _settle
 from .kept_where import kept_where_hint
 from ._shared import (
@@ -993,6 +994,12 @@ _REVIEW_UNSAFE_HINT = (
 )
 
 _REVIEW_RESTATES_HINT = (
+_RULE_SAID_HINT = (
+    "Not written. The rule under `matches` says this in other words and is in "
+    "force, so this was counted as said again on it. If the two differ, re-send "
+    "this same call with force=True."
+)
+
     "Not written. The review answered that a stored memory already says "
     "this; the recurrence is recorded on it. Use memory_update on the "
     "matched id to change what it says."
@@ -1255,6 +1262,17 @@ def _settled_write(
         deps.store, caller, everywhere=bool(payload.get("everywhere"))
     )
     settled = _settle.settle(
+    write_standing = _standing.is_standing(payload["category"], answers.standing)
+    # The user says a rule again in their own words, not in its. One sent with
+    # `force` is meaningfully different, and one for every project is more
+    # than its project's.
+    repeats = (
+        _alike.restated(deps.store, payload["content"], views[0])
+        if write_standing
+        and not (commit.forced or payload.get("everywhere"))
+        and _lifetimes.key_of(payload["scopes"]) is None
+        else []
+    )
         deps,
         payload["content"],
         answers,
@@ -1267,10 +1285,10 @@ def _settled_write(
         keyed=_lifetimes.key_of(payload["scopes"]) is not None,
         apart=apart,
     )
+        repeats=repeats,
     answers, related = settled.answers, settled.related
     # A write its own answer makes standing takes nothing out of force
     # without the user's words (rule S, ENG-113).
-    write_standing = _standing.is_standing(payload["category"], answers.standing)
     everywhere = bool(payload.get("everywhere"))
     widens = everywhere and _everywhere.in_a_project(caller)
     # A rule from a folder of no project holds in every one, asked or not.
@@ -1373,6 +1391,14 @@ def _settled_write(
         ),
     )
     if refusal is not None:
+    if refusal is not None and not set(repeats).isdisjoint(decision.restated):
+        said = [i for i in decision.restated if i in repeats]
+        refusal["matches"] = [
+            {"id": i, "snippet": text}
+            for i, text in _settle.first_words(deps.store, said).items()
+        ]
+        refusal["hint"] = _RULE_SAID_HINT
+        return refusal
         if holder is None or refusal["status"] != _review.ACTION_STANDING:
             return refusal
         return _everywhere.with_hint(
@@ -1391,6 +1417,17 @@ def _settled_write(
         payload["standing"] = standing
     retired = _settle.retired_texts(deps.store, rests if words else (), views[0])
     response = _commit_write(
+    if write_standing and payload["category"] != Category.AMBIENT and not commit.forced:
+        commit = replace(
+            commit,
+            related=_alike.with_rules(
+                deps.store,
+                payload["content"],
+                views[0],
+                commit.related,
+                [*answers.relation, *declared_ids, *rests],
+            ),
+        )
         deps,
         payload=payload,
         commit=commit,

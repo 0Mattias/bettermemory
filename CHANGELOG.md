@@ -571,6 +571,10 @@ at the default it had.
 - The user's words replace a rule only when the call says which one, so a
   new rule never retires an older one about something else unasked. The
   reply quotes what it took out of force.
+- A rule said again in other words ("No deploys on Fridays") is counted on the one
+  in force instead of stored beside it, and the reply to a new rule names every
+  older one about the same thing, also where a fact is made a rule. "Commits must
+  be squashed" is no longer taken for the opposite of "Always squash commits".
 - A restored or moved memory that says the opposite of a rule in force is no longer
   silent about it: the command names the rule.
 - A link to a memory that does not exist, or was removed, is refused. It was

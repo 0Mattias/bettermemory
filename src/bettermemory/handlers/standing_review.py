@@ -36,15 +36,17 @@ from typing import TYPE_CHECKING, Any
 from .. import review as _review
 from .. import standing as _standing
 from ..in_force import in_force
-from ..models import Category, LinkType, Memory, MemoryLink
+from ..models import Category, LinkType, Memory, MemoryLink, SimilarHit
 from . import _guard
 from . import everywhere as _everywhere
+from . import rules_alike as _alike
 from . import write_settle as _settle
 from ._shared import caller_anchoring
 from .write import MAX_LINKS
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
+    from ..admission import RecordView
     from ..location import Caller
 
 __all__ = [
@@ -77,6 +79,10 @@ class RuleCheck:
     words: _guard.Words | None = None
     texts: Mapping[str, str] = field(default_factory=dict)
     releases: bool = False
+    #: The rules about one thing with a new one, which its reply names, and
+    #: the view they are in force under (`rules_alike`).
+    beside: Sequence[SimilarHit] = ()
+    view: RecordView | None = None
 
 
 def check_rules(
@@ -170,8 +176,8 @@ def check_rules(
         known = {*stood, *(m.memory_id for m in (before.supersedes if before else ()))}
         quotes = {rule: text for rule, text in quotes.items() if rule not in known}
         if report is not None:
-            kept = [m for m in report.supersedes if m.memory_id not in known]
-            report = replace(report, supersedes=kept)
+            news = [m for m in report.supersedes if m.memory_id not in known]
+            report = replace(report, supersedes=news)
     whole = [*taken, *named]
     if report is not None:
         named += [m.memory_id for m in report.supersedes]
@@ -181,13 +187,22 @@ def check_rules(
         dict.fromkeys([*_standing.guarded_anywhere(deps.store, named), *quotes])
     )
     if not rules:
+        words = None
         if states and _everywhere.raises_everywhere(deps.store, memory):
             words = _guard.read_words(deps, caller, said)
             if words is None:
                 return RuleCheck(_everywhere.raised_refusal(), releases=releases)
-            return RuleCheck(words=words, releases=releases)
-        return RuleCheck(releases=releases)
+        given = list(answers.relation) if answers is not None else []
+        return RuleCheck(
+            words=words,
+            releases=releases,
+            beside=(
+                _beside(deps, body, views[0], [*excluded, *given]) if states else ()
+            ),
+            view=views[0],
+        )
     lines = _settle.rule_lines(deps.store, rules, quotes, views[0], body=body)
+    told = [*excluded, *rules, *(answers.relation if answers is not None else ())]
     unnamed = [
         line for line in lines if not line.get("more") and line["id"] not in whole
     ]
@@ -216,6 +231,8 @@ def check_rules(
             words=words,
             texts=_settle.retired_texts(deps.store, replaces, views[0]),
             releases=releases,
+            beside=_beside(deps, body, views[0], told) if states else (),
+            view=views[0],
         )
     return RuleCheck(
         refusal={
@@ -245,6 +262,15 @@ def _claims_anew(
         return False
     forced = in_force(deps.store, [memory.id], view)[memory.id]
     return not forced.history and not forced.held
+
+
+def _beside(
+    deps: ToolHandlers, body: str, view: RecordView, told: Sequence[str]
+) -> list[SimilarHit]:
+    """The rules in force about one thing with `body`, a rule from now on: the
+    words do not show whether the two agree, so the reply names them, as the
+    reply to a write does."""
+    return _alike.with_rules(deps.store, body, view, [], told)
 
 
 def rule_links(links: list[MemoryLink], check: RuleCheck | None) -> list[MemoryLink]:
@@ -320,14 +346,21 @@ def after_commit(
 ) -> dict[str, Any]:
     """After the update of the memory `by` committed: write the `standing_guard` row for the
     rules the user's words were given for, and return the committed
-    response's ``supersedes`` and, for the rules that still say the
-    opposite, ``standing`` with its ``hint``."""
-    if check is None or check.words is None:
+    response's ``supersedes``, for the rules that still say the opposite
+    ``standing``, and for those about the same thing ``related``, each with
+    its ``hint``."""
+    if check is None:
         return {}
+    out: dict[str, Any] = {}
+    if check.beside and check.view is not None:
+        deps.responses.add_similar(out, "related", check.beside)
+        near = [hit.id for hit in check.beside]
+        out["hint"] = _settle.rules_beside_hint(deps.store, by, near, check.view)
+    if check.words is None:
+        return out
     # Words that named no rule had this memory hold in every project.
     touched = [*check.replaces, *(str(line["id"]) for line in check.still)] or [by]
     _guard.record(deps, "memory_update", touched, check.words, by=by)
-    out: dict[str, Any] = {}
     if check.replaces:
         out["supersedes"] = [
             {
@@ -339,5 +372,5 @@ def after_commit(
         ]
     if check.still:
         out["standing"] = check.still
-        out["hint"] = _settle.STILL_SAYS_HINT
+        out = _everywhere.with_hint(out, _settle.STILL_SAYS_HINT)
     return out

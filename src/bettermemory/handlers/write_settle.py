@@ -1422,6 +1422,7 @@ def settle(
     hunch: bool = False,
     keyed: bool = False,
     apart: Sequence[str] = (),
+    repeats: Sequence[str] = (),
 ) -> Settlement:
     """Settle what `body` bears on. The memory whose slot the write takes
     is an update of it, or a conflict when it is a rule that says more than
@@ -1437,6 +1438,7 @@ def settle(
     is none is not filed. A hunch disputes nothing, so no rule refuses one.
     A value under a key (`keyed`) replaces nothing outside its slot by itself
     (`slot_report`). The memories `apart` stay as they are (`apart_from`).
+    The rules of `repeats` say what the write says (`rules_alike.restated`).
     `views` are `views_of`. Raises `review.ReviewAnswerError` for an answer
     about a memory that is not active, and a ValueError for one that says the
     write updates a memory that replaced the holder."""
@@ -1459,6 +1461,7 @@ def settle(
     if hunch:
         quotes = {}
     rules = list(quotes)
+    again = [i for i in repeats if i not in answers.relation and i not in quotes]
     if report is not None and not hunch:
         cued = [m.memory_id for m in report.supersedes if m.memory_id not in given]
         cued = _standing.guarded_anywhere(deps.store, cued)
@@ -1473,11 +1476,12 @@ def settle(
             ],
             partly=[m for m in report.partly if m.memory_id not in answers.relation],
         )
-    wanted = list(dict.fromkeys([*given, *rules, *held]))
+    wanted = list(dict.fromkeys([*given, *rules, *held, *again]))
     memories = {m.id: m for m in deps.store.get_many(wanted)} if wanted else {}
     if not memories.keys() >= {*rules, *held}:
         raise Overtaken  # One was removed since it was read.
     relation = dict(answers.relation)
+    relation.update((i, _review.LABEL_RESTATES) for i in again if i in memories)
     for memory_id in rules:
         relation[memory_id] = _review.LABEL_CONFLICT
     # The write goes into its slot whatever the call says of the holder, so

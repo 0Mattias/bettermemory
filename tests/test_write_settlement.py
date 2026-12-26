@@ -324,6 +324,11 @@ async def test_a_new_value_was_said_once(h: Harness) -> None:
         ),
         ("Skip the hook.", "Always sign commits, never skip the hook."),
         # A denial said again, or a reason that denies, is no second one.
+        (
+            "Commits are squashed before merging.",
+            "Never squash commits before merging.",
+        ),
+        ("Set the retry limit at six.", "Set the retry limit at ten."),
         ("Push hotfixes to main.", "Never push to main, not even for a hotfix."),
         ("Merge to release.", "Nobody may merge to release not even on a Friday."),
         ("Not even admins push to main.", "Admins push to main."),
@@ -428,6 +433,19 @@ def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -
         ("Push to main after a review.", "Without a review, never push to main."),
         ("The gateway runs without a proxy.", "The gateway never runs a proxy."),
         ("", SIGN),
+        # One word in two forms is no other value.
+        (
+            "The slow suite is skipped on documentation changes.",
+            "Skip the slow suite on documentation changes.",
+        ),
+        (
+            "Don't use the old payments client.",
+            "Stop using the old payments client.",
+        ),
+        (
+            "Commits must be squashed before merging.",
+            "Always squash commits before merging.",
+        ),
         (SIGN, ""),
         ("Never push to main.", "Never push to main, not even for a hotfix."),
         ("Nobody pushes to main.", "Not even admins push to main, no exceptions."),
