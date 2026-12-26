@@ -562,6 +562,9 @@ at the default it had.
 - A session's start and a prompt's pointers say when a file a memory names is
   gone, or when a claim about a file is no longer true. Only a search and
   opening the memory did.
+- The check that shows a rule on where notes and plans go before one is written
+  also sees `sed -i`, `cp`, `mv` and a file an inline script writes, and a file
+  or a prompt over 1 MB no longer goes past the hooks unread.
 - A session you resume is given your rules again, with the ones saved since you
   left it.
 - A paste, the file open in VS Code, the text selected there and the output of a

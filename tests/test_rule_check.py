@@ -21,8 +21,10 @@ With it, the write is paused and the rule lines are restated whole.
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import sys
 import tempfile
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
@@ -314,6 +316,31 @@ def test_the_client_posts_only_the_fields_the_check_reads() -> None:
     assert not _daemon_client._pre_tool_worth_posting(edit)
 
 
+def test_a_payload_over_a_megabyte_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Write of a big file went past the check, and a prompt with a big paste
+    found nothing, without a word."""
+
+    def read(payload: dict[str, Any]) -> dict[str, Any]:
+        raw = io.BytesIO(json.dumps(payload).encode())
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(raw))
+        return _daemon_client._read_stdin_payload()
+
+    write = {
+        "tool_name": "Write",
+        "cwd": "/w",
+        "tool_input": {"file_path": "/w/plan.md", "content": "x" * (3 << 20)},
+    }
+    got = read(write)
+    assert _daemon_client._pre_tool_worth_posting(got)
+    assert got["tool_input"] == {"file_path": "/w/plan.md"}
+    asked = read({"prompt": "why? " + "log\n" * (1 << 20) + "where?"})["prompt"]
+    assert asked.startswith("why? ") and asked.endswith("where?")
+    assert len(asked) == _daemon_client._POSTED_TEXT_CHARS + 1
+    monkeypatch.setattr(_daemon_client, "_STDIN_CAP_BYTES", 1 << 20)
+    with pytest.raises(ValueError, match="over 1 MB"):
+        read(write)
+
+
 def test_the_hook_word_parses_and_is_in_the_harness_table() -> None:
     event, _flags, _quiet = _daemon_client._parse_hook_argv(["hook", "pre-tool"])
     assert event == "pre-tool"
@@ -353,6 +380,47 @@ def test_the_hook_word_parses_and_is_in_the_harness_table() -> None:
 )
 def test_bash_authored_targets(command: str, targets: list[str]) -> None:
     assert _rule_targets.bash_authored_targets(command) == targets
+
+
+@pytest.mark.parametrize(
+    ("command", "targets"),
+    [
+        ("sed -i 's/a b/c/' docs/plan.md", ["docs/plan.md"]),
+        ("sed -i '' -e s/a/b/ plan.md notes.txt", ["plan.md", "notes.txt"]),
+        ("sed -i.bak s/a/b/ src/app.py", []),
+        ("sed -n 1,5p plan.md", []),
+        ("perl -pi -e 's/a/b/' plan.md && git add plan.md", ["plan.md"]),
+        ("perl -ne 'print' plan.md", []),
+        ("cp /tmp/plan.md docs/plan.md", ["docs/plan.md"]),
+        ("mv -f draft.md docs/", ["docs/draft.md"]),
+        ("cp plan.md notes.md src/a.py out", ["out/plan.md", "out/notes.md"]),
+        ("cp plan.md backup.tar", []),
+        ("cp src/a.py src/b.py", []),
+        ("grep -q x plan.md | cp a b", []),
+        ("python - <<'EOF'\nopen('x.md','w').write('> y')\nEOF", ["x.md"]),
+        ('python3 -c \'open("n.txt", mode="a").write("x")\'', ["n.txt"]),
+        ("uv run python <<E\nPath('docs/p.md').write_text(s)\nE", ["docs/p.md"]),
+        ("node -e 'fs.writeFileSync(\"PLAN.md\", s)'", ["PLAN.md"]),
+        ("python -c 'print(open(\"x.md\").read())'", []),
+        ('python -c \'open("x.md", "r")\'', []),
+        ('python -c \'open("out.json", "w")\'', []),
+        ("""grep -rn "open('x.md','w')" src""", []),
+        ("cp 'unclosed.md docs/", []),
+    ],
+)
+def test_the_files_a_command_writes_without_a_redirect(
+    command: str, targets: list[str]
+) -> None:
+    assert _rule_targets.scripted_targets(command) == targets
+
+
+def test_a_document_a_script_writes_is_checked_as_a_written_one() -> None:
+    call = {
+        "tool_name": "Bash",
+        "cwd": "/w",
+        "tool_input": {"command": "sed -i s/a/b/ plan.md; cp plan.md docs/"},
+    }
+    assert _rule_targets.checked_targets(call) == ["/w/plan.md", "/w/docs/plan.md"]
 
 
 @pytest.mark.parametrize(

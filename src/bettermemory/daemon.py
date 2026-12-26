@@ -142,8 +142,8 @@ LOCAL_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "[::1]"})
 #: The largest body the hook and admin routes read: 4 MiB, the SDK's own
 #: cap at ``/mcp`` (`mcp.server.transport_security.
 #: DEFAULT_MAX_REQUEST_BODY_SIZE`), so one bound covers every route. A
-#: hook's body is far under it: the client reads at most 1 MiB of the
-#: harness's stdin (`_daemon_client._STDIN_CAP_BYTES`).
+#: hook's body is far under it: the client posts the fields read here, and of
+#: a long text its two ends (`_daemon_client._POSTED_TEXT_CHARS`).
 MAX_BODY_BYTES = 4 * 1024 * 1024
 #: The routes `MAX_BODY_BYTES` covers: the hook routes and the shutdown
 #: route. ``/mcp`` has the SDK's cap and ``/health`` reads no body.

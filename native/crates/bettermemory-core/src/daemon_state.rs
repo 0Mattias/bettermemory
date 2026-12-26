@@ -64,7 +64,7 @@ pub const UNINTERRUPTED_STEP_SECONDS: f64 = 20.0;
 /// `_POLL_SECONDS`.
 pub const POLL_SECONDS: f64 = 0.02;
 /// `_STDIN_CAP_BYTES`.
-pub const STDIN_CAP_BYTES: usize = 1 << 20;
+pub const STDIN_CAP_BYTES: usize = 64 << 20;
 /// `_STATE_KEYS`: the keys a state file must hold.
 pub const STATE_KEYS: [&str; 6] = ["pid", "port", "token", "version", "store", "started"];
 /// `DAEMON_HELD_STATUS` (EX_TEMPFAIL).

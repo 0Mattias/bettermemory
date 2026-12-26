@@ -12,7 +12,10 @@ asks the same question with the same function.
 A target is checked when the call would AUTHOR it: the path of a file
 tool, and for Bash the redirect and ``tee`` targets of a statement that
 writes text the model typed (a heredoc, ``echo``, ``printf``); output
-redirection of a program (``pytest > log``) is not authoring. Of those,
+redirection of a program (``pytest > log``) is not authoring. The other ways
+a command writes a document are read for prose files alone
+(`scripted_targets`): ``sed -i``, ``cp`` and ``mv``, and a file an inline
+script opens for writing by its plain name. Of all of those,
 a prose file (``.md``, ``.txt`` and kin) anywhere, or any file outside
 the caller's worktree, is shaped like planning or documentation. A
 ``.txt`` that a program reads (``requirements.txt``, a fixture) is not
@@ -69,6 +72,7 @@ def write_targets(tool_name: str, tool_input: Any, cwd: str | None) -> list[str]
         command = tool_input.get("command")
         if isinstance(command, str):
             raw.extend(bash_authored_targets(command))
+            raw.extend(scripted_targets(command))
     out: list[str] = []
     for value in raw:
         path = _absolute(value, cwd)
@@ -155,6 +159,19 @@ def _tokens(text: str) -> list[str] | None:
     return out
 
 
+def _statements(command: str) -> list[list[str]]:
+    """The statements of a command, each its words and operators, without
+    what its heredocs hold; none when a quote does not close."""
+    stripped, _ = _strip_heredoc_bodies(command)
+    statements: list[list[str]] = [[]]
+    for token in _tokens(stripped) or []:
+        if token in {";", "&&", "||", "&", "\n"}:
+            statements.append([])
+        else:
+            statements[-1].append(token)
+    return [statement for statement in statements if statement]
+
+
 def bash_authored_targets(command: str) -> list[str]:
     """Redirect and ``tee`` targets of the statements that write typed text.
 
@@ -164,20 +181,8 @@ def bash_authored_targets(command: str) -> list[str]:
     targets and ``tee`` operands are returned as written (relative or
     with ``~``); file-descriptor redirects such as ``2>&1`` are not
     targets."""
-    stripped, _ = _strip_heredoc_bodies(command)
-    tokens = _tokens(stripped)
-    if tokens is None:
-        return []
-    statements: list[list[str]] = [[]]
-    for token in tokens:
-        if token in {";", "&&", "||", "&", "\n"}:
-            statements.append([])
-        else:
-            statements[-1].append(token)
     out: list[str] = []
-    for statement in statements:
-        if not statement:
-            continue
+    for statement in _statements(command):
         authored = False
         stage_start = True
         for token in statement:
@@ -212,6 +217,87 @@ def bash_authored_targets(command: str) -> list[str]:
                 continue
             i += 1
     return [t for t in out if t and not t.startswith("/dev/")]
+
+
+# An inline script: an interpreter where a command starts, and a file it opens
+# for writing or writes whole, by a name in quotes.
+_INTERPRETER = re.compile(r"(?:^|[\s;&|(/])(?:python[0-9.]*|node|bun|deno)(?=\s)")
+_SCRIPT_WRITES = (
+    re.compile(
+        r"""\bopen\(\s*["']([^"'\n]+)["']\s*,\s*(?:mode\s*=\s*)?["'][bt+]*[wax]"""
+    ),
+    re.compile(r"""\bPath\(\s*["']([^"'\n]+)["']\s*\)\s*\.\s*write_(?:text|bytes)\("""),
+    re.compile(r"""\b(?:write|append)File(?:Sync)?\(\s*["']([^"'\n]+)["']"""),
+)
+#: The options of ``sed`` and ``perl`` that take the next word.
+_TAKES_A_WORD = frozenset({"-e", "-f", "--expression", "--file"})
+
+
+def _is_prose(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() in PROSE_SUFFIXES
+
+
+def _edited_in_place(program: str, words: list[str]) -> list[str]:
+    """The prose files ``sed -i`` or ``perl -i`` edits: their operands. The
+    script is one too, unless ``-e`` gave it, and is no file by its suffix."""
+    in_place = (
+        any(w.startswith(("-i", "--in-place")) for w in words)
+        if program == "sed"
+        else any(re.fullmatch(r"-[a-zA-Z0-9]*i\S*", w) for w in words)
+    )
+    if not in_place:
+        return []
+    out: list[str] = []
+    skip = False
+    for word in words:
+        if skip:
+            skip = False
+        elif word in _TAKES_A_WORD:
+            skip = True
+        elif not word.startswith("-") and " " not in word and _is_prose(word):
+            out.append(word)
+    return out
+
+
+def _copied_to(words: list[str]) -> list[str]:
+    """The prose files ``cp`` or ``mv`` makes: its last operand, or each
+    prose file of the others below it where it names a folder."""
+    operands = [word for word in words if word and not word.startswith("-")]
+    if len(operands) < 2:
+        return []
+    *sources, last = operands
+    if _is_prose(last):
+        return [last]
+    if os.path.splitext(last.rstrip("/"))[1] not in ("", "."):
+        return []
+    return [
+        os.path.join(last, os.path.basename(source))
+        for source in sources
+        if _is_prose(source)
+    ]
+
+
+def scripted_targets(command: str) -> list[str]:
+    """The prose files a command writes by another way than a redirect:
+    edited in place, copied or moved there, or written by an inline script
+    under a name that stands in it."""
+    out: list[str] = []
+    for statement in _statements(command):
+        stage: list[str] = []
+        for token in [*statement, "|"]:
+            if token not in _SEPARATORS:
+                stage.append(token)
+                continue
+            program = os.path.basename(stage[0]) if stage else ""
+            if program in ("sed", "perl"):
+                out += _edited_in_place(program, stage[1:])
+            elif program in ("cp", "mv"):
+                out += _copied_to(stage[1:])
+            stage = []
+    if _INTERPRETER.search(command):
+        for writes in _SCRIPT_WRITES:
+            out += [name for name in writes.findall(command) if _is_prose(name)]
+    return out
 
 
 def _absolute(value: str, cwd: str | None) -> str | None:
@@ -276,6 +362,7 @@ __all__ = [
     "bash_authored_targets",
     "checked_targets",
     "needs_check",
+    "scripted_targets",
     "worktree_of",
     "write_targets",
 ]
