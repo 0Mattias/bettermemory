@@ -69,13 +69,15 @@ async def memory_rename_scope(
         tombstoned_count=len(result["tombstoned"]),
         failed_count=len(failed),
     )
-    return {
+    out = {
         "old_scope": clean_old,
         "new_scope": clean_new,
         "active": result["active"],
         "tombstoned": result["tombstoned"],
         "failed": failed,
     }
+    left = _slots.left_the_slot(deps.store, clean_old, clean_new, result["active"])
+    return {**out, "hint": left} if left else out
 
 
 __all__ = ["memory_rename_scope"]

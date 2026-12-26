@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from bettermemory import cli
 from bettermemory.models import Source
 
 from ._mcp import call_tool
@@ -30,6 +33,12 @@ def h(
 
 async def _tool(h: Harness, tool: str, **args: Any) -> dict[str, Any]:
     return await call_tool(h.server, tool, args)
+
+
+def _cli(*argv: str) -> None:
+    with pytest.MonkeyPatch.context() as patch, ThreadPoolExecutor(1) as pool:
+        patch.setattr(sys, "argv", ["bettermemory", *argv])
+        pool.submit(cli.main).result()
 
 
 async def test_a_new_value_names_the_scopes_it_drops(h: Harness) -> None:
@@ -73,6 +82,28 @@ async def test_a_rule_under_a_key_is_no_passing_state(h: Harness) -> None:
     assert passing["status"] == "committed"
     rule = await h.write(text, scopes=["key:other"], review={"standing": 0.9})
     assert rule["status"] == "transient_warning"
+
+
+async def test_a_key_renamed_to_a_plain_scope_says_what_becomes_lasting(
+    h: Harness, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = (await h.write("The build is currently red.", scopes=KEY))["id"]
+    rename = {"action": "rename_scope", "old_scope": KEY[0], "new_scope": "tools"}
+    done = await _tool(h, "memory_admin", **rename)
+    assert held in done["hint"] and "stays until somebody changes" in done["hint"]
+    _cli("rename-scope", "tools", KEY[0])
+    assert "no longer its value" not in capsys.readouterr().out
+    _cli("rename-scope", KEY[0], "tools")
+    assert "no longer its value" in capsys.readouterr().out
+
+
+async def test_a_second_slot_of_one_key_names_the_first(h: Harness) -> None:
+    first = (await h.write("The rollout is at 40 percent.", scopes=KEY))["id"]
+    named = [*KEY, "projects:web"]
+    second = await h.write("The rollout is at 90 percent.", scopes=named)
+    assert second["id"] != first and first in second["hint"]
+    third = await h.write("The rollout is at 95 percent.", scopes=named)
+    assert first not in third.get("hint", "")
 
 
 async def test_a_state_that_comes_round_is_stored(h: Harness) -> None:

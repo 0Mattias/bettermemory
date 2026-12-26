@@ -71,7 +71,7 @@ def _cli_rename_scope(
     """
     import json as _json
 
-    from ..handlers.slots import rename_scope
+    from ..handlers.slots import left_the_slot, rename_scope
     from .project_cmd import read_model
 
     ctx = cli_context()
@@ -139,6 +139,7 @@ def _cli_rename_scope(
     # so a partial run isn't silently reported as a clean one. `Store.rename_scope`
     # omits the key on a clean run, so normalise with `.get`.
     failed = result.get("failed", [])
+    left = left_the_slot(store, clean_old, clean_new, active)
     if json_out:
         sys.stdout.write(
             _json.dumps(
@@ -148,6 +149,7 @@ def _cli_rename_scope(
                     "active": active,
                     "tombstoned": tombstoned,
                     "failed": failed,
+                    **({"hint": left} if left else {}),
                 },
                 indent=2,
             )
@@ -160,6 +162,8 @@ def _cli_rename_scope(
         f"Renamed scope {clean_old!r} -> {clean_new!r}: "
         f"{len(active)} active + {len(tombstoned)} tombstoned {noun} updated.\n"
     )
+    if left:
+        sys.stdout.write(f"{left}\n")
     if failed:
         fnoun = "record" if len(failed) == 1 else "records"
         sys.stdout.write(

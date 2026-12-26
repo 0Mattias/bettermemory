@@ -1498,6 +1498,8 @@ Fixed:
   review", unless the agent says that it is meant to last.
 - A state you cleared from a key, and that is true again later, is stored.
 - "30s" and "30 seconds" in short sentences are one memory, not two.
+- `rename-scope` from a `key:` to a plain scope says that nothing replaces
+  those memories any more, and names the ones that read as a passing state.
 - What a session writes down about a memory forgotten meanwhile, such as the
   paths it checked, no longer stays in the log.
 - `bettermemory memory move` of a memory that a merge brought along keeps it in

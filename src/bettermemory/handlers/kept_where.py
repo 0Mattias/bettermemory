@@ -10,7 +10,8 @@ somewhere else than the words or the folder suggest, and each reply says so:
   user's work has a hint of its own (`everywhere.reply_fields`), and is not
   told twice.
 - A value under a ``key:`` outside any project takes no turn with the one a
-  session in another folder wrote there (`slots.place`).
+  session in another folder wrote there (`slots.place`), nor does one in a
+  project with a value of the key for another project its scopes name.
 
 The reply only says it. What is kept where is `membership`'s to decide, and
 a move is the user's.
@@ -59,6 +60,12 @@ _KEY_HINT = (
     "another folder, still holds {key}. If both are the same thing, remove the "
     "one that is out of date with memory_remove."
 )
+#: The same inside a project, whose memories can name others in their scopes.
+_NAMES_HINT = (
+    "{key} has another value here, {ids}: a key has one for each project the "
+    "`projects:` scopes name. If both are the same thing, remove the one that is "
+    "out of date with memory_remove, and write the other with its scopes."
+)
 
 
 def _around_home(cwd: str | None) -> bool:
@@ -93,6 +100,12 @@ def kept_where_hint(
     if project is None or caller.unread:
         return ""
     if project != GLOBAL:
+        others = (
+            _slots.under_other_names(store, caller.model, memory) if new_value else []
+        )
+        if others := [i for i in others if i not in replaced]:
+            key = f"{_lifetimes.KEY_SCOPE}{_lifetimes.key_of(memory.scopes)}"
+            return _NAMES_HINT.format(ids=", ".join(others), key=key)
         widen = _everywhere.widen_call(memory, rule=rule)
         if widen in said or "global" not in (s.casefold() for s in memory.scopes):
             return ""

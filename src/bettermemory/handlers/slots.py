@@ -30,6 +30,7 @@ from .. import rules as _rules
 from .. import standing as _standing
 from .._paths import norm
 from ..admission import Admission
+from ..durability import find_transient_markers
 from ..in_force import EveryProject, InForce, in_force
 from ..membership_records import (
     GLOBAL,
@@ -58,10 +59,12 @@ __all__ = [
     "forced_at_home",
     "free",
     "in_other_folders",
+    "left_the_slot",
     "place",
     "places",
     "places_of",
     "rename_scope",
+    "under_other_names",
 ]
 
 #: The note of a link with which one value of a key takes another out of its
@@ -419,6 +422,23 @@ def in_other_folders(store: Store, model: Membership, memory: Memory) -> list[st
     ]
 
 
+def under_other_names(store: Store, model: Membership, memory: Memory) -> list[str]:
+    """The memories in force that hold the key of `memory` in its own project
+    for another project their scopes name, or for none: another slot
+    (`Place.names`), which one name left out opens."""
+    key = _lifetimes.key_of(memory.scopes)
+    home = model.homes([memory.id]).get(memory.id)
+    if key is None or home is None or memory.category == Category.HUNCH:
+        return []
+    mine = place(model, memory.scopes, home.project, memory.origin)
+    held = _holders(store, model, _lifetimes.KEY_SCOPE + key, [memory.id])
+    return [
+        other.id
+        for slot, other in held.items()
+        if slot.names != mine.names and slot._replace(names=mine.names) == mine
+    ]
+
+
 def _taken(
     store: Store,
     model: Membership,
@@ -608,6 +628,33 @@ def rename_scope(
     with store.batch():
         check_rename(store, model, old, new)
         return store.rename_scope(old, new, include_tombstones=include_tombstones)
+
+
+def left_the_slot(store: Store, old: str, new: str, ids: Sequence[str]) -> str | None:
+    """What the reply to a rename of a ``key:`` scope to one that is none says:
+    the memories `ids` are lasting ones from here on, which nothing replaces,
+    and the check for passing states never read them. None for another
+    rename, and where none is left."""
+    key = _lifetimes.key_of([old])
+    if key is None or _lifetimes.key_of([new]) is not None or not ids:
+        return None
+    passing = [
+        memory.id
+        for memory in store.get_many(list(ids))
+        if find_transient_markers(memory.body)
+    ]
+    said = _LEFT.format(key=key)
+    return f"{said} {_PASSING.format(ids=', '.join(passing))}" if passing else said
+
+
+_LEFT = (
+    "What held key:{key} is no longer its value: the next one saved under the "
+    "key stands beside it."
+)
+_PASSING = (
+    "This reads as a passing state and stays until somebody changes or removes "
+    "it: {ids}."
+)
 
 
 def check_move(store: Store, model: Membership, record_id: str, project: str) -> None:

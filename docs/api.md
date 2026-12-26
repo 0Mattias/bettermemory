@@ -457,7 +457,7 @@ Marks missed searches as false alarms, so the health report and `bettermemory ev
 
 ### `bettermemory rename-scope OLD NEW [--no-tombstones] [--json]`
 
-Renames the scope on every active memory and every tombstone carrying it, or on the active ones alone with `--no-tombstones`. `--json` prints the normalised scopes and the ids of the records touched and failed.
+Renames the scope on every active memory and every tombstone carrying it, or on the active ones alone with `--no-tombstones`. `--json` prints the normalised scopes and the ids of the records touched and failed. A rename that would leave a [`key:` slot](#one-value-in-a-slot-key) two values is refused, one of a `projects:` scope too, and one that takes a `key:` scope off says that nothing replaces those memories any more, and which of them read as a passing state (`hint` with `--json`).
 
 ## Identity (who is calling, and from where)
 
