@@ -270,10 +270,14 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   the turn's retrievals (`hook._pending_retrievals`), the probe's shield
 #:   (`audit._RETRIEVAL_EVENT_KINDS`) and health's retrieval counts; a
 #:   show also closes a segment's opened pointer
-#:   (`recall_settle.settle_unused`).
+#:   (`recall_settle.settle_unused`) and renews the memory's lifetime
+#:   (`lifetimes.lapsed_ids`). ``overtaken`` marks the row that says another
+#:   session changed the text while it was being shown
+#:   (`handlers.sight.note_overtaken`, read by `recall.changed_since_seen`).
 #: - ``write`` and ``update``: ``id`` and ``status`` (the seen gate reads
-#:   a committed one's id), a write's ``review_id`` and an update's, when
-#:   its standing roster decided it (`review.find_chain`),
+#:   a committed one's id, and in an update's ``fields``, the names of what
+#:   it set, whether the text changed), a write's ``review_id`` and an
+#:   update's, when its standing roster decided it (`review.find_chain`),
 #:   the gates' detector kinds and markers (health's override rate,
 #:   `secret_scan`'s acknowledged credentials), ``forced`` and the policy
 #:   refusal's flags (the audit trail).
@@ -282,7 +286,7 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #: - ``use``, every outcome: ``ids``, ``outcome`` and ``auto``
 #:   (`Store.contradicted_at`, which holds a contradicted record back from
 #:   both recall surfaces; the search response's recent outcomes; health;
-#:   the auto settlement's dedup), and a shown pointer's ``surface``,
+#:   the auto settlement's dedup; `lifetimes.lapsed_ids`), and a shown pointer's ``surface``,
 #:   ``shown_event_id``, ``segment``, ``harness`` and ``agent_id`` (the
 #:   session's rebuild, `recall_state`).
 #: - ``turn_audited``, the Stop's row: its stamp opens the next turn's
@@ -299,7 +303,9 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   ``review_unanswered``: the rows a session's recall state is rebuilt
 #:   from (`recall_state._STATE_KINDS`, with ``turn_audited`` and
 #:   ``use``); the brief's and the recall's ``checkout`` also places a
-#:   session in a checkout for the episode handoff's quiet-session check.
+#:   session in a checkout for the episode handoff's quiet-session check,
+#:   and the ``source`` of the two a SessionStart leaves says whether the
+#:   conversation kept its server under a new id (`sessions.renames`).
 #: - ``episode_handoff`` and ``episode_write``: their ``harness_session``
 #:   stamp alone, which tells that check a session journaled.
 #: - ``review_issued``: ``review_id``, ``parent_review_id``, the
@@ -312,7 +318,8 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   turned off (`sessions._disabled_scopes_from_events`).
 #: - ``standing_guard``, the audit row of a standing change: ``door``,
 #:   ``standing`` (the record ids) and ``said_checked``; the user's quoted
-#:   words (``said``) only with telemetry on.
+#:   words (``said``), and with them the memory the change came from
+#:   (``by``), only with telemetry on.
 #: - ``outside_input`` and ``outside_confirmed``, the outside-input label
 #:   (`outside_input`): the record's ``id``, the ``door`` that committed
 #:   it, the outside ``tools`` its session called and the sha256s of the
@@ -355,7 +362,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
         "review_unanswered": _kept("harness", "root_ids"),
         "scope_disable": _kept("scope"),
         "scope_enable": _kept("scope"),
-        "search": _kept("returned"),
+        "search": _kept("overtaken", "returned"),
         "search_miss": _kept("event_id", top_hits=("id",)),
         "segment_opened": _kept(
             "agent_id",
@@ -365,6 +372,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
             "marker_absent",
             "opened_at",
             "segment",
+            "source",
             "withdrawn",
         ),
         "session_brief": _kept(
@@ -376,8 +384,9 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
             "marker",
             "marker_absent",
             "segment",
+            "source",
         ),
-        "show": _kept("id"),
+        "show": _kept("id", "overtaken"),
         "silent_miss_cutoff": _kept("cutoff_ts"),
         "standing_guard": _kept("door", "said_checked", "standing"),
         "turn_audited": _kept(
@@ -391,6 +400,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
         "update": _kept(
             "control_token_kinds",
             "credential_kinds",
+            "fields",
             "forced",
             "id",
             "markers",
@@ -441,6 +451,46 @@ STATE_KINDS: frozenset[str] = frozenset(STATE_FIELDS)
 STATE_WRITE_ATTEMPTS = 2
 
 
+#: The state rows that say what a session was shown: a search, a show, the
+#: brief, the prompt recall and the segment they fall in. Each is written
+#: after the reading it reports, so a disk that cannot take the row leaves
+#: the reading as good as it was (`_reading_goes_on`).
+SIGHT_KINDS: frozenset[str] = frozenset(
+    {"prompt_recall", "search", "segment_opened", "session_brief", "show"}
+)
+
+#: The SQLite primary codes of a disk that takes no write: full, or an I/O
+#: error, which is how a quota and a failing disk answer.
+_UNWRITABLE_CODES: frozenset[int] = frozenset(
+    {sqlite3.SQLITE_FULL, sqlite3.SQLITE_IOERR}
+)
+
+
+def _reading_goes_on(kind: str, fields: Mapping[str, Any], exc: Exception) -> bool:
+    """Whether a state row the disk refused is left out and the call goes
+    on: the row of a reading (`SIGHT_KINDS`), or the ``use`` row a tool
+    call's turn advance writes for an earlier one. Failing the call would
+    keep every memory from the agent for as long as the disk is full. What
+    the missing row costs is small: a pointer can be shown a second time,
+    and a hit goes without its count. A store another writer holds is not
+    this case: it is free again in a moment, and the call says to retry."""
+    if kind not in SIGHT_KINDS and not (
+        kind == "use" and fields.get("attribution") == "auto"
+    ):
+        return False
+    return disk_refused(exc)
+
+
+def disk_refused(exc: Exception) -> bool:
+    """Whether `exc` is SQLite's for a disk that takes no write."""
+    code = getattr(exc, "sqlite_errorcode", None)
+    return (
+        isinstance(exc, sqlite3.OperationalError)
+        and isinstance(code, int)
+        and code & 0xFF in _UNWRITABLE_CODES
+    )
+
+
 class RowClass(enum.Enum):
     """The two classes of row the event log holds (ENG-108), and what
     each promises. `row_class` puts every row in one of them by its kind;
@@ -454,7 +504,8 @@ class RowClass(enum.Enum):
     `[telemetry] enabled` says; with it off, only the fields its readers
     read (`state_fields`). Written with `STATE_WRITE_ATTEMPTS` against a
     busy store and raised when it cannot land, so the call that needed it
-    fails rather than the row going missing; never prunable.
+    fails rather than the row going missing (but a reading goes on when the
+    disk is full, `_reading_goes_on`); never prunable.
 
     ``MEASUREMENT``: a row of a kind no product module reads
     (`MEASUREMENT_KINDS`): the grades, the held recalls, the conflict
@@ -605,6 +656,23 @@ class StoreBusy(RuntimeError):
     deadline (`within_hook_budget`): the hook showed nothing, as a row
     that cannot land shows nothing, and says so in the one line its
     client prints."""
+
+
+class TooLate(RuntimeError):
+    """A hook body came to its end after its deadline (`in_time`)."""
+
+
+def in_time(event: str) -> None:
+    """Raise `TooLate` once the hook's deadline has passed: asked right
+    before a surface notes ids as shown. The client is about to give the hook
+    up, or has, so the text would reach nobody, and what is noted as shown
+    does not come up again."""
+    at = deadline()
+    if at is not None and time.monotonic() > at:
+        raise TooLate(
+            f"the daemon was too busy to answer in this hook's time, so "
+            f"{_NOT_DONE.get(event, 'nothing was shown')}"
+        )
 
 
 def deadline() -> float | None:
@@ -884,7 +952,10 @@ class Recorder:
         """The worktree of the workspace the current request declared, else
         the one this process was started in. A daemon's own directory says
         nothing about the client it is answering."""
-        if identity.workspace_declaration() is None:
+        if (
+            identity.workspace_declaration() is None
+            and not identity.workspace_unknown()
+        ):
             return self.worktree_root
         from . import _handlers as _h
 
@@ -906,9 +977,10 @@ class Recorder:
         stamped and signed as it would be with telemetry on; with it off
         the row keeps only the fields its readers read (`state_fields`).
         It is tried `STATE_WRITE_ATTEMPTS` times against a busy store, and
-        a failure that remains is logged and raised; a store open for
-        reading only records nothing, with one warning, as before
-        (`Store.record_event`). Inside a hook body no try outlasts the
+        a failure that remains is logged and raised, except the row of a
+        reading on a disk that takes no write (`_reading_goes_on`); a
+        store open for reading only records nothing, with one warning, as
+        before (`Store.record_event`). Inside a hook body no try outlasts the
         hook's deadline (`within_hook_budget`). Inside `suppressed`
         nothing is recorded."""
         if _SUPPRESSED.get():
@@ -965,6 +1037,13 @@ class Recorder:
                 **fields,
             )
         except Exception as exc:
+            if _reading_goes_on(kind, fields, exc):
+                log.warning(
+                    "state row %s not recorded, the call goes on without it: %s",
+                    kind,
+                    exc,
+                )
+                return
             log.warning(
                 "state row %s not recorded, the call fails: %s: %s",
                 kind,
@@ -972,6 +1051,29 @@ class Recorder:
                 exc,
             )
             raise
+
+
+def changed_text(event: Mapping[str, Any]) -> bool:
+    """Whether `event` is a committed update of a record's body."""
+    fields = event.get("fields")
+    return (
+        event.get("kind") == "update"
+        and event.get("status", "committed") == "committed"
+        and isinstance(event.get("id"), str)
+        and isinstance(fields, list)
+        and "content" in fields
+    )
+
+
+def wrote_text(event: Mapping[str, Any]) -> bool:
+    """Whether `event` set a record's body: an update of it, or a committed
+    write, which rewrites the memory in place when that holds the write's
+    ``key:`` slot (`handlers.write._rewritten`)."""
+    return changed_text(event) or (
+        event.get("kind") == "write"
+        and event.get("status", "committed") == "committed"
+        and isinstance(event.get("id"), str)
+    )
 
 
 def _event_id_items(value: Any) -> list[tuple[int, str]]:
@@ -1030,6 +1132,7 @@ __all__ = [
     "KeptFields",
     "StoreBusy",
     "deadline",
+    "disk_refused",
     "hook_body",
     "is_audit_row",
     "named_event_fields",

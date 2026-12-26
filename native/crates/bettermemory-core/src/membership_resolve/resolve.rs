@@ -33,8 +33,8 @@ use crate::membership::vocab::{
 };
 use crate::membership::{Error, Membership, MembershipStore, Result2};
 use crate::membership_folder::{Declared, FolderReads};
-use crate::membership_lines::{line_deferred, line_unreadable, Raised};
-use crate::membership_records::records::{Checkout, NeedIndependent};
+use crate::membership_lines::{line_asked_there, line_deferred, line_unreadable, Raised};
+use crate::membership_records::records::{Checkout, NeedIndependent, FIRST_SIGHT, WITHDRAWN};
 use crate::membership_resolve::observe::Rejoin;
 use crate::membership_rows::root_file;
 use crate::membership_shared::HEAL;
@@ -251,6 +251,16 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
         let mut outcome = c.outcome;
         let mut proposal = c.proposal.map(<[u32]>::to_vec);
         for pr in m.open_proposals(Some(&k.id))? {
+            if m.copy_is_gone(&pr, self.file) {
+                m.close(&pr, &cps(WITHDRAWN), &cps("evidence:project_file"), None)?;
+                continue;
+            }
+            if m.copy_is_one_part(&pr)? {
+                let part = pr.candidates.first().cloned().unwrap_or_default();
+                let answer = [cps("join:"), part].concat();
+                m.close(&pr, &answer, &cps("rule:subproject_joined"), None)?;
+                continue;
+            }
             let shown = m.restated(&pr, self.file)?.line;
             if held.insert(shown.clone()) {
                 out.push(shown);
@@ -261,6 +271,15 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
             // `proposal = proposal or pr.id`.
             if proposal.as_ref().is_none_or(|p| p.is_empty()) {
                 proposal = Some(pr.id.clone());
+            }
+        }
+        for (id, line) in self.asked_there(m, k, loc, &pid)? {
+            out.push(line);
+            if outcome == SILENT {
+                outcome = ASK;
+            }
+            if proposal.as_ref().is_none_or(|p| p.is_empty()) {
+                proposal = Some(id);
             }
         }
         let witnesses = c.witnesses.map_or_else(Vec::new, |w| {
@@ -286,6 +305,47 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
             rows: Vec::new(),
             remint_token: false,
         })
+    }
+
+    /// `_asked_there(k, loc, pid)`: the first-sight questions open on the
+    /// other checkouts of `k`'s placeholder, by id, with the line that
+    /// names each here.
+    fn asked_there(
+        &mut self,
+        m: &mut Membership<S>,
+        k: &Checkout,
+        loc: &Location,
+        pid: &[u32],
+    ) -> Result2<Vec<(PyStr, PyStr)>, S::Error> {
+        let p = m.project(pid)?;
+        if !p.placeholder() {
+            return Ok(Vec::new());
+        }
+        let others: HashMap<PyStr, Checkout> = m
+            .checkouts_of(pid)?
+            .into_iter()
+            .filter(|c| c.id != k.id)
+            .map(|c| (c.id.clone(), c))
+            .collect();
+        if others.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut out = Vec::new();
+        for pr in m.open_proposals(None)? {
+            let Some(c) = pr.checkout.as_ref().and_then(|id| others.get(id)) else {
+                continue;
+            };
+            if pr.kind != cps(FIRST_SIGHT) {
+                continue;
+            }
+            let path = c
+                .newest_view()
+                .map_or_else(|| c.id.clone(), |v| v.path.clone());
+            let shown = m.restatement(&pr, Some(&path), self.file)?;
+            let line = line_asked_there(here(loc), &p.name, pid, &pr.id, &path, &shown);
+            out.push((pr.id.clone(), line));
+        }
+        Ok(out)
     }
 }
 

@@ -18,7 +18,7 @@ one of:
 
 - ``{"k": "ids", "v": value, "o": pairs, "l": ids}``: `_event_id_items`
   and `_event_id_list` of a `_common.neutral` value;
-- ``{"k": "used", "since": iso, "hs": text, "ss": [...],
+- ``{"k": "used", "since": iso, "hs": text, "ss": [...], "auto": bool,
   "o": ids}``: `_used_in_segment` over the header's ``used_ev``, the
   answer sorted;
 - ``{"k": "shown" | "unused" | "prev" | "review", "c": case, "log":
@@ -50,6 +50,8 @@ is ``{"f": repr}``, a set ``{"set": sorted}``; an error is ``{"err": name, "msg"
 """
 
 from __future__ import annotations
+
+import itertools
 
 from datetime import datetime
 from types import SimpleNamespace
@@ -104,6 +106,11 @@ class _Fakes:
     def events_of_kinds(self, kinds: Any, *, since: datetime) -> list[dict[str, Any]]:
         self.log.append(["eok", list(kinds), since])
         return [dict(e) for e in self.case.get("ev", [])]
+
+    def session_events_of_kinds(self, session: str, kinds: Any) -> list[Any]:
+        # `sessions.join_window` asks for the session's own /clear or
+        # /resume; the native build's trait answers the joined window.
+        return []
 
     def events_since(self, since: datetime) -> list[dict[str, Any]]:
         self.log.append(["es", since])
@@ -301,6 +308,9 @@ def _used_events() -> list[dict[str, Any]]:
         {"kind": "Use", "ts": _ts(5), "session": "S", "ids": ["Use"]},
         use(session=["S"], ids=["listsession"]),
         use(session_id="S", ids=["legacy"]),
+        use(session="S", ids=["byitself"], auto=True),
+        use(session="S", ids=["quoted"], auto=False),
+        use(session="S", ids=["one"], auto=1),
         {
             "kind": "use",
             "ts": "2026-01-01T13:00:00+01:00",
@@ -315,16 +325,22 @@ def _used_events() -> list[dict[str, Any]]:
 def _used_rows() -> list[dict[str, Any]]:
     evs = _used_events()
     rows = []
-    for hs, ss in (("H", ["S", "J"]), ("", ["S"]), ("H", []), ("S", ["J"])):
+    joins = [("H", ["S", "J"]), ("", ["S"]), ("H", []), ("S", ["J"])]
+    for (hs, ss), auto in itertools.product(joins, (True, False)):
         rows.append(
             {
                 "k": "used",
                 "since": T,
                 "hs": hs,
                 "ss": ss,
+                "auto": auto,
                 "o": sorted(
                     recall_settle._used_in_segment(
-                        evs, since=_dt(T), harness_session=hs, sessions=set(ss)
+                        evs,
+                        since=_dt(T),
+                        harness_session=hs,
+                        sessions=set(ss),
+                        auto=auto,
                     )
                 ),
             }
@@ -347,6 +363,7 @@ def _shown_cases() -> list[dict[str, Any]]:
         {"seg": seg, "bodies": bodies, "ex": ["m1", "m2", "m3"]},
         {"seg": seg, "bodies": bodies, "ex": ["m2"]},
         {"seg": seg, "bodies": bodies, "ev": [use_m2]},
+        {"seg": seg, "bodies": bodies, "ev": [{**use_m2, "auto": True}]},
         {"seg": seg, "bodies": bodies, "ev": [{**use_m2, "session": "J"}], "ss": ["J"]},
         {"seg": seg, "bodies": bodies, "ev": [{**use_m2, "session": "J"}]},
         {
@@ -398,6 +415,7 @@ def _unused_cases() -> list[dict[str, Any]]:
             "ev": [{**show, "session": "J"}, {**use, "session": "J"}],
             "joined": ["J"],
         },
+        {"closed": closed, "ev": [show, {**use, "auto": True}]},
         {"closed": closed, "ev": [{**show, "harness_session": "S", "session": "Z"}]},
         {"closed": closed, "ev": [{**show, "ts": _ts(-1)}, {**use, "ts": "bad"}]},
         {
@@ -567,6 +585,10 @@ class _IFakes:
         )
 
     def probe(self, memories: Any, user_message: str, **kw: Any) -> Any:
+        # Read off the floor by both builds (`recall_hook/prompt.rs`), so the
+        # row does not name it again.
+        shield = kw.pop("creation_shield_seconds")
+        assert shield == (60 if kw["floor"] else 0)
         self.log.append(["probe", list(memories), user_message, {k: kw[k] for k in kw}])
         reps = self.case.get("reps", [{}])
         rep = reps[min(self.calls, len(reps) - 1)]
@@ -608,7 +630,7 @@ def _irun(kind: str, case: dict[str, Any]) -> dict[str, Any]:
     def call() -> Any:
         with (
             mock.patch.object(recall_settle, "probe_for_miss", f.probe),
-            mock.patch.object(handlers_search, "resolve_search_pool", f.pool),
+            mock.patch.object(recall_settle, "_live_pool", f.pool),
             mock.patch.object(recall_settle, "interrupted_turns", f.turns),
             mock.patch.object(recall_settle, "Path", f.path),
             mock.patch.object(recall_settle, "Recorder", f.recorder),

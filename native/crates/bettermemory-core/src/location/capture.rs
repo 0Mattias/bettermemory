@@ -12,6 +12,7 @@
 //! called in the reference's order, so a step's side effect (the token's
 //! write) happens where the reference's does.
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use crate::capture::{Capture, FileSeen, Key, Kind, Manifest, Stamp, State};
@@ -90,14 +91,39 @@ pub fn fresh(monotonic: f64, wall: f64, now: f64, now_wall: f64) -> bool {
 pub struct AboveCache<A> {
     cap: usize,
     entries: Mutex<Vec<(PyStr, f64, f64, A)>>,
+    seen: Mutex<FileStamps>,
 }
+
+/// The project file's stamp (None where there is none) by its folder.
+pub type FileStamps = BTreeMap<Vec<u8>, Option<crate::location_cache::Stamp>>;
+
+/// `_FILES_SEEN_CAP`.
+const FILES_SEEN_CAP: usize = 4096;
 
 impl<A: Clone> AboveCache<A> {
     pub fn new(cap: usize) -> AboveCache<A> {
         AboveCache {
             cap,
             entries: Mutex::new(Vec::new()),
+            seen: Mutex::new(BTreeMap::new()),
         }
+    }
+
+    /// `_files_moved` over the stamps `now` just read of the project file
+    /// in each folder at and above a cwd (`_FILES_SEEN`): whether one of
+    /// them reads otherwise than when a capture last looked, or too many
+    /// folders are held to tell. Both caches are then to be cleared.
+    pub fn files_moved(&self, now: FileStamps) -> bool {
+        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        let mut moved = now
+            .iter()
+            .any(|(folder, stamp)| seen.get(folder).is_some_and(|was| was != stamp));
+        if seen.len() + now.len() > FILES_SEEN_CAP {
+            seen.clear();
+            moved = true;
+        }
+        seen.extend(now);
+        moved
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<(PyStr, f64, f64, A)>> {
@@ -305,6 +331,7 @@ pub struct Remotes {
     /// The config files read, with their stamps (`RemoteKeys.files`).
     pub files: Files,
     pub declined: Option<PyStr>,
+    pub others: Vec<PyStr>,
 }
 
 /// The calls `_capture_uncached` makes, each answering as the reference's
@@ -526,6 +553,7 @@ pub fn capture_uncached<S: Steps, P: ProjectFiles>(
     c.ticks = steps.capture_ticks(own_st.as_ref(), own_key.as_ref(), &read, &stamps)?;
     (c.head, c.branch, c.ref_tips) = (head, branch, tips);
     (c.remote_keys, c.alias_keys) = (remotes.keys, remotes.aliases);
+    c.other_keys = remotes.others;
     (c.config_sources, c.config_files) = (remotes.sources, remotes.files);
     (c.token, c.token_written, c.token_status) = (token, written, status);
     (c.stamps, c.files, c.file_errors) = (stamps, seen, errors);

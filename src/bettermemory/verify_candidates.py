@@ -199,12 +199,13 @@ _DOMAIN_ROUTE_RE = re.compile(
 # UNDER-match can strip a memory of its only anchor and misclassify it as
 # untethered (exempt from commit drift entirely). Shape rules:
 #
-# - Optional dir run (`{0,12}` segments, each ≤64 chars, non-digit-leading
-#   so URL tails like `python.org/3/library/...` never chain) then a
-#   filename with a REQUIRED extension of 2-8 chars starting with a letter.
-#   The two-char extension floor rejects prose abbreviations (`e.g`, `i.e`,
-#   `U.S`) that would otherwise anchor every English-language body; the
-#   letter-first rule rejects version strings (`3.16.0`, `v3.16.0rc1`).
+# - A dir run (up to 12 names of 64 characters and their bracket pairs, any
+#   of which may start with a digit: `migrations/0002_orders.sql`) then a
+#   filename with a REQUIRED extension that starts with a letter, of 1-10
+#   chars after a folder. A file name alone takes 2 chars or more there, which
+#   rejects prose abbreviations (`e.g`, `i.e`, `U.S`) that would otherwise
+#   anchor every English-language body, save `net.c` and its like (`_ALONE`);
+#   the letter-first rule rejects version strings (`3.16.0`, `v3.16.0rc1`).
 # - Zero-dir matches make root-file citations work (`CHANGELOG.md`,
 #   `pyproject.toml`) at the cost of occasionally matching a bare domain
 #   (`pypi.org`) — phantom-safe per the above. The `(?![\w/])` lookahead
@@ -218,7 +219,7 @@ _DOMAIN_ROUTE_RE = re.compile(
 #   across label boundaries (`docs.python` inside `docs.python.org` sits
 #   before `.o`) without sacrificing sentence-final citations
 #   (`…docs/ROADMAP.md.` sits before `. ` — dot-then-space passes).
-# - The lookbehind bars `[\w/~.\\-]` so mid-path and mid-token starts
+# - The lookbehind bars `[\w/~.\\\-\])]` so mid-path and mid-token starts
 #   never re-match (`src/foo.py` must match once, not once per segment).
 #   The `-` is load-bearing: without it a match could start right after a
 #   dash, minting a phantom anchor from a leading-dash token
@@ -235,11 +236,30 @@ _DOMAIN_ROUTE_RE = re.compile(
 # A trailing `:407` / `:407-461` code-citation suffix simply falls outside
 # the captured group, mirroring `_LINE_SUFFIX_RE`'s "the line number is not
 # a filesystem claim; the file is".
+#
+# One folder or file name: word characters of any script, dots and dashes,
+# with what frameworks put into a name: `[id]`, `[...slug]`, `(auth)`,
+# `$slug`, `+page`, `@scope`. A bracket counts only as a closed pair, so a
+# Markdown link's and a sentence's own brackets stay outside a match, and a
+# name holds two pairs at most: with the lookbehind's `])`, that keeps the work
+# per start offset to one window.
+_PLAIN = r"[\w.+$@\-]{0,64}"
+_PAIR = r"(?:\[{1,2}[\w.\-]{1,40}\]{1,2}|\([\w.\-]{1,40}\))"
+_NAME = r"(?=[\w.+$@\-\[(])" + _PLAIN + r"(?:" + _PAIR + _PLAIN + r"){0,2}"
+# A path of at least one folder; its first name starts with none of `-+$@`,
+# which open a flag, a diff line, a variable or a mention (`@src/app.py`).
+# The endings may be one character there (`src/net.c`).
+_FOLDERED = (
+    r"(?![+$@\-])(?:" + _NAME + r"/){1,12}" + _NAME + r"\.[A-Za-z][A-Za-z0-9_]{0,9}"
+)
+# A file name alone. One character ends it only for the few languages that
+# use one, after two characters or more: `net.c`, never `e.g` or `U.S`.
+_ALONE = (
+    r"[\w.][\w.\-]{0,63}\.[A-Za-z][A-Za-z0-9_]{1,9}"
+    r"|[\w][\w\-]{1,63}\.[cChHmrRdsS]"
+)
 _RELATIVE_CITATION_RE = re.compile(
-    r"(?<![\w/~.\\-])"
-    r"((?:[A-Za-z_.][\w.\-]{0,63}/){0,12}"
-    r"[A-Za-z_.][\w.\-]{0,63}\.[A-Za-z][A-Za-z0-9_]{1,7})"
-    r"(?![\w/]|\.\w)"
+    r"(?<![\w/~.\\\-\])])(" + _FOLDERED + r"|" + _ALONE + r")(?![\w/]|\.\w)"
 )
 
 # Cap on relative-citation anchors folded in per body — layered on top of
@@ -250,21 +270,17 @@ _RELATIVE_CITATION_RE = re.compile(
 _MAX_ANCHOR_CITATIONS = 24
 
 # Stat budget for the ANCHORED CITATION pass
-# (`verify_anchoring._check_anchored_citations`), reconciling the two caps
-# above rather than picking one. They are different currencies:
-# `_MAX_ANCHOR_CITATIONS` (24) bounds pathspec STRINGS handed to one
-# `git log` invocation, while every citation that pass checks costs a
-# `stat()` on the hottest retrieval path — the same currency
-# `_MAX_PATHS_PER_BODY` (8) already prices. So the citation pass borrows
-# the stat cap, not the anchor cap, and gets its own budget rather than
-# sharing the body extractor's: a body that already spent all eight slots
-# on absolute citations still gets its relative claims checked, and the
-# worst case per call stays a fixed, small number of syscalls.
-_MAX_ANCHORED_CITATION_STATS = _MAX_PATHS_PER_BODY
+# (`verify_anchoring._check_anchored_citations`), of its own rather than
+# shared with the body extractor's: a body that already spent its slots on
+# absolute citations still gets its relative claims checked. As many as the
+# commit count reads: a stat costs microseconds, and with eight a memory that
+# lists twelve files read fresh with the tenth one deleted, and a check
+# attested the first eight alone.
+_MAX_ANCHORED_CITATION_STATS = _MAX_ANCHOR_CITATIONS
 
 # Extensions a relative citation must carry to be existence-checked.
 #
-# `_RELATIVE_CITATION_RE` accepts ANY 2-8 char letter-first extension
+# `_RELATIVE_CITATION_RE` accepts ANY letter-first extension
 # because over-match is the cheap direction for commit anchors (a phantom
 # anchor touches no commit and is verdict-neutral). Existence checking
 # inverts that: a phantom stat's `missing` is a fabricated drift signal
@@ -277,12 +293,38 @@ _MAX_ANCHORED_CITATION_STATS = _MAX_PATHS_PER_BODY
 _CHECKABLE_CITATION_EXTENSIONS = frozenset(
     # source
     "py pyi ts tsx js jsx rs go rb java kt swift c h cc cpp hpp cs php "
-    "lua sh sql vue svelte ipynb "
+    "lua sh sql vue svelte ipynb mjs cjs mts cts r m mm cxx hxx d ex exs erl "
+    "hrl hs scala sc dart jl zig clj cljs ml mli fs groovy pl pm f90 asm s "
+    "pyx bash zsh fish ps1 bat cmd sol astro cu wgsl glsl "
     # config / data
     "toml yaml yml json ini cfg conf env lock xml csv proto tf nix "
-    "gradle plist service mod "
+    "gradle plist service mod graphql gql prisma cmake mk bzl sbt hcl "
+    "tfvars properties parquet jsonl tsv csproj sln "
     # docs / assets
-    "md mdx rst txt html css scss log".split()
+    "md mdx rst txt html css scss sass less log adoc tex svg png jpg jpeg "
+    "gif webp ico pdf".split()
+)
+
+# File names without an extension that name a file wherever they stand.
+# `LICENSE` and its like are left out: prose writes those words too.
+_EXTENSIONLESS_FILES = frozenset(
+    "Makefile makefile GNUmakefile Dockerfile Containerfile Justfile justfile "
+    "Jenkinsfile Vagrantfile Procfile Gemfile Rakefile Brewfile Caddyfile".split()
+)
+
+# What the citation pass reads: a `_RELATIVE_CITATION_RE` match, or one of
+# `_EXTENSIONLESS_FILES` with or without folders before it. Apart from that
+# pattern because commit anchors take every match of it.
+_CITED_FILE_RE = re.compile(
+    r"(?<![\w/~.\\\-\])])("
+    + _FOLDERED
+    + r"|"
+    + _ALONE
+    + r"|(?:(?![+$@\-])(?:"
+    + _NAME
+    + r"/){1,12})?(?:(?:GNUm|M|m)akefile"
+    r"|(?:Docker|Container|Just|just|Jenkins|Vagrant|Proc|Gem|Rake|Brew|Caddy)file)"
+    r")(?![\w/]|\.\w)"
 )
 
 # Trailing punctuation that's almost never part of a real path. We strip

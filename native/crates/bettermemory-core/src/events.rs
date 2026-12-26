@@ -121,7 +121,7 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
     ("review_unanswered", &[whole("harness"), whole("root_ids")]),
     ("scope_disable", &[whole("scope")]),
     ("scope_enable", &[whole("scope")]),
-    ("search", &[whole("returned")]),
+    ("search", &[whole("overtaken"), whole("returned")]),
     (
         "search_miss",
         &[whole("event_id"), ("top_hits", Some(&["id"]))],
@@ -136,6 +136,7 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
             whole("marker_absent"),
             whole("opened_at"),
             whole("segment"),
+            whole("source"),
             whole("withdrawn"),
         ],
     ),
@@ -150,9 +151,10 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
             whole("marker"),
             whole("marker_absent"),
             whole("segment"),
+            whole("source"),
         ],
     ),
-    ("show", &[whole("id")]),
+    ("show", &[whole("id"), whole("overtaken")]),
     ("silent_miss_cutoff", &[whole("cutoff_ts")]),
     (
         "standing_guard",
@@ -174,6 +176,7 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
         &[
             whole("control_token_kinds"),
             whole("credential_kinds"),
+            whole("fields"),
             whole("forced"),
             whole("id"),
             whole("markers"),
@@ -424,6 +427,49 @@ pub fn state_fields(
         }
     }
     Ok(out)
+}
+
+/// `changed_text`: the id of a committed update of a record's body.
+pub fn changed_text(event: &[(PyValue, PyValue)]) -> Option<&PyStr> {
+    let field = |name: &str| {
+        let name = cps(name);
+        event.iter().rev().find_map(|(key, value)| match key {
+            PyValue::Str(key) if *key == name => Some(value),
+            _ => None,
+        })
+    };
+    let is = |value: &PyValue, word: &str| matches!(value, PyValue::Str(s) if *s == cps(word));
+    let content = matches!(field("fields"), Some(PyValue::List(names))
+        if names.iter().any(|name| is(name, "content")));
+    let committed = field("status").is_none_or(|s| is(s, "committed"));
+    match field("id") {
+        Some(PyValue::Str(id))
+            if content && committed && field("kind").is_some_and(|k| is(k, "update")) =>
+        {
+            Some(id)
+        }
+        _ => None,
+    }
+}
+
+/// `wrote_text`: the id whose body the event set, by an update of it or a
+/// committed write, which rewrites the holder of its ``key:`` slot in place.
+pub fn wrote_text(event: &[(PyValue, PyValue)]) -> Option<&PyStr> {
+    let field = |name: &str| {
+        let name = cps(name);
+        event.iter().rev().find_map(|(key, value)| match key {
+            PyValue::Str(key) if *key == name => Some(value),
+            _ => None,
+        })
+    };
+    let is = |value: &PyValue, word: &str| matches!(value, PyValue::Str(s) if *s == cps(word));
+    let committed = field("status").is_none_or(|s| is(s, "committed"));
+    match field("id") {
+        Some(PyValue::Str(id)) if committed && field("kind").is_some_and(|k| is(k, "write")) => {
+            Some(id)
+        }
+        _ => changed_text(event),
+    }
 }
 
 /// `_event_id_items`: an event's id-list field as `(original_index, id)`

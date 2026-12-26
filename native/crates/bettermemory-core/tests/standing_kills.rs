@@ -159,13 +159,14 @@ fn line_builders_count_and_cap() {
     assert!(backlog_line(2).contains("shows 11 at a time"));
     let ids: Vec<Vec<u32>> = (0..12).map(|i| cps(&format!("id{i}"))).collect();
     let line = unicode::to_string(&held_line(&ids)).unwrap();
-    assert!(line.ends_with("id10 (1 more)."), "{line}");
+    assert!(line.contains("id10 (1 more). If the user"), "{line}");
     assert!(!line.contains("id11"));
     let one = unicode::to_string(&held_line(&ids[..1])).unwrap();
     assert!(one.contains("1 standing memory is held"));
     assert_eq!(held_lines(&ids).len(), 13);
     assert!(held_lines(&[]).is_empty());
-    assert!(batch_hint(1).contains("memory_admin(action=\"answer_standing\", standing={"));
+    assert!(batch_hint(1)
+        .contains("`bettermemory review standing --answer <id>=<0 to 1> --answer ...`"));
     assert_eq!(batch_hint(0), "No memory here waits for a standing answer.");
 }
 

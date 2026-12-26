@@ -40,12 +40,11 @@ async def _call(server: Any, name: str, **kwargs: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
-async def test_tombstone_tools_registered(server_with_state: Any) -> None:
+async def test_memory_remove_is_registered(server_with_state: Any) -> None:
     server, _, _ = server_with_state
     tools = await server.list_tools()
     names = {t.name for t in tools}
     assert "memory_remove" in names
-    assert "memory_admin" in names
 
 
 # ---------------------------------------------------------------------------
@@ -285,7 +284,7 @@ async def test_query_finds_a_tombstone_without_its_scope(
     await _call(server, "memory_remove", id=a["id"], reason="r", restorable=True)
     raw = await _call(server, "memory_admin", action="tombstones", query="ALPHA")
     assert [row["id"] for row in raw["tombstones"]] == [a["id"]]
-    with pytest.raises(Exception, match="`query` is tombstones'"):
+    with pytest.raises(Exception, match="has no `query`"):
         await _call(server, "memory_admin", action="health", query="alpha")
-    with pytest.raises(Exception, match="`section` is health's"):
+    with pytest.raises(Exception, match="has no `section`"):
         await _call(server, "memory_admin", action="tombstones", section="x")

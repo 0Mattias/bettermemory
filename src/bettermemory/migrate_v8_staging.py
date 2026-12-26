@@ -137,10 +137,14 @@ class Staging:
                     found, os.stat(self.directory)
                 ):
                     return lock
-            except FileNotFoundError:
+            except (FileNotFoundError, FileExistsError):
                 # A run that ended took the folder away between two of these
-                # steps. With the store's directory gone, there is no waiting.
-                if not self.target.parent.is_dir():
+                # steps, or inside the first, which finds the folder there and
+                # then no folder. With the store's directory gone, or
+                # something else at the folder's name, there is no waiting.
+                if not self.target.parent.is_dir() or (
+                    os.path.lexists(self.directory) and not self.directory.is_dir()
+                ):
                     raise
             if lock is not None:
                 lock.release(clear=False)

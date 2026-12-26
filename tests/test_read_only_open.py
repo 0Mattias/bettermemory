@@ -37,7 +37,12 @@ from pathlib import Path
 
 import pytest
 
-from bettermemory import _daemon_client, claude_paths, sandbox_settings
+from bettermemory import (
+    _daemon_client,
+    claude_paths,
+    sandbox_settings,
+    store_schema,
+)
 from bettermemory import store as store_module
 from bettermemory.models import Confidence, Memory, Source, generate_ulid
 from bettermemory.server import main as cli_main
@@ -203,8 +208,10 @@ def test_the_command_leaves_the_store_as_it_was(
 
 
 def test_a_closed_wal_store_is_read_from_a_private_copy(
-    tmp_path: Path, scratch: Path
+    tmp_path: Path, scratch: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The copy keeps its name here, as it does on Windows."""
+    monkeypatch.setattr(store_schema, "_unnamed", lambda conn, copy: copy)
     path, record, _ = _store(tmp_path, "current")
     before = _state(path)
     store = Store.open(path, read_only=True)
@@ -267,14 +274,18 @@ def test_a_copy_left_open_goes_with_the_store_and_at_exit(
     store a test opens until it ends): a store dropped unclosed takes its
     copy with it when it is collected, its connection closed first
     (Windows refuses to remove a file a handle is open on, so the copy
-    outlived the process there), and one still open at exit too."""
+    outlived the process there), and one still open at exit too. Where an
+    open file can lose its name the copy is gone before all this, so the
+    child keeps it."""
     path, _, _ = _store(tmp_path, "current")
     env = shielded_child_env()
     env.update(TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch))
     child = (
         "import gc, sqlite3, sys\n"
         "from pathlib import Path\n"
+        "from bettermemory import store_schema\n"
         "from bettermemory.store import Store\n"
+        "store_schema._unnamed = lambda conn, copy: copy\n"
         "store, scratch = Path(sys.argv[1]), Path(sys.argv[2])\n"
         "def count(): return len(list(scratch.iterdir()))\n"
         "dropped = Store.open(store, read_only=True)\n"

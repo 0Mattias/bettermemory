@@ -98,6 +98,7 @@ fn calendar_ends_and_odd_clocks() {
         ] {
             let got = pending_retrievals(&evs, &now, &s, &[&s], lookback).expect("scan");
             let want: BTreeSet<PyStr> = want.into_iter().collect();
+            let got: BTreeSet<PyStr> = got.into_keys().collect();
             assert_eq!(got, want, "clock {clock} lookback {lookback}");
         }
     }

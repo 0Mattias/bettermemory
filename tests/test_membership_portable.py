@@ -208,10 +208,10 @@ def test_t16_e27_import_maps_by_file_history_and_remote_one_or_none(
     assert line == (
         'bettermemory: imported project "three" from "teammate.json" may be "three" '
         f"({b3.project}: H). Same project, when the user says so: "
-        f'memory_admin(action="answer_question", id="{asked[0].id}", answer="join", '
-        f'target="{b3.project}", said="<the user\'s words>") (in that checkout); '
-        f'keep apart: memory_admin(action="answer_question", id="{asked[0].id}", '
-        'answer="separate")'
+        f"bettermemory project answer {asked[0].id} join "
+        f"{b3.project} --said '<their words, quoted for your shell>' (in that checkout); "
+        f"keep apart: bettermemory project answer {asked[0].id} "
+        "separate"
     )
     assert line in b3.lines and line in out
     typed(monkeypatch, "three")
@@ -323,6 +323,25 @@ def test_i37a_a_store_cloned_whole_forks_at_import(
     bm(monkeypatch, "membership", "import", str(exported))
     assert "store forked" not in capsys.readouterr().out
     assert len(list(scene.store.membership_log(["store_forked"]))) == 1
+
+
+def test_a_store_that_forgot_a_memory_is_no_fork_of_its_own_export(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A forget takes the memory's id out of the homes and out of the rows
+    that wrote it, and an export made before it still names it."""
+    res = scene.see(scene.repo("app"))
+    kept = put_record(scene.store, None, res.home)
+    forgotten = put_record(scene.store, None, res.home)
+    exported = scene.root / "mine.json"
+    exported.write_text(json.dumps(portable_export(scene.store)), encoding="utf-8")
+    scene.store.forget([forgotten])
+    store_id = scene.store.membership_store_id
+    bm(monkeypatch, "membership", "import", str(exported))
+    assert "store forked" not in capsys.readouterr().out
+    assert scene.store.membership_store_id == store_id
+    assert scene.model.home(kept) is not None
+    assert scene.model.home(forgotten) is None
 
 
 def test_an_imported_file_over_another_projects_history_asks_in_both_checkouts(

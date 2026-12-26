@@ -5,14 +5,15 @@ check.
 8.x found a memory by its folder. Version 9 needs a remote or a commit, and a
 repository that had no remote gave 8.x neither, so a folder that moved before
 the upgrade leaves its memories where no search finds them. That has to be
-said, with the command that brings them back, and only of a folder nothing
-else leads away from.
+said, with the merge that brings them back, and only of a folder nothing else
+leads away from.
 """
 
 from __future__ import annotations
 
 import os
 import shutil
+import sys
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -25,8 +26,9 @@ from bettermemory.config import Config
 from bettermemory.machine import MachineIdentity, open_machine
 from bettermemory.membership import Declaration, Location, Membership
 from bettermemory.membership_migrate import ensure_migrated
+from bettermemory.membership_records import SYNC_NAMES
 from bettermemory.migrate_v8 import MigrationReport, migrate
-from bettermemory.migrate_v8_moved import Unfollowed, from_store
+from bettermemory.migrate_v8_moved import Unfollowed, from_store, no_repository
 from bettermemory.mirror import render_memory
 from bettermemory.mirror_format import TOMBSTONE_DIR, memory_filename
 from bettermemory.models import Confidence, Memory, Source, generate_ulid
@@ -63,6 +65,9 @@ class Upgrade:
         at: Path | None = None,
         head: str | None = None,
         attests: tuple[str, ...] = (),
+        claims: tuple[str, ...] = (),
+        cites: str = "",
+        commits: tuple[str, ...] = (),
         verified: bool = False,
     ) -> Memory:
         self._day += 1
@@ -75,10 +80,12 @@ class Upgrade:
             scopes=["tools"],
             confidence=Confidence.MEDIUM,
             source=Source.EXPLICIT,
-            body=f"The kiln note number {self._day}.\n",
+            body=f"The kiln note number {self._day}{cites}.\n",
             origin=Origin(cwd=folder, repo=repo, worktree_root=folder),
             verified_head=head,
             verified_paths=list(attests),
+            claims=list(claims),
+            verified_commits=list(commits),
             last_verified_at=when if verified else None,
         )
         (self.root / memory_filename(memory)).write_bytes(render_memory(memory))
@@ -90,10 +97,12 @@ class Upgrade:
         real = migrate(self.root, self.file)
         assert dry.unfollowed == real.unfollowed
         assert dry.recheck == real.recheck
+        assert dry.recheck_moved == real.recheck_moved
         return real
 
     def open(self) -> None:
-        """What the first session does: every record gets its project."""
+        """What the command does next, and the first session of a store an
+        earlier build filled: every record gets its project."""
         with Store.open(self.file) as store:
             ensure_migrated(store, self.identity, config=Config())
 
@@ -124,7 +133,7 @@ def test_a_repository_with_no_remote_that_moved_is_named_until_it_is_joined(
     assert first.unfollowed == [Unfollowed(str(v8.work), 2)]
     text = first.render_text()
     assert f"{v8.work}: 2 memories" in text
-    assert "bettermemory project list" in text and "bettermemory project join" in text
+    assert "bettermemory project list" in text and "bettermemory project merge" in text
 
     v8.open()
     [now] = v8.left()
@@ -132,10 +141,10 @@ def test_a_repository_with_no_remote_that_moved_is_named_until_it_is_joined(
     assert now.project is not None
     again = v8.migrate()
     assert again.unfollowed == [now]
-    assert f"bettermemory project join {now.project}" in again.render_text()
+    assert f"merge project {now.project} into its own" in again.render_text()
     check = v8.check()
     assert check.status == "ok"
-    assert f"bettermemory project join {now.project}" in check.summary
+    assert f"merge project {now.project} into its own" in check.summary
 
     with Store.open(v8.file) as store:
         capture = location.capture(str(v8.moved), write_token=False, use_cache=False)
@@ -152,23 +161,167 @@ def test_a_repository_with_no_remote_that_moved_is_named_until_it_is_joined(
     assert v8.check().summary.startswith("no memory waits")
 
 
-@pytest.mark.parametrize("known_by", ["remote", "commit", "neighbour"])
-def test_a_folder_something_leads_away_from_is_not_named(
+@pytest.mark.parametrize("known_by", ["commit", "neighbour"])
+def test_a_folder_a_commit_leads_away_from_is_not_named(
     v8: Upgrade, known_by: str
 ) -> None:
-    """A session in the repository's new place finds these, or asks."""
+    """A session in the repository's new place finds these."""
     [sha] = make_repo(v8.work, commits=1, remote=None)
-    if known_by == "remote":
-        v8.wrote(_REMOTE)
-    elif known_by == "commit":
-        v8.wrote(head=sha, verified=True)
-    else:
+    if known_by == "neighbour":
         v8.wrote()
-        v8.wrote(_REMOTE)
+    v8.wrote(head=sha, verified=True)
     v8.work.rename(v8.moved)
     assert v8.migrate().unfollowed == []
     v8.open()
     assert v8.left() == []
+
+
+def test_a_repository_that_moved_with_its_address_has_its_memories_at_once(
+    v8: Upgrade,
+) -> None:
+    """Named until a session opens there; 8.x found them so."""
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    memory = v8.wrote(_REMOTE)
+    v8.work.rename(v8.moved)
+    assert v8.migrate().unfollowed == [Unfollowed(str(v8.work), 1)]
+    v8.open()
+    [item] = v8.left()
+    assert (item.folder, item.memories) == (str(v8.work), 1)
+    assert item.project is not None
+    assert memory.id in _seen_from(v8, v8.moved)
+    assert v8.left() == []
+
+
+def test_a_fork_does_not_take_them_and_they_are_named_until_merged(
+    v8: Upgrade,
+) -> None:
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    memory = v8.wrote(_REMOTE)
+    v8.work.rename(v8.moved)
+    git(v8.moved, "remote", "rename", "origin", "upstream")
+    git(v8.moved, "remote", "add", "origin", "https://example.invalid/me/kiln.git")
+    v8.migrate()
+    v8.open()
+    [item] = v8.left()
+    assert item.project is not None
+    _seen_from(v8, v8.moved)  # asked, not given
+    assert v8.left() == [item]
+    _merge(v8, v8.moved, item.project)
+    assert v8.left() == []
+    assert memory.id in _seen_from(v8, v8.moved)
+
+
+def test_a_removed_worktree_goes_with_the_repository_that_has_its_remote(
+    v8: Upgrade,
+) -> None:
+    """And is not named, before the first session and after it, whichever of
+    the two the store lists last."""
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    gone = [v8.work.with_name(name) for name in ("a-gone", "z-gone")]
+    ids = {v8.wrote(_REMOTE, at=at).id for at in (gone[0], v8.work, gone[1])}
+    assert v8.migrate().unfollowed == []
+    v8.open()
+    assert v8.left() == []
+    assert _seen_from(v8, v8.work) == ids
+
+
+def test_a_worktree_whose_branch_is_gone_goes_with_its_remote(v8: Upgrade) -> None:
+    """A branch squashed on merge and deleted takes the commit its worktree's
+    memories were checked at along, in time. 8.x found them by the remote."""
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    ids = {
+        v8.wrote(_REMOTE).id,
+        v8.wrote(
+            _REMOTE, at=v8.work.with_name("gone"), head="d" * 40, verified=True
+        ).id,
+    }
+    assert v8.migrate().unfollowed == []
+    v8.open()
+    assert v8.left() == []
+    assert _seen_from(v8, v8.work) == ids
+
+
+def test_a_commit_another_repository_holds_counts_against_a_remote(
+    v8: Upgrade,
+) -> None:
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    other = v8.work.with_name("other")
+    [sha, *_] = make_repo(other, commits=2, remote=None)
+    v8.wrote(_REMOTE)
+    v8.wrote(at=other)
+    gone = v8.wrote(_REMOTE, at=v8.work.with_name("gone"), commits=(sha,))
+    v8.migrate()
+    v8.open()
+    assert gone.id not in _seen_from(v8, v8.work) | _seen_from(v8, other)
+    assert [item.memories for item in v8.left()] == [1]
+
+
+def test_a_later_import_knows_the_repositories_the_store_has(v8: Upgrade) -> None:
+    """The live repository's own memories have their project by then, and are
+    not among the ones the report reads for the first time."""
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    ids = {v8.wrote(_REMOTE).id}
+    v8.migrate()
+    v8.open()
+    ids.add(v8.wrote(_REMOTE, at=v8.work.with_name("gone")).id)
+    assert v8.migrate().unfollowed == []
+    assert v8.check().details["unfollowed"] == []
+    v8.open()
+    assert v8.left() == [] and _seen_from(v8, v8.work) == ids
+
+
+@pytest.mark.parametrize("now", [None, "https://example.invalid/new/kiln.git"])
+def test_the_remote_a_repository_has_now_is_the_one_that_counts(
+    v8: Upgrade, now: str | None
+) -> None:
+    """Not the one its memories were written under."""
+    make_repo(v8.work, commits=1, remote=now)
+    v8.wrote(_REMOTE)
+    gone = v8.work.with_name("gone")
+    v8.wrote(_REMOTE, at=gone)
+    assert [item.folder for item in v8.migrate().unfollowed] == [str(gone)]
+    v8.open()
+    assert [item.folder for item in v8.left()] == [str(gone)]
+
+
+def test_a_remote_a_repository_was_given_later_counts(v8: Upgrade) -> None:
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    ids = {v8.wrote().id, v8.wrote(_REMOTE, at=v8.work.with_name("gone")).id}
+    assert v8.migrate().unfollowed == []
+    v8.open()
+    assert v8.left() == [] and _seen_from(v8, v8.work) == ids
+
+
+def test_a_commit_the_open_repository_does_not_hold_leads_nowhere(
+    v8: Upgrade,
+) -> None:
+    """A store an earlier candidate gave its projects kept such a worktree
+    apart by its commit, which no session will ever hold."""
+    make_repo(v8.work, commits=1, remote=None)
+    v8.wrote()
+    gone = v8.work.with_name("gone")
+    v8.wrote(_REMOTE, at=gone, head="d" * 40, verified=True)
+    v8.migrate()
+    v8.open()
+    assert v8.left() == []
+    git(v8.work, "remote", "add", "origin", _REMOTE)
+    _seen_from(v8, v8.work)
+    assert [item.folder for item in v8.left()] == [str(gone)]
+
+
+def test_doctor_names_a_folder_before_any_session_has_run(v8: Upgrade) -> None:
+    make_repo(v8.work, commits=1, remote=None)
+    v8.wrote()
+    v8.work.rename(v8.moved)
+    named = v8.migrate().unfollowed
+    assert v8.check().details["unfollowed"] == [item.to_dict() for item in named]
+    v8.open()
+    [now] = v8.check().details["unfollowed"]
+    assert now["project"] is not None
+    # A later import from the folder goes where the store keeps it.
+    v8.wrote()
+    v8.migrate()
+    assert v8.check().details["unfollowed"] == [now]
 
 
 def test_a_repository_still_in_its_place_is_not_named(v8: Upgrade) -> None:
@@ -187,6 +340,17 @@ def _join(v8: Upgrade, folder: Path, target: str) -> None:
         assert found.checkout is not None
         model.declare(
             Declaration("join", "test", checkout=found.checkout, target=target)
+        )
+
+
+def _merge(v8: Upgrade, folder: Path, target: str) -> None:
+    """The merge of TARGET into the project of `folder`, in a session there."""
+    with Store.open(v8.file) as store:
+        model = Membership(store, v8.identity.id)
+        found = model.resolve(_place(v8, folder))
+        assert found.checkout is not None
+        model.declare(
+            Declaration("absorb", "test", checkout=found.checkout, target=target)
         )
 
 
@@ -229,8 +393,8 @@ def test_only_what_leads_away_from_a_folder_leads_a_session_to_its_memories(
 
 def test_joining_one_folder_leaves_the_next_one_named(v8: Upgrade) -> None:
     """Two removed worktrees of one repository are two projects, and a
-    checkout is in one: the second join would take it from the first. The
-    report never calls that settled, and says to move the memories."""
+    checkout is in one: a second `project join` takes it from the first. The
+    report never calls that settled."""
     make_repo(v8.work, commits=1, remote=None)
     first, second = v8.work.with_name("first"), v8.work.with_name("second")
     v8.wrote(at=first)
@@ -243,10 +407,99 @@ def test_joining_one_folder_leaves_the_next_one_named(v8: Upgrade) -> None:
     _join(v8, v8.work, one.project)
     assert main.id in _seen_from(v8, v8.work)
     assert v8.left() == [two]
-    text = v8.migrate().render_text()
-    assert "do not join another" in text and "bettermemory memory move" in text
     _join(v8, v8.work, two.project)
     assert v8.left() == [one]
+
+
+def test_the_merge_the_report_asks_for_takes_every_folder_and_leaves_none(
+    v8: Upgrade,
+) -> None:
+    """Of a repository with a live worktree and two removed ones: `project
+    join` in the main checkout would take it away from the live one."""
+    make_repo(v8.work, commits=1, remote=None)
+    live = v8.work.with_name("live")
+    git(v8.work, "worktree", "add", "-q", str(live))
+    ids = {v8.wrote().id, v8.wrote(at=live).id}
+    for name in ("first", "second"):
+        ids.add(v8.wrote(at=v8.work.with_name(name)).id)
+    v8.migrate()
+    v8.open()
+    named = v8.left()
+    assert [item.memories for item in named] == [1, 1]
+    text = v8.migrate().render_text()
+    assert "merge the project named beside the folder into its own" in text
+    assert "project join" not in text
+    for item in named:
+        assert item.project is not None
+        _merge(v8, v8.work, item.project)
+    assert v8.left() == []
+    assert _seen_from(v8, v8.work) == ids == _seen_from(v8, live)
+
+
+def test_a_worktree_whose_repository_was_renamed_is_named_too(v8: Upgrade) -> None:
+    """Its ``.git`` file names a directory that is gone, so no session there
+    finds a repository, and its memories were found nowhere and named
+    nowhere."""
+    make_repo(v8.work, commits=1, remote=None)
+    linked = v8.work.with_name("linked")
+    git(v8.work, "worktree", "add", "-q", str(linked))
+    ids = {v8.wrote().id, v8.wrote(at=linked).id}
+    assert v8.migrate().unfollowed == []
+    v8.work.rename(v8.moved)
+    v8.file.unlink()
+    assert {item.folder for item in v8.migrate().unfollowed} == {
+        str(v8.work),
+        str(linked),
+    }
+    v8.open()
+    for item in v8.left():
+        assert item.project is not None
+        _merge(v8, v8.moved, item.project)
+    assert v8.left() == []
+    assert _seen_from(v8, v8.moved) == ids
+
+
+@pytest.mark.parametrize(
+    ("text", "gone"),
+    [
+        ("gitdir: ../kept\n", False),
+        ("gitdir: ../none\n", True),
+        ("gitdir: \n", False),
+        ("something else\n", False),
+    ],
+)
+def test_a_git_file_is_read_for_the_directory_it_names(
+    tmp_path: Path, text: str, gone: bool
+) -> None:
+    """A submodule's names one from its own folder; one that names none is
+    not known to be gone."""
+    (tmp_path / "kept").mkdir()
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / ".git").write_text(text, encoding="utf-8")
+    assert no_repository(str(tmp_path / "work")) is gone
+
+
+def test_a_name_another_device_synced_leads_no_session_here(v8: Upgrade) -> None:
+    """A sync gives a project ids of its own in ``project_files``, which say
+    nothing of where a folder went; the id its own file carries does."""
+    make_repo(v8.work, commits=1, remote=None)
+    v8.wrote()
+    v8.work.rename(v8.moved)
+    v8.migrate()
+    v8.open()
+    named = v8.left()
+    assert len(named) == 1
+    for file_id, left in (
+        *((name + "a", named) for name in SYNC_NAMES),
+        ("P7:mine", []),
+    ):
+        with Store.open(v8.file) as store:
+            store.conn.execute(
+                "INSERT INTO project_files (file_id, project, evidence)"
+                " VALUES (?, ?, 'test')",
+                (file_id, named[0].project),
+            )
+        assert v8.left() == left
 
 
 @pytest.mark.parametrize("since", ["commit", "remote"])
@@ -425,12 +678,39 @@ def test_a_memory_checked_without_its_commit_is_told_to_ask_once_more(
     [sha] = make_repo(v8.work, commits=1, remote=None)
     v8.wrote(attests=("README.md",), verified=True)
     v8.wrote(attests=("README.md",), head=sha, verified=True)
+    v8.wrote(claims=("path-present:README.md",), verified=True)
+    v8.wrote(cites=", see `README.md`", verified=True)
+    v8.wrote(cites=", see `docs/none.md`", verified=True)
+    v8.wrote(attests=("/etc/hosts",), verified=True)
+    link = v8.work.with_name("link")
+    if sys.platform == "win32":  # links need a privilege there
+        link = v8.work
+    else:
+        link.symlink_to(v8.work)
+    v8.wrote(attests=(str(link / "README.md"),), verified=True)
+    v8.wrote(attests=("README.md",))
     v8.wrote(verified=True)
     v8.wrote()
     report = v8.migrate()
-    assert report.recheck == 1
-    assert "until it is verified once more" in report.render_text()
+    assert (report.recheck, report.recheck_moved) == (4, 0)
+    text = report.render_text()
+    assert "until it is verified once more" in text and "go on asking" not in text
     assert v8.migrate().recheck == 0
+
+
+def test_a_check_from_a_folder_that_is_gone_is_not_promised_to_settle(
+    v8: Upgrade,
+) -> None:
+    make_repo(v8.work, commits=1, remote=None)
+    v8.wrote(attests=("README.md",), verified=True)
+    v8.wrote(cites=", see `README.md`", verified=True)
+    v8.wrote(attests=("/etc/hosts",), verified=True)
+    v8.wrote(verified=True)
+    v8.work.rename(v8.moved)
+    report = v8.migrate()
+    assert (report.recheck, report.recheck_moved) == (3, 3)
+    assert "3 of them from a folder that is no repository now" in report.render_text()
+    assert report.to_dict()["recheck_moved"] == 3
 
 
 # ---------------------------------------------------------------------------
@@ -451,6 +731,7 @@ def test_doctor_warns_of_memories_an_unfinished_import_left_behind(v8: Upgrade) 
     assert "bettermemory migrate v8" in (check.remedy or "")
     assert check.details["waiting"] == sorted(memory_filename(m) for m in waiting)
     v8.migrate()
+    v8.open()
     assert v8.check().status == "ok"
 
 
@@ -460,6 +741,7 @@ def test_doctor_warns_of_what_a_version_8_session_wrote_after_the_import(
     make_repo(v8.work, commits=1, remote=None)
     v8.wrote()
     v8.migrate()
+    v8.open()
     assert v8.check().status == "ok"
     late = v8.wrote()
     check = v8.check()
@@ -480,12 +762,46 @@ def test_doctor_counts_no_memory_the_store_removed_forgot_or_cannot_read(
     assert v8.check().status == "ok"
 
 
+def test_doctor_asks_for_no_import_of_what_an_earlier_candidate_pruned(
+    v8: Upgrade,
+) -> None:
+    """Its log still holds the record and no table does. The import doctor
+    asked for brought it back."""
+    pruned = v8.wrote()
+    v8.wrote()
+    v8.migrate()
+    v8.open()
+    with Store.open(v8.file) as store:
+        store.tombstone(pruned.id, reason="wrong")
+        store.delete_tombstone(pruned.id)
+    assert v8.check().status == "ok"
+    v8.migrate()
+    with Store.open(v8.file) as store:
+        assert not store.has_memory(pruned.id)
+
+
+def test_doctor_tries_the_files_until_one_can_be_stored(
+    v8: Upgrade, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v8.wrote()
+    v8.migrate()
+    v8.open()
+    monkeypatch.setattr("bettermemory.doctor_upgrade._TRIED", 2)
+    for _ in range(5):
+        _too_large(v8, v8.wrote())
+    check = v8.check()
+    assert check.status == "ok" and len(check.details["left_out"]) == 5
+    v8.wrote()
+    assert v8.check().status == "warn"
+
+
 def test_doctor_does_not_warn_for_ever_of_what_the_import_refused(
     v8: Upgrade,
 ) -> None:
     v8.wrote()
     refused = _too_large(v8, v8.wrote())
     v8.migrate()
+    v8.open()
     check = v8.check()
     assert check.status == "ok"
     assert check.details["left_out"] == [refused.name] and not check.details["waiting"]
@@ -498,6 +814,7 @@ def test_doctor_does_not_warn_for_ever_of_what_the_import_refused(
     assert check.details["waiting"] == [memory_filename(late)]
     assert check.details["left_out"] == sorted([refused.name, later.name])
     v8.migrate()
+    v8.open()
     assert v8.check().status == "ok"
 
 

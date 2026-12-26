@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Annotated, Any
 
@@ -123,15 +123,13 @@ class Category(str, Enum):
     - ``"hunch"``: a half-formed thought or an open question, which the
       store does not vouch for. It is not a claim, so it is kept apart
       from the three above wherever a record is read as one: only a
-      ``memory_search`` returns it, with its category on the hit, and
-      not once it has gone `HUNCH_FADE_DAYS` without a change
-      (`hunch_faded`); the hooks, the write review's related statements
-      and the rule check never see it (`handlers.search.
-      resolve_search_pool`); it is never standing
-      (`standing.is_standing`) and takes no record out of force
-      (`handlers.write._persist`, `handlers.update`). ``memory_update``
-      with ``category="fact"`` confirms it and ``memory_remove`` drops
-      it.
+      ``memory_search`` returns it, at any age, with its category on
+      the hit; the hooks, the write review's related statements and the
+      rule check never see it (`handlers.search.resolve_search_pool`);
+      it is never standing (`standing.is_standing`) and takes no record
+      out of force (`handlers.write._persist`, `handlers.update`).
+      ``memory_update`` with ``category="fact"`` confirms it and
+      ``memory_remove`` drops it.
 
     Persisted on the memory record (additive frontmatter field —
     legacy memories without it load as `None` and are treated as
@@ -172,25 +170,6 @@ class Category(str, Enum):
 _PROPOSABLE_CATEGORIES: frozenset[str] = frozenset(
     {Category.FACT.value, Category.AMBIENT.value}
 )
-
-
-#: The days a hunch is returned by a search after its last change
-#: (`Memory.updated`): the horizon the episode journal is pruned at. A
-#: hunch is neither removed nor changed at the horizon, so memory_show
-#: still reads it and any memory_update brings it back.
-HUNCH_FADE_DAYS = 30
-
-
-def hunch_faded(category: Category | None, updated: datetime, now: datetime) -> bool:
-    """Whether a record of `category` last changed at `updated` is a hunch
-    that has faded by `now`: more than `HUNCH_FADE_DAYS` since the change.
-    False for every other category, whose dates are not read. A hunch's
-    naive `updated` against an aware `now`, or the reverse, raises the
-    TypeError the subtraction does; a stored `updated` is always aware
-    (`store_rows._dt`)."""
-    if category != Category.HUNCH:
-        return False
-    return now - updated > timedelta(days=HUNCH_FADE_DAYS)
 
 
 # ---------------------------------------------------------------------------

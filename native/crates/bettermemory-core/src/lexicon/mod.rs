@@ -656,15 +656,44 @@ pub fn fts_index_text(text: &[u32]) -> String {
     expand_kebab(&tokenize(text)).join(" ")
 }
 
-fn fts_phrase(term: &str) -> String {
+/// `_fts_phrase`.
+pub fn fts_phrase(term: &str) -> String {
     format!("\"{}\"", term.replace('"', "\"\""))
 }
 
-/// `fts_match_query`.
+/// `query_words.QUERY_FILLER`: the everyday words a question is put in,
+/// left out of a query alone.
+pub const QUERY_FILLER: [&str; 9] = [
+    "did", "mad", "one", "our", "shall", "should", "use", "used", "using",
+];
+
+/// `query_words.without_filler`: `tokens` less [`QUERY_FILLER`], or all of
+/// them when nothing else is there. `spoken` is the query with its stopwords
+/// in place: a "one" right after a word that stays names that thing, and
+/// stays too.
+pub fn without_filler(tokens: Vec<String>, spoken: &[String]) -> Vec<String> {
+    let filler = |t: &String| QUERY_FILLER.contains(&t.as_str());
+    if tokens.iter().all(filler) {
+        return tokens;
+    }
+    let counted = spoken
+        .windows(2)
+        .any(|pair| pair[1] == "one" && !filler(&pair[0]) && tokens.contains(&pair[0]));
+    tokens
+        .into_iter()
+        .filter(|t| !filler(t) || (counted && t == "one"))
+        .collect()
+}
+
+/// `fts_match_query`: the stopwords and the everyday words of
+/// [`QUERY_FILLER`] are left out unless the query holds nothing else, as
+/// the rankers leave them out.
 pub fn fts_match_query(query: &[u32]) -> String {
     let mut seen = HashSet::new();
     let mut groups = Vec::new();
-    for tok in tokenize(query) {
+    let raw = tokenize(query);
+    let content = without_filler(strip_stopwords(&raw), &raw);
+    for tok in if content.is_empty() { raw } else { content } {
         if !seen.insert(tok.clone()) {
             continue;
         }

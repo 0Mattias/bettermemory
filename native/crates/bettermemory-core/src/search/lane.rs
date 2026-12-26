@@ -301,6 +301,11 @@ fn find_all<T>(t: &[u32], mut at: impl FnMut(&[u32], usize) -> Option<(T, usize)
     out
 }
 
+/// A match at `i`, with where it begins.
+fn placed<T>(i: usize, found: Option<(T, usize)>) -> Option<((usize, T), usize)> {
+    found.map(|(v, end)| ((i, v), end))
+}
+
 fn search(t: &[u32], at: impl Fn(&[u32], usize) -> bool) -> bool {
     (0..=t.len()).any(|i| at(t, i))
 }
@@ -311,6 +316,51 @@ fn one_of(t: &[u32], i: usize, words: &[&str]) -> Option<usize> {
         .iter()
         .find(|w| lit(t, i, w) && boundary(t, i + w.len()))
         .map(|w| i + w.len())
+}
+
+/// `_CONV_BEFORE_CHARS`.
+const BEFORE_CHARS: usize = 40;
+
+/// The text `_follows` reads.
+fn before(t: &[u32], start: usize) -> &[u32] {
+    &t[start.saturating_sub(BEFORE_CHARS)..start]
+}
+
+/// `_less_word(text, w)` of the text up to `end`: where the word begins.
+fn ends_with(t: &[u32], end: usize, w: &str) -> Option<usize> {
+    let mut k = end;
+    while k > 0 && space(t, k - 1) {
+        k -= 1;
+    }
+    let from = k.checked_sub(w.len())?;
+    (k < end && lit(t, from, w)).then_some(from)
+}
+
+/// `_follows(lower, start, words)`: one of `words`, whole, then "last" or
+/// not, before `start`.
+fn follows(t: &[u32], start: usize, words: &[&str]) -> bool {
+    let b = before(t, start);
+    let ends = [Some(b.len()), ends_with(b, b.len(), "last")];
+    ends.into_iter().flatten().any(|end| {
+        words
+            .iter()
+            .any(|w| ends_with(b, end, w).is_some_and(|i| boundary(b, i)))
+    })
+}
+
+fn follows_last(t: &[u32], start: usize) -> bool {
+    let b = before(t, start);
+    ends_with(b, b.len(), "last").is_some_and(|i| boundary(b, i))
+}
+
+/// `_joins_range(lower[end:start])`.
+fn joins_range(t: &[u32], end: usize, start: usize) -> bool {
+    let Some(j) = spaces(t, end) else {
+        return false;
+    };
+    ["and", "to", "until", "till", "through"]
+        .iter()
+        .any(|w| lit(t, j, w) && spaces(t, j + w.len()) == Some(start))
 }
 
 /// `_CONV_MONTH_RE` at `i`: (month number, year group, end).
@@ -625,6 +675,37 @@ impl TemporalReading {
     }
 }
 
+/// A month `month_at` found: (start, end, month, year group).
+type NamedMonth = (usize, usize, u32, Option<i64>);
+
+/// `_month_windows(lower, today)`: the window of every month named, with
+/// where it is named.
+fn month_windows(t: &[u32], ty: i64, tm: u32) -> Vec<(usize, (i64, i64))> {
+    let named: Vec<NamedMonth> = find_all(t, |t, i| {
+        month_at(t, i).map(|((month, year), end)| ((i, end, month, year), end))
+    });
+    let mut years: Vec<i64> = named
+        .iter()
+        .map(|&(start, _, month, year)| match year {
+            Some(y) => y,
+            None if month > tm || (month == tm && follows_last(t, start)) => ty - 1,
+            None => ty,
+        })
+        .collect();
+    for i in 1..named.len() {
+        let (start, end, month, year) = named[i - 1];
+        let (next, _, second, _) = named[i];
+        if year.is_none() && joins_range(t, end, next) && follows(t, start, &["between", "from"]) {
+            years[i - 1] = years[i] - i64::from(month > second);
+        }
+    }
+    named
+        .iter()
+        .zip(years)
+        .filter_map(|(&(start, _, month, _), year)| Some((start, month_window(month, year).ok()?)))
+        .collect()
+}
+
 /// `_temporal_reading(query, now)`, with the errors it raises.
 pub fn temporal_reading(query: &[u32], now: &DateTime) -> Result<TemporalReading, SearchError> {
     let t = unicode::lower(query);
@@ -634,36 +715,39 @@ pub fn temporal_reading(query: &[u32], now: &DateTime) -> Result<TemporalReading
     let weekday = (today + 6) % 7;
     let mut windows: Vec<(i64, i64)> = Vec::new();
 
-    for (y, mo, d) in find_all(t, date_re_at) {
+    // "since october" runs from there to today, not to October's end.
+    let since = |start: usize, w: (i64, i64)| {
+        if w.1 < today && follows(t, start, &["since"]) {
+            (w.0, today)
+        } else {
+            w
+        }
+    };
+
+    for (start, (y, mo, d)) in find_all(t, |t, i| placed(i, date_re_at(t, i))) {
         if (1..=12).contains(&mo) && (1..=31).contains(&d) {
             if let Ok(day) = date(y, mo as u32, d as u32) {
-                windows.push((day, day));
+                windows.push(since(start, (day, day)));
             }
         }
     }
-    for (month, year) in find_all(t, month_at) {
-        let year = match year {
-            Some(y) => y,
-            None if month <= tm => ty,
-            None => ty - 1,
-        };
-        if let Ok(w) = month_window(month, year) {
-            windows.push(w);
-        }
+    for (start, w) in month_windows(t, ty, tm) {
+        windows.push(since(start, w));
     }
-    for unit in find_all(t, |t, i| period_at(t, i, "last")) {
-        match unit {
+    for (start, unit) in find_all(t, |t, i| placed(i, period_at(t, i, "last"))) {
+        let w = match unit {
             0 => {
                 let start_this = add_days(today, -weekday)?;
-                windows.push((add_days(start_this, -7)?, add_days(start_this, -1)?));
+                (add_days(start_this, -7)?, add_days(start_this, -1)?)
             }
             1 => {
                 let prev_last = add_days(date(ty, tm, 1)?, -1)?;
                 let (py, pm, _) = ord_to_ymd(prev_last);
-                windows.push(month_window(pm, py)?);
+                month_window(pm, py)?
             }
-            _ => windows.push((date(ty - 1, 1, 1)?, date(ty - 1, 12, 31)?)),
-        }
+            _ => (date(ty - 1, 1, 1)?, date(ty - 1, 12, 31)?),
+        };
+        windows.push(since(start, w));
     }
     for unit in find_all(t, |t, i| period_at(t, i, "this")) {
         match unit {
@@ -675,16 +759,17 @@ pub fn temporal_reading(query: &[u32], now: &DateTime) -> Result<TemporalReading
             _ => windows.push((date(ty, 1, 1)?, date(ty, 12, 31)?)),
         }
     }
-    if search(t, |t, i| {
-        boundary(t, i) && lit(t, i, "yesterday") && boundary(t, i + 9)
-    }) {
+    if let Some(start) =
+        (0..=t.len()).find(|&i| boundary(t, i) && lit(t, i, "yesterday") && boundary(t, i + 9))
+    {
         let yday = add_days(today, -1)?;
-        windows.push((yday, yday));
+        windows.push(since(start, (yday, yday)));
     }
-    for (count, unit_days) in find_all(t, ago_at) {
+    for (start, (count, unit_days)) in find_all(t, |t, i| placed(i, ago_at(t, i))) {
         let target = add_days(today, -(count * unit_days))?;
         let half = (unit_days / 2).max(1);
-        windows.push((add_days(target, -half)?, add_days(target, half)?));
+        let w = (add_days(target, -half)?, add_days(target, half)?);
+        windows.push(since(start, w));
     }
 
     let window = if windows.is_empty() {
@@ -782,5 +867,46 @@ mod tests {
         assert!(read("which\nfirst").selector.is_some());
         assert_eq!(read("the last time i").selector, Some(Selector::Latest));
         assert!(!read("docker compose").is_temporal());
+    }
+
+    /// The table of `test_since_ranges_and_last_month_names`
+    /// (tests/test_conversational_lane.py), on 2026-12-25.
+    #[test]
+    fn since_ranges_and_last_month_names() {
+        let now = DateTime::new(2026, 12, 25, 12, 0, 0, 0, Some(0)).unwrap();
+        let today = (2026, 12, 25);
+        for (query, from, to) in [
+            ("what changed since october", (2026, 10, 1), today),
+            ("since last october", (2026, 10, 1), today),
+            ("since october 2024", (2024, 10, 1), today),
+            ("since 2026-10-05", (2026, 10, 5), today),
+            ("since last week", (2026, 12, 14), today),
+            ("since yesterday", (2026, 12, 24), today),
+            ("since three days ago", (2026, 12, 21), today),
+            ("since december", (2026, 12, 1), (2026, 12, 31)),
+            ("between november and january", (2025, 11, 1), (2026, 1, 31)),
+            (
+                "from november to january 2025",
+                (2024, 11, 1),
+                (2025, 1, 31),
+            ),
+            ("from october until december", (2026, 10, 1), (2026, 12, 31)),
+            (
+                "from november 2024 to january",
+                (2024, 11, 1),
+                (2026, 1, 31),
+            ),
+            ("november and january", (2026, 1, 1), (2026, 11, 30)),
+            (
+                "what did we ship last december",
+                (2025, 12, 1),
+                (2025, 12, 31),
+            ),
+            ("what did we ship last march", (2026, 3, 1), (2026, 3, 31)),
+        ] {
+            let read = temporal_reading(&unicode::cps(query), &now).unwrap();
+            let day = |(y, m, d)| ymd_to_ord(y, m, d);
+            assert_eq!(read.window, Some((day(from), day(to))), "{query}");
+        }
     }
 }

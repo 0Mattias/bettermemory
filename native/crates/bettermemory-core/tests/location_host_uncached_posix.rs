@@ -47,6 +47,7 @@ fn a_cached_capture_is_the_uncached_one_over_the_live_steps() {
     let remotes = Remotes {
         keys: Vec::new(),
         aliases: Vec::new(),
+        others: Vec::new(),
         sources: Vec::new(),
         files: Vec::new(),
         declined: None,
@@ -155,6 +156,7 @@ fn a_capture_over_one_host_is_the_steps_capture_cached() {
     let empty = || Remotes {
         keys: Vec::new(),
         aliases: Vec::new(),
+        others: Vec::new(),
         sources: Vec::new(),
         files: Vec::new(),
         declined: None,
@@ -219,4 +221,14 @@ fn a_capture_over_one_host_is_the_steps_capture_cached() {
     assert_eq!(first, direct);
     assert_eq!(second, direct);
     assert_eq!(reads.get(), 1, "the second capture is the cache's");
+    // Written by another process, above the repository: the walk kept for
+    // its parent and the kept capture are both dropped.
+    let id = format!("bm_{}", "a".repeat(26));
+    let text = format!("[project]\nid = \"{id}\"\nname = \"above\"\n");
+    std::fs::write(top.0.join("bettermemory.toml"), text).unwrap();
+    let third = capture_on(&mut host, &at, Asked::new(false)).expect("read again");
+    assert_eq!(reads.get(), 2);
+    assert_eq!(third.files.len() + third.file_errors.len(), 1);
+    capture_on(&mut host, &at, Asked::new(false)).expect("the cache's");
+    assert_eq!(reads.get(), 2);
 }

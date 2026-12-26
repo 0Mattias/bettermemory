@@ -27,12 +27,12 @@ pub mod records;
 
 use crate::capture::location::ObjectKey;
 
-/// `legacy_asks(rule=, same_name=, compatible=)`: whether a migration's
-/// legacy question decides anything. `rule` is compared as text: only
-/// `ambiguous` and `none` are read.
-pub fn legacy_asks(rule: &[u32], same_name: bool, compatible: bool) -> bool {
+/// `legacy_asks(rule=, same_name=, compatible=, apart=)`: whether a
+/// migration's legacy question decides anything. `rule` is compared as
+/// text: only `ambiguous` and `none` are read.
+pub fn legacy_asks(rule: &[u32], same_name: bool, compatible: bool, apart: bool) -> bool {
     let is = |word: &str| rule.iter().copied().eq(word.chars().map(u32::from));
-    is("ambiguous") || (is("none") && same_name && compatible)
+    is("ambiguous") || (is("none") && ((same_name && compatible) || apart))
 }
 
 /// `_same_number`: two objects with one device and inode number, the

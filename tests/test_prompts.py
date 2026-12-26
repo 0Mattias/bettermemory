@@ -26,6 +26,8 @@ from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
 
+from ._mcp import call_tool
+
 _REPO = Path(__file__).resolve().parents[1]
 _SKILL = _REPO / "plugin" / "skills" / "bettermemory" / "SKILL.md"
 
@@ -56,17 +58,13 @@ def test_addendum_matches_docs() -> None:
     )
 
 
-def test_addendum_names_the_nine_tools() -> None:
+def test_addendum_names_the_five_tools() -> None:
     for name in (
         "memory_search",
         "memory_show",
         "memory_write",
         "memory_update",
         "memory_remove",
-        "memory_verify",
-        "memory_record_use",
-        "episode",
-        "memory_admin",
     ):
         assert name in SYSTEM_PROMPT_ADDENDUM, name
 
@@ -87,6 +85,44 @@ async def test_skill_tool_names_exist_on_server(tmp_path: Path) -> None:
     assert referenced, "SKILL.md references no tools at all; regex broke."
     missing = referenced - registered
     assert not missing, f"SKILL.md names unregistered tools: {sorted(missing)}"
+
+
+async def test_forgetting_a_detail_is_a_removal_and_the_rest_written_anew(
+    tmp_path: Path,
+) -> None:
+    """Both texts name the one exception to "never remove plus write", and
+    it is needed: the log keeps the wording an update replaced, and a
+    removal clears it with every other version."""
+    for text in (SYSTEM_PROMPT_ADDENDUM, _SKILL.read_text(encoding="utf-8")):
+        flat = " ".join(text.split())
+        rule = flat.split("never remove plus write", 1)[1][:420]
+        assert "exception" in rule and "forgotten" in rule
+        assert "An update keeps" in rule or "an update keeps" in rule
+        assert "memory_remove" in rule and "the rest anew" in rule
+
+    kept = "Branches are named sol/<ticket>-<slug>."
+    detail = "a habit Sol took from Halden Logistics"
+
+    def on_disk() -> bool:
+        files = [p for p in tmp_path.rglob("memory.sqlite*") if p.is_file()]
+        assert files
+        return any(detail.encode() in p.read_bytes() for p in files)
+
+    cfg = Config(storage=StorageConfig(directory=str(tmp_path)))
+    server = build_server(config=cfg, store=Store(tmp_path), state=SessionState())
+    first = await call_tool(
+        server,
+        "memory_write",
+        {"content": f"{kept[:-1]}, {detail}.", "scopes": ["tools"]},
+    )
+    await call_tool(server, "memory_update", {"id": first["id"], "content": kept})
+    assert on_disk()
+    await call_tool(server, "memory_remove", {"id": first["id"]})
+    again = await call_tool(
+        server, "memory_write", {"content": kept, "scopes": ["tools"]}
+    )
+    assert again["status"] == "committed"
+    assert not on_disk()
 
 
 def test_api_md_since_prior_session_strict_after() -> None:

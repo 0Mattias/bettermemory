@@ -1,15 +1,15 @@
 """The guard on a change to a standing memory (unit RS-F7 part 5).
 
-A standing memory (`standing.guarded_ids`: standing and in force, in
+A standing memory (`standing.guarded_anywhere`: standing and in force, in
 any project) is the user's rule. Through the tools it is replaced,
 edited, removed, demoted or taken out of force only with ``said``, the
 user's words for the change, and every door reads them here: memory_write
-replacing it (`write._reviewed_write`), memory_update, memory_remove,
+replacing it (`write._settled_write`), memory_update, memory_remove,
 memory_admin answer_standing and restore.
 
 A standing memory directs work once stored, so its taking any memory out
 of force rests on the words too (rule S, ENG-113): a standing write that
-replaces one (`write._reviewed_write`, `capture_relations`), an update
+replaces one (`write._settled_write`), an update
 that makes a standing statement and replaces one (`standing_review`), and
 a ``supersedes`` link memory_update adds from a record standing after the
 edit (`check`'s `rule_s`). Each such row names those memories too.
@@ -22,7 +22,7 @@ meaning of the words is not read: the agent chose the quote, and the
 quote is on the log. Every change the words carried is one
 ``standing_guard`` row with the door, the memories and the quote, so a
 wrong one can be found and reverted. A door whose call can still stop
-before its change (memory_update, whose standing question and roster
+before its change (memory_update, whose standing question and rule check
 come after the guard) reads the words with `check` and writes the row
 once the change commits (`Held`).
 
@@ -73,9 +73,10 @@ _RULE_S_HINT = (
 )
 
 _UNSEEN = (
-    "{name} is not in any prompt the hook saw in this checkout (the last "
-    "twenty, word for word, whitespace and case folded, eight characters or "
-    "more): quote the user's words as they typed them."
+    "{name} is not in any prompt the hook saw in this checkout (each session's "
+    "last twenty since the daemon started, word for word, whitespace and case "
+    "folded, eight characters or more): quote the user's words as they typed "
+    "them, or, when they are from before that, ask the user to say it again."
 )
 
 
@@ -121,17 +122,31 @@ def read_words(
     raise ValueError(_UNSEEN.format(name=name))
 
 
-def record(deps: ToolHandlers, door: str, records: list[str], words: Words) -> None:
+def record(
+    deps: ToolHandlers,
+    door: str,
+    records: list[str],
+    words: Words,
+    *,
+    by: str | None = None,
+) -> None:
     """The ``standing_guard`` row: the change to `records` through `door`
     that `words` carried. An audit row, not telemetry: the recorder writes
     it with ``[telemetry] enabled = false`` too (`events.is_audit_row`),
-    since the trail is what lets a wrong change be found and reverted."""
+    since the trail is what lets a wrong change be found and reverted.
+
+    `by` is the memory the change comes from, when it is none of
+    `records`: the one that replaces them. The words usually state it, so
+    the row names it too, and forgetting that memory takes the words out
+    of the row (`erasure.erased_payload`)."""
+    named = {} if by is None or by in records else {"by": by}
     deps.recorder.record(
         "standing_guard",
         door=door,
         standing=list(records),
         said=words.quote,
         said_checked=words.checked,
+        **named,
     )
 
 
@@ -144,9 +159,9 @@ class Held:
     records: tuple[str, ...]
     words: Words
 
-    def write(self, deps: ToolHandlers) -> None:
-        """The row for the committed change."""
-        record(deps, self.door, list(self.records), self.words)
+    def write(self, deps: ToolHandlers, *, by: str | None = None) -> None:
+        """The row for the committed change, made by the memory `by`."""
+        record(deps, self.door, list(self.records), self.words, by=by)
 
 
 def check(
@@ -162,13 +177,14 @@ def check(
     memory is in `rule_s`, or the write review is off, under which a
     replacing write is not guarded either); (None, held) when `said` reads
     (`read_words`), the row to write once the change commits; else (the
-    refused_standing response, quoting the memories, None). `rule_s`
+    refused_standing response, quoting the memories a search from here
+    would show, a rule of every project among them, None). `rule_s`
     names memories a standing record takes out of force (rule S), guarded
     whether they are standing or not."""
     from ..admission import Admission
-    from ..membership import REVIEW_STRATA
+    from ..membership import SEARCH_AUTO_SCOPE
 
-    own = _standing.guarded_ids(deps.store, records) if records else []
+    own = _standing.guarded_anywhere(deps.store, records) if records else []
     extra = [i for i in dict.fromkeys(rule_s or []) if i not in own]
     guarded = [*own, *extra]
     if not guarded or not _standing.asking():
@@ -178,7 +194,7 @@ def check(
     if words is not None:
         return None, Held(door=door, records=tuple(guarded), words=words)
     rows = _standing.refusal_rows(
-        deps.store, guarded, Admission.of(REVIEW_STRATA, caller)
+        deps.store, guarded, Admission.of(SEARCH_AUTO_SCOPE, caller)
     )
     hints = ([_HINT] if own else []) + ([_RULE_S_HINT] if extra else [])
     response: dict[str, Any] = {
@@ -192,12 +208,17 @@ def check(
 
 
 def guard(
-    deps: ToolHandlers, door: str, records: list[str], said: str | None
+    deps: ToolHandlers,
+    door: str,
+    records: list[str],
+    said: str | None,
+    *,
+    by: str | None = None,
 ) -> dict[str, Any] | None:
     """None when the change to `records` may go ahead (`check`), the row
     written when it rests on the user's words; else the refused_standing
     response. For a door whose change follows the guard at once."""
     refusal, held = check(deps, door, records, said)
     if held is not None:
-        held.write(deps)
+        held.write(deps, by=by)
     return refusal

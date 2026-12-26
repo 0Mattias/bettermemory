@@ -212,6 +212,7 @@ def _run(case: dict[str, Any], wired: bool = False) -> dict[str, Any]:  # noqa: 
             loc,
             remote_keys=frozenset(loc.remote_keys),
             alias_keys=frozenset(case.get("alias", [])),
+            other_keys=frozenset(case.get("others", [])),
         )
     declared = case.get("declared")
     kept = None if declared is None else dict(declared)
@@ -635,6 +636,37 @@ def _caller_cases() -> list[dict[str, Any]]:
         ),
         *_main_file_cases(),
         *_split_cases(),
+        *_asked_there_cases(),
+    ]
+
+
+def _asked_there_cases() -> list[dict[str, Any]]:
+    """A placeholder's checkout with none of its own questions: the
+    first-sight one open on another of its checkouts is named here."""
+    here = [
+        _k("K1", "P1", object_birth=_BIRTH, token="tok", git_dir="/w/r/.git"),
+        _k("K2", "P1", object_inode="77"),
+        _k("K3", "P1", object_inode="78"),
+        _k("K4", "P2", object_inode="79"),
+    ]
+    asked = {"kind": "first_sight", "reason": "one_witness", "candidates_json": ["P2"]}
+    line = 'bettermemory: "/w/two" one line'
+    common = {
+        "loc": _HERE,
+        "checkout_views": [*_SEEN, _v("K2", "/w/two", 2)],
+        "proposals": [
+            _q("Q1", line, checkout="K2", **asked),
+            _q("Q2", line, checkout="K3", **asked),
+            _q("Q3", line, checkout="K4", **asked),
+            _q("Q4", line, checkout="K2"),
+            _q("Q5", line, checkout="K2", state="answered", **asked),
+        ],
+    }
+    waiting = _projects(_p("P1", provisional="one_witness"))
+    return [
+        _case("asked_there", projects=waiting, checkouts=here, **common),
+        _case("asked_there_alone", projects=waiting, checkouts=here[:1], **common),
+        _case("asked_there_settled", checkouts=here, **common),
     ]
 
 
@@ -1220,6 +1252,88 @@ def _wired_cases() -> list[dict[str, Any]]:
         "states": {"/w/r": "live", "/w/full": "live"},
     }
     held = {"holds": [_A]}
+    left: dict[str, Any] = {
+        # P1 is what 8.x left at one address: no checkout but gone ones.
+        "checkouts": [
+            _k("K1", "P1", object_device="8", legacy=1, remotes_json=[_FULL]),
+            _k("K2", "P1", object_device="9", legacy=1, remotes_json=[]),
+        ],
+        "project_remotes": [{"project": "P1", "remote_key": _FULL}],
+        "keys": [_FULL],
+    }
+    lived = [left["checkouts"][0], dict(left["checkouts"][1], legacy=0)]
+    twice = [left["checkouts"][0], dict(left["checkouts"][1], project="P2")]
+    twice[1]["remotes_json"] = [_GH, _FULL]
+    # Beside P2, a project seen here since that holds the caller's commit.
+    known = _k("K2", "P2", object_device="9", token="tok2", remotes_json=[_FULL])
+    beside = {
+        **left,
+        "checkouts": [left["checkouts"][0], known],
+        "project_remotes": [{"project": p, "remote_key": _FULL} for p in ("P1", "P2")],
+        "project_witnesses": [_w("P2", _A, 1)],
+    }
+    forked = {
+        **beside,
+        "checkouts": [left["checkouts"][0], dict(known, remotes_json=[_GH, _FULL])],
+    }
+
+    def told(qid: str, **kw: Any) -> dict[str, Any]:
+        ask = {
+            "checkout": "K2",
+            "kind": "legacy",
+            "reason": "legacy_no_live_checkout",
+            "candidates_json": ["P2"],
+            "evidence_json": {"unresolved_project": "P1", "beside": True},
+        }
+        return _q(qid, "a line", **(ask | kw))
+
+    separate = {
+        "state": "answered",
+        "answer": "new",
+        "answered_by": "declaration:user",
+        "evidence_json": {"unresolved_project": "P1", "beside": False},
+    }
+    asked = {
+        "kind": "first_sight",
+        "reason": "one_witness",
+        "candidates_json": ["P3", "P1"],
+        "evidence_json": {},
+    }
+
+    def back(remotes: list[str]) -> dict[str, Any]:
+        live = dict(known, project="P1", remotes_json=remotes)
+        return {
+            **left,
+            "checkouts": [left["checkouts"][0], live],
+            "project_witnesses": [_w("P1", _A, 1)],
+            "keys": [_GH, _FULL],
+            "others": [_FULL],
+        }
+
+    gone = left["checkouts"][0]
+    here = dict(_KNOWN, id="K2", project="P2", remotes_json=[_GH])
+    seen = dict(_HERE)
+    telling = {
+        **left,
+        "checkouts": [gone, dict(known, remotes_json=[_GH])],
+        "project_remotes": [
+            {"project": "P1", "remote_key": _FULL},
+            {"project": "P2", "remote_key": _GH},
+        ],
+        "project_witnesses": [_w("P2", _A, 1)],
+        "homes": [
+            {
+                "record_id": rid,
+                "kind": kind,
+                "project": "P1",
+                "checkout": None,
+                "rule": "migration:remote_no_live_checkout",
+            }
+            for rid, kind in (("m1", "memory"), ("m2", "memory"), ("e1", "episode"))
+        ],
+        "keys": [_GH, _FULL],
+        "others": [_FULL],
+    }
     nested = [
         ["F2", "sub", "/w/r/sub", False, None],
         ["F1", "root", "/w/r", False, None],
@@ -1247,6 +1361,139 @@ def _wired_cases() -> list[dict[str, Any]]:
             **alias,
         ),
         _case("alias_rejoined", loc=_HERE, history=held, **alias),
+        # A: at its main address, joined on that alone; by another remote,
+        # asked about; with a live checkout, a remote like any other.
+        _case("left_at_main", loc={"h": _B}, history=held, **left),
+        _case("left_at_main_strict", loc={"h": _B}, history=held, strict=True, **left),
+        _case("left_at_main_unborn", loc={}, **left),
+        _case(
+            "left_at_other",
+            loc={"h": _B},
+            history=held,
+            **{**left, "keys": [_GH, _FULL], "others": [_FULL]},
+        ),
+        _case("left_no_remote", loc={"h": _B}, history=held, **{**left, "keys": []}),
+        _case(
+            "left_lives", loc={"h": _B}, history=held, **{**left, "checkouts": lived}
+        ),
+        _case(
+            "left_twice", loc={"h": _B}, history=held, **{**left, "checkouts": twice}
+        ),
+        _case(
+            "left_merged",
+            loc={"h": _B},
+            history=held,
+            projects=_projects(_p("P1", merged_into="P3")),
+            **left,
+        ),
+        # Against a project seen here since: at the address too, it is the
+        # repository's; at another one, by a question that says so, it does
+        # not count; and where nothing says which, the caller is asked.
+        _case("left_beside_its_own", loc=_HERE, history=held, **beside),
+        _case("left_beside_a_fork", loc={"h": _A}, history=held, **forked),
+        *(
+            _case(
+                f"left_beside_{n}",
+                loc={"h": _A},
+                history=held,
+                proposals=[told("Q1", **kw)],
+                **forked,
+            )
+            for n, kw in (
+                ("read", {}),
+                ("unread", {"evidence_json": {"unresolved_project": "P1"}}),
+                ("separate", separate),
+                (
+                    "separate_by_rule",
+                    separate | {"answered_by": "rule:legacy_separate"},
+                ),
+                ("joined", separate | {"answer": "join:P2"}),
+                ("another", {"candidates_json": ["P3"]}),
+                ("of_another", {"evidence_json": {"unresolved_project": "P3"}}),
+                ("no_evidence", {"evidence_json": {}}),
+                ("unresolved", {"reason": "unresolved_location"}),
+                ("asked", asked),
+                (
+                    "asked_apart",
+                    asked | {"evidence_json": {"P3": ["R"], "P1": ["H", "R"]}},
+                ),
+                ("asked_there", asked | {"evidence_json": {"P1": ["A", "R"]}}),
+                ("asked_elsewhere", asked | {"candidates_json": ["P3"]}),
+                ("asked_nowhere", asked | {"checkout": None}),
+                ("import", {"kind": "import"}),
+            )
+        ),
+        _case(
+            "left_beside_away",
+            loc={"h": _A},
+            history=held,
+            **{
+                **beside,
+                "checkouts": [
+                    left["checkouts"][0],
+                    dict(known, remotes_json=["https://h/z/z"]),
+                ],
+            },
+        ),
+        # What 8.x left has a live checkout again: a fork of it is asked all
+        # the same, but for a clone with the very remotes of a live one.
+        *(
+            _case(f"left_back{n}", loc={"h": _A}, history=held, **back(remotes))
+            for n, remotes in (
+                ("", [_FULL]),
+                ("_same", [_GH, _FULL]),
+                ("_main", [_GH]),
+                ("_none", []),
+            )
+        ),
+        # Kept apart at an address the caller names: said, once.
+        *(
+            _case(f"left_told{n}", loc=loc, history=held, **{**telling, **kw})
+            for n, loc, kw in (
+                ("", {"h": _A}, {}),
+                ("_seen", seen, {"checkouts": [gone, here]}),
+                (
+                    "_seen_before",
+                    seen,
+                    {"checkouts": [gone, dict(here, remotes_json=[_GH, _FULL])]},
+                ),
+                ("_no_records", {"h": _A}, {"homes": []}),
+                ("_asked", {"h": _A}, {"proposals": [told("Q1")]}),
+                (
+                    "_closed_by_rule",
+                    {"h": _A},
+                    {
+                        "proposals": [
+                            told(
+                                "Q1", **separate | {"answered_by": "rule:legacy_found"}
+                            )
+                        ]
+                    },
+                ),
+                ("_no_folder", {"h": _A}, {"checkouts": [here]}),
+                (
+                    "_seen_folder",
+                    {"h": _A},
+                    {"checkout_views": [_v("K1", "/gone/client", 1)]},
+                ),
+                (
+                    "_another_tenant",
+                    {"h": _A},
+                    {
+                        "projects": _projects(
+                            _p("P1", tenant="B1"), _p("B1", boundary=1, folder=1)
+                        )
+                    },
+                ),
+            )
+        ),
+        _case(
+            "left_beside_history",
+            loc={"h": _A},
+            history=held,
+            project_witnesses=[_w("P2", _A, 1)],
+            **left,
+        ),
         _case("alias_rejoined_strict", loc=_HERE, history=held, strict=True, **alias),
         _case("alias_no_history", loc=_HERE, **alias),
         _case("alias_commit_not_held", loc=_HERE, history={"holds": []}, **alias),

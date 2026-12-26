@@ -1,4 +1,4 @@
-{"cases":["good","named","trailing","doubled","dotted","parent","no_file","no_folder","under_a_file","not_toml","no_table","bad_id","no_id","empty","a_folder","too_large","linked_file","linked_folder","dangling","looped","nul","surrogate","view_0","view_1","view_2","view_3","view_4","view_5","view_6","view_7","view_8","view_9","view_10","view_11","view_12","view_13","view_14","view_15","token_read","token_read","token_read","token_read","token_read","token_read","token_read","token_read","token_read","token_read","token_read"]}
+{"cases":["good","named","trailing","doubled","dotted","parent","no_file","no_folder","under_a_file","not_toml","no_table","bad_id","no_id","empty","a_folder","too_large","linked_file","linked_folder","dangling","looped","nul","surrogate","view_0","view_1","view_2","view_3","view_4","view_5","view_6","view_7","view_8","view_9","view_10","view_11","view_12","view_13","view_14","view_15","damaged_shell","damaged_empty_head","damaged_head_link","damaged_pointer","damaged_link","damaged_linked_shell","damaged_table_out","damaged_commented","damaged_emptied","damaged_marks","damaged_wrong_id","damaged_folder","token_read","token_read","token_read","token_read","token_read","token_read","token_read","token_read","token_read","token_read","token_read"]}
 {"asked":["bmp_0123456789ABCDEFGHJKMNPQRS"],"f":"file","n":"good","o":true,"tree":[["<R>/a/bettermemory.toml","file","[project]\nid = \"bmp_0123456789ABCDEFGHJKMNPQRS\"\n"]],"view":"<R>/a"}
 {"asked":["bmp_0123456789ABCDEFGHJKMNPQRS"],"f":"file","n":"named","o":true,"tree":[["<R>/a/bettermemory.toml","file","[project]\nid = \"bmp_0123456789ABCDEFGHJKMNPQRS\"\nname = \"n\"\nboundary = true\n"]],"view":"<R>/a"}
 {"asked":["bmp_0123456789ABCDEFGHJKMNPQRS"],"f":"file","n":"trailing","o":true,"tree":[["<R>/a/bettermemory.toml","file","[project]\nid = \"bmp_0123456789ABCDEFGHJKMNPQRS\"\n"]],"view":"<R>/a/"}
@@ -37,6 +37,18 @@
 {"f":"view","folder":{"$c":[60,82,62,47,97,55296]},"n":"view_13","o":{"$c":[60,82,62,47,97,55296]},"tree":[["<R>/a/b","dir"],["<R>/l","link","a"],["<R>/f","file","x"],["<R>/gone","link","nowhere"]]}
 {"f":"view","folder":"/","n":"view_14","o":"/","tree":[["<R>/a/b","dir"],["<R>/l","link","a"],["<R>/f","file","x"],["<R>/gone","link","nowhere"]]}
 {"f":"view","folder":"//","n":"view_15","o":"/","tree":[["<R>/a/b","dir"],["<R>/l","link","a"],["<R>/f","file","x"],["<R>/gone","link","nowhere"]]}
+{"entry":"<R>/a/.git","f":"damaged","n":"damaged_shell","o":false,"repository":true,"tree":[["<R>/a/.git/objects","dir"]]}
+{"entry":"<R>/a/.git","f":"damaged","n":"damaged_empty_head","o":true,"repository":true,"tree":[["<R>/a/.git/HEAD","file",""]]}
+{"entry":"<R>/a/.git","f":"damaged","n":"damaged_head_link","o":true,"repository":true,"tree":[["<R>/a/.git/HEAD","link","refs/heads/gone"]]}
+{"entry":"<R>/a/.git","f":"damaged","n":"damaged_pointer","o":true,"repository":true,"tree":[["<R>/a/.git","file","gitdir: /nowhere\n"]]}
+{"entry":"<R>/a/.git","f":"damaged","n":"damaged_link","o":true,"repository":true,"tree":[["<R>/a/.git","link","nowhere"]]}
+{"entry":"<R>/a/.git","f":"damaged","n":"damaged_linked_shell","o":false,"repository":true,"tree":[["<R>/b/objects","dir"],["<R>/a/.git","link","../b"]]}
+{"entry":"<R>/a/bettermemory.toml","f":"damaged","n":"damaged_table_out","o":false,"repository":false,"tree":[["<R>/a/bettermemory.toml","file","[tool]\nname = \"x\"\n"]]}
+{"entry":"<R>/a/bettermemory.toml","f":"damaged","n":"damaged_commented","o":false,"repository":false,"tree":[["<R>/a/bettermemory.toml","file","# [project]\n"]]}
+{"entry":"<R>/a/bettermemory.toml","f":"damaged","n":"damaged_emptied","o":true,"repository":false,"tree":[["<R>/a/bettermemory.toml","file",""]]}
+{"entry":"<R>/a/bettermemory.toml","f":"damaged","n":"damaged_marks","o":true,"repository":false,"tree":[["<R>/a/bettermemory.toml","file","<<<<<<< HEAD\n[project]\nid = \"bmp_0123456789ABCDEFGHJKMNPQRS\"\n"]]}
+{"entry":"<R>/a/bettermemory.toml","f":"damaged","n":"damaged_wrong_id","o":true,"repository":false,"tree":[["<R>/a/bettermemory.toml","file","[project]\nid = \"bmp_no\"\n"]]}
+{"entry":"<R>/a/bettermemory.toml","f":"damaged","n":"damaged_folder","o":true,"repository":false,"tree":[["<R>/a/bettermemory.toml","dir"]]}
 {"f":"token_read","file":"bettermemory checkout token v1\n01ARZ3NDEKTSV4RRFFQ69G5FAV\n","o":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}
 {"f":"token_read","file":"bettermemory checkout token v1\n01ARZ3NDEKTSV4RRFFQ69G5FAV","o":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}
 {"f":"token_read","file":null,"o":null}

@@ -33,8 +33,8 @@ def _recommend_from_buckets(report: HealthReport) -> list[Recommendation]:
                     "they don't shape replies."
                 ),
                 action=(
-                    "memory_remove(id) the unhelpful ones; "
-                    "memory_record_use(applied) clears the rest."
+                    "memory_remove(id) the unhelpful ones; a reply that uses "
+                    "one clears it."
                 ),
                 count=len(report.dead_weight),
                 memory_ids=[s.id for s in report.dead_weight[:_RECOMMENDATION_ROW_CAP]],
@@ -51,8 +51,9 @@ def _recommend_from_buckets(report: HealthReport) -> list[Recommendation]:
                     "and not since updated or re-verified."
                 ),
                 action=(
-                    "memory_update(id, content=...) the fact, then "
-                    "memory_verify(id) clears the flag."
+                    "memory_update(id, content=...) the fact, or "
+                    "memory_update(id, verified=True) if it holds after all, "
+                    "clears the flag."
                 ),
                 count=len(report.contradicted),
                 memory_ids=[
@@ -74,8 +75,8 @@ def _recommend_from_buckets(report: HealthReport) -> list[Recommendation]:
                     "the model deliberately reaching for them."
                 ),
                 action=(
-                    "memory_record_use(applied) the useful ones; "
-                    "memory_remove the rest."
+                    "memory_remove the ones that never help; keeping the "
+                    "rest needs nothing."
                 ),
                 count=report.cold_endorsement_memories.total,
                 memory_ids=[
@@ -105,9 +106,9 @@ def _recommend_from_drift_and_scopes(report: HealthReport) -> list[Recommendatio
                     "before recent commits landed."
                 ),
                 action=(
-                    "memory_verify(id, verified_paths=[...]) where the "
-                    "claims hold; memory_update where the body must track "
-                    "the code."
+                    "memory_update(id, verified=True) where the claims hold; "
+                    "memory_update(id, content=...) where the body must "
+                    "track the code."
                 ),
                 count=report.commit_drift_debt.total_drifted,
                 memory_ids=[
@@ -135,7 +136,7 @@ def _recommend_from_drift_and_scopes(report: HealthReport) -> list[Recommendatio
                 action=(
                     "memory_show(id) each. Keep one you recognise with "
                     "memory_remove(id, restorable=True, reason=...) then "
-                    'memory_admin(action="restore", id=...); remove the rest.'
+                    "`bettermemory tombstones restore <id>`; remove the rest."
                 ),
                 count=report.provenance.unaccounted_total,
                 memory_ids=[
@@ -157,8 +158,8 @@ def _recommend_from_drift_and_scopes(report: HealthReport) -> list[Recommendatio
                     "typos of more common scopes."
                 ),
                 action=(
-                    'memory_admin(action="rename_scope", old_scope=..., '
-                    "new_scope=...) folds each into the intended scope."
+                    "`bettermemory rename-scope OLD NEW` folds each into the "
+                    "intended scope."
                 ),
                 count=len(report.rare_scopes),
                 memory_ids=[],
@@ -213,9 +214,8 @@ def _recommend_unread(report: HealthReport) -> list[Recommendation]:
                 "as caught up."
             ),
             action=(
-                "Spot-check a claim of each, then memory_verify(id, "
-                "verified_paths=[...]) stamps HEAD"
-                + (f"; {remedies}." if remedies else ".")
+                "Spot-check a claim of each, then memory_update(id, "
+                "verified=True) stamps HEAD" + (f"; {remedies}." if remedies else ".")
             ),
             count=total,
             memory_ids=ids[:_RECOMMENDATION_ROW_CAP],

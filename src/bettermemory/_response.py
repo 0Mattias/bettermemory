@@ -21,7 +21,7 @@ import sqlite3
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
@@ -35,7 +35,7 @@ from ._response_links import candidate_link_rows
 from .credentials import CredentialMatch
 from .durability import TransientMatch
 from .control_tokens import named_tokens
-from .events import _event_id_items
+from .events import _event_id_items, wrote_text
 from .models import (
     Category,
     Memory,
@@ -45,6 +45,7 @@ from .models import (
     TombstonedSummary,
 )
 from .identity import SOURCE_PROCESS_CWD, Actor
+from .in_force import CHANGE_NOTE, brought_up
 from .native_text import has_surrogates
 from .origin import (
     Origin,
@@ -60,6 +61,7 @@ from .origin import (
 from .origin_dates import commit_author_timestamps
 from .origin_history import Walked, note_unread
 from .verify_basis import CommitDriftUnread, unread_recommendation
+from .verify_trees import Trees, settle
 from .time_utils import isoformat_utc as _isoformat_utc
 from .time_utils import isoformat_utc_optional as _isoformat_utc_optional
 from .time_utils import parse_event_ts
@@ -415,6 +417,8 @@ class _DriftPass:
         # anchor fork one walk, and so do several at one anchor where the
         # walk memo cannot key the walk (`commits_since_anchor`).
         self._walked: Walked = {}
+        # The trees `settle` reads, shared by the pass's rows.
+        self._trees: Trees | None = None
         # The files the hits key on: the repository's attribute files read
         # once per pass, the working tree's once per set of governed
         # files, the files beside the walk once per pass; and the stamps
@@ -596,6 +600,20 @@ class _DriftPass:
             verified_head=record.verified_head,
             walked=self._walked,
         )
+        if located is not None:
+            if self._trees is None:
+                self._trees = Trees(located[0])
+            resolved = settle(
+                resolved,
+                self._trees,
+                cwd=self.cwd,
+                toplevel=located[0],
+                head=located[1],
+                verified_head=record.verified_head,
+                anchors=anchors,
+                claims=parsed_claims,
+                walked=self._walked,
+            )
         if (
             key is not None
             and resolved is not CommitDriftUnread.CALL_BUDGET
@@ -928,9 +946,15 @@ class ResponseBuilder:
             # Set by the search for a record that is not the user's own
             # statement (`handlers.search._attach_sources`).
             out["source"] = row["source"]
-        superseded_by = [entry["id"] for entry in row.get("superseded_by") or ()]
+        if "_superseded_by" in row:
+            superseded_by = list(row["_superseded_by"])
+        else:
+            superseded_by = [entry["id"] for entry in row.get("superseded_by") or ()]
         if superseded_by:
             out["superseded_by"] = superseded_by
+        changed_by = [entry["id"] for entry in row.get("partly_superseded_by") or ()]
+        if changed_by:
+            out["partly_superseded_by"] = changed_by
         if contradicts:
             out["contradicts"] = contradicts
         if row.get("held"):
@@ -1642,6 +1666,9 @@ class ResponseBuilder:
         - `superseded_by`: ACTIVE memories that supersede this hit (inbound
           `supersedes` edges). Per the LinkType contract the consumer should
           prefer the superseding memory; surfacing it lets the model do so.
+        - `partly_superseded_by`: ACTIVE memories that say a value in this hit
+          changed, where the hit says other things too (inbound `extends`
+          edges the cue code set).
         - `contradicts`: memories in unresolved contradiction with this hit,
           either direction (the relation is symmetric per the LinkType
           docstring — both surface, reconcile, typically via memory_verify).
@@ -1729,6 +1756,11 @@ class ResponseBuilder:
             superseded_by = [
                 (oid, note) for (t, oid, note) in inbound if t == "supersedes"
             ]
+            changed_by = [
+                (oid, note)
+                for (t, oid, note) in inbound
+                if t == "extends" and (note or "").startswith(CHANGE_NOTE)
+            ]
             # Contradiction is symmetric: collect both directions, dedup by
             # the other memory's id (a bidirectional pair links twice).
             contradicts: list[tuple[str, str | None]] = []
@@ -1741,6 +1773,7 @@ class ResponseBuilder:
             emitted = 0
             for key, pairs in (
                 ("superseded_by", superseded_by),
+                ("partly_superseded_by", changed_by),
                 ("contradicts", contradicts),
             ):
                 resolved: list[dict[str, Any]] = []
@@ -1748,6 +1781,14 @@ class ResponseBuilder:
                     if emitted >= max_per_hit or total >= max_total:
                         break
                     entry = _resolve(oid, note)
+                    held = memory_by_id.get(hit.id)
+                    if (
+                        entry is not None
+                        and key == "partly_superseded_by"
+                        and held is not None
+                        and brought_up(note, held, memory_by_id[oid])
+                    ):
+                        continue  # It was brought up to date since.
                     if entry is not None:
                         resolved.append(entry)
                         emitted += 1
@@ -1764,14 +1805,20 @@ class ResponseBuilder:
         *,
         now: datetime,
         window_days: int = NEGATIVE_OUTCOME_WINDOW_DAYS,
+        settled: Mapping[str, datetime] | None = None,
     ) -> None:
         """Mutate `out` in-place, adding `recent_negative_outcomes` to any
         hit whose memory has been ignored or contradicted within the
-        window AND not since been applied.
+        window AND not since been applied, corrected or verified.
 
         Negative outcomes that have been superseded by a later applied
         event are filtered out — the user already validated the memory
         after the rejection, surfacing the rejection would be misleading.
+        So are the ones at or before the id's moment in `settled`, when
+        its text was last changed or it was last verified
+        (`recent_rejections`): the text that was rejected is corrected or
+        attested since. Health goes by any update
+        (`health_model._has_unresolved_contradiction`).
         Only "ignored" and "contradicted" count as negative; "corrected"
         is audit-only (the model fixed and moved on); "applied" is the
         positive case.
@@ -1874,7 +1921,10 @@ class ResponseBuilder:
             # it's retrieved. Only a non-auto applied event supersedes.
             ignored_active: list[dict[str, Any]] = []
             contradicted_active: list[dict[str, Any]] = []
+            settled_ts = (settled or {}).get(hit.id)
             for entry in timeline:
+                if settled_ts is not None and entry["ts"] <= settled_ts:
+                    continue
                 outcome = entry["outcome"]
                 if outcome == "applied" and not entry.get("auto"):
                     ignored_active.clear()
@@ -1934,7 +1984,7 @@ def contradicting_ids(
 ) -> dict[str, list[str]]:
     """The records each of `ids` is in a `contradicts` link with, in either
     direction, by id: uncapped, active (a removed record counts for
-    nothing), outside `excluded_scopes` (the session's disabled scopes),
+    nothing), neither replacing the other, outside `excluded_scopes` (the session's disabled scopes),
     and admitted by `admission` (an omitted admission admits every
     record). Both surfaces read a record's contradictions here
     (`verdict_and_reason`).
@@ -1947,6 +1997,63 @@ def contradicting_ids(
     and in scope is read for all of them in one batched query
     (`Store.scopes_for`), after admission and without loading a record, so
     the cost does not grow with the number of links."""
+    return _linked_ids(
+        store,
+        ids,
+        _disagreeing,
+        admission=admission,
+        excluded_scopes=excluded_scopes,
+        links_map=links_map,
+    )
+
+
+def _disagreeing(outbound: list[Any], inbound: list[Any]) -> Iterator[str]:
+    """The other ends of a record's `contradicts` links, less the records it
+    replaced or was replaced by: that settled which of the two holds."""
+    rows = [*outbound, *inbound]
+    replaced = {other for kind, other, _note in rows if kind == "supersedes"}
+    for kind, other, _note in rows:
+        if kind == "contradicts" and other not in replaced:
+            yield other
+
+
+def superseding_ids(
+    store: Any,
+    ids: Sequence[str],
+    *,
+    admission: Admission | None = None,
+    excluded_scopes: frozenset[str] | set[str] = frozenset(),
+    links_map: dict[str, Any] | None = None,
+) -> dict[str, list[str]]:
+    """The records that supersede each of `ids` (inbound ``supersedes``
+    links), by id: uncapped, active, admitted and outside
+    `excluded_scopes`, read as `contradicting_ids` reads its own. A search
+    marks its hits from here: the annotation pass stops at ten entries in
+    all, and a replaced record listed past the tenth read as current."""
+    return _linked_ids(
+        store,
+        ids,
+        lambda _outbound, inbound: (
+            other for kind, other, _note in inbound if kind == "supersedes"
+        ),
+        admission=admission,
+        excluded_scopes=excluded_scopes,
+        links_map=links_map,
+    )
+
+
+def _linked_ids(
+    store: Any,
+    ids: Sequence[str],
+    pick: Callable[[list[Any], list[Any]], Iterable[str]],
+    *,
+    admission: Admission | None,
+    excluded_scopes: frozenset[str] | set[str],
+    links_map: dict[str, Any] | None,
+) -> dict[str, list[str]]:
+    """The active, admitted records outside `excluded_scopes` that `pick`
+    names from the outbound and inbound link rows of each of `ids`
+    (`contradicting_ids`, `superseding_ids`)."""
     from .store import MemoryNotFoundError, TombstonedError
 
     wanted = list(dict.fromkeys(ids))
@@ -1976,9 +2083,7 @@ def contradicting_ids(
     others = {
         record_id: list(
             dict.fromkeys(
-                other
-                for kind, other, _note in [*outbound, *inbound]
-                if kind == "contradicts" and other != record_id
+                other for other in pick(outbound, inbound) if other != record_id
             )
         )
         for record_id, (outbound, inbound) in (
@@ -2005,36 +2110,64 @@ def contradicting_ids(
     }
 
 
+def settled_at(record: Memory | MemoryHit) -> datetime:
+    """When `record` was made or last verified, whichever came later: a use
+    that rejected it at or before then objects to nothing now. A change of
+    its text settles one too, and `updated` does not say when that was: a
+    change of scopes, links or category moves it and answers no doubt about
+    what the memory says. `recent_rejections` reads the log for that."""
+    if record.last_verified_at is None:
+        return record.created
+    return max(record.created, record.last_verified_at)
+
+
 def recent_rejections(
-    store: Any, ids: Sequence[str], *, now: datetime
+    store: Any,
+    records: Sequence[Memory | MemoryHit],
+    *,
+    now: datetime,
 ) -> dict[str, list[dict[str, Any]]]:
     """The uses recorded through memory_record_use that rejected each of
-    `ids` (ignored or contradicted) within `NEGATIVE_OUTCOME_WINDOW_DAYS`
-    and were not followed by an applied use, by id
-    (`ResponseBuilder.attach_recent_negative_outcomes`'s entries).
+    `records` (ignored or contradicted) within
+    `NEGATIVE_OUTCOME_WINDOW_DAYS`, after its last verify (`settled_at`)
+    and the last change of its text, and were not followed by an applied
+    use, by id (`ResponseBuilder.attach_recent_negative_outcomes`'s
+    entries).
 
     Two reads, as the search makes them: the window's negative rows
     (`Store.negative_uses`), and only when one names an id, the window's
-    ``use`` rows that name it (`Store.events_of_kinds`), which say whether
-    it was applied since. Ids nothing rejected read no ``use`` row."""
+    ``use`` and ``update`` rows that name it (`Store.events_of_kinds`),
+    which say whether it was applied or its text changed since. Ids nothing
+    rejected read no such row."""
     from datetime import timedelta
     from types import SimpleNamespace
 
     since = now - timedelta(days=NEGATIVE_OUTCOME_WINDOW_DAYS)
-    wanted = set(ids)
+    settled = {record.id: settled_at(record) for record in records}
     rejected: set[str] = set()
     for event in store.negative_uses(since):
         named = event.get("ids") or event.get("memory_ids")
-        rejected.update(mid for _, mid in _event_id_items(named) if mid in wanted)
+        rejected.update(mid for _, mid in _event_id_items(named) if mid in settled)
     if not rejected:
         return {}
-    events = list(store.events_of_kinds(("use",), since=since, naming=sorted(rejected)))
+    events = list(
+        store.events_of_kinds(
+            ("use", "update", "write"), since=since, naming=sorted(rejected)
+        )
+    )
+    for event in events:
+        if not wrote_text(event) or event["id"] not in settled:
+            continue
+        at = parse_event_ts(event.get("ts"))
+        if at is not None and at > settled[event["id"]]:
+            settled[event["id"]] = at
     rows: list[dict[str, Any]] = [{"id": mid} for mid in sorted(rejected)]
     ResponseBuilder(stale_after_days=0).attach_recent_negative_outcomes(
         rows,
         [SimpleNamespace(id=row["id"]) for row in rows],  # type: ignore[misc]
         events,
         now=now,
+        settled=settled,
     )
     return {
         row["id"]: row["recent_negative_outcomes"]
@@ -2055,7 +2188,10 @@ def _rejection_note(entries: Sequence[dict[str, Any]]) -> str:
         )
         day = str(entry["most_recent_ts"])[:10]
         parts.append(f"A use marked it {entry['outcome']}{times} on {day}.")
-    parts.append("It clears once a later use applies it.")
+    parts.append(
+        "It clears once the memory's text is corrected, it is verified, "
+        "or a later use applies it."
+    )
     return " ".join(parts)
 
 
@@ -2091,6 +2227,7 @@ def check_reason(
     untrusted: str | None = None,
     contradicted_by: Sequence[str] = (),
     rejections: Sequence[dict[str, Any]] = (),
+    claims_false: Sequence[str] = (),
 ) -> str | None:
     """Why a row asks for a check, naming what to check: the missing
     paths, the paths attested absent that are present, the commits since the stamp and the claims they touch, a
@@ -2121,6 +2258,12 @@ def check_reason(
                 f"{commits} commit{plural} since the last verify touched the "
                 "paths it cites."
             )
+    if claims_false:
+        parts.append(
+            f"No longer true in the code: {'; '.join(claims_false)}. Read the "
+            "file: when the memory is out of date, correct its text with "
+            "memory_update(id, content=...); when the code is wrong, say so."
+        )
     if leg_note:
         parts.append(leg_note)
     if remote:
@@ -2135,8 +2278,8 @@ def check_reason(
     if contradicted_by:
         parts.append(
             f"A recorded link says it contradicts {_named(contradicted_by)}: read "
-            "it, then fix whichever is wrong or remove the link; memory_verify "
-            "does not clear it."
+            "it, then fix whichever is wrong or remove the link; "
+            "memory_update(id, verified=True) does not clear it."
         )
     if rejections:
         parts.append(_rejection_note(rejections))
@@ -2148,13 +2291,14 @@ def check_reason(
 _UNTRUSTED_PROVENANCE = {
     "unaccounted": (
         "It entered the store without a log record on this host, so nothing "
-        "says who wrote it; memory_verify does not clear that. Remove it, or "
-        "restore it after a memory_remove with restorable=True if you "
-        "recognise it."
+        "says who wrote it; memory_update(id, verified=True) does not clear "
+        "that. Remove it; one you recognise comes back with "
+        "`bettermemory tombstones restore <id>` after a memory_remove with "
+        "restorable=True."
     ),
     "synced": (
         "It arrived by sync and has not been verified on this host; "
-        "memory_verify here clears that."
+        "memory_update(id, verified=True) here clears that."
     ),
 }
 
@@ -2177,7 +2321,8 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     row: the row's own verdict, raised by what on record objects to the
     record (`verdict.with_objection`): a contradiction among the
     admitted, active records (`contradicting_ids`, kept on the row as
-    `_contradicted_by`), a recent rejection, a store opened without its
+    `_contradicted_by`), a claim of a record never verified that no longer
+    holds (`verdict.claims_gone_false`, `_claims_false`), a recent rejection, a store opened without its
     key, or a trust row that says the record did not come through this
     host's log (`_untrusted`). One function for both surfaces, so they
     cannot read one record two ways."""
@@ -2187,6 +2332,7 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     untrusted = _untrusted(row)
     objected = bool(
         contradicted_by
+        or row.get("_claims_false")
         or row.get("recent_negative_outcomes")
         or row.get("trust_unavailable")
         or untrusted
@@ -2241,6 +2387,7 @@ def _row_reason(
         untrusted=untrusted,
         contradicted_by=contradicted_by,
         rejections=row.get("recent_negative_outcomes") or (),
+        claims_false=row.get("_claims_false") or (),
     )
 
 

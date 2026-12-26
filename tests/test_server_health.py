@@ -45,12 +45,6 @@ async def _section(server: Any, name: str) -> Any:
     return out[name]
 
 
-async def test_memory_admin_is_registered(server: Any) -> None:
-    tools = await server.list_tools()
-    names = {t.name for t in tools}
-    assert "memory_admin" in names
-
-
 async def test_memory_health_returns_expected_keys(server: Any) -> None:
     res = await _health(server)
     assert set(res) == {

@@ -64,10 +64,10 @@ from unittest import mock
 from bettermemory import _caches, _git, git_read_budget as grb
 from bettermemory import gitconfig, gitobjects, location, location_git
 
-from ._common import captured_by, jsonl
+from ._common import ONE_PATH, captured_by, git_answered_by, jsonl
 
 ENVIRON = {
-    "PATH": "/usr/bin:/bin",
+    "PATH": ONE_PATH,
     "GIT_DIR": "/elsewhere/.git",
     "LANG": "C.UTF-8",
     "GIT_OPTIONAL_LOCKS": "1",
@@ -180,7 +180,7 @@ def _git_row(case: dict[str, Any]) -> dict[str, Any]:
     try:
         with (
             captured_by(_git.log, capture, logging.DEBUG),
-            mock.patch("subprocess.run", run),
+            git_answered_by(run),
             mock.patch("os.environ", dict(ENVIRON)),
             mock.patch.object(grb, "_clock", tick),
             mock.patch.object(gitobjects, "ObjectReader", _Reader),

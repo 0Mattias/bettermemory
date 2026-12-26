@@ -20,6 +20,26 @@ from pathlib import PurePath
 from typing import Any
 from unittest.mock import patch
 
+from bettermemory import _git
+
+
+#: A PATH that Windows and POSIX both read as one absolute folder, so what
+#: `_git._environment` leaves of it does not follow the host.
+ONE_PATH = "//usr/bin"
+
+
+@contextmanager
+def git_answered_by(run: Any) -> Iterator[None]:
+    """Git's calls answered by `run` in place of ``subprocess.run``. On
+    Windows `_git._program` looks for the file to start before the call,
+    and under a scripted environment or `os.path` it finds none: that
+    question is left to `run` as well."""
+    with (
+        patch.object(_git, "_program", lambda _env: None),
+        patch("subprocess.run", run),
+    ):
+        yield
+
 
 @contextmanager
 def captured_by(

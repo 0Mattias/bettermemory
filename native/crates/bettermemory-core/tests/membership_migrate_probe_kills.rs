@@ -107,6 +107,8 @@ fn a_live_checkout_resolved_again_keeps_its_place() {
             Live {
                 checkout: cps(k),
                 path: cps(p),
+                main: Default::default(),
+                remotes: Default::default(),
                 history: None,
             },
         );

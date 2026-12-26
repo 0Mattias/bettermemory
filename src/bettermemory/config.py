@@ -29,6 +29,7 @@ through it when it runs, so a patch here reaches it.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import sys
@@ -46,6 +47,12 @@ if TYPE_CHECKING:
 
 from . import managed as _managed
 from ._fsutil import atomic_write_bytes
+from ._paths import (
+    KEPT_THERE,
+    PathRefusedError,
+    names_a_variable,
+    refuse_a_variable,
+)
 
 
 CONFIG_FILENAME = "config.toml"
@@ -105,11 +112,12 @@ DEFAULT_CONFIG = """\
 # subject, the new memory gets a `supersedes` link to the stored one,
 # which memory_search renders as `superseded_by` on the stale hit and
 # on nothing else. The same divergence with no cue files the pair for
-# memory_conflicts instead of guessing which side is current. Measured
-# on bench/integrity's sealed corpus: 27 of the 40 update statements
-# link to the statement they replace and nothing links a distractor,
-# a hard negative or a cross-topic pair (bench/integrity/results/). Set
-# false to leave links to the writer's explicit `supersedes=` list.
+# `bettermemory review conflicts` instead of guessing which side is
+# current. Measured on bench/integrity's sealed corpus: 27 of the 40
+# update statements link to the statement they replace and nothing links
+# a distractor, a hard negative or a cross-topic pair
+# (bench/integrity/results/). Set false to leave links to the writer's
+# explicit `supersedes=` list.
 # write_supersession = true
 
 # Decide how much memory reaches the model unasked at each prompt.
@@ -135,15 +143,14 @@ DEFAULT_CONFIG = """\
 # read as "project" / "off".
 # prompt_recall = "project"
 
-# Decide whether a session opens with pointers to the project's records.
-# The session brief: on SessionStart inside a project, two lists of
-# pointers (id and an 80-character summary): the project's standing records
-# in force, each marked in force, and the records the conversation so far
-# bears on, ranked by the owner's words in the session's transcript, eight
-# of each at most; a superseded record is never shown, and an open
-# contradiction holds a record out of the second list. Pointers, not
-# instructions; recorded as a `session_brief` event, with telemetry off
-# too. Set false to open sessions with nothing.
+# Decide whether a session opens with your rules and the project's state.
+# The session brief: on SessionStart inside a project, in at most 6,000
+# characters, every rule that applies there (its own and the ones written
+# outside any project), then its current values (the memories in a `key:`
+# scope), whole, then up to eight recent memories by their first sentences.
+# A superseded or lapsed memory is never shown, and an open contradiction
+# holds a memory that is no rule out. Recorded as a `session_brief` event,
+# with telemetry off too. Set false to open sessions with nothing.
 # session_brief = true
 
 # Decide how long deleted memories' tombstones are kept by default.
@@ -170,7 +177,7 @@ DEFAULT_CONFIG = """\
 # Singleton scopes the `fix_typo_scopes` health check must stop flagging.
 # That check looks for a one-memory scope that resembles a more common one
 # ("projct:foo" against "projects:foo") and recommends folding it with
-# memory_admin's rename_scope action. When two projects legitimately share
+# `bettermemory rename-scope`. When two projects legitimately share
 # a name stem it
 # is a FALSE POSITIVE, and it had no off switch: the recommendation
 # re-fired on every curation pass, so every pass had to re-adjudicate the
@@ -335,10 +342,10 @@ class BehaviorConfig:
     # claim-sized write that carries a change cue and diverges on a value
     # from a stored claim about the same subject gets a `supersedes` link
     # to it; the same divergence without a cue files the pair for
-    # memory_conflicts. Default ON — the link is annotation only (never
-    # reorders a hit) and the rule set nothing false on the benchmark
-    # corpus or the maintainer's store. False leaves links to the
-    # writer's explicit `supersedes=` parameter.
+    # `bettermemory review conflicts`. Default ON — the link is annotation
+    # only (never reorders a hit) and the rule set nothing false on the
+    # benchmark corpus or the maintainer's store. False leaves links to
+    # the writer's explicit `supersedes=` parameter.
     write_supersession: bool = True
     # Recall at prompt time (`recall.prompt_recall`, wired to the plugin's
     # UserPromptSubmit hook): "project" (default) delivers pointers to
@@ -353,9 +360,8 @@ class BehaviorConfig:
     # DEFAULT_CONFIG for prose.
     prompt_recall: str = "project"
     # The session brief (`recall.session_brief`): on SessionStart inside a
-    # project, two lists of pointers, the caller's standing records in
-    # force and the records the conversation so far bears on, eight of
-    # each at most. Default ON; its `session_brief` row is product state,
+    # project, the rules that apply there, its current values and up to
+    # eight recent memories (`brief_select`). Default ON; its `session_brief` row is product state,
     # like the prompt recall's.
     session_brief: bool = True
     # FIXED (9.0.0rc20, code-only): floor on `applied_count` for the
@@ -540,6 +546,7 @@ class Config:
         """Apply the resolution rule and return an absolute directory path."""
         env_override = os.environ.get(ENV_DIR_OVERRIDE)
         if env_override:
+            refuse_a_variable(ENV_DIR_OVERRIDE, env_override)
             resolved = Path(env_override).expanduser().resolve()
             _warn_on_system_dir(ENV_DIR_OVERRIDE, resolved)
             return resolved
@@ -933,6 +940,29 @@ def _coerce_optional_str(
     raise ValueError(_malformed_config_msg(label, value, config_path, "a string path"))
 
 
+def _coerce_store_directory(
+    value: object, *, label: str, config_path: ConfigSource | None
+) -> str | None:
+    """`_coerce_optional_str` for ``[storage] directory``, which also
+    refuses a path that begins with a variable (`_paths.names_a_variable`):
+    ``~`` is expanded here and ``$HOME`` is not, so ``"$HOME/memories"``
+    made a store, and lost sight of every other, in each folder a session
+    ran in. Refused rather than expanded: expanding it would move everyone
+    who has it to one more store without a word."""
+    directory = _coerce_optional_str(value, label=label, config_path=config_path)
+    if directory is not None and names_a_variable(directory):
+        raise PathRefusedError(
+            _malformed_config_msg(
+                label,
+                value,
+                config_path,
+                "a whole path, or one that begins with ~ (nothing expands a "
+                f"variable here; {KEPT_THERE})",
+            )
+        )
+    return directory
+
+
 def _coerce_switch(
     value: object, default: bool, *, label: str, config_path: ConfigSource | None
 ) -> bool:
@@ -1125,7 +1155,7 @@ _REMOVED_BEHAVIOR_KEYS: dict[str, tuple[str, str]] = {
     ),
     "full_tool_surface": (
         "9.0.0",
-        "the surface is nine tools, always",
+        "the surface is five tools, always",
     ),
     "curation_hint_threshold": (
         "9.0.0",
@@ -1197,6 +1227,41 @@ _REMOVED_SECTIONS: dict[str, tuple[str, str]] = {
 }
 
 
+#: Every setting 9.0 removed that an 8.x default config spelled out, with
+#: the value it was written at. No release wrote any of them at another.
+WRITTEN_BY_8X: dict[tuple[str, str], object] = {
+    ("behavior", "corroboration_boost"): False,
+    ("behavior", "require_write_confirmation"): False,
+    ("behavior", "rescue_expansion"): False,
+    ("behavior", "endorsement_boost"): False,
+    ("behavior", "outcome_demotion"): False,
+    ("behavior", "standing_tier"): False,
+    ("behavior", "full_tool_surface"): False,
+    ("behavior", "curation_hint_threshold"): 5,
+    ("behavior", "curation_hint_enabled"): True,
+    ("behavior", "recall_in_project"): True,
+    ("telemetry", "log_queries_verbatim"): False,
+    ("telemetry", "max_bytes"): 10_000_000,
+    ("consolidate", "auto_apply"): False,
+    ("consolidate", "auto_apply_interval_hours"): 24.0,
+    ("consolidate", "auto_apply_max_memories"): 500,
+    ("proposals", "auto_propose"): False,
+    ("proposals", "max_pending"): 20,
+}
+
+
+def same_value(value: object, default: object) -> bool:
+    """Equal and of one type: ``1`` is not the ``true`` 8.x wrote."""
+    return type(value) is type(default) and value == default
+
+
+def written_by_8x(section: str, key: str, value: object) -> bool:
+    """Whether a removed setting's line holds what 8.x itself wrote there,
+    so nobody chose it and no notice is due."""
+    at = (section, key)
+    return at in WRITTEN_BY_8X and same_value(value, WRITTEN_BY_8X[at])
+
+
 def _resolved_for_guard(config_path: ConfigSource) -> ConfigSource:
     """The path the one-shot warning guards key on: resolved so two
     `load_config` calls naming the same file via different paths share
@@ -1258,9 +1323,10 @@ def _drop_removed_keys(
 ) -> None:
     """Drop every removed key of one section, warning once per (config, key).
 
-    Whatever value the line holds is discarded unread, so no spelling
-    of it (`true`, `false`, a quoted string) can fail the load: the
-    setting it named no longer exists to receive one.
+    Whatever value the line holds is discarded, so no spelling of it
+    (`true`, `false`, a quoted string) can fail the load: the setting it
+    named no longer exists to receive one. The value 8.x wrote itself is
+    dropped without a word (`written_by_8x`).
     """
     present = [k for k in registry if k in section_raw]
     if not present:
@@ -1269,7 +1335,8 @@ def _drop_removed_keys(
     for key in present:
         # Popped, so the dict the loader reads below holds only settings
         # that still exist.
-        section_raw.pop(key)
+        if written_by_8x(section, key, section_raw.pop(key)):
+            continue
         removed_in, why = registry[key]
         _warn_removed_key(
             section=section, key=key, removed_in=removed_in, why=why, resolved=resolved
@@ -1292,6 +1359,8 @@ def _drop_removed_sections(data: dict[str, Any], config_path: ConfigSource) -> N
         section_raw = data.pop(name)
         keys = list(section_raw) if isinstance(section_raw, dict) else [""]
         for key in keys:
+            if key and written_by_8x(name, key, section_raw[key]):
+                continue
             _warn_removed_key(
                 section=name, key=key, removed_in=removed_in, why=why, resolved=resolved
             )
@@ -1321,6 +1390,14 @@ def read_config_file(path: Path) -> dict[str, Any]:
         raise ValueError(f"malformed config in {path}: {exc}") from exc
 
 
+def _dangling_link_msg(path: Path) -> str:
+    return (
+        f"config {path} is a symlink to a file that does not exist; bettermemory "
+        "will not start on the defaults in place of the settings it holds. "
+        "Restore its target, or remove the link."
+    )
+
+
 def load_config(path: Path | None = None, *, create: bool = True) -> Config:
     """Load config from `path`, creating it with defaults if missing, and
     pin every key the organisation-managed file sets, when the machine has
@@ -1338,8 +1415,17 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
     sets no key), and the managed file is still applied over them. The
     read-only commands use it (`bettermemory config`), so a machine with a
     managed file and no config.toml reports the pins in force rather than
-    the bare defaults."""
+    the bare defaults.
+
+    A symlink whose target is gone is not a missing file: the user keeps
+    the file elsewhere (a dotfiles folder on a volume not mounted yet, or
+    with another branch checked out). The first-run write would replace the
+    link itself, and the defaults would open another store than the user's,
+    so it fails the load, as a dangling managed file does
+    (`managed.read_managed`)."""
     config_path = path or default_config_path()
+    if config_path.is_symlink() and not config_path.exists():
+        raise PathRefusedError(_dangling_link_msg(config_path))
     if not create:
         # Missing means FileNotFoundError and nothing else. `Path.exists`
         # answers False on 3.14 for a file in a directory this account
@@ -1352,7 +1438,10 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
         except FileNotFoundError:
             data = {}
         return _overlay_managed(data, config_path)
-    config_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return _defaults_unwritten(config_path, exc)
     if not config_path.exists():
         # Atomic + durable write via `_fsutil.atomic_write_bytes`: a plain
         # `config_path.write_text(...)` here would leave a truncated TOML
@@ -1360,7 +1449,10 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
         # see a malformed config and crash at `tomllib.load`. The helper
         # writes to a tmp sibling, fsyncs, atomic-renames into place, and
         # fsyncs the parent directory.
-        atomic_write_bytes(config_path, DEFAULT_CONFIG.encode("utf-8"))
+        try:
+            atomic_write_bytes(config_path, DEFAULT_CONFIG.encode("utf-8"))
+        except OSError as exc:
+            return _defaults_unwritten(config_path, exc)
         # First-run notice on stderr so consumers see what happened.
         print(
             f"[bettermemory] created default config at {config_path}",
@@ -1368,6 +1460,17 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
         )
 
     return _overlay_managed(read_config_file(config_path), config_path)
+
+
+def _defaults_unwritten(config_path: Path, exc: OSError) -> Config:
+    """The config where the first-run file cannot be written because the
+    folder is not this account's to write, or is on a read-only disk (a
+    container's home): what ``create=False`` reads, since the file would
+    have set nothing. A file that is there and cannot be reached still
+    fails that read. Any other error is raised."""
+    if not isinstance(exc, PermissionError) and exc.errno != errno.EROFS:
+        raise exc
+    return load_config(config_path, create=False)
 
 
 def _overlay_managed(data: dict[str, Any], config_path: Path) -> Config:

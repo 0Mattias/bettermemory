@@ -9,7 +9,7 @@ The native build reads them in
 
 One JSON object per line, keys sorted, ASCII. The first line of each file
 is a header: ``{"k": "header", "count": n, ...}``; the ungated file's also
-holds ``stopwords`` (`_STOPWORDS`, sorted) and ``limits`` (the six
+holds ``stopwords`` (`_STOPWORDS`, sorted) and ``limits`` (the seven
 thresholds by name). Every other line is a case ``{"f": function, ...,
 "o": answer}``:
 
@@ -19,6 +19,8 @@ thresholds by name). Every other line is a case ``{"f": function, ...,
 - ``"match"``: ``a`` ``[sentence, reply]``, ``o`` `_sentence_matches`
   with the haystack and reply tokens `attribute_uses` derives from
   ``reply``;
+- ``"short"`` and ``"whole"``: the same two for a body with no candidate
+  sentence, `_short_candidates` and `_short_matches`;
 - ``"uses"``: ``m`` the memories (``[[id, body], ...]``, the dict's
   order), ``t`` the reply, ``o`` ``[[memory_id, claim_excerpt], ...]``.
 
@@ -97,6 +99,18 @@ class _Cases:
             sentence,
             reply,
         )
+
+    def short(self, body: _Text) -> None:
+        got = [_out(s) for s in at._short_candidates(_built(body))]
+        self._put({"f": "short", "a": _spelled(body), "o": got}, body)
+
+    def whole(self, sentence: _Text, reply: _Text) -> None:
+        r = _built(reply)
+        got = at._short_matches(
+            _built(sentence), at._normalize(r), at._content_token_set(r)
+        )
+        texts = [_spelled(sentence), _spelled(reply)]
+        self._put({"f": "whole", "a": texts, "o": got}, sentence, reply)
 
     def uses(self, memories: list[tuple[str, _Text]], reply: _Text) -> None:
         got = at.attribute_uses({k: _built(b) for k, b in memories}, _built(reply))
@@ -233,6 +247,52 @@ _UNICODE: list[_Text] = [
 ]
 
 
+#: Bodies with no candidate sentence, and replies that repeat them, hold
+#: them inside another word, reword them or name another thing.
+_SHORT: list[tuple[str, list[str]]] = [
+    (
+        "The deploy branch is release-2.",
+        ["So: the deploy branch is release-2, as ever."],
+    ),
+    ("The deploy branch is release-2.", ["Release 2 has a deploy branch", "deploy it"]),
+    (
+        "Tests need Node 2",
+        ["tests need node 22", "x tests need node 2_", "tests need node 2.1"],
+    ),
+    ("Tests need Node 2", ["tests need node 22, tests need node 2"]),
+    (
+        "Staging box: port 9400. Database orchid. Deploys on Thursdays.",
+        ["port 9400 box"],
+    ),
+    ("Use it", ["use it"]),
+    ("Use Node 2", ["use node 2", "reuse node 2", "use\n node  2!"]),
+    ("It is what it is and so on", ["it is what it is and so on"]),
+    ("...!?", ["...!?"]),
+    (
+        "\u8acb\u6c42\u66f8\u306fcedar\u306b\u4fdd\u5b58\u3002",
+        ["\u4eca\u8acb\u6c42\u66f8\u306fcedar\u306b\u4fdd\u5b58\u3059"],
+    ),
+    (
+        "\u672c\u756a\u306f\u6771\u4eac\u3002\u691c\u8a3c\u306f\u5927\u962a\u306b\u3042\u308b\uff01\u6771\u4eac",
+        [
+            "\u691c\u8a3c\u306f\u5927\u962a\u306b\u3042\u308b\u3088",
+            "\u672c\u756a\u306f\u6771\u4eac",
+        ],
+    ),
+    (
+        "node20\u3092\u4f7f\u3046\u3053\u3068",
+        [
+            "node20\u3092\u4f7f\u3046\u3053\u3068",
+            "xnode20\u3092\u4f7f\u3046\u3053\u3068",
+        ],
+    ),
+    (
+        "caf\u00e9 men\u00fc 1",
+        ["cafe\u0301 menu\u0308 1", "\u00e9caf\u00e9 men\u00fc 1"],
+    ),
+]
+
+
 def _cases() -> _Cases:
     c = _Cases()
     for t in _TEXTS + _UNICODE:
@@ -304,6 +364,14 @@ def _cases() -> _Cases:
     for i, r in enumerate(replies):
         mems = [(f"r{j}", bodies[(2 * i + j) % len(bodies)]) for j in range(3)]
         c.uses(mems, r)
+    for t in _TEXTS + _UNICODE:
+        c.short(t)
+    c.short(("r", [("\u8a9e", 501)]))
+    for body, answers in _SHORT:
+        c.short(body)
+        for r in answers:
+            c.whole(body, r)
+            c.uses([("s", body)], r)
     return c
 
 
@@ -318,6 +386,7 @@ def _header(cases: list[dict[str, Any]], full: bool) -> dict[str, Any]:
             "MIN_CONTAINMENT": at._MIN_CONTAINMENT,
             "MIN_CONTAINMENT_TOKENS": at._MIN_CONTAINMENT_TOKENS,
             "STOPWORD_RATIO_MAX": at._STOPWORD_RATIO_MAX,
+            "MIN_SHORT_WIDTH": at._MIN_SHORT_WIDTH,
         }
     return header
 

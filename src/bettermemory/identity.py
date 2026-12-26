@@ -91,7 +91,8 @@ SOURCE_CLIENT_INFO = "client-info"
 SOURCE_TRANSPORT = "transport"
 #: The first `file://` root the client offered on `roots/list`. Workspace
 #: only; primed once per connection by `middleware`, and again after the
-#: client says its roots changed.
+#: client says its roots changed. A client that does not declare that it
+#: will say so is asked before each tool call.
 SOURCE_ROOTS = "roots"
 #: The server process's working directory — the labeled fallback.
 SOURCE_PROCESS_CWD = "process-cwd"
@@ -111,6 +112,7 @@ HEADER_CLIENT_VERSION = "x-bettermemory-client-version"
 HEADER_MODEL = "x-bettermemory-model"
 HEADER_WORKSPACE = "x-bettermemory-workspace"
 HEADER_WORKSPACE_JSON = "x-bettermemory-workspace-json"
+_WORKSPACE_HEADERS = (HEADER_WORKSPACE, HEADER_WORKSPACE_JSON)
 #: The streamable-HTTP transport's session header, per the MCP spec.
 HEADER_MCP_SESSION = "mcp-session-id"
 #: The session a client declares when the transport carries none: the
@@ -139,6 +141,11 @@ ENV_HARNESS_SESSION = "CLAUDE_CODE_SESSION_ID"
 #: has a hard byte cap. Anything longer than this is not an identity.
 MAX_DECLARED_LEN = 256
 
+#: A path is no label: the folder it names is where a save is filed, so its
+#: cap is the longest one a system takes (Linux's ``PATH_MAX``), not a
+#: name's.
+MAX_PATH_LEN = 4096
+
 #: The longest non-ASCII value `_clean` walks for format characters, four
 #: times the cap. The walk reads a code point at a time in Python, and a
 #: `clientInfo` name can be megabytes long (the transport's body cap is
@@ -147,9 +154,9 @@ MAX_DECLARED_LEN = 256
 #: dropped unread, as every over-long value was before the walk existed.
 _MAX_FORMAT_WALK_LEN = 4 * MAX_DECLARED_LEN
 
-#: How long `middleware` waits for a client to answer `roots/list` before
-#: recording "no roots" for the connection. One round-trip per connection
-#: (and per change the client announces), never per request.
+#: How long `middleware` waits for a client to answer `roots/list`. Waited
+#: for in vain once per connection (and per change the client announces),
+#: never per request.
 ROOTS_TIMEOUT_SECONDS = 2.0
 
 
@@ -240,8 +247,9 @@ def actor_matches(
 class Workspace(BaseModel):
     """The WHERE of a request, before git is asked about it.
 
-    `path` is the directory the declaration named; `None` only when the
-    process cwd itself could not be read. `source` is one of
+    `path` is the directory the declaration named; `None` when a header
+    named one that cannot be used (or said the client has none), or when
+    the process cwd itself could not be read. `source` is one of
     `WORKSPACE_SOURCES` and is never `None`: an undeclared workspace is
     the process cwd, and it says so.
     """
@@ -287,9 +295,11 @@ def _strip_format_characters(text: str) -> str:
     return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
 
 
-def _clean(value: object, *, strip_format: bool = True) -> str | None:
+def _clean(
+    value: object, *, strip_format: bool = True, limit: int = MAX_DECLARED_LEN
+) -> str | None:
     """A declared value, or None when it is not a usable identity: not a
-    string, blank, control characters, or longer than `MAX_DECLARED_LEN`.
+    string, blank, control characters, or longer than `limit`.
     Silently dropping a bad value is the right failure here — the fields
     are evidence, and a mangled header is no evidence of anything.
 
@@ -317,13 +327,19 @@ def _clean(value: object, *, strip_format: bool = True) -> str | None:
         if len(text) > _MAX_FORMAT_WALK_LEN:
             return None
         text = _strip_format_characters(text).strip()
-    if not text or len(text) > MAX_DECLARED_LEN:
+    if not text or len(text) > limit:
         return None
     if any(ch.isspace() and ch != " " for ch in text) or any(
         ord(ch) < 32 or ord(ch) == 127 for ch in text
     ):
         return None
     return text
+
+
+def _clean_path(value: object) -> str | None:
+    """A declared workspace path: every code point kept, up to
+    `MAX_PATH_LEN`."""
+    return _clean(value, strip_format=False, limit=MAX_PATH_LEN)
 
 
 def _headers_of(request_context: Any) -> dict[str, str]:
@@ -390,7 +406,7 @@ def _request_id_of(request_context: Any) -> str | None:
 
 def _json_workspace(value: str | None) -> str | None:
     """An ASCII JSON header carries an exact native directory, never header syntax."""
-    if not isinstance(value, str) or len(value) > 6 * MAX_DECLARED_LEN + 2:
+    if not isinstance(value, str) or len(value) > 6 * MAX_PATH_LEN + 2:
         return None
     try:
         path = json.loads(value)
@@ -399,7 +415,7 @@ def _json_workspace(value: str | None) -> str | None:
     if (
         not isinstance(path, str)
         or not path
-        or len(path) > MAX_DECLARED_LEN
+        or len(path) > MAX_PATH_LEN
         or "\x00" in path
     ):
         return None
@@ -421,7 +437,7 @@ def _first_file_root(roots: Any) -> str | None:
         if parsed.netloc and parsed.netloc != "localhost":
             # A UNC host: `file://server/share/dir`.
             path = f"//{parsed.netloc}{path}"
-        cleaned = _clean(path, strip_format=False)
+        cleaned = _clean_path(path)
         if cleaned is not None:
             return cleaned
     return None
@@ -439,6 +455,10 @@ _ROOTS: weakref.WeakKeyDictionary[Any, str | None] = weakref.WeakKeyDictionary()
 # How often each connection said its roots changed: an answer to a question
 # asked before the last change is not kept for the connection.
 _ROOTS_CHANGES: weakref.WeakKeyDictionary[Any, int] = weakref.WeakKeyDictionary()
+
+# The connections on which an ask failed since the last change: they are not
+# asked again, so a client that does not answer costs one wait.
+_ROOTS_SETTLED: weakref.WeakSet[Any] = weakref.WeakSet()
 
 
 def _connection_of(request_context: Any) -> Any | None:
@@ -476,6 +496,14 @@ def _roots_changes(connection: Any) -> int:
         return 0
 
 
+def _announces_roots(session: Any) -> bool:
+    """Whether what the client answered stands until it says otherwise: it
+    declared `listChanged` (or no roots at all). One that declares roots
+    alone can move without a word."""
+    declared = getattr(getattr(session, "client_capabilities", None), "roots", None)
+    return declared is None or bool(declared.list_changed)
+
+
 def _forget_roots(request_context: Any) -> None:
     """Drop the connection's entry, so its next tool call asks again, and
     have an answer still on its way not kept."""
@@ -483,6 +511,7 @@ def _forget_roots(request_context: Any) -> None:
     try:
         _ROOTS_CHANGES[connection] = _roots_changes(connection) + 1
         _ROOTS.pop(connection, None)
+        _ROOTS_SETTLED.discard(connection)
     except TypeError:
         pass
 
@@ -555,19 +584,26 @@ def resolve(
     )
 
     workspace = Workspace()
-    declared_path = _clean(headers.get(HEADER_WORKSPACE), strip_format=False)
+    declared_path = _clean_path(headers.get(HEADER_WORKSPACE))
     if declared_path is None:
         declared_path = _json_workspace(headers.get(HEADER_WORKSPACE_JSON))
     if declared_path is not None:
         workspace = Workspace(path=declared_path, source=SOURCE_HEADER)
     else:
-        declared_path = _clean(env.get(ENV_WORKSPACE), strip_format=False)
+        declared_path = _clean_path(env.get(ENV_WORKSPACE))
         if declared_path is not None:
             workspace = Workspace(path=declared_path, source=SOURCE_ENV)
         else:
             root = _roots_of(request_context)
             if root is not None:
                 workspace = Workspace(path=root, source=SOURCE_ROOTS)
+            elif any(headers.get(h, "").strip() for h in _WORKSPACE_HEADERS):
+                # The client spoke of its folder and none can be read from
+                # what it said: a path past the cap, or the shim's ``null``
+                # for a folder it never had. This process's own folder is
+                # not the client's, and would file the save outside every
+                # project, for all of them to read.
+                workspace = Workspace(path=None, source=SOURCE_HEADER)
             else:
                 try:
                     workspace = Workspace(
@@ -699,6 +735,18 @@ def workspace_declaration() -> tuple[Path, str] | None:
     return Path(workspace.path).expanduser(), workspace.source
 
 
+def workspace_unknown() -> bool:
+    """Whether the published caller's own channel left its folder without
+    a name (`Workspace.path` None under another source than the process
+    cwd). `workspace_declaration` answers None then too, and must not be
+    read as leave to use this process's folder: that one is somebody
+    else's."""
+    caller = _CURRENT.get()
+    if caller is None or caller.workspace.path is not None:
+        return False
+    return caller.workspace.source != SOURCE_PROCESS_CWD
+
+
 def registry_key(actor: Actor) -> str | None:
     """The per-client session bucket an actor belongs to, or None for the
     shared default.
@@ -733,24 +781,29 @@ def registry_key(actor: Actor) -> str | None:
 async def prime_roots(request_context: Any) -> str | None:
     """Ask the client for its roots once per connection and cache the
     first `file://` path (or None) under the connection object, and under
-    the request's own session for the rest of the request.
+    the request's own session for the rest of the request. A client that
+    declares roots without `listChanged` is asked at every call instead,
+    until an ask fails: it then keeps the last answer it gave.
 
-    Only a client that declared the `roots` capability is asked; the
-    request is bounded by `ROOTS_TIMEOUT_SECONDS`; any failure records
-    "no roots" rather than raising into the tool call, unless a call made
-    at the same time got an answer. An error, or an answer later than the
-    timeout, counts as none until the client says its roots changed.
+    Only a client that declared the `roots` capability is asked, and the
+    ask is bounded by `ROOTS_TIMEOUT_SECONDS`. One that fails (an error, or
+    no answer in time) never raises into the tool call: the call gets the
+    answer the connection holds, from before or from a call made at the same
+    time, or "no roots", and the client is not asked again until it says its
+    roots changed.
     `roots/list` is deprecated by the 2026-07-28 protocol revision, so the
     SDK's deprecation warning is expected and silenced here — a client that
     still offers roots is telling us where it works, and that is worth
-    one round-trip.
+    a round-trip.
     """
     session = getattr(request_context, "session", None)
     connection = _connection_of(request_context)
     if session is None or connection is None:
         return None
     try:
-        if connection in _ROOTS:
+        if connection in _ROOTS and (
+            _announces_roots(session) or connection in _ROOTS_SETTLED
+        ):
             path = _ROOTS[session] = _ROOTS[connection]
             return path
     except TypeError:
@@ -778,9 +831,12 @@ async def prime_roots(request_context: Any) -> str | None:
         log.debug("roots/list did not answer: %r", exc)
         path = None
     try:
+        current = _roots_changes(connection) == changes
+        if current and not answered:
+            _ROOTS_SETTLED.add(connection)
         if not answered and connection in _ROOTS:
             path = _ROOTS[connection]
-        elif _roots_changes(connection) == changes:
+        elif current:
             _ROOTS[connection] = path
         _ROOTS[session] = path
     except TypeError:

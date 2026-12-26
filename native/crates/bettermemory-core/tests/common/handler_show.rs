@@ -141,7 +141,7 @@ impl LinkReader for Store {
         panic!("the show reads no inbound links through the standing reads")
     }
     fn held_ids(&mut self, _: &[String]) -> HashSet<String> {
-        panic!("the show reads held ids through `standing.held_ids`")
+        panic!("the show reads held ids through `standing.out_of_force`")
     }
 }
 
@@ -182,16 +182,17 @@ impl StandingStore for Store {
     fn digest_unanswered_ids(&mut self) -> Option<Vec<String>> {
         panic!("not read by the show")
     }
-    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<String> {
+    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<(String, String)> {
         let ids = ids.expect("ids").to_vec();
         self.note(json!(["returned_rows", ids]));
         let marked = self.case.get("returned").and_then(Value::as_array);
+        let via = self.case.get("via").and_then(Value::as_str).unwrap_or("v");
         marked
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
             .filter(|m| ids.iter().any(|i| i == m))
-            .map(str::to_owned)
+            .map(|m| (m.to_owned(), via.to_owned()))
             .collect()
     }
     fn standing_candidate_ids(&mut self, _: Option<f64>) -> Option<Vec<String>> {
@@ -371,11 +372,14 @@ impl ShowObjections<Admission> for Objections {
     fn recent_rejections(
         &mut self,
         id: &str,
+        settled: &DateTime,
         now: &DateTime,
     ) -> Result<Option<PyValue>, &'static str> {
-        self.log
-            .borrow_mut()
-            .push(json!(["rejections", [id], now.isoformat()]));
+        self.log.borrow_mut().push(json!([
+            "rejections",
+            [[id, settled.isoformat()]],
+            now.isoformat()
+        ]));
         Ok(self.case.get("rej").filter(|r| !r.is_null()).map(py))
     }
 }

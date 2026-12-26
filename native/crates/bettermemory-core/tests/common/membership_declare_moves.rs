@@ -249,7 +249,10 @@ pub fn model_over(
         cps("M1"),
         Options {
             liveness: LivenessSeam::Default {
-                one: Box::new(|_: &Checkout, _: &View| cps("live")),
+                one: Box::new(|_: &Checkout, v: &View| {
+                    let is_gone = v.path.starts_with(&cps("/gone"));
+                    cps(if is_gone { "gone" } else { "live" })
+                }),
                 many: Box::new(|views: &[(&Checkout, &View)]| vec![None; views.len()]),
             },
             token_writer: Some(Box::new(move |k: &Checkout| {

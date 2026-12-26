@@ -16,6 +16,7 @@ It lives apart from `store.py` to keep each module under the package's
 
 from __future__ import annotations
 
+import functools
 import json
 import math
 import sqlite3
@@ -26,7 +27,7 @@ from typing import TYPE_CHECKING, Any, overload
 from pydantic import ValidationError
 
 from .identity import Actor
-from .log import canonical_payload, is_forgotten
+from .log import canonical_payload, forgotten_at, is_forgotten
 from .models import (
     Category,
     record_payload,
@@ -74,7 +75,7 @@ from .store_rows import (
     body_sha256,
 )
 from . import store_returned as _returned
-from .store_forget import FORGET_BATCH, clear_residue
+from .store_forget import FORGET_BATCH, Found, clear_residue, has_residue, look
 
 if TYPE_CHECKING:
     from .store import Store
@@ -254,6 +255,13 @@ def put_standing(
     return row
 
 
+@functools.lru_cache(maxsize=4096)
+def _scopes_of(text: str | None) -> tuple[str, ...]:
+    """The scopes a row's ``scopes_json`` spells. A store's thousands of
+    records spell the same few lists again and again."""
+    return tuple(_load_json(text, []))
+
+
 def standing_rows(
     self: Store, ids: Collection[str] | None = None
 ) -> list[dict[str, Any]]:
@@ -303,7 +311,7 @@ def standing_rows(
             "id": str(raw[0]),
             "category": None if raw[1] is None else str(raw[1]),
             "updated": str(raw[2]),
-            "scopes": tuple(_load_json(raw[3], [])),
+            "scopes": _scopes_of(raw[3]),
             "recorded": None if raw[4] is None else str(raw[4]),
             "log_mac": None if raw[5] is None else str(raw[5]),
             "probability": None if raw[6] is None else float(raw[6]),
@@ -323,6 +331,41 @@ def body_of(self: Store, record_id: str) -> str | None:
         "SELECT body FROM memories WHERE id = ?", (record_id,)
     ).fetchone()
     return None if row is None else str(row[0])
+
+
+def texts_of(
+    self: Store, ids: Sequence[str]
+) -> list[tuple[str, str | None, str | None, str]]:
+    """The id, category, source and body of each active record of `ids`, in
+    no order: what a reader of the words alone needs, without the record."""
+    wanted = list(dict.fromkeys(ids))
+    out: list[tuple[str, str | None, str | None, str]] = []
+    for start in range(0, len(wanted), _PROVENANCE_BATCH):
+        chunk = wanted[start : start + _PROVENANCE_BATCH]
+        for row in self._conn.execute(
+            "SELECT id, category, source, body FROM memories "
+            f"WHERE id IN ({','.join('?' * len(chunk))})",
+            chunk,
+        ):
+            category = None if row[1] is None else str(row[1])
+            source = None if row[2] is None else str(row[2])
+            out.append((str(row[0]), category, source, str(row[3])))
+    return out
+
+
+def ids_scoped(self: Store, prefix: str) -> list[str]:
+    """The active records with a scope that starts with `prefix`, newest
+    ``updated`` first."""
+    quoted = json.dumps(prefix, ensure_ascii=False)[:-1]
+    return [
+        str(row[0])
+        for row in self._conn.execute(
+            "SELECT id, scopes_json FROM memories WHERE instr(scopes_json, ?) > 0 "
+            "ORDER BY updated DESC, id DESC",
+            (quoted,),
+        )
+        if any(str(scope).startswith(prefix) for scope in _load_json(row[1], []))
+    ]
 
 
 def get_memory(self: Store, memory_id: str) -> Memory:
@@ -692,11 +735,12 @@ def _put_restored(
     session: str | None,
 ) -> None:
     """A restore's writes, inside its transaction: the tombstone taken
-    away and the record put back, labelled ``local``; then the index rows
-    of the links into it, which removing it dropped, put back by putting
-    each active record whose links name it again unchanged (`relink`); then
-    the record named for its ``returned`` mark, which the commit writes
-    when no active record supersedes it (ENG-200, `store_returned`). The
+    away and the record put back, labelled ``local``; the record named for
+    its ``returned`` mark, which the commit writes when no active record
+    supersedes it wherever it is shown (ENG-200, `store_returned`); then the
+    index rows of the links into it, which removing it dropped, put back by
+    putting each active record whose links name it again unchanged
+    (`relink`). The
     record's put follows its tombstone's delete directly, which is how the
     history reads a restore."""
     payload = {
@@ -706,8 +750,9 @@ def _put_restored(
     }
     self._mutate(tx, "tombstone_delete", {"id": memory.id}, session=session)
     self._mutate(tx, "memory_put", payload, session=session)
-    self._relink(tx, memory.id, session=session)
+    # Named first: its own restore brings it back, not a link put again.
     self._tx_returns.setdefault(memory.id, (memory.id, session))
+    self._relink(tx, memory.id, session=session)
 
 
 def _relink(
@@ -833,6 +878,7 @@ def update(
     preserve_verification: bool = False,
     session: str | None = None,
     standing: StandingAnswer | None = None,
+    said_anew: bool = False,
 ) -> Memory:
     """Replace an active record with the caller's edit. The caller's
     `memory.updated` is the snapshot it read; unless `force`, a stored
@@ -841,7 +887,8 @@ def update(
     verification fields over the snapshot's (a metadata edit must not
     undo a verify that landed in between); a content edit leaves it
     False and resets them on purpose. The corroboration rollup is
-    store-owned and always carried over. ``standing`` writes the
+    store-owned and carried over, but for `said_anew`, a new statement in
+    the record's place, which nobody has repeated. ``standing`` writes the
     edited body's standing answer in the same transaction.
 
     The stored record is read, compared and replaced under one write
@@ -855,8 +902,8 @@ def update(
             raise ConcurrentUpdateError(memory.id, current.updated)
         carried: dict[str, object] = {
             "updated": utcnow(),
-            "corroborations": current.corroborations,
-            "last_corroborated": current.last_corroborated,
+            "corroborations": 0 if said_anew else current.corroborations,
+            "last_corroborated": None if said_anew else current.last_corroborated,
         }
         if preserve_verification:
             carried.update(
@@ -1034,7 +1081,8 @@ def _corroborated(tx: sqlite3.Connection, memory_id: str, session: str) -> bool:
 
 def _active_or_raise(self: Store, memory_id: str) -> Memory:
     """The active record, or the v8 errors: TombstonedError for a
-    removed id, MemoryNotFoundError otherwise."""
+    removed id, MemoryNotFoundError otherwise, which says of a forgotten
+    one that it was removed for good and when."""
     if not is_valid_ulid(memory_id):
         raise MemoryNotFoundError(f"invalid id: {memory_id!r}")
     row = self._conn.execute(_MEMORY_SELECT + " WHERE id = ?", (memory_id,)).fetchone()
@@ -1046,6 +1094,13 @@ def _active_or_raise(self: Store, memory_id: str) -> Memory:
     if dead is not None:
         raise TombstonedError(
             f"memory {memory_id} was removed: {dead['removed_reason']}"
+        )
+    forgotten = forgotten_at(self._conn, memory_id)
+    if forgotten is not None:
+        at = forgotten[:16].replace("T", " ")
+        raise MemoryNotFoundError(
+            f"memory {memory_id} was removed for good at {at} UTC. Save what it "
+            "said again only if the user asks for it"
         )
     raise MemoryNotFoundError(f"no memory with id {memory_id}")
 
@@ -1309,10 +1364,10 @@ def prune_tombstones(
     """Forget the memories removed longer than `older_than` ago
     (`Store.forget`: the tombstone and what the log kept of the record).
     Returns the ids pruned, oldest removal first. They go in batches of
-    `store_forget.FORGET_BATCH`, since each batch walks the log once, and
-    the batches in chunks (`_in_chunks`), each tombstone's age read again
-    under its chunk's write lock, so one restored or replaced meanwhile is
-    left alone. The freed space is cleared once, at the end.
+    `store_forget.FORGET_BATCH`, since each batch walks the log once
+    (`store_forget.look`, before its write lock), and each batch in a chunk
+    of its own (`_in_chunks`), each tombstone's age read again under its
+    chunk's write lock, so one restored or replaced meanwhile is left alone. The freed space is cleared once, at the end.
 
     A tombstone a later build wrote with a field this build does not
     define (`UnknownFieldsError`) is left for that build, and the prune
@@ -1330,6 +1385,11 @@ def prune_tombstones(
     )
     pruned: list[str] = []
 
+    def prune(batch: list[str], *, found: Found | None) -> None:
+        due = [memory_id for memory_id in batch if still_due(memory_id)]
+        if due:
+            pruned.extend(self.forget(due, session=session, found=found).ids)
+
     def still_due(memory_id: str) -> bool:
         raw = self._conn.execute(
             _TOMBSTONE_SELECT + " WHERE id = ?", (memory_id,)
@@ -1340,15 +1400,19 @@ def prune_tombstones(
             and not _unknown_record_fields(self._conn, memory_id)
         )
 
-    def prune(batch: list[str]) -> None:
-        due = [memory_id for memory_id in batch if still_due(memory_id)]
-        if due:
-            pruned.extend(self.forget(due, session=session).ids)
-
     ids = [memory_id for _, memory_id in doomed]
-    self._in_chunks(
-        [ids[i : i + FORGET_BATCH] for i in range(0, len(ids), FORGET_BATCH)], prune
-    )
-    if pruned and not self._tx_depth:
+    for start in range(0, len(ids), FORGET_BATCH):
+        batch = ids[start : start + FORGET_BATCH]
+        found = None
+        if not self._tx_depth:
+            if start:
+                self._yield_between_chunks()
+            # The walk over the log is most of the work. It is done before the
+            # lock is taken, so other writers don't wait for it.
+            found = look(self, batch)
+        self._in_chunks([batch], functools.partial(prune, found=found))
+    # Also what an earlier forget was kept from clearing: a prune that finds
+    # nothing to prune is how its message says to try again.
+    if not self._tx_depth and has_residue(self):
         clear_residue(self)
     return pruned

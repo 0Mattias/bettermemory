@@ -46,7 +46,7 @@ def test_shim_workspace_uses_ascii_headers_and_retains_the_exact_path(
         "[]",
         "null",
         "{",
-        '"' + "x" * (identity.MAX_DECLARED_LEN + 1) + '"',
+        '"' + "x" * (identity.MAX_PATH_LEN + 1) + '"',
     ],
 )
 def test_bad_encoded_workspace_is_dropped(value: str) -> None:

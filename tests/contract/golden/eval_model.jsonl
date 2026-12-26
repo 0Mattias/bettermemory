@@ -342,11 +342,11 @@
 {"end":[2026,2,1,0,0,0,0,0],"k":"window","r":false,"show":{"t":"dict","v":[[{"t":"int","v":"1"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"kind"},{"t":"str","v":"show"}]]},"start":null}
 {"end":[2026,2,1,0,0,0,0,0],"k":"window","r":false,"show":{"t":"dict","v":[[{"t":"int","v":"1"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"kind"},{"t":"str","v":"show"}]]},"start":[2026,1,1,0,0,0,0,0]}
 {"end":[2026,2,1,0,0,0,0,0],"k":"window","r":false,"show":{"t":"dict","v":[[{"t":"int","v":"1"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"kind"},{"t":"str","v":"show"}]]},"start":[2026,1,1,1,0,0,0,3600000000]}
-{"end":null,"k":"window","r":true,"show":{"t":"dict","v":[[{"t":"str","v":"ts"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"rule"},{"t":"str","v":"rs-v8"}]]},"start":null}
-{"end":null,"k":"window","r":true,"show":{"t":"dict","v":[[{"t":"str","v":"ts"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"rule"},{"t":"str","v":"rs-v8"}]]},"start":[2026,1,1,0,0,0,0,0]}
-{"end":[2026,2,1,0,0,0,0,0],"k":"window","r":true,"show":{"t":"dict","v":[[{"t":"str","v":"ts"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"rule"},{"t":"str","v":"rs-v8"}]]},"start":null}
-{"end":[2026,2,1,0,0,0,0,0],"k":"window","r":true,"show":{"t":"dict","v":[[{"t":"str","v":"ts"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"rule"},{"t":"str","v":"rs-v8"}]]},"start":[2026,1,1,0,0,0,0,0]}
-{"end":[2026,2,1,0,0,0,0,0],"k":"window","r":true,"show":{"t":"dict","v":[[{"t":"str","v":"ts"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"rule"},{"t":"str","v":"rs-v8"}]]},"start":[2026,1,1,1,0,0,0,3600000000]}
+{"end":null,"k":"window","r":true,"show":{"t":"dict","v":[[{"t":"str","v":"ts"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"rule"},{"t":"str","v":"rs-v9"}]]},"start":null}
+{"end":null,"k":"window","r":true,"show":{"t":"dict","v":[[{"t":"str","v":"ts"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"rule"},{"t":"str","v":"rs-v9"}]]},"start":[2026,1,1,0,0,0,0,0]}
+{"end":[2026,2,1,0,0,0,0,0],"k":"window","r":true,"show":{"t":"dict","v":[[{"t":"str","v":"ts"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"rule"},{"t":"str","v":"rs-v9"}]]},"start":null}
+{"end":[2026,2,1,0,0,0,0,0],"k":"window","r":true,"show":{"t":"dict","v":[[{"t":"str","v":"ts"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"rule"},{"t":"str","v":"rs-v9"}]]},"start":[2026,1,1,0,0,0,0,0]}
+{"end":[2026,2,1,0,0,0,0,0],"k":"window","r":true,"show":{"t":"dict","v":[[{"t":"str","v":"ts"},{"t":"str","v":"2026-01-15T00:00:00Z"}],[{"t":"str","v":"rule"},{"t":"str","v":"rs-v9"}]]},"start":[2026,1,1,1,0,0,0,3600000000]}
 {"end":null,"k":"window","msg":"'list' object has no attribute 'get'","show":{"t":"list","v":[]},"start":null,"x":"AttributeError"}
 {"end":null,"k":"window","msg":"'list' object has no attribute 'get'","show":{"t":"list","v":[]},"start":[2026,1,1,0,0,0,0,0],"x":"AttributeError"}
 {"end":[2026,2,1,0,0,0,0,0],"k":"window","msg":"'list' object has no attribute 'get'","show":{"t":"list","v":[]},"start":null,"x":"AttributeError"}

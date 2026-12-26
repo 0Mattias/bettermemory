@@ -921,6 +921,13 @@ def daemon_process_env(
     directory once the process has moved there. The state directory is
     set to `state_dir`, resolved.
 
+    The variables that name one repository to git (`_git.SCRUBBED_ENV`:
+    ``GIT_DIR``, ``GIT_WORK_TREE`` and the rest) are dropped. Git exports
+    them to a hook of a linked worktree, and a session hook that ran
+    there may be what starts the daemon: `location` would read every
+    later caller's folder as that one repository, and file what they
+    save under its project.
+
     The keys directory is resolved but for its last component
     (`_pin_keys_dir`): a keys directory that is a symbolic link reaches
     the daemon as the link. Resolved through, a link to a volume that is
@@ -928,7 +935,9 @@ def daemon_process_env(
     no key, wrote a new one and rekeyed the store, the very failure the
     owner's opener refuses for a link it can see (`log.KeyRing.load_current`
     reads it as a key it cannot read, and the daemon exits saying so)."""
-    pinned = dict(env)
+    from ._git import SCRUBBED_ENV
+
+    pinned = {name: value for name, value in env.items() if name not in SCRUBBED_ENV}
     if not pinned.get(_STORE_DIR_ENV):
         pinned[_STORE_DIR_ENV] = str(Path(store_path).parent)
     for name in _PATH_ENVS:
@@ -960,7 +969,8 @@ def enter_state_dir(state_dir: Path, store_path: Path | str) -> Path:
     started from, and Windows holds a process's working directory open
     against a rename or a delete for the process's life. The path
     variables are pinned in this environment first (`daemon_process_env`),
-    since they must be made absolute before the process moves. A spawned
+    since they must be made absolute before the process moves, and the
+    names it drops are removed here too. A spawned
     daemon arrives here already pinned and already in its state directory,
     so for it nothing changes. The directory is made or healed owner-only
     (`_fsutil.ensure_owner_only_dir`) before the daemon opens its lock in
@@ -969,9 +979,10 @@ def enter_state_dir(state_dir: Path, store_path: Path | str) -> Path:
 
     state_dir = Path(state_dir).expanduser().resolve()
     ensure_owner_only_dir(state_dir, parents=True)
-    os.environ.update(
-        daemon_process_env(os.environ, state_dir=state_dir, store_path=store_path)
-    )
+    pinned = daemon_process_env(os.environ, state_dir=state_dir, store_path=store_path)
+    for name in [name for name in os.environ if name not in pinned]:
+        del os.environ[name]
+    os.environ.update(pinned)
     os.chdir(state_dir)
     return state_dir
 
@@ -1278,6 +1289,7 @@ def shutdown_daemon(
     pid = int(state["pid"])
     port = int(state["port"])
     lock_path = lock_file_for(state_dir, state["store"])
+    seen = pid_alive(pid)
     ours = identify(state, timeout=within(1.0)).ours
     watched = port if ours else None
     if ours:
@@ -1285,10 +1297,14 @@ def shutdown_daemon(
             post(port, state["token"], SHUTDOWN_PATH, {}, timeout=within(2.0))
         except (OSError, ValueError, urllib.error.URLError):
             pass
-    if _wait_stopped(pid, watched, lock_path, within(timeout)):
+    if not ours and not seen:
+        # Nobody was asked to stop, and there is nobody here to signal: the
+        # lock says at once whether the daemon runs.
+        return _stopped(pid, watched, lock_path, seen=False)
+    if _wait_stopped(pid, watched, lock_path, within(timeout), seen=seen):
         return True
-    if not fall_back or (not ours and not _holds_lock(pid, lock_path)):
-        return _stopped(pid, watched, lock_path)
+    if not fall_back or not seen or (not ours and not _holds_lock(pid, lock_path)):
+        return _stopped(pid, watched, lock_path, seen=seen)
     try:
         os.kill(pid, signal.SIGTERM)
     except OSError:
@@ -1333,7 +1349,7 @@ def _lock_free(path: Path) -> bool:
     return True
 
 
-def _stopped(pid: int, port: int | None, lock_path: Path) -> bool:
+def _stopped(pid: int, port: int | None, lock_path: Path, *, seen: bool = True) -> bool:
     """A daemon is stopped when its process is gone, or when it holds
     neither its port nor the store's lock; with `port` None (what answers
     at the state file's port did not prove itself ours, `shutdown_daemon`),
@@ -1347,17 +1363,30 @@ def _stopped(pid: int, port: int | None, lock_path: Path) -> bool:
     open, so it is the signal only for a daemon that holds no lock: one
     from before the lock, or a zombie a parent has not reaped, which still
     answers `os.kill(pid, 0)` but whose socket and lock the OS dropped
-    with its handles."""
+    with its handles.
+
+    `seen` is whether the pid was alive when the stop began. One that never
+    was may belong to a daemon outside this process's own pid namespace (a
+    container or a sandbox that shares the state directory), which this
+    process cannot tell from a dead one; there the lock alone decides,
+    because it works across namespaces."""
     if not pid_alive(pid):
-        return True
+        return seen or _lock_free(lock_path)
     if port is not None and _port_open(port):
         return False
     return _lock_free(lock_path)
 
 
-def _wait_stopped(pid: int, port: int | None, lock_path: Path, timeout: float) -> bool:
+def _wait_stopped(
+    pid: int,
+    port: int | None,
+    lock_path: Path,
+    timeout: float,
+    *,
+    seen: bool = True,
+) -> bool:
     deadline = time.monotonic() + timeout
-    while not _stopped(pid, port, lock_path):
+    while not _stopped(pid, port, lock_path, seen=seen):
         if time.monotonic() >= deadline:
             return False
         time.sleep(_POLL_SECONDS)
@@ -1562,6 +1591,11 @@ def resolved_store_path() -> Path:
     (`DaemonExited`)."""
     named = os.environ.get("BETTERMEMORY_DIR")
     if named:
+        if named.startswith(("$", "%")):
+            # Loaded only here: a hook imports as few modules as it can.
+            from ._paths import refuse_a_variable
+
+            refuse_a_variable("BETTERMEMORY_DIR", named)
         return Path(named).expanduser().resolve() / STORE_FILENAME
     from .config import load_config
 
@@ -1766,6 +1800,34 @@ def _failure(exc: Exception) -> str:
     return f"{exc.__class__.__name__}: {exc}"
 
 
+#: The command the daemon names when it refuses an 8.x directory
+#: (`store_schema.refuse_unmigrated_v8`), and what a session is told of it.
+_MIGRATE = "`bettermemory migrate v8`"
+_NOT_IMPORTED = (
+    "[bettermemory] No memory is available in this session: the memories "
+    "bettermemory 8 kept are not imported into version 9 yet. Tell the user to "
+    f"close the other sessions and run {_MIGRATE} in a terminal (with the Claude "
+    "Code plugin: `uvx bettermemory@latest migrate v8`). Nothing is lost: the old "
+    "files are left as they are."
+)
+
+
+def _write_block(text: str) -> None:
+    """Write `text` to stdout as UTF-8, whatever encoding Python gave the
+    stream: to a pipe on Windows that is the computer's code page, which has
+    no arrow, no emoji and, by country, no accents, and one such character in
+    one memory kept the whole block from being printed. The harness reads
+    UTF-8. Half of a surrogate pair is written as its escape."""
+    out = text if text.endswith("\n") else text + "\n"
+    raw = getattr(sys.stdout, "buffer", None)
+    if raw is None:
+        sys.stdout.write(out)
+    else:
+        sys.stdout.flush()
+        raw.write(out.encode("utf-8", "backslashreplace"))
+    sys.stdout.flush()
+
+
 def _blackhole_stdout() -> None:
     try:
         sys.stdout = open(os.devnull, "w", encoding="utf-8")  # noqa: SIM115
@@ -1861,6 +1923,10 @@ def hook_main(argv: list[str]) -> int:
         reply = _membership_rounds(state, event, payload, reply)
     except Exception as exc:  # noqa: BLE001 - the hook contract is exit 0
         print(f"bettermemory hook {event}: {_failure(exc)}", file=sys.stderr)
+        said = getattr(exc, "error", None)
+        if event == "session-start" and not quiet and _MIGRATE in str(said):
+            # Stderr is shown to nobody when a hook ends with 0.
+            print(_NOT_IMPORTED)
         return 0
     # A hook's JSON for the harness (the Stop's capture instruction) is
     # printed even under --quiet, and alone: Claude Code reads stdout as
@@ -1870,8 +1936,7 @@ def hook_main(argv: list[str]) -> int:
         out = None if quiet else reply.get("stdout")
     if isinstance(out, str) and out:
         try:
-            sys.stdout.write(out if out.endswith("\n") else out + "\n")
-            sys.stdout.flush()
+            _write_block(out)
         except Exception as exc:  # noqa: BLE001
             print(
                 f"bettermemory hook {event}: could not write the context block: "

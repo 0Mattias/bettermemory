@@ -24,7 +24,7 @@ use crate::records::is_valid_ulid;
 use crate::unicode::cps;
 
 /// `recall_state.RULE` (`recall_state.py`).
-pub const RULE: &str = "rs-v8";
+pub const RULE: &str = "rs-v9";
 /// `recall_state.DEFAULT_HARNESS` (`recall_state.py`).
 pub const DEFAULT_HARNESS: &str = "claude-code";
 /// `recall_state.STATE_IDLE_SECONDS` (`recall_state.py`).
@@ -65,7 +65,8 @@ pub enum LoadFailure {
 pub trait SettleStore {
     /// `store.events_of_kinds(kinds, since=since)`.
     fn events_of_kinds(&mut self, kinds: &[&str], since: &DateTime) -> Vec<PyValue>;
-    /// `store.events_since(since)`.
+    /// `sessions.join_window(store, key[1], since=)`: `events_since`, led
+    /// by the row of the session's own older /clear or /resume.
     fn events_since(&mut self, since: &DateTime) -> Vec<PyValue>;
     /// `store.load_one(id).body`.
     fn load_one(&mut self, id: &[u32]) -> Result<PyStr, LoadFailure>;
@@ -173,16 +174,18 @@ pub fn event_joined(event: &PyValue, harness_session: &[u32], sessions: &BTreeSe
 }
 
 /// `_used_in_segment`: the ids any joined `use` event at or after `since`
-/// names (`ids`, else `memory_ids`).
+/// names (`ids`, else `memory_ids`); the ``auto`` ones only with `auto`.
 pub fn used_in_segment(
     events: &[PyValue],
     since: &DateTime,
     harness_session: &[u32],
     sessions: &BTreeSet<PyStr>,
+    auto: bool,
 ) -> BTreeSet<PyStr> {
     let mut used = BTreeSet::new();
     for event in events {
-        if !is_str(field(event, "kind"), "use") {
+        let by_itself = matches!(field(event, "auto"), PyValue::Bool(true));
+        if !is_str(field(event, "kind"), "use") || (by_itself && !auto) {
             continue;
         }
         match stamp_of(event) {
@@ -249,7 +252,7 @@ pub fn settle_shown(
     let mut sessions: BTreeSet<PyStr> = a.sessions.iter().cloned().collect();
     sessions.insert(key.1.clone());
     let events = store.events_of_kinds(&["use"], &view.started_at);
-    let used = used_in_segment(&events, &view.started_at, &key.1, &sessions);
+    let used = used_in_segment(&events, &view.started_at, &key.1, &sessions, false);
     let mut bodies: Vec<(PyStr, PyStr)> = Vec::new();
     for id in pending {
         if used.contains(id) {
@@ -352,7 +355,7 @@ pub fn settle_unused<R: Recorder>(
             }
         }
     }
-    let attested = used_in_segment(&events, &closed.started_at, &key.1, &sessions);
+    let attested = used_in_segment(&events, &closed.started_at, &key.1, &sessions, true);
     let mut recorder = make_recorder(&RecorderSpec {
         session_id: &key.1,
         enabled: telemetry,

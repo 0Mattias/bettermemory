@@ -52,8 +52,9 @@ struct Fx {
 }
 
 /// A run over the case's live checkouts `(kid, project, path, holds)`,
-/// each a repository whose history holds `holds`, with the projects
-/// `(id, merged_into)` and the `extra` statements written first.
+/// each a repository whose history holds `holds` and whose one remote is
+/// the one `extra` gives its project, with the projects `projects` and the
+/// `extra` statements written first.
 fn fx(name: &str, live: &[(&str, &str, &str, &[&str])], projects: &[&str], extra: &[Value]) -> Fx {
     let mut case = json!({"liveness": {}, "capture": {}, "histories": {}});
     let mut statements: Vec<Value> = projects
@@ -70,6 +71,10 @@ fn fx(name: &str, live: &[(&str, &str, &str, &[&str])], projects: &[&str], extra
         case["liveness"][path] = json!("live");
         case["capture"][path] = json!({"s": "repo", "kind": "primary", "root": path,
             "common": format!("{path}/.git"), "ts": "skipped:policy"});
+        let named = extra.iter().find(|e| e[1][0] == **pid);
+        if let Some(key) = named.and_then(|e| e[1][1].as_str()) {
+            case["capture"][path]["remotes"] = json!([key]);
+        }
         case["histories"][format!("{path}/.git")] = json!({"holds": holds});
         statements.push(checkout(kid, pid));
         statements.push(view(kid, "M1", path, 10 + n as i64));
@@ -182,7 +187,28 @@ fn an_earlier_runs_missing_rule_reads_none_and_a_live_one_view() {
 }
 
 #[test]
-fn a_remote_is_refused_while_the_records_hold_a_commit() {
+fn a_commit_nobody_holds_says_nothing_against_the_remote() {
+    let mut f = fx(
+        "kill-unheld",
+        &[("K1", "P1", "/a", &[])],
+        &["P1"],
+        &[remote("P1", "github.com/acme/b")],
+    );
+    let b = format!("{GH}b");
+    for (root, strong, weak) in [
+        ("/r", &[FULL, "abcd123"][..], &[][..]),
+        ("/w", &[][..], &["beef"][..]),
+    ] {
+        let d = f.gone(root, &[rec(strong, weak, Some(&b))]);
+        assert_eq!(
+            (t(&d.rule), t(&d.project)),
+            ("remote".to_owned(), "P1".to_owned())
+        );
+    }
+}
+
+#[test]
+fn a_remote_nobody_carries_leaves_the_commits_as_witnesses() {
     let mut f = fx(
         "kill-refused",
         &[("K1", "P1", "/a", &[])],
@@ -192,7 +218,7 @@ fn a_remote_is_refused_while_the_records_hold_a_commit() {
     let before = f.seq();
     let d = f.gone(
         "/r",
-        &[rec(&[FULL, "abcd123"], &[], Some(&format!("{GH}b")))],
+        &[rec(&[FULL, "abcd123"], &[], Some(&format!("{GH}z")))],
     );
     assert_eq!(t(&d.rule), "none");
     assert_ne!(t(&d.project), "P1");
@@ -203,8 +229,28 @@ fn a_remote_is_refused_while_the_records_hold_a_commit() {
         .map(|(_, p)| p["commit"].clone())
         .collect();
     assert_eq!(witnessed, [json!(FULL)], "the abbreviated id is no witness");
-    let d = f.gone("/w", &[rec(&[], &["beef"], Some(&format!("{GH}b")))]);
+}
+
+#[test]
+fn a_cited_commit_of_another_project_is_not_overruled_by_the_remote() {
+    let mut f = fx(
+        "kill-cited",
+        &[("K1", "P1", "/a", &[]), ("K2", "P2", "/b", &["beef"])],
+        &["P1", "P2"],
+        &[remote("P1", "github.com/acme/b")],
+    );
+    let b = format!("{GH}b");
+    let d = f.gone("/r", &[rec(&[], &["beef"], Some(&b))]);
     assert_eq!(t(&d.rule), "none");
+    // The carrier's own is no objection.
+    let mut f = fx(
+        "kill-cited-own",
+        &[("K1", "P1", "/a", &["beef"])],
+        &["P1"],
+        &[remote("P1", "github.com/acme/b")],
+    );
+    let d = f.gone("/r", &[rec(&[], &["beef"], Some(&b))]);
+    assert_eq!(t(&d.rule), "remote");
 }
 
 #[test]

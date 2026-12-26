@@ -22,6 +22,12 @@ flags), as the model moved on from it; a ``refused_standing`` is retried
 with the model's ``said`` when it gave one. The chain ends at a commit, a
 refusal the model did not move past, or when its arguments run out.
 
+A tree that decides a write in one call issues no page of related records:
+a first call without scores is asked for the three and answered with the
+model's, and no label of its is sent. The window's models learned the
+questions from that first reply; ``--scores-first`` puts the scores a chain
+gave on its first call, as that tree's tool description asks for them.
+
 What it reports, aggregates only: calls and characters per committed
 write, the same for standing writes (the calls before ``said`` apart),
 chains per outcome kind, the original outcome against the replayed one,
@@ -555,7 +561,12 @@ def _kwargs(state: dict[str, Any], review: dict[str, Any] | None) -> dict[str, A
 
 
 async def replay_chain(
-    deps: Any, chain: ChainOf, neutral: Path, alias: dict[str, str]
+    deps: Any,
+    chain: ChainOf,
+    neutral: Path,
+    alias: dict[str, str],
+    *,
+    scores_first: bool = False,
 ) -> Replayed:
     from bettermemory.handlers.write import memory_write
 
@@ -567,6 +578,8 @@ async def replay_chain(
         print(f"chain cwd_exists={cwd is not None}", file=sys.stderr)
     result = Replayed(outcome="unanswered")
     review: dict[str, Any] | None = first.args.get("review")
+    if scores_first and not review and model.scores is not None:
+        review = dict(model.scores)
     result.declared = first.args.get("category") == "ambient" or (
         isinstance(review, dict)
         and "review_id" not in review
@@ -737,7 +750,9 @@ def _per(values: list[int], n: int) -> float | None:
     return round(sum(values) / n, 2) if n else None
 
 
-async def replay(copy: Copy, chains: list[ChainOf], neutral: Path) -> dict[str, Any]:
+async def replay(
+    copy: Copy, chains: list[ChainOf], neutral: Path, *, scores_first: bool = False
+) -> dict[str, Any]:
     outcomes: Counter[str] = Counter()
     transitions: Counter[str] = Counter()
     skipped: Counter[str] = Counter()
@@ -767,7 +782,9 @@ async def replay(copy: Copy, chains: list[ChainOf], neutral: Path) -> dict[str, 
             skipped[why] += 1
             continue
         deps = copy.at(chain.calls[0].ts)
-        done = await replay_chain(deps, chain, neutral, alias)
+        done = await replay_chain(
+            deps, chain, neutral, alias, scores_first=scores_first
+        )
         if done.record is not None:
             copy.written.add(done.record)
         without_said += done.out_of_force_without_said
@@ -875,6 +892,11 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=Path(os.path.expanduser("~/.claude/projects")),
     )
+    parser.add_argument(
+        "--scores-first",
+        action="store_true",
+        help="put the scores a chain gave on its first call",
+    )
     parser.add_argument("--label", default="")
     parser.add_argument("--out", type=Path, help="where to write the aggregates")
     args = parser.parse_args(argv)
@@ -911,7 +933,9 @@ def main(argv: list[str] | None = None) -> int:
         copy = Copy(snapshot, copy_dir, keys_dir)
         prepared = copy.hold(since)
         try:
-            body = asyncio.run(replay(copy, chains, neutral))
+            body = asyncio.run(
+                replay(copy, chains, neutral, scores_first=args.scores_first)
+            )
         finally:
             os.chdir(home)
             copy.close()
@@ -921,6 +945,7 @@ def main(argv: list[str] | None = None) -> int:
         "label": args.label,
         "run_at": started.isoformat(),
         "window_since": args.since,
+        "scores_first": args.scores_first,
         "seal": _review.seal_shas(),
         "transcript_calls": len(calls),
         "copy": prepared,

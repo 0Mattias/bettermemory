@@ -43,7 +43,9 @@ Confirming. `bettermemory outside confirm ID` writes the
 typed back, which keeps the session that wrote the memory from
 confirming it in passing; an agent with a pseudo-terminal can still
 drive it, so it is defense in depth and not a boundary (SECURITY.md:
-an agent running as the user holds the store's key).
+an agent running as the user holds the store's key). Nothing else says
+that a memory waits, so the reply of the call that left it waiting, or that
+was refused as a repeat of it, names the memory and the command (`say_waiting`).
 
 What it misses. A daemon restart forgets the notes, so a write right
 after one is not labeled. A client that declares no harness session is
@@ -57,22 +59,27 @@ from __future__ import annotations
 import hashlib
 import threading
 from collections import OrderedDict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
+from .models import LinkType
+
 if TYPE_CHECKING:
+    from .admission import RecordView
     from .store import Store
 
 __all__ = [
     "CONFIRMED_KIND",
+    "CONNECTION",
     "KINDS",
     "LABEL_KIND",
     "MAX_TOOLS",
     "OUTSIDE",
     "Label",
     "OutsideSeen",
+    "Unconfirmed",
     "confirm",
     "fold",
     "is_outside_tool",
@@ -81,8 +88,31 @@ __all__ = [
     "note_pre_tool",
     "owner_lines",
     "pending",
+    "say_waiting",
+    "serve_connections",
+    "session_tools",
     "withheld",
 ]
+
+#: What the label names of a memory that came through a remote connection
+#: (`remote`), before the connection's name. No hook saw the user there, so on
+#: the user's own computers it waits like text from outside. Only the process
+#: that serves the connections shows it to them as it stands.
+CONNECTION = "connection:"
+_SERVES = False
+
+
+def serve_connections(on: bool = True) -> None:
+    """Say that this process serves the remote connections, whose memories
+    wait for nobody in it."""
+    global _SERVES
+    _SERVES = on
+
+
+def _counts(tools: Iterable[str]) -> bool:
+    """Whether a label with `tools` holds a memory back in this process."""
+    return not _SERVES or any(not tool.startswith(CONNECTION) for tool in tools)
+
 
 #: The state row a labeled commit writes, and the one confirming writes.
 LABEL_KIND = "outside_input"
@@ -179,6 +209,12 @@ class OutsideSeen:
 OUTSIDE = OutsideSeen()
 
 
+def session_tools(store_path: object, session: str | None) -> list[str]:
+    """The outside tools `session` called that hold back what it writes."""
+    tools = OUTSIDE.tools(store_path, session)
+    return tools if tools and _counts(tools) else []
+
+
 def note_pre_tool(store_path: object, payload: Mapping[str, Any]) -> bool:
     """Note a PreToolUse payload's outside call under its session; whether
     it was one. The rule check returns no answer for such a call."""
@@ -263,11 +299,13 @@ def label_committed(
 
 @dataclass(frozen=True)
 class Label:
-    """A record's standing label: the tools its newest row names and the
-    rule lines (by `line_sha`) the user typed."""
+    """A record's standing label: the tools its newest row names, the
+    rule lines (by `line_sha`) the user typed, and whether such a session
+    wrote the record itself (`born`) and did not only edit it."""
 
     tools: tuple[str, ...]
     owner_lines: frozenset[str]
+    born: bool = False
 
 
 def _str_list(value: object) -> list[str]:
@@ -290,8 +328,16 @@ def fold(
             continue
         kind = row.get("kind")
         if kind == LABEL_KIND:
+            standing = out.get(rid)
+            # Text from outside is not washed by a later edit of it.
+            before = standing.tools if standing else ()
+            tools = sorted(
+                dict.fromkeys([*before, *_str_list(row.get("tools"))]),
+                key=lambda tool: tool.startswith(CONNECTION),
+            )
             out[rid] = Label(
-                tools=tuple(_str_list(row.get("tools"))[:MAX_TOOLS]),
+                born=standing.born if standing else row.get("door") == "write",
+                tools=tuple(tools)[:MAX_TOOLS],
                 owner_lines=frozenset(_str_list(row.get("owner_lines"))),
             )
         elif kind == CONFIRMED_KIND:
@@ -305,12 +351,94 @@ def withheld(store: Store, ids: Sequence[str]) -> dict[str, Label]:
     if not wanted:
         return {}
     rows = store.events_of_kinds(KINDS, since=_EPOCH, naming=wanted)
-    return fold(rows, wanted)
+    return {i: label for i, label in fold(rows, wanted).items() if _counts(label.tools)}
+
+
+class Unconfirmed:
+    """`view` less the records a session that called an outside tool wrote
+    and the user has not confirmed: what waits takes nothing out of force, or
+    a reader that leaves it out would show neither. One it only edited had
+    replaced what it replaces before. One that a later memory replaced, which
+    waits for nobody, is a step on the way to that one, and what it replaced
+    stays replaced."""
+
+    def __init__(self, store: Store, view: RecordView) -> None:
+        self._store = store
+        self._view = view
+        self._waits: set[str] = set()
+
+    def prime(self, record_ids: Iterable[str]) -> None:
+        ids = list(record_ids)
+        self._view.prime(ids)
+        labels = withheld(self._store, ids)
+        waits = {rid for rid, label in labels.items() if label.born}
+        self._waits.update(waits - self._passed(waits - self._waits))
+
+    def _passed(self, waits: Collection[str]) -> set[str]:
+        """Those of `waits` that a memory which waits for nobody replaced, by
+        itself or through others."""
+        above: dict[str, set[str]] = {}
+        frontier = set(waits)
+        clean: set[str] = set()
+        while frontier:
+            for rid, (_out, inbound) in self._store.links_for_many(frontier).items():
+                above[rid] = {
+                    by for kind, by, _n in inbound if kind == LinkType.SUPERSEDES.value
+                }
+            found = {by for rid in frontier for by in above.get(rid, ())}
+            found -= above.keys() | clean
+            self._view.prime(found)
+            found = {by for by in found if self._view.admits_id(by)}
+            labels = withheld(self._store, list(found)) if found else {}
+            frontier = {by for by in found if by in labels and labels[by].born}
+            clean |= found - frontier
+        passed: set[str] = set()
+        while more := {
+            rid
+            for rid, bys in above.items()
+            if rid not in passed and bys & (clean | passed)
+        }:
+            passed |= more
+        return passed & set(waits)
+
+    def admits_id(self, record_id: str) -> bool:
+        return record_id not in self._waits and self._view.admits_id(record_id)
+
+    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
+        return self._view.admits_row(scopes, recorded)
 
 
 def pending(store: Store) -> dict[str, Label]:
     """Every record whose label stands, for `bettermemory outside list`."""
     return fold(store.events_of_kinds(KINDS, since=_EPOCH))
+
+
+def say_waiting(store: Store, response: dict[str, Any], ids: Sequence[str]) -> None:
+    """Add to a tool's reply that the memories `ids` wait for the user, when
+    every one of them does: ``waits_for_user``, each with the tools its
+    session had called, and what settles it, at the end of the ``hint``. With
+    one among them that is delivered the statement comes up all the same, and
+    nothing is said."""
+    labels = withheld(store, ids)
+    if not labels or len(labels) < len(set(ids)):
+        return
+    response["waits_for_user"] = [
+        {"id": memory_id, "tools": list(label.tools)}
+        for memory_id, label in labels.items()
+    ]
+    given = response.get("hint") or ""
+    commands = [f"`bettermemory outside confirm {i}`" for i in labels]
+    if all(command in given for command in commands):
+        return  # `write_settle.waits_hint` said it of a value beside its slot.
+    said = _WAITS_HINT.format(commands=", ".join(commands))
+    response["hint"] = f"{given} {said}" if given else said
+
+
+_WAITS_HINT = (
+    "No later session is shown this memory by itself: it was written after text "
+    "from outside was read, and waits for the user (a search finds it). Tell the "
+    "user, who confirms it in a terminal of their own: {commands}."
+)
 
 
 def confirm(recorder: Any, memory_id: str) -> None:

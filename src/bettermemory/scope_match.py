@@ -78,6 +78,12 @@ _NOISY_NAME_STOPLIST = frozenset(
 )
 
 
+def is_common_name(name: str) -> bool:
+    """Whether a project's name is too short, or an everyday word, to say
+    that a text holding it is about the project."""
+    return len(name) < 3 or name.lower() in _NOISY_NAME_STOPLIST
+
+
 @dataclass(frozen=True)
 class ScopeMismatchEntry:
     """One piece of evidence for a scope-mismatch.

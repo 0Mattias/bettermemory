@@ -186,14 +186,14 @@ fn a_root_file_is_bound_with_its_evidence() {
 }
 
 #[test]
-fn a_file_bound_to_an_unknown_project_mints_then_raises() {
+fn a_file_bound_to_an_unknown_project_raises_before_an_id() {
     let (o, calls) = port(&case("unknown-bound"));
     assert_eq!(
         *col(&o, "raised"),
         PyValue::List(vec![s("KeyError"), s("'Z'")])
     );
-    let last = list(calls.last().expect("calls"));
-    assert_eq!(last[0], s("next_id"));
+    // Read while the questions still open are weighed, before any id.
+    assert_eq!(named(&calls, "next_id"), 0);
     assert!(puts(&calls, "proposal").is_empty());
 }
 
@@ -211,7 +211,7 @@ fn collapsed_candidates_are_asked_again_canonical_and_once() {
     let (_, calls) = port(&case("collapsed"));
     let put = puts(&calls, "proposal");
     assert!(!put.is_empty());
-    assert_eq!(*col(&put[0], "candidates_json"), strs(&["P", "Q"]));
+    assert_eq!(*col(&put[0], "candidates_json"), strs(&["S", "Q"]));
 }
 
 #[test]

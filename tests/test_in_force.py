@@ -23,8 +23,7 @@ from bettermemory.admission import Admission
 from bettermemory.in_force import InForce, in_force
 from bettermemory.membership import PROMPT_RECALL
 from bettermemory.models import LinkType, Memory, MemoryLink
-from bettermemory.recall import RECALL_MAX_POINTERS, summarize
-from bettermemory.recall_brief import BRIEF_SUMMARY_CHARS
+from bettermemory.recall import RECALL_MAX_POINTERS
 
 from .test_recall_brief import _World as _BriefWorld
 from .test_recall_prompt import BODY, PromptWorld
@@ -169,6 +168,26 @@ def test_a_head_is_decided_by_its_own_gates(world: PromptWorld) -> None:
     assert world.recall().stdout == ""
 
 
+def test_a_replacement_outside_every_project_holds_the_history_slot(
+    world: PromptWorld,
+) -> None:
+    """The surface does not show a record of no project, and does not hand
+    out the project's record it replaced either."""
+    old = world.write()
+    new = world.write(
+        "the offsite copy job now runs nightly",
+        links=_sup(old),
+        scopes=["tools"],
+        home=world.global_home(),
+    )
+    assert world.recall().stdout == ""
+    held = [e for e in world.store.iter_events() if e["kind"] == "recall_held"]
+    assert held[-1]["held"] == [{"id": old.id, "reason": "superseded"}]
+    # One of the project's own that replaces the shared one is shown.
+    last = world.write("the offsite copy job runs hourly", links=_sup(new))
+    assert world.recall(session_id="another").ids == (last.id,)
+
+
 def test_every_hit_has_a_slot() -> None:
     """A history hit whose head is a later hit holds its slot so the head
     keeps its own (and its snippet): that loses nothing only while the
@@ -213,9 +232,7 @@ def test_a_brief_line_leaves_the_extender_to_memory_show(
     )
     result = brief_world.brief()
     assert result.ids == (extender.id, base.id)
-    assert result.stdout.splitlines()[3] == (
-        f"{base.id} {summarize(base.body, BRIEF_SUMMARY_CHARS)}"
-    )
+    assert result.stdout.splitlines()[3] == (f"- {base.body.strip()}")
 
 
 def test_the_brief_admits_a_global_record_naming_its_project(

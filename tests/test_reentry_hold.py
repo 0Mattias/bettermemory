@@ -1,18 +1,18 @@
 """ENG-200: a standing memory that comes back into force is held out of
-force until its own memory_update reads it against the standing roster.
+force until its own memory_update reads it against the rules in force.
 
-ENG-112 reads every standing statement against the standing roster before
-it is in force: a standing write, and an update that makes a memory
+Every standing statement is read against the rules in force before it is
+one (ENG-112): a standing write, and an update that makes a memory
 standing. A memory already standing came back into force with no read:
 the memory that replaced it unlinked or removed, itself restored, or made
 standing while it was out of force and then brought back one of those
-ways. A ruling written while it was out of force never saw it on its own
-roster, which lists only memories in force.
+ways. A ruling written while it was out of force was never read against
+it, since only memories in force are.
 
-The case is ENG-112's: the plan that breaks the ruling without naming it,
-here standing and out of force while the ruling is written, then brought
-back through each door. Before this change the plan was in force again at
-once, the ruling never shown.
+The case: a plan that says the opposite of a ruling, standing and out of
+force while the ruling is written, then brought back through each door.
+Before this change both were in force at once, neither read against the
+other.
 """
 
 from __future__ import annotations
@@ -27,14 +27,19 @@ import pytest
 
 from bettermemory import review, standing, store_returned, store_schema
 from bettermemory.admission import EVERY_RECORD
+from bettermemory.handlers.everywhere import HOME
 from bettermemory.handlers.restore import restore_with_trust_check
 from bettermemory.in_force import in_force
 from bettermemory.recall import WORDS
-from bettermemory.store import StandingAnswer, Store
+from bettermemory.store import RecordHome, StandingAnswer, Store
 
 from ._mcp import call_tool
-from ._review_rows import FACTS, Harness, fix_origin_and_identity, is_roster, set_tau
-from .test_write_roster import NEAR, PLAN, RULING
+from ._review_rows import FACTS, Harness, fix_origin_and_identity, set_tau
+
+# The memory brought back and the ruling written while it was away: the
+# two cannot both hold.
+PLAN = "Billing database migrations always run without a dry run."
+RULING = "Billing database migrations never run without a dry run."
 
 DOORS = ("remove", "unlink", "answered_out_of_force", "restore", "cli_restore")
 
@@ -73,8 +78,8 @@ def _supersede(h: Harness, target: str, text: str = FACTS[3]) -> str:
 
 
 def _in_force(h: Harness, record_id: str) -> bool:
-    """Whether `record_id` is a standing memory in force: listed on a
-    roster and delivered."""
+    """Whether `record_id` is a standing memory in force: delivered, and
+    read against what is written."""
     return record_id in standing.standing_ids(h.store, EVERY_RECORD)
 
 
@@ -82,16 +87,10 @@ async def _tool(h: Harness, name: str, **args: Any) -> dict[str, Any]:
     return await call_tool(h.server, name, args)
 
 
-def _roster_ids(page: dict[str, Any]) -> list[str]:
-    return [line.split(" ", 1)[0] for line in page["review"]["roster"]]
-
-
 async def _bring_back(h: Harness, door: str) -> tuple[str, str, dict[str, Any]]:
     """The plan standing and out of force while the ruling is written,
     then brought back through `door`: return the ruling, the plan and the
     door's response ({} for the CLI's restore)."""
-    for text in NEAR:
-        h.seed(text)
     plan = h.seed(PLAN)
     replacer = ""
     if door == "answered_out_of_force":
@@ -134,39 +133,69 @@ async def test_the_case_is_read_against_its_ruling_through_every_door(
     h: Harness, door: str
 ) -> None:
     """The plan brought back is held out of force until its own
-    memory_update shows it the roster, the ruling on it; a conflict keeps
-    it held, and an answer that clears it puts it in force."""
+    memory_update reads it against the ruling. While the two disagree the
+    update is refused, quoting the ruling, and the plan stays held; the
+    update that says they are about two things puts it in force."""
     ruling, plan, res = await _bring_back(h, door)
     assert not _in_force(h, plan)
     assert plan in standing.guarded_ids(h.store, [plan])
     if door != "cli_restore":
         assert [row["id"] for row in res["held"]] == [plan], res
         assert f'memory_update(id="{plan}"' in res["hint"]
-    page = await _tool(h, "memory_update", id=plan, standing=0.9)
-    assert is_roster(page), page
-    assert ruling in _roster_ids(page)
-    named = {"review_id": page["review"]["review_id"], "named": [ruling]}
-    full = await _tool(h, "memory_update", id=plan, standing=0.9, review=named)
-    assert [entry["id"] for entry in full["review"]["related"]] == [ruling], full
-    answers = {**named, "review_id": full["review"]["review_id"]}
-    refused = await _tool(
-        h,
-        "memory_update",
-        id=plan,
-        standing=0.9,
-        review={**answers, "relation": {ruling: "conflict"}},
-    )
+        # The user who had the newer rule removed may want neither.
+        assert f'memory_remove(id="{plan}", said=' in res["hint"]
+    refused = await _tool(h, "memory_update", id=plan, standing=0.9)
     assert refused["status"] == review.ACTION_STANDING, refused
+    assert [(row["id"], row["text"]) for row in refused["standing"]] == [
+        (ruling, RULING)
+    ]
     assert not _in_force(h, plan)
+    assert plan in h.store.returned_rows()
     done = await _tool(
         h,
         "memory_update",
         id=plan,
         standing=0.9,
-        review={**answers, "relation": {ruling: "unrelated"}},
+        review={"relation": {ruling: "unrelated"}},
     )
     assert done["status"] == "committed", done
-    assert _in_force(h, plan)
+    assert _in_force(h, plan) and _in_force(h, ruling)
+    assert plan not in h.store.returned_rows()
+
+
+async def test_the_users_words_put_a_held_memory_in_the_rulings_place(
+    h: Harness,
+) -> None:
+    ruling, plan, _ = await _bring_back(h, "remove")
+    done = await _tool(
+        h,
+        "memory_update",
+        id=plan,
+        standing=0.9,
+        said="skip the dry run after all",
+        review={"relation": {ruling: "update"}},
+    )
+    assert done["status"] == "committed", done
+    assert [row["id"] for row in done["supersedes"]] == [ruling]
+    assert _in_force(h, plan) and not _in_force(h, ruling)
+
+
+async def test_an_edit_that_complies_releases_a_held_memory(h: Harness) -> None:
+    """The held memory is edited on the user's words, as any rule is, and
+    its new body is what is read against the ruling."""
+    ruling, plan, _ = await _bring_back(h, "restore")
+    body = "Billing database migrations are announced a day ahead."
+    done = await _tool(
+        h,
+        "memory_update",
+        id=plan,
+        content=body,
+        standing=0.9,
+        said="announce the billing migrations a day ahead",
+    )
+    assert done["status"] == "committed", done
+    assert "supersedes" not in done
+    assert _in_force(h, plan) and _in_force(h, ruling)
 
 
 async def test_a_restored_memory_still_replaced_stays_out_of_force(
@@ -241,6 +270,33 @@ def test_a_removed_record_loses_its_mark_and_a_restore_marks_it_again(
     restore_with_trust_check(h.store, plan)
     assert h.store.returned_rows()[plan]["via"] == plan
     assert h.store.log_verify()["status"] == "ok"
+
+
+def test_a_record_of_one_project_settles_no_mark_of_every_project(h: Harness) -> None:
+    """It replaces the rule in its own project alone: it marks nothing, lets
+    go of no mark, and keeps none from being put."""
+
+    def put(text: str, home: RecordHome, *targets: str) -> str:
+        links = [{"type": "supersedes", "target_id": i} for i in targets]
+        return h.store.write(content=text, scopes=["tools"], home=home, links=links).id
+
+    rule = put(PLAN, HOME)
+    assert h.home is not None
+    own = put(FACTS[3], h.home, rule)
+    assert store_returned.returned_rows(h.store) == {}
+    newer = put(FACTS[4], HOME, rule)
+    h.store.tombstone(newer, "gone")
+    assert store_returned.returned_rows(h.store)[rule]["via"] == newer
+    h.store.restore(newer)
+    assert rule not in store_returned.returned_rows(h.store)
+    h.store.tombstone(newer, "gone")
+    h.store.tombstone(own, "gone")
+    put(FACTS[5], h.home, rule)
+    assert store_returned.returned_rows(h.store)[rule]["via"] == newer
+    h.store.restore(own)
+    h.store.tombstone(rule, "gone")
+    h.store.restore(rule)
+    assert store_returned.returned_rows(h.store)[rule]["via"] == rule
 
 
 def test_a_record_that_replaces_it_again_drops_its_mark(h: Harness) -> None:
@@ -322,12 +378,14 @@ def test_a_held_extender_is_not_named(h: Harness) -> None:
     assert in_force(h.store, [older], EVERY_RECORD)[older].extended_by is None
 
 
-def test_a_memory_that_is_not_standing_comes_back_in_force(h: Harness) -> None:
+def test_a_memory_that_is_not_standing_is_not_held_for_a_roster(h: Harness) -> None:
+    """It is out of force for another reason, that its replacement was
+    removed (`test_uncovered_facts`), and no roster is asked to read it."""
     plan = h.seed(PLAN)
     h.store.tombstone(_supersede(h, plan), "it was wrong")
     assert plan in h.store.returned_rows()
-    forced = in_force(h.store, [plan], EVERY_RECORD)[plan]
-    assert not forced.history and not forced.held
+    assert standing.held_ids(h.store) == set()
+    assert in_force(h.store, [plan], EVERY_RECORD)[plan].held
 
 
 async def test_with_no_other_ruling_in_force_its_answer_releases_it(
@@ -353,8 +411,8 @@ async def test_an_update_that_makes_a_marked_memory_standing_releases_it(
     h: Harness,
 ) -> None:
     """A memory that came back while it was not standing is marked and not
-    held; the update that makes it standing reads the roster and drops the
-    mark, so it is in force, not held, once committed."""
+    held; the update that makes it standing reads it against the rules and
+    drops the mark, so it is in force, not held, once committed."""
     plan = h.seed(PLAN)
     h.store.tombstone(_supersede(h, plan), "it was wrong")
     assert plan in h.store.returned_rows()
@@ -367,10 +425,11 @@ async def test_an_update_that_makes_a_marked_memory_standing_releases_it(
 
 async def test_any_update_that_leaves_it_standing_reads_it(h: Harness) -> None:
     ruling, plan, _ = await _bring_back(h, "unlink")
-    page = await _tool(h, "memory_update", id=plan, scopes=["tools", "ops"])
-    assert is_roster(page), page
-    assert ruling in _roster_ids(page)
-    assert "came back into force" in page["hint"]
+    refused = await _tool(h, "memory_update", id=plan, scopes=["tools", "ops"])
+    assert refused["status"] == review.ACTION_STANDING, refused
+    assert [row["id"] for row in refused["standing"]] == [ruling]
+    assert h.store.load_one(plan).scopes == ["tools"]
+    assert not _in_force(h, plan)
 
 
 def test_with_the_review_off_nothing_is_held_and_the_mark_waits(

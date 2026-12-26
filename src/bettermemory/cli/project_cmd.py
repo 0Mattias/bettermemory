@@ -7,9 +7,10 @@ decision D6's terminal: nothing in the product waits on a human).
 declarations: each prints what it is about to do and calls
 `Membership.declare` with the OS user as the principal, from any stdin
 (an agent's shell included); a refusal exits 2 with one line and changes
-nothing. The agent's own path is `memory_admin` (`handlers/questions.py`:
-``answer_question``, ``join_project``, ``unjoin_project``), which the
-question lines name. `init` is the one caller of `project_file.write`, the only file
+nothing. `answer`, `merge` and `unjoin` (`_curate`, over
+`handlers/questions.py`) are the declarations a session's agent makes: a
+question is answered by its id from any folder, and an agent's join quotes
+the user in ``--said``, which the row keeps. `init` is the one caller of `project_file.write`, the only file
 bettermemory writes into a working tree (design 1.1). Where it writes
 decides what the file names (design 2.1, decision D13): at a repository's
 root, the repository's project; below the root, a new sub-project of the
@@ -81,7 +82,7 @@ def add_subparser(
         "open questions."
     )
     show = project_sub.add_parser("show", help=text, description=text)
-    show.add_argument("id", metavar="ID", help="The project id (P001).")
+    show.add_argument("id", metavar="ID", help="The project id (P001), or its name.")
 
     text = (
         "Why a record is where it is: its project, the checkout it was written "
@@ -116,7 +117,7 @@ def add_subparser(
         "question, or with none moves the checkout there."
     )
     join = project_sub.add_parser("join", help=text, description=text)
-    join.add_argument("id", metavar="ID", help="The project id (P001).")
+    join.add_argument("id", metavar="ID", help="The project id (P001), or its name.")
 
     text = (
         "Declare this checkout a project of its own: answers the checkout's open "
@@ -124,6 +125,50 @@ def add_subparser(
         "written there out of its project, and re-mints its checkout token."
     )
     project_sub.add_parser("new", help=text, description=text)
+
+    text = (
+        "Answer an open question by its id, from any folder: `separate` keeps the "
+        "two projects apart, `join` makes them one. `project pending` lists the "
+        "questions. An agent joins only when the user said so, and quotes them "
+        "with --said."
+    )
+    answer = project_sub.add_parser("answer", help=text, description=text)
+    answer.add_argument("question", metavar="QUESTION_ID", help="The question (Q12).")
+    answer.add_argument("answer", choices=["separate", "join"], help="The answer.")
+    answer.add_argument(
+        "project",
+        nargs="?",
+        metavar="ID",
+        help="The project to join (P001), where the question names several.",
+    )
+    answer.add_argument(
+        "--said",
+        metavar="WORDS",
+        help="The user's words the join rests on, kept on its log row.",
+    )
+    answer.add_argument("--json", action="store_true", help="Emit JSON.")
+
+    text = (
+        "Merge project ID into this checkout's project: its memories come up here "
+        "from now on. `project unjoin ID` undoes it. (`project join ID` moves this "
+        "checkout to that project instead.)"
+    )
+    merge = project_sub.add_parser("merge", help=text, description=text)
+    merge.add_argument("id", metavar="ID", help="The project to merge in (P001).")
+    merge.add_argument(
+        "--said",
+        metavar="WORDS",
+        help="The user's words the merge rests on, kept on its log row.",
+    )
+    merge.add_argument("--json", action="store_true", help="Emit JSON.")
+
+    text = (
+        "Undo a merge: project ID is a project of its own again. What was written "
+        "in its own folders since goes back with it; anything else stays."
+    )
+    unjoin = project_sub.add_parser("unjoin", help=text, description=text)
+    unjoin.add_argument("id", metavar="ID", help="The merged project's id (P001).")
+    unjoin.add_argument("--json", action="store_true", help="Emit JSON.")
 
     text = (
         "Write bettermemory.toml in this directory (the only file bettermemory "
@@ -187,6 +232,24 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
         _join(args.id)
     elif command == "new":
         _new()
+    elif command == "answer":
+        from ._curate import answer_question
+
+        answer_question(
+            question=args.question,
+            answer=args.answer,
+            project=args.project,
+            said=args.said,
+            json_out=args.json,
+        )
+    elif command == "merge":
+        from ._curate import merge
+
+        merge(args.id, said=args.said, json_out=args.json)
+    elif command == "unjoin":
+        from ._curate import unjoin
+
+        unjoin(args.id, json_out=args.json)
     elif command == "init":
         _init(new=args.new, rebind=args.rebind, name=args.name, boundary=args.boundary)
     else:
@@ -357,13 +420,14 @@ def caller(ctx: CliContext) -> tuple[str, Resolution]:
 
 
 def named(model: Membership, project_id: str | None) -> str:
-    """``"name" (P001)``, or ``global``: the project as the membership lines
-    spell it (`membership_lines._named`), its name quoted (ENG-193)."""
+    """``"name" (P001)``, or ``every project`` for ``global``: the project as
+    the membership lines spell it (`membership_lines._named`), its name quoted
+    (ENG-193)."""
     from ..membership import GLOBAL
     from ..membership_lines import _named
 
     if project_id is None or project_id == GLOBAL:
-        return "global"
+        return "every project"
     pid = model.canonical(project_id) or project_id
     try:
         return _named(model.project(pid).name, pid)
@@ -372,7 +436,8 @@ def named(model: Membership, project_id: str | None) -> str:
 
 
 def project_or_refuse(model: Membership, project_id: str) -> str:
-    """The project `project_id` stands for now (merges followed)."""
+    """The project `project_id` stands for now (merges followed): an id, or
+    the name `project list` shows, when one project has it."""
     from ..membership import GLOBAL
 
     if project_id != GLOBAL:
@@ -382,6 +447,14 @@ def project_or_refuse(model: Membership, project_id: str) -> str:
             pass
         else:
             return model.canonical(project_id) or project_id
+        ids = [p.id for p in model.projects() if p.name == project_id]
+        if len(ids) == 1:
+            return ids[0]
+        if ids:
+            refuse(
+                f"{len(ids)} projects are named {quoted(project_id)}: "
+                f"{', '.join(ids)}; name one by its id"
+            )
     refuse(f"no project {project_id}; `bettermemory project list` shows them")
 
 
@@ -502,14 +575,10 @@ def _show(project_id: str) -> None:
 
     ctx = context()
     model = read_model(ctx)
-    try:
-        model.project(project_id)
-    except KeyError:
-        refuse(f"no project {project_id}; `bettermemory project list` shows them")
-    pid = model.canonical(project_id) or project_id
-    if pid != project_id:
-        print(f"{project_id} is merged into {pid}")
+    pid = project_or_refuse(model, project_id)
     p = model.project(pid)
+    if project_id not in (pid, p.name):
+        print(f"{project_id} is merged into {pid}")
     members = sorted(
         str(r["id"])
         for r in ctx.store.membership_rows("projects")
@@ -800,7 +869,12 @@ def _along(model: Membership, k: Checkout, mine: str, target: str) -> str:
 
 
 def _join(project_id: str) -> None:
-    from ..membership import FILE_CONTRADICTION, SUBPROJECT_CONTRADICTION, Declaration
+    from ..membership import (
+        FILE_CONTRADICTION,
+        REMOTE_DIVERGED,
+        SUBPROJECT_CONTRADICTION,
+        Declaration,
+    )
 
     ctx = context()
     # The resolution first, so the model reads the projects it minted.
@@ -822,7 +896,10 @@ def _join(project_id: str) -> None:
         )
         print(f"  {pr.line}")
         print(f"  with: the same project as {named(model, target)}")
-    else:
+    # A changed remote asks about the checkout's own project; another one
+    # named there moves the checkout, as with no question open.
+    moves = pr is None or (pr.kind == REMOTE_DIVERGED and target != mine)
+    if moves:
         print(
             f"bettermemory project join: checkout {k.id} at {_where(k)} leaves "
             f"{named(model, mine)} and joins {named(model, target)}; what was "
@@ -831,7 +908,7 @@ def _join(project_id: str) -> None:
         along = _along(model, k, mine, target)
         if along:
             print(f"  as do the project's other checkouts: {along}")
-    if pr is None or pr.kind == FILE_CONTRADICTION:
+    if moves or (pr is not None and pr.kind == FILE_CONTRADICTION):
         parts = _parts_said(model, k)
         if parts:
             print(parts)

@@ -104,8 +104,7 @@ fn rounds(
     gone
 }
 
-/// Every VACUUM adds one, and so does each table made or dropped: the first
-/// forget in a store builds the digest again.
+/// Every VACUUM adds one, and so does each table made or dropped.
 fn rewrites(p: &Paired) -> i64 {
     let conn = p.store.connection();
     conn.query_row("PRAGMA schema_version", [], |r| r.get(0))
@@ -412,7 +411,7 @@ fn the_digest_knows_the_tombstones_after_a_rewrite() {
             .tombstone(&mut provider(), &m(n), "old", None, None)
             .expect("removed");
     }
-    // The first forget builds it again, as the reference does.
+    // One forgotten before the digest is built.
     forget(&mut p, 7, &mut |_| ());
     p.store.digest_mark(true).expect("a digest");
     let known = "SELECT t.id || ' ' || t.rowid || ' ' || d.doc FROM tombstones AS t \

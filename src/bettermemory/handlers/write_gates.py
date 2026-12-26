@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from ..control_tokens import find_control_tokens
@@ -37,11 +38,19 @@ from ..scope_match import (
 )
 from ..search_dedup import find_similar_in, find_similar_tombstones_in
 from .. import capture as _capture
+from .. import lifetimes as _lifetimes
+from .. import standing as _standing
+from .write_matches import ANOTHER_VALUE_HINT, REARRANGED_HINT, rearranges
+from .write_settle import Alike
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .._response import ResponseBuilder
     from ..config import Config
     from ..store import Store
+    from .everywhere import Named
+    from .write_matches import Matches
 
 
 # Sentence and list shaping for the user-claim gate below. These were the
@@ -56,13 +65,14 @@ _HARD_WRAP_RE = re.compile(r"(?<![.!?:\n])\n(?=\S)(?![-*+•>])(?!\d{1,3}[.)]\s)
 _LIST_PREFIX_RE = re.compile(r"^(?:[-*+•]\s+|\d{1,3}[.)]\s+|>\s+)+")
 # Typographic single quotes to the ASCII apostrophe the patterns expect.
 _SMART_APOSTROPHES = str.maketrans({"‘": "'", "’": "'"})
+# One person speaking of themself. `we` and `our` are left out: in a memory
+# they speak for a team ("We never deploy on Fridays", "Our staging database
+# is ..."), and a team's rule or setup is no claim about a person.
 _PREFERENCE_RE = re.compile(
     r"\b(i (?:prefer|like|love|hate|avoid|always|never|usually|use)\b"
     r"|i (?:want|need)\b(?!\s+you\b)"
     r"|i(?:'?m| am) using|i(?:'?ve| have) been using"
-    r"|we (?:use|prefer|avoid|always|never)\b"
-    r"|we(?:'?re| are) using|we(?:'?ve| have) been using"
-    r"|^(?:my|our)\s+(?:\w+\s+){0,4}?(?:is|are|was|were|prefers?|uses?|runs?|lives)\b)",
+    r"|^my\s+(?:\w+\s+){0,4}?(?:is|are|was|were|prefers?|uses?|runs?|lives)\b)",
     re.IGNORECASE,
 )
 
@@ -95,6 +105,29 @@ class GateContext:
     # write. Set, it turns on the capture gates; the orchestrator has
     # already cleared `force` and the acknowledge flags.
     capture: _capture.Batch | None = None
+    # The memory whose slot this write takes, which it replaces and so
+    # cannot repeat (`write_settle.slot_holder`).
+    holder_id: str | None = None
+    # What the memories the duplicate check found are to the body
+    # (`write_settle.read_alike`). None for a caller that settles nothing.
+    alike: Callable[[list[SimilarHit]], Alike] | None = None
+    # Which removed memories the caller saw, and what replaced one
+    # (`write_matches.Matches`). None for a caller that stands nowhere.
+    matches: Matches | None = None
+    # Whether the write is to hold in every project (`handlers.everywhere`).
+    everywhere: bool = False
+    # What of the caller's project the text of such a write names
+    # (`everywhere.names_here`).
+    here: Callable[[], Sequence[Named]] | None = None
+    # Whether the duplicate gate's first match states another value: two
+    # statements, and no recurrence of one.
+    top_disputed: bool = False
+    # Whether it holds the body's words in another order, or a number more
+    # or less (`write_matches.rearranges`): a repeat or a correction.
+    top_rearranged: bool = False
+    # The write's own standing score, None where the call gives none that can
+    # be read yet: the review refuses a malformed one after the gates.
+    standing: float | None = None
     # Outputs the gates accumulate as they pass — read by later gates
     # or the final commit step.
     credential_hits: list[Any] = None  # type: ignore[assignment]
@@ -253,6 +286,16 @@ class ControlTokenGate(WriteGate):
         )
 
 
+def slot_lifts(scopes: Sequence[str], category: Any) -> bool:
+    """Whether a ``key:`` scope lets work in progress through the durability
+    check. A hunch takes no slot (`write_settle`), and an ambient memory is
+    a rule with no end, so the key lifts nothing for either."""
+    return _lifetimes.key_of(scopes) is not None and category not in (
+        Category.HUNCH,
+        Category.AMBIENT,
+    )
+
+
 class TransientGate(WriteGate):
     """Durability check — reject bodies with transient-state markers
     unless `acknowledge_transient`.
@@ -262,9 +305,15 @@ class TransientGate(WriteGate):
     body rather than route to memory_update on an unsalvageable
     parent. Catch transience before dedup so the rejection happens
     on the most actionable axis.
+
+    A body filed under a ``key:<name>`` scope passes: a slot is where work
+    in progress goes, and a stale value cannot stay beside the next one. Not
+    for every category (`slot_lifts`).
     """
 
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
+        if slot_lifts(gc.payload["scopes"], gc.payload["category"]):
+            return Continue()
         gc.transient_hits = find_transient_markers(gc.payload["content"])
         if not gc.transient_hits or gc.acknowledge_transient:
             return Continue()
@@ -279,9 +328,9 @@ class TransientGate(WriteGate):
                     "be true in a week. Three remedies: rephrase to the "
                     "durable level-up version (extract the architectural "
                     "decision, the why, what-was-built — discard the "
-                    "timestamp/state); route genuine run-state to "
-                    "episode_write, the journal tier built for exactly "
-                    "this content (no durability gate there); or pass "
+                    "timestamp/state); file work in progress under a "
+                    "key:<name> scope, which this check lets through and "
+                    "the next write with the key replaces; or pass "
                     "acknowledge_transient=True if the marker is "
                     "genuinely durable in context."
                 ),
@@ -312,7 +361,7 @@ class TransientGate(WriteGate):
 # "uses" / "runs" / "wants" / "needs" are how ordinary tooling facts
 # read ("Postgres runs on 5433", "Docker needs the daemon"), so those
 # are admitted only under the explicit `the user` subject. The
-# possessive branch mirrors `_PREFERENCE_RE`'s `^(?:my|our)` shape —
+# possessive branch mirrors `_PREFERENCE_RE`'s `^my` shape —
 # a stative verb within four words — because a bare "the user's X"
 # matches ordinary prose about users in general. Residual false
 # positives ("Black prefers double quotes") are what
@@ -376,7 +425,7 @@ def _find_user_claims(content: str) -> list[UserClaimHit]:
 
     Applied the way production applies `_PREFERENCE_RE` — per sentence,
     after smart-apostrophe normalization and hard-wrap repair — because
-    that pattern's `^(?:my|our)` branch anchors to the start of whatever
+    that pattern's `^my` branch anchors to the start of whatever
     string it is handed, and a curly-apostrophe body ("I’m using zsh")
     misses every contraction branch without the translation.
 
@@ -402,9 +451,9 @@ def _find_user_claims(content: str) -> list[UserClaimHit]:
     solved: two fires are unquoted first person in the ASSISTANT's voice
     ("the one I never think to query for", "a corpus we never ran"),
     where the pronoun heads a relative clause rather than a self-report.
-    Both are false positives and both still block. The rule that would
-    separate them is clause position, and four fires is not enough
-    evidence to tune one.
+    Both are false positives; the first still blocks, and the second went
+    with the `we` branch. The rule that would separate the first is clause
+    position, and four fires is not enough evidence to tune one.
     """
     hits: list[UserClaimHit] = []
     text = _HARD_WRAP_RE.sub(" ", content.translate(_SMART_APOSTROPHES))
@@ -500,27 +549,49 @@ class ScopeMismatchGate(WriteGate):
     the declared scope list (unless `acknowledge_scope_mismatch`). An
     acknowledged write is still checked, so the commit row names the
     mismatches the flag waved through (`scope_mismatch_hits`), as the
-    other gates' acknowledged hits are named (ENG-108)."""
+    other gates' acknowledged hits are named (ENG-108). A scope only
+    records behind a boundary the caller is outside of carry is not one it
+    is told of (`Matches.names`)."""
 
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
         project_scopes, project_roots = project_scopes_and_roots(deps.store)
-        mismatch = detect_scope_mismatch(
-            body=gc.payload["content"],
-            declared_scopes=gc.payload["scopes"],
-            project_scopes=project_scopes,
-            project_roots=project_roots,
-        )
-        if not mismatch.has_mismatch:
+        while True:
+            mismatch = detect_scope_mismatch(
+                body=gc.payload["content"],
+                declared_scopes=gc.payload["scopes"],
+                project_scopes=project_scopes,
+                project_roots=project_roots,
+            )
+            unknown = (
+                {s for s in mismatch.suggested_scopes if not gc.matches.names(s)}
+                if gc.matches is not None
+                else set()
+            )
+            if not unknown:
+                break
+            project_scopes -= unknown
+            project_roots = {
+                scope: root
+                for scope, root in project_roots.items()
+                if scope not in unknown
+            }
+        # A write for every project is not to name the one it is made in,
+        # whose name and paths no scope need tell.
+        here = gc.here() if gc.everywhere and gc.here is not None else ()
+        matches: list[Any] = [*here, *mismatch.matches]
+        if not matches:
             return Continue()
         if gc.acknowledge_scope_mismatch:
-            gc.scope_mismatch_hits = list(mismatch.matches)
+            gc.scope_mismatch_hits = matches
             return Continue()
         return Reject(
             response={
                 "status": "scope_mismatch",
-                "matches": [m.to_dict() for m in mismatch.matches],
+                "matches": [m.to_dict() for m in matches],
                 "suggested_scopes": list(mismatch.suggested_scopes),
-                "hint": (
+                "hint": EVERYWHERE_NAMES_HINT
+                if gc.everywhere
+                else (
                     "The body cites paths or project names that suggest "
                     "this memory belongs to a different scope. Either "
                     "add one of `suggested_scopes` to the declared "
@@ -535,15 +606,117 @@ class ScopeMismatchGate(WriteGate):
                 "scopes": gc.payload["scopes"],
                 "forced": False,
                 "suggested_scopes": list(mismatch.suggested_scopes),
-                "mismatch_kinds": [m.kind for m in mismatch.matches],
+                "mismatch_kinds": [m.kind for m in matches],
             },
         )
+
+
+#: The reply to a write for every project whose text names one, or a path in
+#: it: the scopes it would otherwise suggest are the ones `everywhere` does
+#: not go with.
+EVERYWHERE_NAMES_HINT = (
+    "Not written. The text names a project or a path in it, and "
+    "everywhere=True is for what holds in every one: say it without that, or "
+    "leave `everywhere` out and save it in the project it is about. Pass "
+    "acknowledge_scope_mismatch=True if it holds everywhere all the same."
+)
+#: The reply to a write for every project that repeats what the caller's
+#: project keeps to itself.
+WIDEN_HINT = (
+    "Not written. The first memory under `matches` says this already, in this "
+    "project only. To have it hold in every project: {call}."
+)
+#: The same for a rule every project but the caller's holds already.
+EXCEPTED_HINT = (
+    "Not written. The first memory under `matches` says this already and holds "
+    "in every project but this one, which keeps {id} in its place. To have it "
+    'hold here too: memory_remove(id="{id}", said=<the user\'s words>).'
+)
+#: The reply to the first write of a key whose value is stored without it.
+KEY_HINT = (
+    "Not written. The first memory under `matches` says this already without "
+    "the key. To make it the key's value, use memory_update on that id with "
+    "scopes=[its scopes and the key: scope]."
+)
+
+
+#: The reply to a statement stored as a hunch, which no session is shown
+#: unasked: a duplicate in words, and not in what it says of them.
+HUNCH_HINT = (
+    "Not written. The first memory under `matches` says this as a hunch, "
+    "which only a search shows. If it is established now, confirm it: "
+    'memory_update(id="{id}", content=<this body>, category="{category}"{more}).'
+)
+#: The reply to a rule stored as a plain memory, which binds no later write.
+NO_RULE_HINT = (
+    "Not written. The first memory under `matches` says this already, and is "
+    "not kept as a rule. If later sessions must follow it, call "
+    'memory_update(id="{id}", {change}).'
+)
+
+
+def _kind_hint(deps: GateDeps, gc: GateContext, top: str, alike: Alike) -> str | None:
+    """What a duplicate's reply says where the match is not the kind of
+    memory the write states: the call that makes it one. None where they are
+    alike, or the write itself is a hunch."""
+    category: Category = gc.payload["category"]
+    if category == Category.HUNCH:
+        return None
+    rule = _standing.is_standing(category.value, gc.standing)
+    if top in alike.hunches:
+        more = ""
+        if rule and category != Category.AMBIENT:
+            more = f", standing={gc.standing:g}"
+        if gc.everywhere:
+            more += ", everywhere=True, said=<the user's words>"
+        return HUNCH_HINT.format(id=top, category=category.value, more=more)
+    if rule and not _standing.guarded_ids(deps.store, [top]):
+        change = (
+            'category="ambient"'
+            if category == Category.AMBIENT
+            else f"standing={gc.standing:g}"
+        )
+        return NO_RULE_HINT.format(id=top, change=change)
+    return None
+
+
+def _duplicate_hint(
+    deps: GateDeps, gc: GateContext, top: str, alike: Alike, *, keyed: bool
+) -> str:
+    """What a duplicate's reply says of its first match, `top`: the call
+    that does what the write asked for on the memory that is there."""
+    if gc.top_disputed:
+        return ANOTHER_VALUE_HINT
+    if gc.top_rearranged:
+        return REARRANGED_HINT
+    kind = _kind_hint(deps, gc, top, alike)
+    # A guess is made a claim before it can hold in every project.
+    if kind is not None and top in alike.hunches:
+        return kind
+    if top in alike.widens:
+        return WIDEN_HINT.format(call=alike.widens[top])
+    if top in alike.excepted:
+        return EXCEPTED_HINT.format(id=alike.excepted[top])
+    if kind is not None:
+        return kind
+    if keyed:
+        return KEY_HINT
+    return (
+        "An existing memory has high content overlap with this write. Prefer "
+        "memory_update on the matched id over creating a parallel entry. Pass "
+        "force=True if the new memory is meaningfully different."
+    )
 
 
 class DedupActiveGate(WriteGate):
     """Content dedup against the active set. High overlap → reject as
     duplicate (the right move is memory_update on the matched id);
-    medium overlap → record as `related` for the eventual response.
+    medium overlap → record as `related` for the eventual response. The
+    memory whose slot the write takes is no duplicate of it, nor is one
+    another memory replaced, one held out of force or one of another project
+    (`write_settle.read_alike`), and a match that states another value is
+    refused in other words: overlap reads the words, so "deploys run on
+    Friday" and "deploys run on Monday" look the same to it.
 
     Skipped when `force=True`.
     """
@@ -551,20 +724,59 @@ class DedupActiveGate(WriteGate):
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
         if gc.force:
             return Continue()
-        similar = find_similar_in(deps.store, gc.payload["content"])
-        high = [h for h in similar if h.relevance == "high"]
+        similar = [
+            hit
+            for hit in find_similar_in(deps.store, gc.payload["content"])
+            if hit.id != gc.holder_id
+        ]
+        # Read for a match that would refuse the write; what the reply lists
+        # as related is read as it commits (`write._commit_write`).
+        reads = gc.alike is not None and any(h.relevance == "high" for h in similar)
+        alike = gc.alike(similar) if gc.alike is not None and reads else Alike()
+        similar = [
+            hit
+            for hit in similar
+            if hit.id not in alike.apart and hit.id not in alike.rules
+        ]
+        # The memories that say the same lead the ones that differ, and a
+        # write that changes a slot's value is no repeat, whatever else holds
+        # the value. One that holds everywhere already comes before a
+        # project's.
+        high = sorted(
+            (h for h in similar if h.relevance == "high" and gc.holder_id is None),
+            key=lambda h: (h.id in alike.disputed, h.id in alike.widens),
+        )
+        keyed = _lifetimes.key_of(gc.payload["scopes"]) is not None
+        if keyed:
+            # The first value of a slot says what holds now, so only a memory
+            # that says the same, and can take the key, stands in for it.
+            high = [
+                h
+                for h in high
+                if h.id in alike.takes_key and h.id not in alike.disputed
+            ]
         if high:
+            top = high[0].id
+            gc.top_disputed = top in alike.disputed
+            if reads and not gc.top_disputed and not keyed:
+                gc.top_rearranged = any(
+                    rearranges(gc.payload["content"], memory)
+                    for memory in deps.store.get_many([top])
+                )
             response: dict[str, Any] = {"status": "duplicate"}
             deps.responses.add_similar(response, "matches", high)
+            says_it = not gc.top_disputed and not gc.top_rearranged
+            if (
+                gc.everywhere
+                and says_it
+                and top not in alike.widens
+                and _kind_hint(deps, gc, top, alike) is None
+            ):
+                response["holds_in"] = "every project"
             return Reject(
                 response={
                     **response,
-                    "hint": (
-                        "An existing memory has high content overlap with "
-                        "this write. Prefer memory_update on the matched "
-                        "id over creating a parallel entry. Pass force=True "
-                        "if the new memory is meaningfully different."
-                    ),
+                    "hint": _duplicate_hint(deps, gc, top, alike, keyed=keyed),
                 },
                 event_kwargs={
                     "status": "duplicate",
@@ -573,7 +785,7 @@ class DedupActiveGate(WriteGate):
                     "matches": [h.id for h in high],
                 },
             )
-        gc.related = [h for h in similar if h.relevance == "medium"]
+        gc.related = [h for h in similar if h.relevance in ("medium", "high")]
         return Continue()
 
 
@@ -581,7 +793,7 @@ class DedupTombstoneGate(WriteGate):
     """Tombstone-aware dedup. High overlap with a removed memory →
     `previously_removed` (caller can memory_restore the tombstone
     rather than write a parallel entry); medium → `removed_related`
-    for the response.
+    for the response. A removed memory the caller did not see is no match.
 
     Skipped when `force=True`.
     """
@@ -592,6 +804,8 @@ class DedupTombstoneGate(WriteGate):
         tombstone_similar = find_similar_tombstones_in(
             deps.store, gc.payload["content"]
         )
+        if gc.matches is not None:
+            tombstone_similar = gc.matches.seen(tombstone_similar)
         high_removed = [h for h in tombstone_similar if h.relevance == "high-removed"]
         if high_removed:
             response: dict[str, Any] = {"status": "previously_removed"}
@@ -603,11 +817,15 @@ class DedupTombstoneGate(WriteGate):
                         "A previously-removed memory has high content overlap "
                         "with this write. Inspect each `removed_reason` — if "
                         "the rejection still applies, drop the write; if the "
-                        'fact is now correct, call memory_admin(action="restore", '
-                        "id=...) on the tombstone instead of writing a parallel "
-                        "entry. Pass "
+                        "fact is now correct, `bettermemory tombstones restore <id>` "
+                        "brings the memory back instead of a parallel entry. Pass "
                         "force=True to bypass when the new memory is "
                         "meaningfully different from the removed one."
+                    )
+                    + (
+                        gc.matches.removed_hint(high_removed[0])
+                        if gc.matches is not None
+                        else ""
                     ),
                 },
                 event_kwargs={

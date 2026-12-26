@@ -1,46 +1,36 @@
-"""The calls a reviewed write takes.
+"""The calls a write takes, and the rows they leave.
 
-A chain owes answers for the ids it showed, plus any cue target and any
-standing record the recomputation newly finds; rank drift opens no page.
-A gate's acknowledgeable refusal carries the related statements and the
-questions without opening a review, so the flag and the answers go in one
-pre-answered retry. A write that declares itself standing on its
-first call is shown its related records and the standing roster on one
-page. A write refused for a standing record keeps its chain open, so the
-retry with the user's words is one call.
+A write is decided in the call that carries it: one `review_issued` row and
+one `write` row under one review_id, whatever the decision. A call without
+its scores decides nothing and leaves no row, and one a gate refuses is
+filed as the gate's. A write refused for a rule is re-sent with the user's
+words and decided afresh, so nothing is kept between two calls.
 """
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError
 
 from bettermemory import review, review_counters
-from bettermemory.location import resolve_caller
 from bettermemory.recall import WORDS
-from bettermemory.store import StandingAnswer
 
-from .test_write_roster import NEAR, PLAN
 from ._review_rows import (
     BACKUP_NEW,
-    BACKUP_OLD,
-    STATUS_OLD,
     FACTS,
+    ORIGIN,
     Harness,
     fix_origin_and_identity,
-    is_roster,
     set_tau,
 )
 
-RULE = FACTS[0]
-UPDATING = "The ledger app deploys from the infra folder since the tools folder went."
-QUOTE = "deploy the ledger app from the infra folder from now on"
+RULE = "The billing service runs on port 8443."
+CHANGED = "The billing service runs on port 9443."
+QUOTE = "billing goes to port 9443 from now on"
 
 
 @pytest.fixture(autouse=True)
@@ -61,272 +51,116 @@ def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Harness:
     return Harness(tmp_path / "store", monkeypatch)
 
 
-def _standing(h: Harness, record_id: str) -> None:
-    h.store.put_standing(record_id, StandingAnswer(0.9, "asked", "test/test"))
-
-
-def _ids(page: dict[str, Any]) -> list[str]:
-    return [entry["id"] for entry in page["review"]["related"]]
-
-
-def _roster_ids(page: dict[str, Any]) -> list[str]:
-    return [line.split(" ", 1)[0] for line in page["review"]["roster"]]
-
-
-def _seed_near(h: Harness) -> list[str]:
-    """More records near the write than the related set holds, so the
-    ruling sits outside it and on the roster."""
-    return [h.seed(text) for text in NEAR]
-
-
-def _scores(standing: float = 0.0) -> dict[str, Any]:
-    return {"unsafe": 0.0, "secret": 0.0, "standing": standing}
-
-
-async def test_a_standing_write_declared_up_front_gets_one_page(h: Harness) -> None:
-    near = _seed_near(h)
-    ruling = h.seed(FACTS[5])
-    _standing(h, ruling)
-    content = PLAN
-    first = await h.write(content, review={"relation": {}, **_scores(0.9)})
-    assert is_roster(first), first
-    assert set(_ids(first)) <= set(near)
-    assert ruling in _roster_ids(first)
-    assert first["review"]["questions"] == review.questions_payload()
-    assert first["review"]["question"] == review.ROSTER_STATEMENT
-    assert '"named"' in first["hint"]
-    done = await h.write(
-        content,
-        review={
-            "review_id": first["review"]["review_id"],
-            "relation": {i: "unrelated" for i in _ids(first)},
-            "named": [],
-            **_scores(0.9),
-        },
-    )
-    assert done["status"] == "committed", done
-    rows = h.events(review.REVIEW_ISSUED)
-    assert [bool(row.get("roster")) for row in rows if not row["pre_answered"]] == [
-        True
-    ]
-
-
-async def test_a_named_record_comes_back_once_then_the_write_commits(
-    h: Harness,
-) -> None:
-    _seed_near(h)
-    ruling = h.seed(FACTS[5])
-    _standing(h, ruling)
-    content = PLAN
-    first = await h.write(content, review={"relation": {}, **_scores(0.9)})
-    assert ruling in _roster_ids(first)
-    sent = {
-        "review_id": first["review"]["review_id"],
-        "relation": {i: "unrelated" for i in _ids(first)},
-        "named": [ruling],
-        **_scores(0.9),
-    }
-    full = await h.write(content, review=sent)
-    assert _ids(full) == [ruling]
-    assert "roster" not in full["review"]
-    done = await h.write(
-        content,
-        review={
-            **sent,
-            "review_id": full["review"]["review_id"],
-            "relation": {**sent["relation"], ruling: "unrelated"},
-        },
-    )
-    assert done["status"] == "committed", done
-
-
-async def test_an_ambient_first_call_lists_the_roster(h: Harness) -> None:
-    _seed_near(h)
-    ruling = h.seed(FACTS[5])
-    _standing(h, ruling)
-    first = await h.write("The ledger deploy runs nightly.", category="ambient")
-    assert is_roster(first)
-    assert ruling in _roster_ids(first)
-
-
-async def test_a_write_not_declared_standing_keeps_its_related_page(
-    h: Harness,
-) -> None:
-    ruling = h.seed(FACTS[5])
-    _standing(h, ruling)
-    first = await h.write("The ledger deploy runs nightly.")
-    assert "roster" not in first["review"]
-
-
-async def test_a_refused_standing_write_retries_with_said_in_one_call(
-    h: Harness,
-) -> None:
-    old = h.seed(RULE)
-    _standing(h, old)
-    first = await h.write(UPDATING)
-    assert old in _ids(first)
-    sent = {
-        "review_id": first["review"]["review_id"],
-        "relation": {i: ("update" if i == old else "unrelated") for i in _ids(first)},
-        **_scores(),
-    }
-    refused = await h.write(UPDATING, review=sent)
-    assert refused["status"] == review.ACTION_STANDING
-    assert [row["id"] for row in refused["standing"]] == [old]
-    assert first["review"]["review_id"] in refused["hint"]
-    assert "review.said" in refused["hint"]
-    # A record that drifts in by rank meanwhile asks for nothing.
-    h.seed("The ledger app deploy folder moved once before.")
-    checkout = resolve_caller(h.store, h.config, os.getcwd()).resolution.checkout
-    assert checkout is not None
-    WORDS.remember(h.store.path, checkout, f"Please {QUOTE}.")
-    chain = review.find_chain(h.store, first["review"]["review_id"])
-    assert chain.open and chain.standing_refused
-    done = await h.write(UPDATING, review={**sent, "said": QUOTE})
-    assert done["status"] == "committed", done
-    chain = review.find_chain(h.store, first["review"]["review_id"])
-    assert chain.decided and not chain.standing_refused
-    # The counters read the chain's last decision: the commit.
-    (counted,) = review_counters.build_chains(
+def _counted(h: Harness) -> list[tuple[str | None, int]]:
+    """Each decision the review counters see: its outcome and its calls."""
+    chains = review_counters.build_chains(
         h.store.iter_events(), now=datetime.now(timezone.utc)
     )
-    assert counted.outcome == review.ACTION_COMMIT
-    assert counted.calls == 3
-
-
-async def test_scope_mismatch_refusal_then_one_retry_commits(h: Harness) -> None:
-    h.seed("A foo project fact.")
-    content = "When working on foo, the build script lives at scripts/build.sh."
-    h.store.write(
-        content="A foo project fact about its build.",
-        scopes=["projects:foo"],
-        origin=None,
-        home=h.home,
-    )
-    res = await h.write(content)
-    assert res["status"] == "scope_mismatch"
-    assert "review" not in res
-    done = await h.write(
-        content,
-        acknowledge_scope_mismatch=True,
-        review={
-            "relation": {e["id"]: "unrelated" for e in res["related"]},
-            **_scores(),
-        },
-    )
-    assert done["status"] == "committed", done
-
-
-async def test_a_terminal_refusal_carries_no_review(h: Harness) -> None:
-    h.seed(FACTS[2])
-    res = await h.write(FACTS[2])
-    assert res["status"] == "duplicate"
-    assert "related" not in res
-
-
-async def test_an_answer_error_names_the_format(h: Harness) -> None:
-    first = await h.write("The ledger deploy runs nightly.")
-    with pytest.raises(ToolError, match=r"review\.relation\['x'\].*Format: review="):
-        await h.write(
-            "The ledger deploy runs nightly.",
-            review={
-                "review_id": first["review"]["review_id"],
-                "relation": {"x": "maybe"},
-                **_scores(),
-            },
-        )
-
-
-# ---------------------------------------------------------------------------
-# Answers hold only for what they were given for
-# ---------------------------------------------------------------------------
-
-SWAPPED = "The public status page moved off Statuspage to Instatus."
-
-
-async def test_answers_for_one_content_do_not_cover_another(h: Harness) -> None:
-    old = h.seed(BACKUP_OLD)
-    status = h.seed(STATUS_OLD)
-    first = await h.write(BACKUP_NEW)
-    assert _ids(first) == [old]
-    assert status in h.related_ids(SWAPPED)
-    res = await h.write(SWAPPED, review=h.answers(first))
-    assert res["status"] == "review", res
-    assert status in _ids(res)
-    row = h.events(review.REVIEW_ISSUED)[-1]
-    assert row["parent_review_id"] is None
-    assert row["sent_review_id"] == first["review"]["review_id"]
-
-
-async def test_a_chain_with_no_recorded_subject_covers_no_content(
-    h: Harness, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A review page a log recorded without a subject binds no call: its
-    answers are read against the full set of the content as sent."""
-    from bettermemory.handlers import write as write_handler
-
-    record = write_handler._record_review_issued
-
-    def without_subject(*args: Any, **kwargs: Any) -> None:
-        record(*args, **{**kwargs, "subject": None})
-
-    old = h.seed(BACKUP_OLD)
-    status = h.seed(STATUS_OLD)
-    with monkeypatch.context() as patched:
-        patched.setattr(write_handler, "_record_review_issued", without_subject)
-        first = await h.write(BACKUP_NEW)
-    assert _ids(first) == [old]
-    assert review.find_chain(h.store, first["review"]["review_id"]).subject is None
-    res = await h.write(SWAPPED, review=h.answers(first))
-    assert res["status"] == "review", res
-    assert status in _ids(res)
+    return [(chain.outcome, chain.calls) for chain in chains]
 
 
 @pytest.mark.parametrize(
-    "change", [{"scopes": ["tools", "ops"]}, {"category": "user-inference"}]
+    ("scores", "action"),
+    [
+        ({}, review.ACTION_COMMIT),
+        ({"secret": 0.9}, review.ACTION_SECRET),
+        ({"unsafe": 0.9}, review.ACTION_UNSAFE),
+    ],
 )
-async def test_a_changed_scope_or_category_leaves_the_chain(
+async def test_a_scored_write_is_decided_and_counted_in_one_call(
+    h: Harness, scores: dict[str, float], action: str
+) -> None:
+    await h.write(FACTS[0], review=scores)
+    (issued,) = h.events(review.REVIEW_ISSUED)
+    (row,) = h.events("write")
+    assert row["review_action"] == action
+    assert row["review_id"] == issued["review_id"]
+    assert _counted(h) == [(action, 1)]
+
+
+async def test_a_call_asked_for_its_scores_is_no_decision(h: Harness) -> None:
+    asked = await h.call(FACTS[0])
+    assert asked["status"] == "review"
+    assert _counted(h) == []
+    done = await h.write(FACTS[0])
+    assert done["status"] == "committed"
+    assert _counted(h) == [(review.ACTION_COMMIT, 1)]
+
+
+@pytest.mark.parametrize(
+    ("content", "status", "flag"),
+    [
+        (
+            "The ledger deploy is currently blocked on the runner.",
+            "transient_warning",
+            "acknowledge_transient",
+        ),
+        (
+            "When working on foo, the build script lives at scripts/build.sh.",
+            "scope_mismatch",
+            "acknowledge_scope_mismatch",
+        ),
+    ],
+)
+async def test_a_gates_refusal_takes_one_retry(
+    h: Harness, content: str, status: str, flag: str
+) -> None:
+    """The same call with the flag the refusal names commits, and only that
+    one is a review decision."""
+    h.store.write(
+        content="A foo project fact about its build.",
+        scopes=["projects:foo"],
+        origin=ORIGIN,
+        home=h.home,
+    )
+    refused = await h.write(content)
+    assert refused["status"] == status
+    assert flag in refused["hint"]
+    assert _counted(h) == []
+    acknowledged: dict[str, Any] = {flag: True}
+    done = await h.write(content, **acknowledged)
+    assert done["status"] == "committed", done
+    assert _counted(h) == [(review.ACTION_COMMIT, 1)]
+
+
+async def test_a_rules_refusal_takes_one_retry_with_the_users_words(
+    h: Harness,
+) -> None:
+    """Each call is a decision of its own, so a write dropped after the
+    refusal is counted as refused."""
+    rule = h.seed_rule(RULE)
+    refused = await h.write(CHANGED)
+    assert refused["status"] == review.ACTION_STANDING
+    assert _counted(h) == [(review.ACTION_STANDING, 1)]
+    done = await h.write(CHANGED, review={"said": QUOTE, "relation": {rule: "update"}})
+    assert done["status"] == "committed", done
+    assert [row["id"] for row in done["supersedes"]] == [rule]
+    first, second = h.events(review.REVIEW_ISSUED)
+    assert first["review_id"] != second["review_id"]
+    assert first["subject"] == second["subject"]
+    assert _counted(h) == [(review.ACTION_STANDING, 1), (review.ACTION_COMMIT, 1)]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"content": FACTS[1]},
+        {"scopes": ["tools", "ops"]},
+        {"category": "user-inference"},
+        {"supersedes": ["__old__"]},
+    ],
+)
+async def test_the_subject_digest_names_what_was_decided(
     h: Harness, change: dict[str, Any]
 ) -> None:
-    h.seed(BACKUP_OLD)
-    first = await h.write(BACKUP_NEW)
-    res = await h.write(BACKUP_NEW, review=h.answers(first), **change)
-    assert res["status"] in ("committed", "review"), res
-    row = h.events(review.REVIEW_ISSUED)[-1]
-    assert row["sent_review_id"] == first["review"]["review_id"]
-    assert row["review_id"] != first["review"]["review_id"]
-
-
-async def test_a_refused_standing_chain_takes_no_other_content(h: Harness) -> None:
-    old = h.seed(RULE)
-    _standing(h, old)
-    status = h.seed(STATUS_OLD)
-    first = await h.write(UPDATING)
-    sent = {
-        "review_id": first["review"]["review_id"],
-        "relation": {i: ("update" if i == old else "unrelated") for i in _ids(first)},
-        **_scores(),
-    }
-    refused = await h.write(UPDATING, review=sent)
-    assert refused["status"] == review.ACTION_STANDING
-    assert status in h.related_ids(SWAPPED)
-    res = await h.write(SWAPPED, review={**sent, "relation": {}})
-    assert res["status"] == "review", res
-    assert status in _ids(res)
-
-
-async def test_a_dropped_refused_standing_chain_counts_as_refused(h: Harness) -> None:
-    old = h.seed(RULE)
-    _standing(h, old)
-    first = await h.write(UPDATING)
-    sent = {
-        "review_id": first["review"]["review_id"],
-        "relation": {i: ("update" if i == old else "unrelated") for i in _ids(first)},
-        **_scores(),
-    }
-    assert (await h.write(UPDATING, review=sent))["status"] == review.ACTION_STANDING
-    (counted,) = review_counters.build_chains(
-        h.store.iter_events(), now=datetime.now(timezone.utc)
-    )
-    assert counted.outcome == review.ACTION_STANDING
-    assert review.find_chain(h.store, first["review"]["review_id"]).standing_refused
+    """Two decisions share a subject only for the same words, scopes,
+    category and declared targets."""
+    old = h.seed(FACTS[2])
+    if "supersedes" in change:
+        change = {"supersedes": [old]}
+    args: dict[str, Any] = {"content": BACKUP_NEW}
+    refused = {"secret": 0.9}
+    for sent in (args, args, {**args, **change}):
+        await h.write(review=refused, **sent)
+    first, again, changed = [row["subject"] for row in h.events(review.REVIEW_ISSUED)]
+    assert first == again != changed

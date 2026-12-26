@@ -16,10 +16,9 @@ transaction, and the reply carries the next records.
 
 An answer that would make a record standing while the write review is in
 force (`standing.makes_standing`) is not written here: a standing
-statement is read against the standing roster before it is in force
-(ENG-112), and the roster reads one statement at a time, so the reply
-names those records under `standing_review` for
-`memory_update(id, standing=...)`, whose review shows the roster
+statement is read against the rules in force before it is one (ENG-112),
+one statement at a time, so the reply names those records under
+`standing_review` for `memory_update(id, standing=...)`, which reads them
 (`handlers.standing_review`), and leaves them out of its `records`. The
 call's other answers are written.
 """
@@ -66,10 +65,10 @@ def _category_of(deps: ToolHandlers, record_id: str) -> str | None:
     return category.value if category is not None else None
 
 
-def _to_roster(deps: ToolHandlers, checked: Mapping[str, float]) -> list[str]:
+def _to_read(deps: ToolHandlers, checked: Mapping[str, float]) -> list[str]:
     """The answered records an answer would make standing while the write
     review is in force (`standing.makes_standing`), which go to
-    memory_update's standing roster instead of being written here."""
+    memory_update, which reads them against the rules in force."""
     if not _standing.asking():
         return []
     return [
@@ -89,9 +88,9 @@ def _sent_on_hint(ids: list[str]) -> str:
     """The reply's hint for the answers sent to memory_update."""
     return (
         f"Not recorded for {', '.join(ids)}: each answer makes its memory "
-        "standing, so it is read against the standing memories in force "
-        "first. Answer each one with memory_update(id, standing=<0 to 1>), "
-        "whose review shows them; the call's other answers are recorded. "
+        "standing, so it is read against the rules in force first. Answer "
+        "each one with memory_update(id, standing=<0 to 1>); the call's other "
+        "answers are recorded. "
     )
 
 
@@ -112,12 +111,12 @@ async def answer_standing(
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
     answered: list[str] = []
-    to_roster: list[str] = []
+    to_read: list[str] = []
     if standing:
         checked = _read(deps, standing)
         demoted = [
             record_id
-            for record_id in _standing.guarded_ids(deps.store, list(checked))
+            for record_id in _standing.guarded_anywhere(deps.store, list(checked))
             if not _standing.is_standing(
                 _category_of(deps, record_id), checked[record_id]
             )
@@ -128,21 +127,21 @@ async def answer_standing(
                 "answer_standing", status="refused_standing", standing=demoted
             )
             return refusal
-        to_roster = _to_roster(deps, checked)
+        to_read = _to_read(deps, checked)
         with deps.store.batch():
             for record_id, probability in checked.items():
-                if record_id in to_roster:
+                if record_id in to_read:
                     continue
                 deps.store.put_standing(
                     record_id,
                     _standing.answer_of(probability, _standing.SOURCE_ASKED),
                 )
-        answered = [i for i in checked if i not in to_roster]
+        answered = [i for i in checked if i not in to_read]
     _, caller = caller_anchoring(deps.store, deps.config)
     waiting = _standing.backlog(deps.store, Admission.of(SEARCH_AUTO_SCOPE, caller))
     # The ids sent on still wait, and are counted, but are not offered
     # again in the reply that sends them to memory_update.
-    offered = [i for i in waiting.ids if i not in to_roster]
+    offered = [i for i in waiting.ids if i not in to_read]
     records = [
         {
             "id": memory.id,
@@ -158,21 +157,21 @@ async def answer_standing(
         "answered": len(answered),
         "waiting": waiting.count,
     }
-    if to_roster:
-        out["standing_review"] = to_roster
+    if to_read:
+        out["standing_review"] = to_read
     if records:
         out["question"] = {
             "type": "probability",
             "instructions": _standing.STANDING_STATEMENT,
         }
         out["records"] = records
-    out["hint"] = (
-        _sent_on_hint(to_roster) if to_roster else ""
-    ) + _standing.batch_hint(waiting.count)
+    out["hint"] = (_sent_on_hint(to_read) if to_read else "") + _standing.batch_hint(
+        waiting.count
+    )
     deps.recorder.record(
         "answer_standing",
         status=out["status"],
         answered=len(answered),
-        **({"standing_review": to_roster} if to_roster else {}),
+        **({"standing_review": to_read} if to_read else {}),
     )
     return out

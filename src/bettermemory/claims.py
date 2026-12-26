@@ -33,7 +33,8 @@ scoped by T1's live-store census
 
 - ``src/pkg/mod.py`` — a PATH claim: the file exists.
 - ``src/pkg/mod.py::name`` — a SYMBOL claim: `name` is a top-level
-  `def`/`class` in that module.
+  `def`/`class` in that module. Names are read with Python's own parser,
+  so this kind and the next hold only in Python files.
 - ``src/pkg/mod.py::NAME=value`` — a LITERAL claim: module-level
   constant `NAME` is assigned that literal (compared in canonical
   `repr` space after `ast.literal_eval`: `30` and `30.0` stay
@@ -97,11 +98,16 @@ import itertools
 import math
 import os
 import re
+import threading
+import time
 import unicodedata
+from collections import OrderedDict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import _caches
 from ._location_probe import path_missing
 
 __all__ = [
@@ -115,6 +121,7 @@ __all__ = [
     "lone_surrogate",
     "load_claims",
     "check_claim",
+    "claims_gone_false",
     "claim_reason_is_indeterminate",
     "claim_paths",
     "claim_is_addressable",
@@ -128,6 +135,7 @@ __all__ = [
     "claim_level_drift",
     "string_fragment",
     "anchors_from_value",
+    "claim_false_in",
 ]
 
 # Caps mirror the `verified_*` attestation caps at the memory_verify
@@ -260,6 +268,8 @@ def parse_claim(raw: str) -> Claim:
             )
     path_part, sep, rest = text.partition("::")
     path_part = path_part.strip()
+    # A folder is often written `src/old/`; the slash names nothing more.
+    path_part = path_part.rstrip("/") or path_part
     if not path_part:
         raise ValueError(f"claim {text!r} has no path before '::'")
     if "\\" in path_part:
@@ -297,8 +307,8 @@ def parse_claim(raw: str) -> Claim:
     except Exception:
         raise ValueError(
             f"claim value {value!r} is not a Python literal — quote "
-            "strings (`path::NAME='foo'`), and claim the symbol form "
-            "(`path::NAME`) for values that aren't literals"
+            "strings (`path::NAME='foo'`), and claim the path alone for "
+            "values that aren't literals"
         ) from None
     return Claim("literal", path_part, name, normalized)
 
@@ -545,6 +555,10 @@ def _resolve_claim_path(root: Path, rel_path: str) -> Path | None:
         return None
 
 
+#: ERROR_INVALID_NAME, which CPython raises as a plain OSError (EINVAL).
+_INVALID_NAME = 123
+
+
 def _occupancy(target: Path) -> bool | None:
     """Three-valued: True occupied, False nothing there, None cannot tell.
 
@@ -570,7 +584,8 @@ def _occupancy(target: Path) -> bool | None:
         # does not answer is ENOENT there too (`path_missing`, ENG-217).
         # Every other error is a failure to determine, which holds the
         # boundary instead of opening it.
-        if path_missing(exc):
+        # A name Windows cannot hold (``pkg/*.py``) names nothing either.
+        if path_missing(exc) or getattr(exc, "winerror", None) == _INVALID_NAME:
             return False
         return None
     except ValueError:
@@ -602,6 +617,44 @@ def claim_reason_is_indeterminate(reason: str) -> bool:
     """True when `reason` says the oracle could not look — never that it
     looked and the claim failed."""
     return INDETERMINATE_REASON_MARKER in reason
+
+
+#: The other reasons that say nothing of the claim itself: the file was not
+#: read for its names. `claims_gone_false` drops them, as an edit half done
+#: leaves a file that does not parse for a moment.
+_NOT_PARSED = "does not parse as Python"
+_TOO_LARGE = "is too large to AST-check"
+_NAMES_UNREAD = "names after `::` are checked only in Python files"
+
+#: How much source one call of `claims_gone_false` reads, over all its
+#: records. Parsing takes about a second for 2 MiB, and a search waits.
+_GONE_FALSE_BYTES = 1024 * 1024
+
+_PYTHON_SUFFIXES = (".py", ".pyi", ".pyw")
+
+
+def _not_one_file(rel_path: str) -> bool:
+    """Whether a path reads as a pattern or as a line in a file (`a.py:12`),
+    the two spellings that name no file though one is there."""
+    _, colon, line = rel_path.rpartition(":")
+    return (
+        "*" in rel_path
+        or "?" in rel_path
+        or (colon == ":" and line.isascii() and line.isdigit())
+    )
+
+
+def _names_unread(rel_path: str) -> str | None:
+    """Why no `path::name` claim can hold on a file whose extension is not
+    Python's, or None. Read only where the name was not found: some files
+    of another extension parse as Python, and a name found there holds. A
+    file with no extension may be a Python script."""
+    if rel_path.endswith(_PYTHON_SUFFIXES) or "." not in rel_path.rpartition("/")[2]:
+        return None
+    return (
+        f"{_NAMES_UNREAD}, and {rel_path!r} "
+        f"is not one — claim the path alone (`{rel_path}`)"
+    )
 
 
 def check_claim(claim: Claim, root: Path) -> str | None:
@@ -655,16 +708,21 @@ def check_claim(claim: Claim, root: Path) -> str | None:
             f"path {claim.rel_path!r} {INDETERMINATE_REASON_MARKER} in the "
             "worktree — the claim may well hold, but nothing here can say so"
         )
+    if os.path.isdir(target):
+        return (
+            f"path {claim.rel_path!r} is a folder — a claim names one file; "
+            "claim a file in it, or leave the claim out"
+        )
     if not _is_regular_file(target):
-        return f"path {claim.rel_path!r} does not exist in the worktree"
+        reason = f"path {claim.rel_path!r} does not exist in the worktree"
+        if _not_one_file(claim.rel_path):
+            reason += " — a claim names one file, not a pattern or a line in a file"
+        return reason
     if claim.kind == "path":
         return None
     try:
         if target.stat().st_size > _MAX_MODULE_BYTES:
-            return (
-                f"{claim.rel_path!r} is too large to AST-check "
-                f"(> {_MAX_MODULE_BYTES} bytes)"
-            )
+            return f"{claim.rel_path!r} {_TOO_LARGE} (> {_MAX_MODULE_BYTES} bytes)"
         source = target.read_text(encoding="utf-8", errors="replace")
     except (OSError, ValueError):
         return f"{claim.rel_path!r} {INDETERMINATE_REASON_MARKER}"
@@ -674,13 +732,47 @@ def check_claim(claim: Claim, root: Path) -> str | None:
         # Not just SyntaxError: a NUL byte raised ValueError before
         # 3.12, and deeply nested literals raise RecursionError. A file
         # that does not parse cannot support a claim about its bindings.
-        return f"{claim.rel_path!r} does not parse as Python"
+        return _names_unread(claim.rel_path) or (
+            f"{claim.rel_path!r} {_NOT_PARSED}, so no name in it "
+            f"can be checked — claim the path alone (`{claim.rel_path}`)"
+        )
+    return _check_bindings(claim, parsed)
+
+
+def claim_false_in(claim: Claim, source: bytes) -> bool:
+    """Whether `source`, a file's text as git stores it, contradicts `claim`,
+    one on a name (`check_claim`, for a text that is in no working tree). A
+    text that does not parse or is over the size read contradicts nothing."""
+    if len(source) > _MAX_MODULE_BYTES:
+        return False
+    try:
+        parsed = ast.parse(source.decode("utf-8", errors="replace"))
+    except (SyntaxError, ValueError, RecursionError):
+        return False
+    return _check_bindings(claim, parsed) is not None
+
+
+def _check_bindings(claim: Claim, parsed: ast.Module) -> str | None:
+    """The part of `check_claim` that reads the parsed file: None where the
+    claimed name is bound as the claim says, else why not."""
     if claim.kind == "symbol":
         for node in parsed.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 if node.name == claim.name:
                     return None
-        return (
+        if any(
+            isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id == claim.name
+            for node in parsed.body
+        ):
+            return (
+                f"`{claim.name}` in {claim.rel_path!r} is a constant, not a "
+                "def/class — claim it with its value "
+                f"(`{claim.rel_path}::{claim.name}=<value>`), or the path alone"
+            )
+        return _names_unread(claim.rel_path) or (
             f"`{claim.name}` is not a top-level def/class in "
             f"{claim.rel_path!r} — methods and nested defs are not "
             "top-level bindings; claim the enclosing class or the path"
@@ -697,8 +789,7 @@ def check_claim(claim: Claim, root: Path) -> str | None:
                 except Exception:
                     return (
                         f"`{claim.name}` in {claim.rel_path!r} is not a "
-                        "literal assignment — claim the symbol form "
-                        f"(`{claim.rel_path}::{claim.name}`) instead"
+                        "literal assignment — claim the path alone instead"
                     )
                 if current == claim.value:
                     return None
@@ -707,12 +798,99 @@ def check_claim(claim: Claim, root: Path) -> str | None:
                     f"`{current}`, not `{claim.value}` — update the "
                     "claim (and the body, if it states the old value)"
                 )
-    return (
+    return _names_unread(claim.rel_path) or (
         f"`{claim.name}` is not assigned at module level in "
         f"{claim.rel_path!r} (annotated assignments like "
         f"`{claim.name}: T = ...` are not readable as literal claims; "
-        "claim the symbol or path form instead)"
+        "claim the path alone instead)"
     )
+
+
+#: What `check_claim` said of a claim on a name, by the claim, its file and the
+#: file's stat, the newest last. Every search asks again for its hits, and
+#: parsing holds the interpreter: 1 MiB of source stopped every session of the
+#: daemon for a second or more, each time.
+_CHECKED: OrderedDict[tuple[object, ...], str | None] = OrderedDict()
+_CHECKED_CLAIMS = 2_000
+_CHECKED_LOCK = threading.Lock()
+#: A file changed this shortly ago may change again without a new stat.
+_SETTLED_NS = 2_000_000_000
+
+
+@_caches.register
+def _forget_checked() -> None:
+    with _CHECKED_LOCK:
+        _CHECKED.clear()
+
+
+def _checked(claim: Claim, root: Path, target: Path, st: os.stat_result) -> str | None:
+    """`check_claim` of a claim on a name in the file `target`, whose stat was
+    `st` before; kept while the file keeps that stat."""
+    key = (
+        str(target),
+        claim.render(),
+        *(st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns),
+    )
+    with _CHECKED_LOCK:
+        if key in _CHECKED:
+            _CHECKED.move_to_end(key)
+            return _CHECKED[key]
+    settled = time.time_ns() - max(st.st_mtime_ns, st.st_ctime_ns) > _SETTLED_NS
+    reason = check_claim(claim, root)
+    if settled and not (reason and INDETERMINATE_REASON_MARKER in reason):
+        with _CHECKED_LOCK:
+            _CHECKED[key] = reason
+            while len(_CHECKED) > _CHECKED_CLAIMS:
+                _CHECKED.popitem(last=False)
+    return reason
+
+
+def claims_gone_false(
+    records: Iterable[tuple[str, list[str], str | Path]],
+) -> dict[str, list[str]]:
+    """The name claims the tree contradicts, by record: `records` gives each
+    record's id, its stored claims and the root they are read at, and the
+    answer gives, for each id with any, ``<claim>: <what the tree says>``.
+
+    The read side of a record no verify has stamped. Its claims were checked
+    when they were declared and no stamp says when, so the commit leg has
+    nothing to count from; the claim is asked again instead. Only a file
+    that is there and was read for its names convicts: a missing file is the
+    path drift's finding, and one that could not be read, does not parse, is
+    over the size `check_claim` reads or past this call's
+    `_GONE_FALSE_BYTES` says nothing."""
+    left = _GONE_FALSE_BYTES
+    found: dict[str, list[str]] = {}
+    for record_id, stored, base in records:
+        root = Path(base)
+        for claim in load_claims(stored):
+            if claim.kind not in ("symbol", "literal"):
+                continue
+            target = _resolve_claim_path(root, claim.rel_path)
+            try:
+                if target is None or not _is_regular_file(target):
+                    continue
+                st = target.stat()
+            except (OSError, ValueError):
+                continue
+            if st.st_size > left:
+                continue
+            left -= st.st_size
+            reason = _checked(claim, root, target, st)
+            if reason is None or any(
+                mark in reason
+                for mark in (
+                    INDETERMINATE_REASON_MARKER,
+                    _NOT_PARSED,
+                    _TOO_LARGE,
+                    _NAMES_UNREAD,
+                )
+            ):
+                continue
+            # What follows the dash is advice to whoever declares the claim.
+            says = reason.partition(" — ")[0]
+            found.setdefault(record_id, []).append(f"{claim.render()}: {says}")
+    return found
 
 
 def _binding_token(content: str) -> tuple[str, str] | None:

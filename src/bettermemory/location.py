@@ -23,7 +23,9 @@ wall clock) and the same rule, a capture is kept only when the signature
 read the same before and after it. A known checkout then costs the
 signature's stats and no git process (design 8.9, E16); its resolution is
 the model's index lookup by object (rung 2, E29). The walk above a
-repository's root is cached apart, on `project_file.above_start`.
+repository's root is cached apart, on `project_file.above_start`. A project
+file written, changed or removed at or above the cwd drops both
+(`_files_moved`).
 
 `resolve_here` resolves the caller of this process: the machine opened
 once per process (`machine.open_machine`, decision D16) and recorded in the
@@ -75,6 +77,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import _caches, checkout_token, githead, gitdir_pin, gitobjects, project_file
+from ._paths import inside
 from ._paths import norm as normalize_path
 from ._location_probe import (
     INDETERMINATE,
@@ -471,6 +474,7 @@ def _walk_files(
     Without a repository the whole walk is read."""
     above: project_file.Above | None = None
     start = project_file.above_start(cwd, root) if root is not None else None
+    drops = _DROPS
     now, wall = time.monotonic(), time.time()
     if start is not None:
         with _ABOVE_LOCK:
@@ -480,7 +484,8 @@ def _walk_files(
     walk = project_file.find(cwd, root, above=above)
     if start is not None and above is None:
         with _ABOVE_LOCK:
-            _ABOVE[str(start)] = (now, wall, walk.above)
+            if drops == _DROPS:
+                _ABOVE[str(start)] = (now, wall, walk.above)
             while len(_ABOVE) > CACHE_CAP:
                 del _ABOVE[next(iter(_ABOVE))]
     files = tuple(
@@ -675,6 +680,7 @@ def _capture_uncached(
         ref_tips=tips,
         remote_keys=remotes.keys,
         alias_keys=remotes.aliases,
+        other_keys=remotes.others,
         config_files=remotes.files,
         config_sources=remotes.sources,
         shallow=os.path.isfile(os.path.join(git.common_dir, "shallow")),
@@ -890,20 +896,64 @@ class _Entry:
 
 _CACHE_LOCK = threading.Lock()
 _CACHE: dict[tuple[str, bool, bool], _Entry] = {}
+#: How often everything kept was dropped (`forget`): a capture or a walk that
+#: began before a drop is not kept after it.
+_DROPS = 0
+
+
+#: The project file's stamp in each folder at or above a captured cwd, as
+#: the last capture below it read it (`_files_moved`).
+_FILES_SEEN: dict[str, tuple[int, int, int, int, int] | None] = {}
+#: Folders whose stamps are kept; past it everything kept is dropped with
+#: them, since a capture may only stand on a stamp that is still held.
+_FILES_SEEN_CAP = 4096
 
 
 @_caches.register
 def _clear_cache() -> None:
     with _CACHE_LOCK:
         _CACHE.clear()
+        _FILES_SEEN.clear()
+
+
+def _files_moved(cwd: str) -> bool:
+    """Whether a project file at or above `cwd` was written, changed or
+    removed since a capture last looked there. A capture's signature
+    stamps the repository's own files, and the walk above a root is kept by
+    time alone, so ``project init`` in a folder above would else go unseen
+    by a running daemon for `CACHE_SECONDS`: what is saved below it
+    meanwhile would be filed outside the project, or outside its boundary,
+    for good. One stat for each folder up to the file system's root; the
+    folder is resolved here only while no capture of `cwd` is kept, which
+    holds it resolved."""
+    with _CACHE_LOCK:
+        kept = [_CACHE.get((cwd, w, m)) for w in (True, False) for m in (True, False)]
+    folder = next((e.capture.cwd for e in kept if e is not None), None)
+    try:
+        folder = folder or os.path.realpath(cwd)
+    except (OSError, ValueError):
+        return False  # nothing is read there, and nothing kept
+    now: dict[str, tuple[int, int, int, int, int] | None] = {}
+    while folder not in now:
+        now[folder] = _stamp(os.path.join(folder, _PROJECT_FILE))
+        folder = os.path.dirname(folder)
+    with _CACHE_LOCK:
+        moved = any(_FILES_SEEN.get(d, s) != s for d, s in now.items())
+        if len(_FILES_SEEN) + len(now) > _FILES_SEEN_CAP:
+            _FILES_SEEN.clear()
+            moved = True
+        _FILES_SEEN.update(now)
+    return moved
 
 
 def forget(cwd: str | None = None) -> None:
     """Drop the kept captures (of `cwd` only, when given): after a token
     is re-minted, or `bettermemory project init` wrote a project file."""
+    global _DROPS
     with _CACHE_LOCK:
         if cwd is None:
             _CACHE.clear()
+            _DROPS += 1
         else:
             for key in [k for k in _CACHE if k[0] == cwd]:
                 del _CACHE[key]
@@ -940,7 +990,11 @@ def capture(
     Where it follows a git directory kept apart (``Capture.kept_apart``),
     its folder is recorded as that git directory's working tree unless
     `record_tree` is off (the migration's read-only probe) or another
-    folder is recorded (`record_working_tree`, ENG-206), cached or not."""
+    folder is recorded (`record_working_tree`, ENG-206), cached or not.
+    Every kept capture is dropped where a project file above `cwd` came,
+    changed or went since the last one (`_files_moved`)."""
+    if _files_moved(cwd):
+        forget()
     got = _capture_cached(
         cwd,
         write_token=write_token,
@@ -977,6 +1031,7 @@ def _capture_cached(
 ) -> Capture:
     """`capture` without the working tree's record."""
     key = (cwd, write_token, manifest)
+    drops = _DROPS
     before = signature(cwd) if use_cache else None
     now, wall = time.monotonic(), time.time()
     if before is not None:
@@ -1011,6 +1066,8 @@ def _capture_cached(
             got, token=got.token_written, token_written=None, token_status="present"
         )
     with _CACHE_LOCK:
+        if drops != _DROPS:
+            return got
         _CACHE.pop(key, None)
         _CACHE[key] = _Entry(kept, after, now, wall)
         while len(_CACHE) > CACHE_CAP:
@@ -1397,6 +1454,7 @@ def to_location(
         ref_tips=cap.ref_tips,
         remote_keys=frozenset(cap.remote_keys),
         alias_keys=frozenset(cap.alias_keys),
+        other_keys=frozenset(cap.other_keys),
         shallow=cap.shallow,
         token=cap.token,
         token_written=cap.token_written,
@@ -1485,6 +1543,10 @@ def _recorded(store: Store, model: Membership, identity: MachineIdentity) -> Non
         if key in _RECORDED:
             return
     model.record_machine(identity)
+    if store._version_readback:
+        # Rolled back with the read it is part of: the next one in this
+        # process finds no machine recorded.
+        return
     with _MACHINE_LOCK:
         _RECORDED.add(key)
 
@@ -1574,16 +1636,23 @@ class Caller:
     resolution: Resolution
     model: Membership
 
+    @property
+    def unread(self) -> bool:
+        """Whether nothing could be read here, or the read was deferred:
+        what is written now is kept apart (`home`)."""
+        from .membership import DEFERRED, INDETERMINATE
+
+        res = self.resolution
+        return res.outcome in (INDETERMINATE, DEFERRED) or res.home is None
+
     def home(self) -> RecordHome:
         """The home of a record written now (design 2.1), inside the
         record's own transaction: the resolution's, or where nothing could
         be read or the read was deferred, the provisional project of the
         unresolved location (`Membership.unresolved_home`, decision B6),
         never global and never refused."""
-        from .membership import DEFERRED, INDETERMINATE
-
         res = self.resolution
-        if res.outcome in (INDETERMINATE, DEFERRED) or res.home is None:
+        if self.unread or res.home is None:
             return self.model.unresolved_home(
                 self.location, session=self.location.session
             )
@@ -1642,8 +1711,10 @@ def _keep_stand(
 ) -> None:
     """Keep `res` as the latest hook resolution of `session` in `store`,
     refreshed at every hook resolution; one without a checkout leaves the
-    session no stand."""
-    if session is None:
+    session no stand, but one that could not be read says nothing of where
+    the session is: the folder it stood in may have been deleted under it,
+    and only a path that checkout holds is ever answered from a stand."""
+    if session is None or res.outcome == INDETERMINATE:
         return
     key = (str(store.path), session)
     with _STANDS_LOCK:
@@ -1777,11 +1848,92 @@ def _caller(
             cap, machine=identity.id, session=session, history=_history_of(cap)
         )
         git_dir, bare = loc.git_dir, loc.kind == BARE
+    if cap is not None and (broken := _unreadable_checkout(model, cap)) is not None:
+        loc = to_location(
+            _indeterminate(cap.cwd, broken, cap.cwd_key),
+            machine=identity.id,
+            session=session,
+        )
     with _location_lock(loc):
         res = _resolved(model, loc, config, stand)
     if wrote and where is not None:
         forget(where)
     return Caller(loc, _with_file_errors(res, errors), model)
+
+
+def _unreadable_checkout(model: Membership, cap: Capture) -> str | None:
+    """Why `cap`, read as a folder outside any repository, or outside the
+    project its file names, is no such folder: the cwd or a folder above it
+    is where this machine's store last saw a checkout, and what named it
+    there is there still and gives nothing. A linked worktree's ``.git``
+    file names the place its main folder was moved from, HEAD is empty
+    after a power cut, or merge marks stand in a folder project's file. Git
+    walks past the first two, and a save there would count for every
+    project, or, where the checkout stands inside another repository, for
+    that one's. None where no checkout was seen, or its ``.git`` or project
+    file is gone or no longer one (`_is_damaged`): then the folder is what it
+    looks like."""
+    root = normalize_path(cap.root) if cap.root else None
+    # In a repository only the folders below its root: git walked past those.
+    if cap.state != OUTSIDE and (
+        cap.state != REPO or root is None or not inside(cap.cwd, root)
+    ):
+        return None
+    folder = cap.cwd
+    while normalize_path(folder) != root:
+        for name in (".git", _PROJECT_FILE):
+            entry, repository = os.path.join(folder, name), name == ".git"
+            if (
+                os.path.lexists(entry)
+                and _seen_as(model, folder, repository)
+                and _is_damaged(entry, repository)
+            ):
+                what = "repository" if repository else "project file"
+                return f"{what} unreadable: {entry}"
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
+    return None
+
+
+def _is_damaged(entry: str, repository: bool) -> bool:
+    """Whether `entry`, the ``.git`` or the project file of a known checkout
+    that names nothing, is one that cannot be read, not one that says there is
+    no checkout here. A ``.git`` directory with no HEAD is a shell that a file
+    syncer left or that something else made, no repository. A project file
+    that reads well, is not empty and has no ``[project]`` table is one whose
+    table the user took out. Merge marks, a wrong id and an empty file are
+    damage."""
+    if repository:
+        head = os.path.join(entry, "HEAD")
+        return not os.path.isdir(entry) or os.path.lexists(head)
+    path = Path(entry)
+    found = project_file.parse(path)
+    if (
+        not isinstance(found, project_file.ProjectFileError)
+        or found.reason != "no_project_table"
+    ):
+        return True
+    try:
+        return path.stat().st_size == 0
+    except OSError:
+        return True
+
+
+def _seen_as(model: Membership, folder: str, repository: bool) -> bool:
+    """Whether `folder` is where this machine last saw a checkout, a
+    repository's, or else a folder project's. One seen elsewhere since was
+    moved there: what a file syncer leaves in the old place is no checkout."""
+    from .membership import UNRESOLVED
+
+    rows = model._store.membership_rows(
+        "checkout_views",
+        where={"machine": model.machine, "path": (path := normalize_path(folder))},
+    )
+    known = [model.checkout(str(row["checkout"])) for row in rows]
+    kinds = {k.kind for k in known if k.views_on(model.machine)[-1].path == path}
+    return bool(kinds - {FOLDER, UNRESOLVED}) if repository else FOLDER in kinds
 
 
 def _earlier_tree(model: Membership, cap: Capture) -> bool:

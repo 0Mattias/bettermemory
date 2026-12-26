@@ -362,6 +362,21 @@ def _once_scenarios() -> list[Scenario]:
             ["once", "keys/k", NEW.hex()],
         ),
         (
+            "once, an empty file there",
+            [KEYS, _f("keys/k", b"")],
+            ["once", "keys/k", NEW.hex()],
+        ),
+        (
+            "once, a cut file there",
+            [KEYS, _f("keys/k", OLD[:31])],
+            ["once", "keys/k", NEW.hex()],
+        ),
+        (
+            "once, a link to an empty file there",
+            [KEYS, _f("t", b""), ["link", "keys/k", "../t"]],
+            ["once", "keys/k", NEW.hex()],
+        ),
+        (
             "once, a folder there",
             [KEYS, ["dir", "keys/k", 0o700]],
             ["once", "keys/k", NEW.hex()],

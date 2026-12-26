@@ -1,0 +1,90 @@
+"""A search whose `max_results` left matches out says so on its last hit.
+
+Asked to delete everything about an old job, an agent removed the five
+hits a default search listed, of eleven that matched, and reported it done:
+nothing in the reply said there were more.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from bettermemory.config import Config, StorageConfig
+from bettermemory.search import search
+from bettermemory.server import build_server
+from bettermemory.session import SessionState
+from bettermemory.store import Store
+
+from .test_server_negative_outcomes import _call, _seed, _unwrap
+
+KEY = "more_matches_not_listed"
+_FACTS = (
+    "tracked tickets in jira",
+    "ran label printers from a zebra server",
+    "started shifts at six",
+    "served good soup in the canteen",
+    "needed a hardware token for the vpn",
+    "counted stock over three nights",
+    "rented a warehouse in the harbour",
+)
+
+
+@pytest.fixture
+def server(tmp_path: Path) -> Any:
+    cfg = Config(storage=StorageConfig(directory=str(tmp_path / "store")))
+    store = Store(cfg.resolved_directory())
+    return build_server(config=cfg, store=store, state=SessionState())
+
+
+async def _search(server: Any, query: str, **kw: Any) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = _unwrap(
+        await _call(server, "memory_search", query=query, **kw)
+    )
+    return found
+
+
+async def test_the_last_hit_counts_the_matches_the_width_left_out(server: Any) -> None:
+    for fact in _FACTS:
+        await _seed(server, f"Northwick {fact}.")
+    await _seed(server, "The espresso machine wants descaling monthly.")
+
+    default = await _search(server, "Northwick")
+    assert len(default) == 5
+    assert [hit.get(KEY) for hit in default] == [None] * 4 + [2]
+    [only] = await _search(server, "Northwick", max_results=1)
+    assert only[KEY] == 6
+
+    # Nothing left out, nothing said: the count is no standing field.
+    for whole in (
+        await _search(server, "Northwick", max_results=7),
+        await _search(server, "Northwick", max_results=50),
+        await _search(server, "espresso"),
+    ):
+        assert whole and all(KEY not in hit for hit in whole)
+    assert await _search(server, "submarine") == []
+
+    # Told, an agent reaches the end of the topic.
+    removed = 0
+    while hits := await _search(server, "Northwick"):
+        for hit in hits:
+            await _call(server, "memory_remove", id=hit["id"], reason="asked")
+            removed += 1
+    assert removed == len(_FACTS)
+
+
+def test_a_browse_counts_what_it_left_out(tmp_path: Path) -> None:
+    with Store(tmp_path / "store") as store:
+        memories = [store.write(content=f, scopes=["tools"]) for f in _FACTS]
+        for width, left in ((3, 4), (7, 0), (50, 0)):
+            unlisted: list[int] = []
+            hits = search(
+                memories,
+                "",
+                max_results=width,
+                allow_empty_query=True,
+                unlisted_out=unlisted,
+            )
+            assert (len(hits), unlisted) == (len(_FACTS) - left, [left])

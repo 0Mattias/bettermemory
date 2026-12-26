@@ -21,6 +21,7 @@ use common::settings_create::scratch;
 struct Logged {
     calls: RefCell<Vec<&'static str>>,
     fail: &'static [&'static str],
+    class: &'static str,
 }
 
 impl Logged {
@@ -28,6 +29,7 @@ impl Logged {
         Logged {
             calls: RefCell::new(Vec::new()),
             fail,
+            class: "PermissionError",
         }
     }
 
@@ -35,7 +37,7 @@ impl Logged {
         self.calls.borrow_mut().push(name);
         if self.fail.contains(&name) {
             return Err(Raised {
-                class: "PermissionError",
+                class: self.class,
                 message: format!("{name} refused"),
             });
         }
@@ -132,17 +134,33 @@ fn an_exists_error_stops_the_load_and_writes_nothing() {
 fn a_failed_write_makes_no_notice() {
     let dir = scratch();
     let path = dir.0.join("config.toml");
-    let logged = Logged::new(&["write"]);
+    let mut logged = Logged::new(&["write"]);
+    logged.class = "OSError";
     let (made, out) = run(&logged, path.to_str().unwrap());
     assert!(!made);
     assert!(out.is_err());
+}
+
+/// A folder this account may not write (a container's read-only home)
+/// loses only the first-run file, which sets nothing.
+#[test]
+fn a_write_not_permitted_reads_the_defaults() {
+    let dir = scratch();
+    let path = dir.0.join("config.toml");
+    for step in [&["mkdir"][..], &["write"][..]] {
+        let (made, out) = run(&Logged::new(step), path.to_str().unwrap());
+        assert!(!made);
+        assert_eq!(out.unwrap(), Setting::Bool(true));
+        assert!(!path.exists());
+    }
 }
 
 #[test]
 fn a_failed_mkdir_stops_before_exists() {
     let dir = scratch();
     let path = dir.0.join("config.toml");
-    let logged = Logged::new(&["mkdir"]);
+    let mut logged = Logged::new(&["mkdir"]);
+    logged.class = "OSError";
     let (made, out) = run(&logged, path.to_str().unwrap());
     assert!(!made);
     assert!(out.is_err());

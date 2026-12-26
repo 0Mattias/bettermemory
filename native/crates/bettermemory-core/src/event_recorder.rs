@@ -126,10 +126,48 @@ pub struct Dispatch<'a> {
 
 pub type RecorderLogger<'a> = dyn FnMut(RecorderWarning<'_>) -> Result<(), StoreException> + 'a;
 
-/// A synchronous `bettermemory.events` warning. The state row template
-/// includes the exception class; both templates pass the exception itself.
+/// The state rows that say what a session was shown (`events.SIGHT_KINDS`).
+const SIGHT_KINDS: [&str; 5] = [
+    "prompt_recall",
+    "search",
+    "segment_opened",
+    "session_brief",
+    "show",
+];
+
+/// `events._UNWRITABLE_CODES`: a full disk, and an I/O error, which is how a
+/// quota and a failing disk answer.
+const UNWRITABLE_CODES: [i64; 2] = [
+    rusqlite::ffi::SQLITE_FULL as i64,
+    rusqlite::ffi::SQLITE_IOERR as i64,
+];
+
+/// Whether `events._reading_goes_on` lets a refused row of this kind be left
+/// out: the row of a reading, or the `use` row a tool call's turn advance
+/// writes for an earlier one.
+fn is_of_a_reading(kind: &[u32], fields: &[(PyStr, PyValue)]) -> bool {
+    SIGHT_KINDS.iter().any(|k| cps(k) == kind)
+        || (cps("use") == kind
+            && position(fields, "attribution")
+                .is_some_and(|i| fields[i].1 == PyValue::Str(cps("auto"))))
+}
+
+/// The error of a disk that takes no write, the other half of
+/// `events._reading_goes_on`.
+fn disk_takes_no_write(error: &StoreException) -> bool {
+    error.exception.class == "OperationalError"
+        && error
+            .sqlite_code
+            .is_some_and(|code| UNWRITABLE_CODES.contains(&(code & 0xFF)))
+}
+
+/// A synchronous `bettermemory.events` warning. The template of a state row
+/// that fails its call includes the exception class; every template passes
+/// the exception itself.
 pub struct RecorderWarning<'a> {
     pub state: bool,
+    /// The state row is left out and the call goes on without it.
+    pub goes_on: bool,
     pub kind: &'a [u32],
     pub error: &'a StoreException,
 }
@@ -137,7 +175,14 @@ pub struct RecorderWarning<'a> {
 impl RecorderWarning<'_> {
     pub fn message(&self) -> PyStr {
         let e = &self.error.exception;
-        if self.state {
+        if self.goes_on {
+            joined(&[
+                &cps("state row "),
+                self.kind,
+                &cps(" not recorded, the call goes on without it: "),
+                &e.message,
+            ])
+        } else if self.state {
             joined(&[
                 &cps("state row "),
                 self.kind,
@@ -229,7 +274,7 @@ impl<S: EventSink, C: FnMut(&Published) -> Result<Option<PyStr>, PyException>> R
         &mut self,
         published: &Published,
     ) -> Result<Option<PyStr>, PyException> {
-        if (self.declaration)(published)?.is_none() {
+        if (self.declaration)(published)?.is_none() && !published.workspace_unknown() {
             return Ok(self.worktree_root.clone());
         }
         (self.capture_worktree)(published)
@@ -377,6 +422,7 @@ impl<S: EventSink, C: FnMut(&Published) -> Result<Option<PyStr>, PyException>> R
         } else {
             (None, None)
         };
+        let of_a_reading = state && is_of_a_reading(kind, &fields);
         let outcome = match duplicate {
             Some(name) => Err(type_error(format!(
                 "{}() got multiple values for keyword argument '{name}'",
@@ -398,8 +444,10 @@ impl<S: EventSink, C: FnMut(&Published) -> Result<Option<PyStr>, PyException>> R
         if error.family == ExceptionFamily::Base {
             return Err(error);
         }
+        let goes_on = of_a_reading && disk_takes_no_write(&error);
         let warning = RecorderWarning {
             state,
+            goes_on,
             kind,
             error: &error,
         };
@@ -407,7 +455,7 @@ impl<S: EventSink, C: FnMut(&Published) -> Result<Option<PyStr>, PyException>> R
             Some(emit) => emit(warning)?,
             None => (self.warn)(warning.message())?,
         }
-        if state {
+        if state && !goes_on {
             Err(error)
         } else {
             Ok(())

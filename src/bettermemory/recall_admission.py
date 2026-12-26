@@ -17,7 +17,9 @@ alone, never `recall`, and `recall` imports it.
 from __future__ import annotations
 
 import logging
+import sqlite3
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,7 @@ from . import identity
 from . import standing as _standing
 from .admission import NO_RESOLUTION, Admission
 from .config import Config
+from .events import disk_refused
 from .location import Exchange
 from .membership import SEARCH_AUTO_SCOPE, Membership, Resolution
 from .models import Memory
@@ -133,10 +136,11 @@ def summarize(body: str, limit: int = SUMMARY_CHARS) -> str:
 
 
 def disputed_marks(pairs: Iterable[tuple[str, str, str]]) -> dict[str, str]:
-    """``{memory id: mark}`` for every member of a pending conflict pair.
+    """``{memory id: mark}`` for every member of an open conflict pair.
 
     A memory is disputed when it is either side of any conflicts row
-    whose status is ``pending``, whatever the detector. The mark names one
+    whose status is ``pending``, whatever the detector, while both sides are
+    active and neither replaces the other (`Store.open_conflict_pairs`). The mark names one
     pair (the lowest id, so the mark is stable) and, when the memory sits
     in several, how many more: ``[disputed: cf-0123456789ab]`` or
     ``[disputed: cf-0123456789ab +2]``, never more than 31 characters.
@@ -202,8 +206,16 @@ def _resolve_caller(
     The caller stands at `cwd`, else at the cwd of the `origin` it was
     given, else (in-process) where the request declared
     (`identity.workspace_declaration`) or at the process cwd. None, with
-    a warning, when the resolution raised: a hook never fails its turn."""
-    from .location import resolve_hook
+    a warning, when the resolution raised: a hook never fails its turn.
+
+    On a store this process may not write (its versions, or a key it does
+    not hold) the resolution is made in a transaction that is rolled back,
+    as a tool's is (`handlers._shared.caller_anchoring`), so that the hook
+    shows what the store holds. So it is on a disk too full to keep what it
+    writes; the session then keeps no stand, whose checkout the store may not
+    hold."""
+    from .location import forget_session, resolve_hook
+    from .store_schema import writes_rolled_back
 
     where: Path | None = cwd
     if where is None and origin is not None and origin.cwd:
@@ -212,14 +224,29 @@ def _resolve_caller(
         declared = identity.workspace_declaration()
         if declared is not None:
             where = declared[0]
+
+    def resolve(*, keep: bool) -> Resolution | Exchange:
+        with writes_rolled_back(store, always=not keep) as rolled_back:
+            cut = replace(cfg.membership, write_token=False)
+            return resolve_hook(
+                store,
+                replace(cfg, membership=cut) if rolled_back else cfg,
+                None if where is None else str(where),
+                posted,
+                session=session_id,
+            )
+
     try:
-        return resolve_hook(
-            store,
-            cfg,
-            None if where is None else str(where),
-            posted,
-            session=session_id,
-        )
+        try:
+            return resolve(keep=True)
+        except sqlite3.OperationalError as exc:
+            if not disk_refused(exc):
+                raise
+            log.warning("the caller's folder is not recorded: %s", exc)
+        found = resolve(keep=False)
+        if session_id is not None:
+            forget_session(session_id)
+        return found
     except Exception as exc:  # noqa: BLE001 - reported, never raised at the hook
         log.warning("membership resolution failed: %s: %s", exc.__class__.__name__, exc)
         return None
@@ -307,9 +334,10 @@ def held_line(store: Store, caller: Resolution | None) -> str:
     if not held:
         return ""
     admission = admission_for(SEARCH_AUTO_SCOPE, store, caller)
-    admission.prime(sorted(held))
-    rows = store.standing_rows(sorted(held))
-    return _standing.held_line([r["id"] for r in rows if admission.admits_id(r["id"])])
+    # One that the caller's project keeps another rule for is settled there.
+    return _standing.held_line(
+        _standing.standing_ids(store, admission, sorted(held), held=True)
+    )
 
 
 def _open_store(cfg: Config) -> Store | None:

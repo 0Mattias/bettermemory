@@ -102,6 +102,7 @@ def _memories() -> list[m.Memory]:
             "body": "Short body citing src/a.py.",
             "verified_paths": ["src/a.py"],
             "verified_absent_paths": ["gone.py"],
+            "claims": ["!src/old.py", "src/a.py"],
         },
         {
             "body": "Body with origin.",
@@ -300,7 +301,7 @@ class _Anchoring:
         self.log.append(["prime", list(ids)])
 
     def for_record(
-        self, record_id: str, *, origin_root: str | None
+        self, record_id: str, *, origin_root: str | None, origin_cwd: str | None = None
     ) -> va.ClaimAnchor | None:
         self.log.append(["for_record", record_id, origin_root])
         entry = self.table.get(record_id)

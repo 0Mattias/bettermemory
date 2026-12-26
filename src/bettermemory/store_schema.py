@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from . import log as _chain
+from . import scratch as _scratch
 from ._fsutil import sqlite_file_uri
 from .config import KEYS_DIR_ENV, STORE_FILENAME
 from .log import CONTROL_KINDS
@@ -459,7 +460,7 @@ _MEMBERSHIP_SPECS: dict[str, _MembershipTable] = {
             ),
             floats=("probability",),
         ),
-        # A record that came back into force with no standing roster read
+        # A record that came back into force with nothing read against the rules since
         # (ENG-200, `store_returned`): additive beside the record like its
         # standing answer, and folded the same way.
         _MembershipTable(
@@ -1583,8 +1584,9 @@ def _snapshot(path: Path) -> tuple[Path, Path, bool] | None:
     changed while it was copied (`_stamp` before and after); the caller
     looks at the file again."""
     wal = _beside(path, "-wal")
+    _scratch.sweep()
     before = (_stamp(path), _stamp(wal))
-    directory = Path(tempfile.mkdtemp(prefix="bettermemory-read-"))
+    directory = Path(tempfile.mkdtemp(prefix=_scratch.prefix("read")))
     try:
         copy = directory / path.name
         _copy_owner_only(path, copy)
@@ -1627,7 +1629,11 @@ def connect_read_only(
     `sqlite3.OperationalError` after `_SNAPSHOT_TRIES` attempts. It sits
     in a directory of its own (``tempfile.mkdtemp``, owner-only, the copy
     ``0600``) and is read ``immutable=1``, or ``mode=ro`` when a ``-wal``
-    came with it."""
+    came with it. Where the system lets go of a name while the file is
+    open, the directory is removed as soon as SQLite has read the copy, so
+    a command that is ended leaves none; None is returned for it then.
+    Where it doesn't (Windows), or in the moment before, the next copy, open
+    or forget sweeps what is left (`scratch`)."""
     from .store_admission import admit_store
 
     resolved = path.resolve()
@@ -1656,6 +1662,8 @@ def connect_read_only(
         try:
             admit_store(conn, path)
             conn.row_factory = sqlite3.Row
+            if scratch is not None and os.name == "posix":
+                scratch = _unnamed(conn, scratch)
         except BaseException:
             conn.close()
             if scratch is not None:
@@ -1665,6 +1673,15 @@ def connect_read_only(
     raise sqlite3.OperationalError(
         f"{path} changed every time it was copied to be read; run the command again"
     )
+
+
+def _unnamed(conn: sqlite3.Connection, scratch: Path) -> Path | None:
+    """Remove `scratch` while `conn` goes on reading the copy in it: None,
+    or `scratch` where it could not be removed."""
+    # A read, for a ``-wal`` that came with the copy to be open too.
+    conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+    shutil.rmtree(scratch, ignore_errors=True)
+    return scratch if scratch.exists() else None
 
 
 def remove_read_only_copy(conn: sqlite3.Connection, scratch: Path) -> None:

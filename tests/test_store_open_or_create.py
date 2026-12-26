@@ -6,6 +6,9 @@ answer, and the error names it."""
 
 from __future__ import annotations
 
+import contextlib
+import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -18,6 +21,7 @@ from bettermemory import restore_lock
 from bettermemory import store as store_module
 from bettermemory.log import KeyRing
 from bettermemory.store import STORE_FILENAME, Store, UnmigratedV8DirectoryError
+from bettermemory.store_schema import ADDITIVE_SCHEMA, MEMBERSHIP_SCHEMA, SCHEMA
 
 from .conftest import shielded_child_env
 
@@ -170,3 +174,175 @@ def test_owner_processes_open_one_fresh_store(tmp_path: Path) -> None:
     done = [owner.communicate(timeout=60) for owner in owners]
     assert [owner.returncode for owner in owners] == [0] * 4, done
     assert len({out for out, _err in done}) == 1
+
+
+def _left_half_made(path: Path, *, rows: bool = False) -> None:
+    """What a first start leaves that is killed, or out of room, before its
+    first commit: tables, and nothing in them."""
+    path.parent.mkdir(parents=True)
+    conn = sqlite3.connect(path)
+    conn.executescript(SCHEMA)
+    if rows:
+        conn.execute("INSERT INTO meta(key, value) VALUES ('engine_version', '9')")
+        conn.commit()
+    conn.close()
+    path.with_name(f"{path.name}-wal").write_bytes(b"")
+
+
+def test_a_first_start_that_was_stopped_is_made_again(tmp_path: Path) -> None:
+    """Every later start met "no such table: meta", or a store with no id,
+    for ever, with room on the disk again."""
+    path = tmp_path / "half" / STORE_FILENAME
+    _left_half_made(path)
+    with Store.open_or_create(path) as store:
+        assert store.count_memories() == 0
+        first = store.store_id
+    with Store.open_or_create(path) as store:
+        assert store.store_id == first
+    empty = tmp_path / "empty" / STORE_FILENAME
+    empty.parent.mkdir()
+    empty.touch()
+    Store.open_or_create(empty).close()
+
+
+def test_a_first_start_that_runs_out_of_room_is_made_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_args: object, **_kwargs: object) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    path = tmp_path / "full" / STORE_FILENAME
+    with monkeypatch.context() as patched:
+        patched.setattr(Store, "_append", full)
+        with pytest.raises(sqlite3.OperationalError, match="full"):
+            Store.open_or_create(path)
+        assert path.is_file()
+        # Still full: it says that, and does not go round for ever.
+        with pytest.raises(sqlite3.OperationalError, match="full"):
+            Store.open_or_create(path)
+    Store.open_or_create(path).close()
+
+
+def test_a_file_with_a_row_in_any_table_is_left(tmp_path: Path) -> None:
+    path = tmp_path / "s" / STORE_FILENAME
+    path.parent.mkdir()
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        for script in (SCHEMA, MEMBERSHIP_SCHEMA, ADDITIVE_SCHEMA):
+            conn.executescript(script)
+        conn.execute("INSERT INTO forgets VALUES ('01J', 't', 'd', 's')")
+        conn.commit()
+    with pytest.raises((ValueError, sqlite3.DatabaseError)):
+        Store.open_or_create(path)
+    assert not path.with_name(f"{path.name}.half-made").exists()
+
+
+def test_a_file_that_holds_a_row_or_is_no_store_is_left(tmp_path: Path) -> None:
+    kept = tmp_path / "kept" / STORE_FILENAME
+    _left_half_made(kept, rows=True)
+    with pytest.raises((ValueError, sqlite3.DatabaseError)):
+        Store.open_or_create(kept)
+    with contextlib.closing(sqlite3.connect(kept)) as conn:
+        assert conn.execute("SELECT value FROM meta").fetchall() == [("9",)]
+    other = tmp_path / "other" / STORE_FILENAME
+    other.parent.mkdir()
+    page = b"not a database, and long enough to be read as one" * 40
+    other.write_bytes(page)
+    with pytest.raises((ValueError, sqlite3.DatabaseError)):
+        Store.open_or_create(other)
+    assert other.read_bytes() == page
+
+
+def test_without_the_lock_a_half_made_store_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another owner may be making it just now."""
+    path = tmp_path / "half" / STORE_FILENAME
+    _left_half_made(path)
+
+    def none(*_args: object, **_kwargs: object) -> None:
+        raise OSError("no locks here")
+
+    monkeypatch.setattr(restore_lock, "acquire", none)
+    with pytest.raises((ValueError, sqlite3.DatabaseError)):
+        Store.open_or_create(path)
+    assert path.is_file()
+
+
+def test_a_store_that_was_emptied_is_said_to_be_lost(tmp_path: Path) -> None:
+    """Its key ring still names the file. The start works, as it does for one
+    who deleted a store and was stopped making the next."""
+    path = tmp_path / "s" / STORE_FILENAME
+    for _ in range(2):
+        Store.open_or_create(path).close()
+        path.write_bytes(b"")
+    with Store.open_or_create(path) as store:
+        assert len(store.store_orphans()) == 1
+        assert store.count_memories() == 0
+
+
+def test_one_half_made_store_is_kept_with_what_it_held(tmp_path: Path) -> None:
+    path = tmp_path / "s" / STORE_FILENAME
+    kept = path.with_name(f"{path.name}.half-made")
+    for n in range(2):
+        shutil.rmtree(path.parent, ignore_errors=True)
+        _left_half_made(path)
+        whole = path.read_bytes()
+        Store.open_or_create(path, keys_dir=tmp_path / f"keys{n}").close()
+        assert kept.read_bytes()[100:] == whole[100:]
+    names = {p.name for p in path.parent.iterdir()}
+    assert names - {f"{path.name}.restore-lock"} <= {
+        path.name,
+        kept.name,
+        f"{kept.name}-wal",
+    }
+
+
+def test_a_store_that_is_being_made_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """By a release candidate that takes no lock for it."""
+    monkeypatch.setattr(store_module, "CREATE_WAIT_SECONDS", 1.0)
+    path = tmp_path / "s" / STORE_FILENAME
+    _left_half_made(path)
+    maker = sqlite3.connect(path)
+    try:
+        maker.execute("PRAGMA journal_mode = WAL")
+        maker.execute("SELECT * FROM meta").fetchall()
+        with pytest.raises((ValueError, sqlite3.DatabaseError)):
+            Store.open_or_create(path)
+        maker.execute("INSERT INTO meta(key, value) VALUES ('mine', '1')")
+        maker.commit()
+        assert maker.execute("SELECT value FROM meta").fetchall() == [("1",)]
+    finally:
+        maker.close()
+
+
+def test_a_half_made_store_behind_a_link_is_made_where_it_leads(tmp_path: Path) -> None:
+    real = tmp_path / "volume" / STORE_FILENAME
+    _left_half_made(real)
+    link = tmp_path / "here" / STORE_FILENAME
+    link.parent.mkdir()
+    try:
+        link.symlink_to(real)
+    except OSError:
+        pytest.skip("no symbolic links here")
+    Store.open_or_create(link).close()
+    assert link.is_symlink()
+    with Store.open(real) as store:
+        assert store.count_memories() == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the record file is the lock")
+def test_where_nothing_can_be_locked_a_half_made_store_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> bool:
+        raise restore_lock._Unlockable(OSError(95, "not supported"))
+
+    path = tmp_path / "s" / STORE_FILENAME
+    _left_half_made(path)
+    monkeypatch.setattr(restore_lock, "_lock_within", refuse)
+    monkeypatch.setattr(restore_lock, "_RECORD_MODE_DIRS", set())
+    with pytest.raises((ValueError, sqlite3.DatabaseError)):
+        Store.open_or_create(path)
+    assert path.is_file()

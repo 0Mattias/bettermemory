@@ -16,11 +16,16 @@ const PORT_OLD: &str = "The auth service listens on port 8443 inside the cluster
                         terminates TLS and forwards to that port.";
 const PORT_NEW: &str = "The auth service moved to port 9443 when the sidecar was introduced; \
                         the ingress forwards to 9443 and the old port is closed.";
+/// `PORT_OLD` but for the value, so surely of the same thing. What `PORT_NEW`
+/// says more leaves it in doubt: its pairs are filed, with their cue.
+const PORT_SURE: &str = "The auth service moved to port 9443 inside the cluster; the ingress \
+                         terminates TLS and forwards to that port.";
 const METRICS: &str = "The metrics sidecar is scraped on port 8125 by the cluster agent.";
 const NEW12: &str = "The auth service moved to port 9443 last week; the ingress now forwards \
                      there and the old port is closed.";
-const SILENT_B: &str = "The nightly billing export job writes parquet files for finance; \
-                        weekend runs use Jenkins agents exclusively.";
+const EXPOSED: &str = "The auth service exposes metrics on port 8125 to the cluster agent.";
+const SILENT_B: &str = "The nightly billing export job writes parquet files for finance and \
+                        weekend executions pin shared agents such as Jenkins.";
 const STAMP: &str = "\n\n_(consolidate --llm --from-transcript: turn 3 of (a) chat)_";
 const SUB: &str = "The auth service listens on port 8443 and 7443 last week; the ingress now \
                    forwards there, old port closed, alpha beta gamma delta.";
@@ -107,7 +112,7 @@ fn the_ceiling_is_rounded_and_strict() {
     let mut store = Fake::new(NEW12, vec![pair("a", PORT_OLD)], Some(shares));
     store.tok.insert("a".into(), a_tokens());
     let r = digest(&mut store).expect("a report");
-    assert_eq!(ids(&r.supersedes), vec![pair("a", "8443")]);
+    assert_eq!(ids(&r.conflicts), vec![pair("a", "8443")]);
     assert_eq!(
         reads(&store.log),
         vec![
@@ -145,20 +150,20 @@ fn a_rounded_tie_is_read_by_id_not_by_score() {
     // 0.112150 (`x1`) and 0.112069 (`x0`) both round to 0.1121; sorting on
     // the raw score reads `x1` first.
     let new: String = format!(
-        "The auth service moved to port 9443 last week; {}.",
-        (0..48)
+        "The paging w0 moved to port 9443 last week; {}.",
+        (1..49)
             .map(|i| format!("w{i}"))
             .collect::<Vec<_>>()
             .join(" ")
     );
-    let recs = vec![pair("x1", &padded(11, 49)), pair("x0", &padded(12, 58))];
+    let recs = vec![pair("x1", &padded(10, 50)), pair("x0", &padded(11, 59))];
     let want = vec![pair("x0", "8443"), pair("x1", "8443")];
     let r = scan(&new, &recs);
-    assert_eq!(ids(&r.supersedes), want);
-    assert_eq!(r.supersedes[0].similarity, r.supersedes[1].similarity);
+    assert_eq!(ids(&r.conflicts), want);
+    assert_eq!(r.conflicts[0].similarity, r.conflicts[1].similarity);
     let shares = vec![share("x1", 76, false, 40), share("x0", 76, false, 40)];
     let mut store = Fake::new(&new, recs, Some(shares));
-    assert_eq!(ids(&digest(&mut store).expect("a report").supersedes), want);
+    assert_eq!(ids(&digest(&mut store).expect("a report").conflicts), want);
 }
 
 #[test]
@@ -207,17 +212,13 @@ fn equal_bounds_keep_the_shares_order() {
 
 #[test]
 fn a_full_list_stops_the_walk() {
-    // Six restatements carrying 8443, then 64 shares whose bound is under
-    // every score: the list is full after the fifth, so the sixth body and
-    // the second batch are never read.
-    let bodies: Vec<String> = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"]
-        .iter()
-        .map(|n| format!("The auth service listens on port 8443 inside cluster {n}."))
-        .collect();
-    let recs: Vec<(String, String)> = recs(&bodies.iter().map(String::as_str).collect::<Vec<_>>());
-    let mut shares = common::supdetect::derived_shares(PORT_NEW, &recs);
+    // Six records carrying 8443, then 64 shares whose bound is under every
+    // score: the list is full after the fifth, so the sixth body and the
+    // second batch are never read.
+    let recs = recs(&[PORT_OLD; 6]);
+    let mut shares = common::supdetect::derived_shares(PORT_SURE, &recs);
     shares.extend((0..64).map(|i| share(&format!("f{i:03}"), 12, false, 3)));
-    let mut store = Fake::new(PORT_NEW, recs, Some(shares));
+    let mut store = Fake::new(PORT_SURE, recs, Some(shares));
     let r = digest(&mut store).expect("a report");
     assert_eq!(r.supersedes.len(), 5);
     let read = reads(&store.log);
@@ -230,10 +231,24 @@ fn a_full_list_stops_the_walk() {
 fn a_cue_match_must_carry_the_replaced_value() {
     // `m01` (8443) is the stronger; `m00` passes too, on 8125, and is
     // dropped. Keeping every cue match links both.
-    let r = scan(PORT_NEW, &recs(&[METRICS, PORT_OLD]));
+    let r = scan(
+        "The gateway now listens on port 9443.",
+        &recs(&[
+            "The gateway listens on port 8125, port of old.",
+            "The gateway listens on port 8443.",
+        ]),
+    );
     assert_eq!(ids(&r.supersedes), vec![pair("m01", "8443")]);
     assert_eq!(
         r.supersedes[0].cue.as_deref().map(text).as_deref(),
+        Some("now")
+    );
+    // The same of pairs in doubt.
+    let r = scan(PORT_NEW, &recs(&[EXPOSED, PORT_OLD]));
+    assert_eq!(ids(&r.supersedes), vec![]);
+    assert_eq!(ids(&r.conflicts), vec![pair("m01", "8443")]);
+    assert_eq!(
+        r.conflicts[0].cue.as_deref().map(text).as_deref(),
         Some("moved")
     );
     // Lowered: `PAGERDUTY` is `PagerDuty`'s value, `Pagerduty-Bridge` is not.
@@ -241,7 +256,7 @@ fn a_cue_match_must_carry_the_replaced_value() {
         "Paging for the auth service moved to Opsgenie last week.",
         &recs(&[
             "Paging for the auth service goes to PagerDuty.",
-            "Paging for the auth service is routed to PAGERDUTY today.",
+            "Paging for the auth service is routed to PAGERDUTY.",
             "Paging for the auth service goes to Pagerduty-Bridge.",
         ]),
     );
@@ -252,12 +267,165 @@ fn a_cue_match_must_carry_the_replaced_value() {
 }
 
 #[test]
-fn a_cue_never_conflicts() {
+fn a_pair_in_doubt_does_not_stand_in_for_a_sure_one() {
+    // The calls that come from billing tie with the ones that go there and
+    // are read first; the 64th of them ends the walk.
+    const NEW: &str = "The gateway now takes calls to billing on port 9443.";
+    const FROM: &str = "The gateway takes calls from billing on port 8443.";
+    const TO: &str = "The gateway takes calls to billing on port 8443.";
+    let filed: Vec<_> = (0..5).map(|i| pair(&format!("m{i:02}"), "8443")).collect();
+    for doubts in [1, 63] {
+        let mut bodies = vec![FROM; doubts];
+        bodies.push(TO);
+        let r = scan(NEW, &recs(&bodies));
+        assert_eq!(
+            ids(&r.supersedes),
+            vec![pair(&format!("m{doubts:02}"), "8443")]
+        );
+        // The ones in doubt stay in force, and are filed beside the link.
+        assert_eq!(ids(&r.conflicts), filed[..doubts.min(5)]);
+    }
+    // One in doubt with another value is too where it is as much like the
+    // body as the claim replaced, and is not where it is less so.
+    let other = FROM.replace("8443", "8125");
+    let r = scan(NEW, &recs(&[&other, FROM, TO]));
+    assert_eq!(ids(&r.supersedes), vec![pair("m02", "8443")]);
+    assert_eq!(
+        ids(&r.conflicts),
+        vec![pair("m00", "8125"), pair("m01", "8443")]
+    );
+    let less = other.replace("billing", "billing and checkout");
+    let r = scan(NEW, &recs(&[&less, FROM, TO]));
+    assert_eq!(ids(&r.supersedes), vec![pair("m02", "8443")]);
+    assert_eq!(ids(&r.conflicts), vec![pair("m01", "8443")]);
+    let mut bodies = vec![FROM; 64];
+    bodies.push(TO);
+    let r = scan(NEW, &recs(&bodies));
+    assert!(r.supersedes.is_empty());
+    assert_eq!(ids(&r.conflicts), filed);
+    // What is read no further: 64 bodies, not 65.
+    let recs = recs(&bodies);
+    let shares = common::supdetect::derived_shares(NEW, &recs);
+    let mut store = Fake::new(NEW, recs, Some(shares));
+    digest(&mut store).expect("a report");
+    let one = |l: &&Value| l[0] == json!("bodies") && l[1].as_array().map(Vec::len) == Some(1);
+    assert_eq!(store.log.iter().filter(one).count(), 64);
+}
+
+#[test]
+fn a_body_too_long_to_be_read_is_filed() {
+    let more = " and the partner team".repeat(120);
+    let long = format!("The gateway listens on port 8443 on staging{more}.");
+    let r = scan("The gateway was moved to port 9443.", &recs(&[&long]));
+    assert!(r.supersedes.is_empty());
+    assert_eq!(ids(&r.conflicts), vec![pair("m00", "8443")]);
+}
+
+#[test]
+fn of_two_claims_that_carry_the_value_the_plain_one_is_replaced() {
+    const NEW: &str = "The gateway moved from port 8443 to 9443.";
+    const ON: &str = "The gateway on staging listens on port 8443.";
+    const IN: &str = "The gateway in production listens on port 8443.";
+    const PLAIN: &str = "The gateway listens on port 8443.";
+    let (m0, m1) = (pair("m00", "8443"), pair("m01", "8443"));
+    // Each says more, and not the same: both are filed, the cue kept.
+    let r = scan(NEW, &recs(&[ON, IN]));
+    assert!(r.supersedes.is_empty());
+    assert_eq!(ids(&r.conflicts), vec![m0.clone(), m1.clone()]);
+    for m in &r.conflicts {
+        assert_eq!(text(&m.outcome), "conflict");
+        assert_eq!(m.cue.as_deref().map(text).as_deref(), Some("moved"));
+    }
+    // The same more, and one alone: the change may be of another gateway.
+    let r = scan(NEW, &recs(&[ON, ON]));
+    assert!(r.supersedes.is_empty());
+    assert_eq!(ids(&r.conflicts), vec![m0.clone(), m1.clone()]);
+    let r = scan(NEW, &recs(&[ON]));
+    assert!(r.supersedes.is_empty());
+    assert_eq!(ids(&r.conflicts), vec![m0.clone()]);
+    // One says no more: that one alone, and the others are filed beside it.
+    let r = scan(NEW, &recs(&[ON, PLAIN, IN]));
+    assert_eq!(ids(&r.supersedes), vec![m1]);
+    assert_eq!(ids(&r.conflicts), vec![m0, pair("m02", "8443")]);
+}
+
+#[test]
+fn what_the_older_note_says_more_or_the_change_adds_replaces_nothing() {
+    let outcome = |new: &str, old: &str| {
+        let r = scan(new, &recs(&[old]));
+        (r.supersedes.len(), r.conflicts.len())
+    };
+    const LINK: (usize, usize) = (1, 0);
+    const FILED: (usize, usize) = (0, 1);
+    const NEW: &str = "The gateway moved from port 8443 to 9443.";
+    for old in [
+        "The gateway in the US listens on port 8443.",
+        "The gateway for team A listens on port 8443.",
+        "The gateway listens on port 8443 and 8080.",
+        "The back gateway listens on port 8443.",
+        "The gateway listens on port 8443 unless it rains.",
+    ] {
+        assert_eq!(outcome(NEW, old), FILED, "{old}");
+    }
+    assert_eq!(outcome(NEW, "A gateway listens on port 8443."), LINK);
+    // What was extended keeps what it had, but for a number.
+    let csv = "The importer reads CSV.";
+    assert_eq!(
+        outcome("The importer was extended to read Parquet.", csv),
+        FILED
+    );
+    let limit = "The limit is 30 seconds.";
+    assert_eq!(
+        outcome("The limit was extended to 60 seconds.", limit),
+        LINK
+    );
+    let node = "The importer supports Node 20.";
+    assert_eq!(
+        outcome("The importer was extended to Node 22.", node),
+        FILED
+    );
+    // The two sides of a noun.
+    let into = "Traffic in goes over port 8443.";
+    assert_eq!(outcome("Traffic out now goes over port 9443.", into), FILED);
+    assert_eq!(outcome("Traffic in now goes over port 9443.", into), LINK);
+    // The value before, in a bracket.
+    let port = "Gateway port: 8443";
+    assert_eq!(outcome("Gateway port: 9443 (was 8443)", port), LINK);
+    assert_eq!(outcome("Gateway port: 8443 (was 7443)", port), (0, 0));
+    let api = "The API runs on Node 20.";
+    assert_eq!(outcome("The API runs on Node 22 (was Node 20).", api), LINK);
+}
+
+#[test]
+fn a_word_with_another_ending_is_measured_in_code_points() {
+    // Two letters in four bytes are too short to be one word with another
+    // ending, and three are long enough; three before two endings are too few.
+    let links = |new: &str, old: &str| {
+        let r = scan(
+            &format!("The limit is 200 instead of 100 for {new}."),
+            &recs(&[&format!("The limit for {old} is 100.")]),
+        );
+        assert_eq!(r.supersedes.len() + r.conflicts.len(), 1);
+        !r.supersedes.is_empty()
+    };
+    assert!(!links("\u{f8}\u{e6}", "\u{f8}\u{e6}al"));
+    assert!(links("\u{f8}\u{e6}\u{f8}", "\u{f8}\u{e6}\u{f8}al"));
+    assert!(!links("\u{f8}\u{e6}\u{f8}ion", "\u{f8}\u{e6}\u{f8}ed"));
+    assert!(links(
+        "\u{f8}\u{e6}\u{f8}\u{f8}ion",
+        "\u{f8}\u{e6}\u{f8}\u{f8}ed"
+    ));
+    assert!(links("caching", "cached"));
+    assert!(!links("checks", "checkout"));
+}
+
+#[test]
+fn a_cue_never_conflicts_on_overlap_alone() {
     // Overlap 0.5714, no kin, no shared context: with a cue nothing; a rule
     // that fell through to the conflict test files a conflict.
     let r = scan(
-        "The nightly billing export job moved; it writes parquet files for finance and \
-         escalations page Ledger oncall directly.",
+        "The nightly billing export job moved and writes parquet files for finance and \
+         escalates failures quickly toward human oncall staff such as Ledger.",
         &recs(&[SILENT_B]),
     );
     assert!(r.eligible && r.supersedes.is_empty() && r.conflicts.is_empty());
@@ -266,11 +434,11 @@ fn a_cue_never_conflicts() {
 #[test]
 fn the_fallback_pair_is_the_first_of_each_sorted() {
     let r = scan(
-        "The nightly billing export job writes parquet files for finance; escalations page \
-         Ledger and Zephyr oncall directly via hlx-pager.",
+        "The nightly billing export job writes parquet files for finance and escalates \
+         failures quickly toward human oncall staff such as hlx-pager, Ledger and Zephyr.",
         &recs(&[
-            "The nightly billing export job writes parquet files for finance; weekend runs use \
-             Jenkins and Bamboo agents with ci-worker exclusively.",
+            "The nightly billing export job writes parquet files for finance and weekend \
+             executions pin shared agents such as Bamboo, Jenkins and ci-worker.",
         ]),
     );
     let m = &r.conflicts[0];
@@ -283,7 +451,7 @@ fn the_fallback_pair_is_the_first_of_each_sorted() {
 
 #[test]
 fn the_summary_is_a_hundred_characters() {
-    let r = scan(PORT_NEW, &recs(&[PORT_OLD]));
+    let r = scan(PORT_SURE, &recs(&[PORT_OLD]));
     assert_eq!(
         text(&r.supersedes[0].summary),
         "The auth service listens on port 8443 inside the cluster; the ingress terminates TLS \
@@ -293,16 +461,17 @@ fn the_summary_is_a_hundred_characters() {
 
 #[test]
 fn the_floors_are_reached_at_equality() {
-    // 0.1 with a cue supersedes; 0.15 without one, on kin, conflicts.
+    // 0.1 with a cue is filed with it; 0.15 without one, on kin, conflicts.
     let r = scan(
-        "The proxy sidecar moved to port 9125 for dashboards, alert routing, tracing, logs, \
-         audits, quotas, billing and backups in staging.",
+        "The metrics sidecar moved to port 9125 for dashboards, alert routing, tracing, logs, \
+         audits, quotas, billing, backups, exports, imports, reports, invoices, payments, \
+         refunds, orders, carts, search, email and chat in staging.",
         &recs(&[METRICS]),
     );
-    assert_eq!(r.supersedes[0].similarity, 0.1);
+    assert_eq!(r.conflicts[0].similarity, 0.1);
     let r = scan(
-        "The proxy sidecar on port 9125 serves dashboards, alert routing, tracing, logs, \
-         audits, quotas, billing and backups for the cluster in staging.",
+        "The metrics sidecar on port 9125 serves dashboards, alert routing, tracing, logs, \
+         audits, quotas, billing and backups for the fleet in staging.",
         &recs(&[METRICS]),
     );
     assert_eq!(r.conflicts[0].similarity, 0.15);
@@ -321,7 +490,7 @@ fn a_share_under_the_floor_in_a_read_batch_is_scored() {
     );
     let r = digest(&mut store).expect("a report");
     assert_eq!(
-        ids(&r.supersedes),
+        ids(&r.conflicts),
         vec![pair("a", "8443"), pair("b", "8443")]
     );
 }
@@ -343,7 +512,7 @@ fn a_repeated_id_raises_or_orders_by_token_sets() {
     sub_tok.remove("7443");
     for order in [[false, true], [true, false]] {
         let r = repeated(NEW12, &format!("{SUB}{STAMP}"), &sub_tok, order, 20, 11);
-        assert_eq!(ids(&r.supersedes), vec![pair("d", "8443")]);
+        assert_eq!(ids(&r.conflicts), vec![pair("d", "8443")]);
     }
 }
 
@@ -381,9 +550,9 @@ fn a_repeated_id_with_unordered_token_sets_keeps_the_order_pushed() {
     // sizes as equal sets raises TypeError.
     let body = format!("{SUB}{STAMP}");
     let r = repeated(NEW12, &body, &level_tokens(), [false, true], 20, 11);
-    assert_eq!(ids(&r.supersedes), vec![pair("d", "8443")]);
+    assert_eq!(ids(&r.conflicts), vec![pair("d", "8443")]);
     let r = repeated(NEW12, &body, &level_tokens(), [true, false], 20, 11);
-    assert_eq!(ids(&r.supersedes), vec![pair("d", "7443")]);
+    assert_eq!(ids(&r.conflicts), vec![pair("d", "7443")]);
 }
 
 #[test]
@@ -411,7 +580,7 @@ fn siftup_moves_up_the_right_child_of_an_unordered_pair() {
     x.extend((0..10).map(|i| format!("zz{i}")));
     store.tok.insert("e".into(), x);
     let r = digest(&mut store).expect("a report");
-    assert_eq!(ids(&r.supersedes), vec![pair("d", "7443")]);
+    assert_eq!(ids(&r.conflicts), vec![pair("d", "7443")]);
 }
 
 #[test]
@@ -419,9 +588,9 @@ fn a_repeated_id_at_scores_that_round_alike_reads_the_lower_first() {
     // Unstamped 0.112069 (8443 alone), stamped 0.112150 (7443 first): both
     // round to 0.1121, and the lower raw score pops first whichever was
     // pushed first.
-    let near: Vec<String> = (0..11)
+    let near: Vec<String> = (0..10)
         .map(|i| format!("w{i}"))
-        .chain((0..48).map(|i| format!("zz{i}")))
+        .chain((0..49).map(|i| format!("zz{i}")))
         .collect();
     let body = format!(
         "Paging uses port 8443 and 7443 for {}.{STAMP}",
@@ -431,19 +600,19 @@ fn a_repeated_id_at_scores_that_round_alike_reads_the_lower_first() {
         .iter()
         .map(|s| (*s).to_string())
         .collect();
-    tok.extend((0..12).map(|i| format!("w{i}")));
-    tok.extend((0..58).map(|i| format!("zz{i}")));
+    tok.extend((0..11).map(|i| format!("w{i}")));
+    tok.extend((0..59).map(|i| format!("zz{i}")));
     let new55 = format!(
-        "The auth service moved to port 9443 last week; {}.",
-        (0..48)
+        "The paging w0 moved to port 9443 last week; {}.",
+        (1..49)
             .map(|i| format!("w{i}"))
             .collect::<Vec<_>>()
             .join(" ")
     );
     for order in [[false, true], [true, false]] {
         let r = repeated(&new55, &body, &tok, order, 63, 13);
-        assert_eq!(ids(&r.supersedes), vec![pair("d", "8443")]);
-        assert_eq!(r.supersedes[0].similarity, 0.1121);
+        assert_eq!(ids(&r.conflicts), vec![pair("d", "8443")]);
+        assert_eq!(r.conflicts[0].similarity, 0.1121);
     }
 }
 
@@ -462,9 +631,9 @@ fn an_unstamped_share_is_read_with_the_stamp_its_stored_body_carries() {
         .tok
         .insert("d".into(), raw_content_token_set(&cps(short)));
     let r = digest(&mut store).expect("a report");
-    assert_eq!(ids(&r.supersedes), vec![pair("d", "8443")]);
+    assert_eq!(ids(&r.conflicts), vec![pair("d", "8443")]);
     assert_eq!(
-        text(&r.supersedes[0].summary),
+        text(&r.conflicts[0].summary),
         "The auth service listens on port 8443 inside the cluster.\n\n_(consolidate --llm \
          --from-transcript..."
     );
@@ -474,7 +643,7 @@ fn an_unstamped_share_is_read_with_the_stamp_its_stored_body_carries() {
 fn the_fallback_scan_honours_exclude_ids() {
     // No digest, or a memo that answers None: the scan over `load_all`
     // leaves m00 (8443) out, so m01 (8125) is the replaced claim.
-    let records = recs(&[PORT_OLD, METRICS]);
+    let records = recs(&[PORT_OLD, EXPOSED]);
     let derived = common::supdetect::derived_shares(PORT_NEW, &records);
     for (shares, memo_none) in [(None, false), (Some(derived), true)] {
         let mut store = Fake::new(PORT_NEW, records.clone(), shares);
@@ -486,7 +655,7 @@ fn the_fallback_scan_honours_exclude_ids() {
             &[cps("m00")],
         )
         .expect("a report");
-        assert_eq!(ids(&r.supersedes), vec![pair("m01", "8125")]);
+        assert_eq!(ids(&r.conflicts), vec![pair("m01", "8125")]);
         assert_eq!(store.log.last(), Some(&json!(["all"])));
     }
 }

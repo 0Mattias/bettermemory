@@ -420,9 +420,9 @@ def _handoff_result(
         # bare "crashed" claim.
         result["note"] = (
             "The immediately-preceding session recorded no takeaway "
-            "before it ended: it called episode_handoff (which wrote "
+            "before it ended: it called episode(action='handoff') (which wrote "
             "the session-tag floor that anchored it in this checkout) "
-            "but no episode_write followed — either it crashed before "
+            "but no episode(action='write') followed — either it crashed before "
             "the takeaway, or it was a clean read-only tick with "
             "nothing to record. Any takeaways above (if present) come "
             "from an older session in this checkout that the handoff "

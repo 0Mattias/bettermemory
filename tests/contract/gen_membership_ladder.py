@@ -504,7 +504,32 @@ def _enclosing_cases() -> list[dict[str, Any]]:
         "project_files": [{"file_id": "F1", "project": "P2", "evidence": "e"}],
         "projects": _projects(_p("P2", merged_into="P3"), _p("P3", boundary=1)),
     }
+    # An import bound the file before it was here: what is in its folder goes
+    # inside, and the binding says so.
+    imported = {"file_id": "F1", "project": "P2", "evidence": "import from x"}
+    used = {
+        "checkouts": [_k("K1", "P1"), _k("K3", "P3")],
+        "checkout_views": [_v("K1", "/w/r", 1), _v("K3", "/v/r", 1)],
+    }
+    walled = ["F1", "ws", "/w", True, ["1", "10", None]]
     return [
+        *(
+            _enc(
+                [inner, file, *above],
+                tables=used
+                | {
+                    "project_files": [imported],
+                    "projects": _projects(
+                        _p("P1", tenant=tenant),
+                        _p("P2", boundary=wall, tenant="P2" if wall else None),
+                    ),
+                },
+            )
+            for file in (walled, ws)
+            for wall in (1, 0)
+            for above in ([], [top])
+            for tenant in (None, "P7")
+        ),
         _enc([]),
         _enc([inner]),
         _enc([inner, ws]),

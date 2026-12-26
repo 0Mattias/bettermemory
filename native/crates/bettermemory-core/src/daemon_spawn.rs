@@ -20,6 +20,7 @@ use crate::fsdata::realpath::{realpath, Unresolved};
 use crate::fsdata::{Flavour, Fs, Numbered, OsError, PyErr};
 use crate::gitfile_rule::follow::fsencode;
 use crate::gitsystem::answers::fsdecode;
+use crate::gitsystem::ask::SCRUBBED_ENV;
 use crate::pyvalue::PyStr;
 use crate::unicode::{cps, is_space};
 use crate::verify_anchoring::attest::pure_text;
@@ -173,7 +174,8 @@ fn set(env: &mut Environ, name: &[u32], value: PyStr) {
 }
 
 /// `daemon_process_env(env, state_dir=..., store_path=...)`: a copy of
-/// `env` in its order; `BETTERMEMORY_DIR` set to `str(Path(store_path).parent)`
+/// `env` in its order without the names of [`SCRUBBED_ENV`], which name one
+/// repository while a daemon serves every one; `BETTERMEMORY_DIR` set to `str(Path(store_path).parent)`
 /// where absent or empty; each of [`PATH_ENVS`] that is set and non-empty
 /// made absolute (the keys folder through [`pin_keys_dir`], the store
 /// folder `Path(value).expanduser().resolve()`); then
@@ -187,7 +189,12 @@ pub fn daemon_process_env<F: Fs + ?Sized>(
     if paths.host.flavour == Flavour::Windows {
         return Err(StateError::NotPorted);
     }
-    let mut pinned = env.to_vec();
+    let scrubbed: Vec<PyStr> = SCRUBBED_ENV.iter().map(|name| cps(name)).collect();
+    let mut pinned: Environ = env
+        .iter()
+        .filter(|(name, _)| !scrubbed.contains(name))
+        .cloned()
+        .collect();
     let store_dir = cps(STORE_DIR_ENV);
     if get(&pinned, &store_dir).is_none_or(Vec::is_empty) {
         let spelled = pure_text(Flavour::Posix, store_path).map_err(|_| StateError::NotPorted)?;
@@ -237,14 +244,16 @@ pub trait ProcessEnv {
     fn environ(&self) -> Environ;
     /// `os.environ[name] = value`.
     fn set(&mut self, name: &[u32], value: &[u32]) -> Result<(), OsError>;
+    /// `del os.environ[name]`.
+    fn unset(&mut self, name: &[u32]) -> Result<(), OsError>;
     /// `os.chdir(path)`.
     fn chdir(&mut self, path: &[u32]) -> Result<(), OsError>;
 }
 
 /// `enter_state_dir(state_dir, store_path)`: the state folder expanded and
 /// resolved, made or healed owner-only, this environment updated with
-/// [`daemon_process_env`] of itself (every key it answers set, in its
-/// order), then the process moved there; the folder is answered.
+/// [`daemon_process_env`] of itself (a name it left out removed, then
+/// every key it answers set, in its order), then the process moved there; the folder is answered.
 pub fn enter_state_dir<F: Fs + ?Sized, S: StateFs, P: ProcessEnv>(
     paths: &mut Paths<'_, '_, F>,
     sfs: &mut S,
@@ -253,7 +262,13 @@ pub fn enter_state_dir<F: Fs + ?Sized, S: StateFs, P: ProcessEnv>(
     store_path: &[u32],
 ) -> Result<PyStr, StateError> {
     let state_dir = own_state_dir(paths, sfs, state_dir)?;
-    let pinned = daemon_process_env(paths, &process.environ(), &state_dir, store_path)?;
+    let found = process.environ();
+    let pinned = daemon_process_env(paths, &found, &state_dir, store_path)?;
+    for (name, _) in &found {
+        if get(&pinned, name).is_none() {
+            process.unset(name).map_err(StateError::Os)?;
+        }
+    }
     for (name, value) in &pinned {
         process.set(name, value).map_err(StateError::Os)?;
     }
@@ -681,6 +696,17 @@ impl ProcessEnv for StdProcessEnv {
             });
         }
         std::env::set_var(name_os, value_os);
+        Ok(())
+    }
+
+    /// `os.unsetenv` as `del os.environ[name]` calls it, with the names
+    /// [`Self::set`] refuses refused.
+    fn unset(&mut self, name: &[u32]) -> Result<(), OsError> {
+        let name_os = os_string(name)?;
+        if name.is_empty() || name.contains(&u32::from(b'=')) {
+            return Err(OsError::value());
+        }
+        std::env::remove_var(name_os);
         Ok(())
     }
 

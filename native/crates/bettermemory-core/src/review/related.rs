@@ -1,6 +1,6 @@
 //! The related-set records of `review.py` and the text one related entry
 //! shows: `RelatedEntry`, `RelatedSet`, `_SENTENCE_BREAK_RE`,
-//! `related_text`, `related_entry` and `_write_sentences`.
+//! `related_text`, `related_entry` and `write_sentences`.
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -187,7 +187,7 @@ pub fn related_entry(content: &[u32], memory: &Memory) -> Result<RelatedEntry, R
     })
 }
 
-/// `_write_sentences(content)`: the pieces `_SENTENCE_BREAK_RE.split`
+/// `write_sentences(content)`: the pieces `_SENTENCE_BREAK_RE.split`
 /// leaves, stripped, that hold a content token, each once, in order.
 pub fn write_sentences(content: &[u32]) -> Vec<PyStr> {
     let parts = sentence_break()

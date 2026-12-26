@@ -7,12 +7,32 @@ use std::collections::{HashMap, HashSet};
 
 use crate::control_tokens::named_tokens;
 use crate::datetime::{parse_event_ts, DateError, DateTime};
-use crate::events::{event_id_items, truthy};
+use crate::events::{event_id_items, truthy, wrote_text};
 use crate::health_model::timestamp;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::response_objections::{ObjectionStore, ReadError};
 use crate::response_reason::{claim_at_index, NEGATIVE_OUTCOME_WINDOW_DAYS};
 use crate::response_trust::{get, set, Row};
+
+/// `_response.settled_at` by id: when each record was made or last
+/// verified. A rejection at or before that moment objects to nothing, and
+/// so does one at or before the last change of the record's text, which
+/// [`recent_rejections`] reads in the log.
+pub type Settled = HashMap<PyStr, DateTime>;
+
+/// `settled_at(record)`: the later of `created` and `last_verified_at`,
+/// `created` where they are the same instant. A naive value, which no
+/// store read answers, is ordered as if it were UTC.
+pub fn settled_at(created: &DateTime, last_verified_at: Option<&DateTime>) -> DateTime {
+    match last_verified_at {
+        Some(verified) if instant(verified) > instant(created) => *verified,
+        _ => *created,
+    }
+}
+
+fn instant(at: &DateTime) -> i128 {
+    at.instant_us().unwrap_or_else(|| at.wall_micros())
+}
 
 /// What escapes `recent_rejections`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,8 +145,9 @@ fn entry(label: &str, bucket: &[&Use]) -> Option<PyValue> {
 
 /// `ResponseBuilder.attach_recent_negative_outcomes`: sets
 /// `recent_negative_outcomes` on each row of `out` whose paired hit id
-/// (`hits`) was ignored or contradicted within `window_days` of `now` and
-/// not applied since by a use not marked `auto`. A naive `now` that
+/// (`hits`) was ignored or contradicted within `window_days` of `now`,
+/// after the id's moment in `settled`, and not applied since by a use not
+/// marked `auto`. A naive `now` that
 /// reaches the window (`out`, `hits` and `events` all non-empty) is
 /// declined ([`NaiveNowNotPorted`]) and `out` is left as it was: the
 /// reference reads it in the host's local zone.
@@ -136,6 +157,7 @@ pub fn attach_recent_negative_outcomes(
     events: &[Row],
     now: &DateTime,
     window_days: i64,
+    settled: &Settled,
 ) -> Result<(), NaiveNowNotPorted> {
     if out.is_empty() || hits.is_empty() || events.is_empty() {
         return Ok(());
@@ -155,7 +177,11 @@ pub fn attach_recent_negative_outcomes(
         timeline.sort_by_key(|u| u.instant);
         let mut ignored: Vec<&Use> = Vec::new();
         let mut contradicted: Vec<&Use> = Vec::new();
+        let settled_us = settled.get(hit).map(instant);
         for entry in timeline.iter() {
+            if settled_us.is_some_and(|at| entry.instant <= at) {
+                continue;
+            }
             let PyValue::Str(outcome) = &entry.outcome else {
                 continue;
             };
@@ -179,26 +205,27 @@ pub fn attach_recent_negative_outcomes(
     Ok(())
 }
 
-/// `recent_rejections`: per id of `ids` that a negative use named within
+/// `recent_rejections`: per id of `records` (each record's id with its
+/// [`settled_at`]) that a negative use named within
 /// `NEGATIVE_OUTCOME_WINDOW_DAYS` of `now` (in code point order), the
 /// entries `attach_recent_negative_outcomes` gives it; ids left without an
-/// entry are left out. The window's `use` rows are read only when a
-/// negative use names a wanted id, and only those ids are asked for. A
+/// entry are left out. The window's `use` and `update` rows are read only
+/// when a negative use names a wanted id, and only those ids are asked
+/// for; an update of a record's text settles what came before it. A
 /// naive `now` is declined ([`RejectionFault::NotPorted`]) only where
 /// the reference would read it in the host's zone: after both reads, when
 /// the second answered events.
 pub fn recent_rejections(
     store: &mut dyn ObjectionStore,
-    ids: &[PyStr],
+    records: &Settled,
     now: &DateTime,
 ) -> Result<Vec<(PyStr, Vec<PyValue>)>, RejectionFault> {
     let window_us = i128::from(NEGATIVE_OUTCOME_WINDOW_DAYS) * 86_400_000_000;
     let since = now.minus_micros(window_us).map_err(RejectionFault::Date)?;
-    let wanted: HashSet<&PyStr> = ids.iter().collect();
     let mut rejected: Vec<PyStr> = Vec::new();
     for event in store.negative_uses(&since).map_err(RejectionFault::Read)? {
         for (_, mid) in event_id_items(&or_value(&event, "ids", "memory_ids")) {
-            if wanted.contains(&mid) {
+            if records.contains_key(&mid) {
                 rejected.push(mid);
             }
         }
@@ -209,8 +236,19 @@ pub fn recent_rejections(
     rejected.sort();
     rejected.dedup();
     let events = store
-        .events_of_kinds(&["use"], &since, Some(&rejected))
+        .events_of_kinds(&["use", "update", "write"], &since, Some(&rejected))
         .map_err(RejectionFault::Read)?;
+    let mut settled = records.clone();
+    for event in &events {
+        let Some(at) = wrote_text(event).and_then(|id| settled.get_mut(id)) else {
+            continue;
+        };
+        if let Some(PyValue::Str(ts)) = get(event, "ts") {
+            if let Some(ts) = parse_event_ts(ts).filter(|ts| instant(ts) > instant(at)) {
+                *at = ts;
+            }
+        }
+    }
     let mut rows: Vec<Row> = rejected
         .iter()
         .map(|mid| vec![(PyValue::str("id"), PyValue::Str(mid.clone()))])
@@ -221,6 +259,7 @@ pub fn recent_rejections(
         &events,
         now,
         NEGATIVE_OUTCOME_WINDOW_DAYS,
+        &settled,
     )
     .map_err(RejectionFault::NotPorted)?;
     Ok(rejected

@@ -24,6 +24,7 @@ use crate::index_check::{
 use crate::log::Head;
 use crate::pyvalue::{PyError, PyStr, PyValue};
 use crate::store::admission::SCHEMA_UNREADABLE;
+use crate::store::create::{orphans_beside, STORE_FILENAME};
 use crate::store::exception::StoreException;
 use crate::store::reads::failure_of;
 use crate::store::restore_lock::{self, State};
@@ -484,7 +485,8 @@ fn no_store_key() -> Check {
 }
 
 /// `_missing_store_checks`: the store and key checks for a directory
-/// whose store path holds no file.
+/// whose store path holds no file. A saved copy of a lost store beside
+/// the path (`orphans_beside`) comes ahead of a first run and of 8.x files.
 fn missing_store_checks(
     directory: &Path,
     path: &[u32],
@@ -504,6 +506,39 @@ fn missing_store_checks(
             not_checked("key", "the store does not open", "fix the store first"),
         ];
     }
+    let orphans = orphans_beside(&directory.join(STORE_FILENAME));
+    if let Some(last) = orphans.last() {
+        let mut details = details;
+        let sep = cps(std::path::MAIN_SEPARATOR_STR);
+        let beside =
+            |name: &PyStr| PyValue::Str([&text_of(directory)[..], &sep[..], &name[..]].concat());
+        set_item(
+            &mut details,
+            "orphans",
+            PyValue::List(orphans.iter().map(beside).collect()),
+        );
+        let name = STORE_FILENAME;
+        return vec![
+            check(
+                "store",
+                Status::Fail,
+                [
+                    path,
+                    &cps(" is gone: the store that was there is saved beside it as "),
+                    last,
+                ]
+                .concat(),
+                Some(cps(&format!(
+                    "to restore it: close every session using bettermemory, run `bettermemory \
+                     down`, move {name}, {name}-wal and {name}-shm to another folder if they are \
+                     there by then, then copy the saved file to {name}; delete the saved file to \
+                     start with an empty store"
+                ))),
+                details,
+            ),
+            not_checked("key", "the store is gone", "restore the store first"),
+        ];
+    }
     if holds_v8(directory) {
         return vec![
             check(
@@ -513,7 +548,7 @@ fn missing_store_checks(
                     text_of(directory),
                     cps(&format!(
                         " holds a bettermemory 8 store and no {}: no daemon starts there",
-                        crate::store::create::STORE_FILENAME
+                        STORE_FILENAME
                     )),
                 ]
                 .concat(),
@@ -594,19 +629,15 @@ fn unfinished_checks(path: &[u32], details: Vec<(PyValue, PyValue)>) -> Vec<Chec
             [
                 path,
                 &cps(
-                    " is empty, and the bettermemory 8 store beside it is not imported: the \
-                     import did not finish, and no daemon starts there",
+                    " is empty, and the bettermemory 8 store beside it is not imported: nobody \
+                     ran the import, or it did not finish, and no daemon starts there",
                 ),
             ]
             .concat(),
-            Some(cps("run `bettermemory migrate v8` to finish it")),
+            Some(cps("run `bettermemory migrate v8` to bring it in")),
             details,
         ),
-        not_checked(
-            "key",
-            "the import did not finish",
-            "finish the import first",
-        ),
+        not_checked("key", "the import is still to do", "run the import first"),
     ]
 }
 
@@ -700,7 +731,8 @@ fn opened_checks(path: &Path, opened: &Opened, mut details: Vec<(PyValue, PyValu
             .concat(),
             remedy: Some(cps(&format!(
                 "to restore it: close every session using bettermemory, run `bettermemory down`, \
-                 delete {name_text}-wal and {name_text}-shm, then copy the saved file over \
+                 move {name_text}, {name_text}-wal and {name_text}-shm to another folder (what \
+                 was saved since the loss is only in them), then copy the saved file to \
                  {name_text}; delete the saved file to keep the fresh store"
             ))),
         });
@@ -753,7 +785,7 @@ pub fn check_store<O>(
         other => {
             return Ok(missing_store_checks(
                 &directory, &shown, other, holds_v8, details,
-            ))
+            ));
         }
     }
     if let Some(manifest) = bundle_manifest(&path) {
@@ -783,7 +815,7 @@ pub fn check_store<O>(
                     details,
                 ),
                 not_checked("key", "the store does not open", "fix the store first"),
-            ])
+            ]);
         }
     };
     let opened = read(store).map_err(Escaped::Read)?;

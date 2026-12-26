@@ -74,15 +74,6 @@ async def _ack(server: Any, event_id: str, reason: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-async def test_memory_admin_is_registered(
-    server_with_events: tuple[Any, Store, SessionState],
-) -> None:
-    server, _, _ = server_with_events
-    tools = await server.list_tools()
-    names = {t.name for t in tools}
-    assert "memory_admin" in names
-
-
 # ---------------------------------------------------------------------------
 # Happy path — ack drops a miss from the rollup
 # ---------------------------------------------------------------------------

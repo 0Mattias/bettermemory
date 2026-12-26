@@ -26,6 +26,7 @@ boolean True (YAML 1.1); `_triggers` reads either key.
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 from typing import Any, Callable
 
@@ -354,6 +355,69 @@ def downloads_of_a_moving_release(name: str, doc: Doc, text: str) -> list[str]:
     ]
 
 
+#: The backend and everything it needs, each `==` and with its hashes.
+BUILD_REQUIREMENTS = "tools/build-requirements.txt"
+_UV_BUILD = re.compile(r"\buv\s+build\b[^\n;&|]*")
+
+
+def _commands(script: str) -> str:
+    """The script without its comments, a continued line as one."""
+    lines = script.replace("\\\n", " ").splitlines()
+    return "\n".join(line for line in lines if not line.lstrip().startswith("#"))
+
+
+def builds_with_an_unpinned_backend(name: str, doc: Doc, text: str) -> list[str]:
+    """Every `uv build` takes the build backend and all it needs from
+    `BUILD_REQUIREMENTS`, by hash.
+
+    pyproject.toml pins hatchling alone, and `uv build` doesn't read uv.lock:
+    left to itself it takes hatchling's own dependencies as PyPI serves them
+    that day, and their code writes the files.
+    """
+    wanted = (f"--build-constraint {BUILD_REQUIREMENTS}", "--require-hashes")
+    return [
+        f"{where}: `{command.strip()}` without `{' '.join(wanted)}`"
+        for where, script in _runs(doc)
+        for command in _UV_BUILD.findall(_commands(script))
+        if not all(flag in " ".join(command.split()) for flag in wanted)
+    ]
+
+
+_UNLOCKED_TOOL = re.compile(
+    r"\b(?:uvx|uv\s+tool\s+(?:run|install)|pipx\s+(?:run|install)|"
+    r"(?:uv\s+)?pip3?\s+install)\b[^\n;&|]*"
+)
+
+
+def unlocked_tools_beside_what_a_job_hands_on(
+    name: str, doc: Doc, text: str
+) -> list[str]:
+    """A job that uploads an artifact or holds a write scope runs no tool
+    whose dependencies are resolved afresh.
+
+    `uvx twine==7.0.0` pins twine and takes the twenty packages under it as
+    they are that day; each can change the files the job hands to the next
+    one, or use the scope it holds. Such a tool is installed from a file of
+    hashes, or runs in a job of its own that hands nothing on.
+    """
+    problems: list[str] = []
+    for job_id, job in _jobs(doc).items():
+        uploads = any(
+            _action(str(step.get("uses", ""))) == "actions/upload-artifact"
+            for step in _steps(job)
+        )
+        if not uploads and not _write_scopes(job.get("permissions")):
+            continue
+        for index, step in enumerate(_steps(job), 1):
+            for command in _UNLOCKED_TOOL.findall(_commands(str(step.get("run", "")))):
+                if "--require-hashes" not in command:
+                    problems.append(
+                        f"job {job_id} step {index}: `{command.strip()}` resolves "
+                        "afresh; use a file of hashes, or a job that hands nothing on"
+                    )
+    return problems
+
+
 RULES: tuple[Rule, ...] = (
     unpinned_actions,
     missing_version_comments,
@@ -362,6 +426,8 @@ RULES: tuple[Rule, ...] = (
     untrusted_expressions_in_run,
     privileged_triggers_and_inherited_secrets,
     downloads_of_a_moving_release,
+    builds_with_an_unpinned_backend,
+    unlocked_tools_beside_what_a_job_hands_on,
 )
 
 
@@ -592,7 +658,51 @@ VIOLATIONS: list[tuple[Rule, str, str]] = [
         ),
         "releases/latest",
     ),
+    (
+        builds_with_an_unpinned_backend,
+        _extra_step("      - run: uv build\n"),
+        "`uv build` without",
+    ),
+    (
+        builds_with_an_unpinned_backend,
+        _extra_step(
+            "      - run: |\n"
+            "          for p in a b; do\n"
+            f"            X=$p uv build --wheel --build-constraint {BUILD_REQUIREMENTS}\n"
+            "          done\n"
+        ),
+        "--require-hashes",
+    ),
+    (
+        unlocked_tools_beside_what_a_job_hands_on,
+        _extra_step(
+            "      - run: uvx twine==7.0.0 check --strict dist/*\n"
+            f"      - uses: actions/upload-artifact@{_SHA} # v7.0.2\n"
+        ),
+        "uvx twine==7.0.0",
+    ),
+    (
+        unlocked_tools_beside_what_a_job_hands_on,
+        _job_permissions("      id-token: write\n").replace(
+            "  gate:\n", "      - run: pipx install uv\n  gate:\n"
+        ),
+        "pipx install uv",
+    ),
 ]
+
+
+def test_a_pinned_build_and_a_tool_that_hands_nothing_on_pass() -> None:
+    good = _extra_step(
+        f"      - run: uv build --build-constraint {BUILD_REQUIREMENTS} --require-hashes\n"
+        "      - run: uv pip install --python x --require-hashes -r tools/x.txt\n"
+        f"      - uses: actions/upload-artifact@{_SHA} # v7.0.2\n"
+        "  look:\n"
+        "    runs-on: ubuntu-latest\n"
+        "    steps:\n"
+        "      - run: uvx twine==7.0.0 check --strict dist/*\n"
+    )
+    for rule in RULES:
+        assert rule("sample.yml", _load(good), good) == [], rule.__name__
 
 
 @pytest.mark.parametrize(
@@ -710,6 +820,47 @@ def test_only_uv_build_writes_into_dist() -> None:
                 assert given.get("name") == "dist", job_id
 
 
+def test_the_build_requirements_hold_every_package_to_its_hashes() -> None:
+    """`uv build --require-hashes` stops at a package the file doesn't list
+    or lists without a hash, so an incomplete file is found here instead of
+    on the day of a release. Its hatchling is pyproject.toml's."""
+    text = (REPO / BUILD_REQUIREMENTS).read_text(encoding="utf-8")
+    entries = [e for e in _commands(text).splitlines() if e.strip()]
+    pinned: dict[str, str] = {}
+    for entry in entries:
+        found = re.fullmatch(
+            r"([a-z0-9-]+)==([0-9][0-9A-Za-z.]*)(?:\s+--hash=sha256:[0-9a-f]{64})+\s*",
+            entry,
+        )
+        assert found, f"not `name==version` with its sha256 hashes: {entry!r}"
+        pinned[found[1]] = found[2]
+    project = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))
+    (backend,) = project["build-system"]["requires"]
+    name, version = backend.split("==")
+    assert pinned.get(name) == version, (
+        f"{BUILD_REQUIREMENTS} lacks {backend}; its header has the command"
+    )
+
+
+def test_the_files_are_built_before_anything_else_is_installed() -> None:
+    """The build job runs the dev packages and the test suite too. The files
+    are built and hashed before either is on the machine, and uploaded only
+    after every gate has passed."""
+    steps = _steps(_jobs(_workflow("release.yml"))["build"])
+    runs = [_commands(str(step.get("run", ""))) for step in steps]
+    builds = [i for i, run in enumerate(runs) if _UV_BUILD.search(run)]
+    hashed = [i for i, run in enumerate(runs) if "sha256sum --" in run]
+    installs = [i for i, run in enumerate(runs) if re.search(r"\buv (sync|run)\b", run)]
+    uploads = [
+        i
+        for i, step in enumerate(steps)
+        if _action(str(step.get("uses", ""))) == "actions/upload-artifact"
+    ]
+    assert builds and installs and uploads and len(hashed) == 1
+    assert max(builds) < hashed[0] < min(installs)
+    assert max(installs) < min(uploads)
+
+
 def test_provenance_is_signed_off_the_publish_path() -> None:
     """The attestation runs in one job, `provenance`, which holds the two
     write scopes signing needs and which no publish job waits for: a Sigstore
@@ -743,14 +894,17 @@ def test_provenance_is_signed_off_the_publish_path() -> None:
 
 def test_the_build_job_restores_no_cache() -> None:
     """setup-uv's default, `auto`, caches; the job that builds what PyPI
-    receives turns it off by name."""
+    receives turns it off by name. It names uv's version too: uv is what
+    checks every other hash."""
     build = _jobs(_workflow("release.yml"))["build"]
     setups = [
         s for s in _steps(build) if _action(s.get("uses", "")) == "astral-sh/setup-uv"
     ]
     assert setups
     for setup in setups:
-        assert (setup.get("with") or {}).get("enable-cache") in (False, "false")
+        given = setup.get("with") or {}
+        assert given.get("enable-cache") in (False, "false")
+        assert re.fullmatch(r"\d+\.\d+\.\d+", str(given.get("version")))
 
 
 def test_the_release_attaches_the_checksums_and_an_sbom_when_there_is_one() -> None:

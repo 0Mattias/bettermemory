@@ -63,7 +63,7 @@ from bettermemory.membership import (
 from bettermemory.models import Confidence, Memory, Source, generate_ulid
 from bettermemory.origin import Origin
 from bettermemory.server import main as cli_main
-from bettermemory.store import RecordHome, Store
+from bettermemory.store import RecordHome, StandingAnswer, Store
 from bettermemory.location_git import reachable_among
 
 _NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
@@ -457,6 +457,32 @@ def test_project_show_refuses_an_unknown_id(
     assert "no project P999" in err
 
 
+def test_a_project_is_named_by_the_name_the_list_shows(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a = scene.see(scene.repo("a"))
+    b = scene.see(scene.repo("b"))
+    rid = scene.write(a)
+    capsys.readouterr()
+    bm(monkeypatch, "project", "show", "a")
+    out = capsys.readouterr().out
+    assert out.startswith(f'{a.project} "a"\n') and "merged into" not in out
+    typed(monkeypatch, "b")
+    bm(monkeypatch, "memory", "move", rid, "--project", "b")
+    home = scene.model.home(rid)
+    assert home is not None and home.project == b.project
+
+
+def test_a_name_two_projects_share_lists_their_ids(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    one = scene.see(scene.repo("x/shop"))
+    two = scene.see(scene.repo("y/shop"))
+    assert one.project != two.project
+    err = refused(monkeypatch, capsys, "project", "show", "shop")
+    assert f'2 projects are named "shop": {one.project}, {two.project}' in err
+
+
 def test_project_pending_prints_each_question_its_line_and_where(
     scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -470,13 +496,11 @@ def test_project_pending_prints_each_question_its_line_and_where(
     )
     assert out[1].startswith(f"  bettermemory: {quoted(str(fork.path))} may be project")
     assert (
-        f'Same project, when the user says so: memory_admin(action="answer_question", '
-        f'id="{asked.proposal}", answer="join", target="{up.project}", '
-        'said="<the user\'s words>")' in out[1]
+        f"Same project, when the user says so: bettermemory project answer {asked.proposal} join "
+        f"{up.project} --said '<their words, quoted for your shell>'" in out[1]
     )
     assert out[1].endswith(
-        f'separate: memory_admin(action="answer_question", id="{asked.proposal}", '
-        'answer="separate")'
+        f"separate: bettermemory project answer {asked.proposal} separate"
     )
 
 
@@ -1407,7 +1431,7 @@ def test_b10_a_part_first_bound_in_another_clone_asks_once_after_new(
     asked = scene.see(b)
     assert (asked.outcome, asked.project) == (ASK, mine.project)
     line = asked.lines[-1]
-    assert f'id="{asked.proposal}", answer="join", target="{part.project}"' in line
+    assert f"answer {asked.proposal} join {part.project} " in line
     in_part = membership_lines.run_in(str(b.at), asked.proposal)
     assert f"bettermemory project init --new ({in_part})" in line
     again = scene.see(b)
@@ -1599,6 +1623,70 @@ def test_memory_move_rehomes_one_record(
         monkeypatch, capsys, "memory", "move", generate_ulid(), "--project", "global"
     )
     assert "has no home recorded" in err
+
+
+def _moved(
+    scene: Scene,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    rid: str,
+    to: str,
+) -> list[str]:
+    """What `memory move` prints after the line that says where it is now."""
+    typed(monkeypatch, to)
+    bm(monkeypatch, "memory", "move", rid, "--project", to)
+    out = capsys.readouterr().out.splitlines()
+    return out[[f"{rid} is in " in line for line in out].index(True) + 1 :]
+
+
+def test_a_move_to_global_says_who_is_shown_the_memory(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shop = scene.see(scene.repo("shop")).home
+
+    def put(body: str, *scopes: str) -> str:
+        return scene.store.write(content=body, scopes=list(scopes), home=shop).id
+
+    rule = put("Never use emojis in commit messages.", "git")
+    scene.store.put_standing(rule, StandingAnswer(0.9, "asked", "t/t"))
+    (line,) = _moved(scene, monkeypatch, capsys, rule, "global")
+    assert "every session in every project is shown it when it opens" in line
+    fact = put("The printer is at 10.0.0.9.", "tools")
+    (line,) = _moved(scene, monkeypatch, capsys, fact, "global")
+    assert "no session is shown it when it opens; a search in any project" in line
+    named = put("Never push on Fridays.", "projects:shop", "git")
+    (line,) = _moved(scene, monkeypatch, capsys, named, "global")
+    assert "Not shown in every project: its scope projects:shop keeps it" in line
+    assert f'memory_update(id="{named}", scopes=["git"])' in line
+
+
+def test_a_move_names_the_older_memory_that_counts_again(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The replacement goes to another project, so what it replaced is what
+    the first project has left. Out of every project it still replaces it."""
+    shop, blog = scene.see(scene.repo("shop")), scene.see(scene.repo("blog"))
+
+    def put(body: str, *replaces: str) -> str:
+        links = [{"type": "supersedes", "target_id": i} for i in replaces]
+        return scene.store.write(
+            content=body, scopes=["tools"], home=shop.home, links=links
+        ).id
+
+    old = put("The shop deploys on Fly.io.")
+    new = put("The shop deploys on Render.", old)
+    (line,) = _moved(scene, monkeypatch, capsys, new, str(blog.project))
+    assert line.startswith(
+        f'  {old} counts again in "shop" ({shop.project}): "The shop'
+    )
+    assert f'memory_remove(id="{old}")' in line
+    # Back, and then out of every project: nothing counts again.
+    assert _moved(scene, monkeypatch, capsys, new, str(shop.project)) == []
+    (line,) = _moved(scene, monkeypatch, capsys, new, "global")
+    assert old not in line
+    # Nor when another memory of the project replaces the old one too.
+    put("The shop deploys on Hetzner.", old)
+    assert _moved(scene, monkeypatch, capsys, new, str(blog.project)) == []
 
 
 # ---------------------------------------------------------------------------
@@ -2060,3 +2148,35 @@ def test_init_and_new_through_the_real_resolution(
         )
     finally:
         store.close()
+
+
+def test_merge_takes_a_projects_name_as_join_does(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from bettermemory.handlers import questions
+
+    kiln = str(scene.see(scene.repo("kiln")).project)
+    asked: list[str] = []
+
+    async def join_project(_deps: object, *, id: str, **_: object) -> dict[str, object]:
+        asked.append(id)
+        return {}
+
+    monkeypatch.setattr(questions, "join_project", join_project)
+    name = str(scene.model.project(kiln).name)
+    for spelled in (name, kiln):
+        bm(
+            monkeypatch,
+            "project",
+            "merge",
+            spelled,
+            "--said",
+            "the same work",
+            "--json",
+        )
+    assert name != kiln and asked == [kiln, kiln]
+    capsys.readouterr()
+    line = refused(
+        monkeypatch, capsys, "project", "merge", "no-such", "--said", "it is"
+    )
+    assert "no project no-such" in line

@@ -1490,6 +1490,92 @@
      "summary": "agents may pass force and every acknowledge flag ([policy] at its defaults)"
     }
    ],
+   "case": "removed_lines_8x_wrote",
+   "check": {
+    "exit_code": 2,
+    "text": "{\n  \"status\": \"warning\",\n  \"exit_code\": 2,\n  \"loads\": true,\n  \"load_error\": null,\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 0,\n    \"warning\": 14,\n    \"note\": 0\n  },\n  \"findings\": [\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"corroboration_boost\",\n      \"message\": \"[behavior] corroboration_boost was removed in bettermemory 8.0.0: the ranking nudge it enabled read the `corroborations` rollup, which only bumps when a memory_write is dedup-rejected \\u2014 a bar prose-sized memories do not reach, so the flag never changed a ranking (deprecated in 7.6.0). The rollup itself stays and still keeps corroborated memories out of dead-weight curation. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"require_write_confirmation\",\n      \"message\": \"[behavior] require_write_confirmation was removed in bettermemory 9.0.0: the staged-write flow left with the nine-tool surface. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"rescue_expansion\",\n      \"message\": \"[behavior] rescue_expansion was removed in bettermemory 9.0.0: the expansion leg is measured by the retrieval bench and no longer a shipped knob. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"endorsement_boost\",\n      \"message\": \"[behavior] endorsement_boost was removed in bettermemory 9.0.0: measured a wash on the owner's labelled replay and ruled out of 9.0. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"outcome_demotion\",\n      \"message\": \"[behavior] outcome_demotion was removed in bettermemory 9.0.0: measured a wash on the owner's labelled replay and ruled out of 9.0. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"standing_tier\",\n      \"message\": \"[behavior] standing_tier was removed in bettermemory 9.0.0: the standing section left with the session-start rewrite. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"full_tool_surface\",\n      \"message\": \"[behavior] full_tool_surface was removed in bettermemory 9.0.0: the surface is five tools, always. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"curation_hint_threshold\",\n      \"message\": \"[behavior] curation_hint_threshold was removed in bettermemory 9.0.0: the one-shot curation hint on memory_write left with the nine-tool surface; `bettermemory health` carries the counts. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"curation_hint_enabled\",\n      \"message\": \"[behavior] curation_hint_enabled was removed in bettermemory 9.0.0: the one-shot curation hint on memory_write left with the nine-tool surface; `bettermemory health` carries the counts. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"recall_in_project\",\n      \"message\": \"[behavior] recall_in_project was removed in bettermemory 9.0.0: the prompt recall delivers in the caller's project by default now; `prompt_recall = \\\"everywhere\\\"` widens it and `\\\"off\\\"` stops it. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"telemetry\",\n      \"key\": \"log_queries_verbatim\",\n      \"message\": \"[telemetry] log_queries_verbatim was removed in bettermemory 9.0.0: queries are always redacted in the event log; there is no verbatim shape to restore. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"telemetry\",\n      \"key\": \"max_bytes\",\n      \"message\": \"[telemetry] max_bytes was removed in bettermemory 9.0.0: the event log no longer rotates. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"consolidate\",\n      \"key\": null,\n      \"message\": \"[consolidate] was removed in bettermemory 9.0.0: unattended consolidation left with the nine-tool surface; `bettermemory health` carries the counts it acted on. Every line in it is ignored.\",\n      \"suggestion\": \"delete the section\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"proposals\",\n      \"key\": null,\n      \"message\": \"[proposals] was removed in bettermemory 9.0.0: the write-reflex proposal queue left with the nine-tool surface. Every line in it is ignored.\",\n      \"suggestion\": \"delete the section\"\n    }\n  ]\n}\n"
+   },
+   "config_toml": "[behavior]\ncorroboration_boost = false\nrequire_write_confirmation = false\nrescue_expansion = false\nendorsement_boost = false\noutcome_demotion = false\nstanding_tier = false\nfull_tool_surface = false\ncuration_hint_threshold = 5\ncuration_hint_enabled = true\nrecall_in_project = true\n[telemetry]\nlog_queries_verbatim = false\nmax_bytes = 10000000\n[consolidate]\nauto_apply = false\nauto_apply_interval_hours = 24.0\nauto_apply_max_memories = 500\n[proposals]\nauto_propose = false\nmax_pending = 20\n",
+   "managed_toml": null,
+   "show": {
+    "exit_code": 0,
+    "text": "{\n  \"config\": {\n    \"role\": \"user\",\n    \"path\": \"<scratch>/user/config.toml\",\n    \"exists\": true,\n    \"parses\": true,\n    \"error\": null,\n    \"note\": null\n  },\n  \"managed\": {\n    \"role\": \"managed\",\n    \"path\": \"<scratch>/managed/managed.toml\",\n    \"exists\": false,\n    \"parses\": false,\n    \"error\": null,\n    \"note\": null\n  },\n  \"settings\": {\n    \"storage\": {\n      \"directory\": {\n        \"value\": null,\n        \"source\": \"default\"\n      },\n      \"cwd_store\": {\n        \"value\": true,\n        \"source\": \"default\"\n      }\n    },\n    \"behavior\": {\n      \"write_supersession\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"prompt_recall\": {\n        \"value\": \"project\",\n        \"source\": \"default\"\n      },\n      \"session_brief\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"tombstone_retention_days\": {\n        \"value\": 0,\n        \"source\": \"default\"\n      }\n    },\n    \"scopes\": {\n      \"allowed\": {\n        \"value\": [],\n        \"source\": \"default\"\n      },\n      \"typo_exceptions\": {\n        \"value\": [],\n        \"source\": \"default\"\n      }\n    },\n    \"policy\": {\n      \"forbid_force\": {\n        \"value\": false,\n        \"source\": \"default\"\n      },\n      \"forbid_acknowledge\": {\n        \"value\": [],\n        \"source\": \"default\"\n      }\n    },\n    \"telemetry\": {\n      \"enabled\": {\n        \"value\": true,\n        \"source\": \"default\"\n      }\n    },\n    \"daemon\": {\n      \"port\": {\n        \"value\": 7397,\n        \"source\": \"default\"\n      }\n    },\n    \"capture\": {\n      \"stop_checkpoint\": {\n        \"value\": false,\n        \"source\": \"default\"\n      },\n      \"checkpoint_tokens\": {\n        \"value\": 12000,\n        \"source\": \"default\"\n      },\n      \"daily_cap\": {\n        \"value\": 12,\n        \"source\": \"default\"\n      }\n    },\n    \"membership\": {\n      \"write_token\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"strict\": {\n        \"value\": false,\n        \"source\": \"default\"\n      }\n    },\n    \"security\": {\n      \"strict_provenance\": {\n        \"value\": false,\n        \"source\": \"default\"\n      }\n    }\n  },\n  \"notices\": []\n}\n"
+   }
+  },
+  {
+   "audit_config_findings": [
+    {
+     "details": {
+      "behavior.write_supersession": true,
+      "capture.stop_checkpoint": false,
+      "daemon.port": 7397,
+      "membership.strict": false,
+      "security.strict_provenance": false,
+      "storage.cwd_store": true,
+      "telemetry.enabled": true
+     },
+     "fix": null,
+     "id": "config.settings",
+     "path": "<scratch>/user/config.toml",
+     "status": "info",
+     "summary": "telemetry on, capture checkpoint off, write supersession on, membership strict off, strict provenance off, daemon port 7397"
+    },
+    {
+     "details": {
+      "managed_keys": [],
+      "policy.forbid_acknowledge": [],
+      "policy.forbid_force": false
+     },
+     "fix": null,
+     "id": "config.policy",
+     "path": null,
+     "status": "info",
+     "summary": "agents may pass force and every acknowledge flag ([policy] at its defaults)"
+    }
+   ],
+   "case": "removed_lines_somebody_changed",
+   "check": {
+    "exit_code": 2,
+    "text": "{\n  \"status\": \"warning\",\n  \"exit_code\": 2,\n  \"loads\": true,\n  \"load_error\": null,\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 0,\n    \"warning\": 7,\n    \"note\": 0\n  },\n  \"findings\": [\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"endorsement_boost\",\n      \"message\": \"[behavior] endorsement_boost was removed in bettermemory 9.0.0: measured a wash on the owner's labelled replay and ruled out of 9.0. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"curation_hint_threshold\",\n      \"message\": \"[behavior] curation_hint_threshold was removed in bettermemory 9.0.0: the one-shot curation hint on memory_write left with the nine-tool surface; `bettermemory health` carries the counts. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"recall_in_project\",\n      \"message\": \"[behavior] recall_in_project was removed in bettermemory 9.0.0: the prompt recall delivers in the caller's project by default now; `prompt_recall = \\\"everywhere\\\"` widens it and `\\\"off\\\"` stops it. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"behavior\",\n      \"key\": \"full_tool_surface\",\n      \"message\": \"[behavior] full_tool_surface was removed in bettermemory 9.0.0: the surface is five tools, always. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"telemetry\",\n      \"key\": \"max_bytes\",\n      \"message\": \"[telemetry] max_bytes was removed in bettermemory 9.0.0: the event log no longer rotates. The line is ignored.\",\n      \"suggestion\": \"delete the line\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"consolidate\",\n      \"key\": null,\n      \"message\": \"[consolidate] was removed in bettermemory 9.0.0: unattended consolidation left with the nine-tool surface; `bettermemory health` carries the counts it acted on. Every line in it is ignored.\",\n      \"suggestion\": \"delete the section\"\n    },\n    {\n      \"level\": \"warning\",\n      \"code\": \"removed\",\n      \"file\": \"user\",\n      \"section\": \"proposals\",\n      \"key\": null,\n      \"message\": \"[proposals] was removed in bettermemory 9.0.0: the write-reflex proposal queue left with the nine-tool surface. Every line in it is ignored.\",\n      \"suggestion\": \"delete the section\"\n    }\n  ]\n}\n"
+   },
+   "config_toml": "[behavior]\nendorsement_boost = 0\ncuration_hint_threshold = 5.0\nrecall_in_project = false\nfull_tool_surface = true\n[telemetry]\nmax_bytes = 10000001\n[consolidate]\nauto_apply_interval_hours = 24\nauto_apply_max_memories = true\n[proposals]\nmax_pending = 21\nauto_propose = \"false\"\n",
+   "managed_toml": null,
+   "show": {
+    "exit_code": 0,
+    "text": "{\n  \"config\": {\n    \"role\": \"user\",\n    \"path\": \"<scratch>/user/config.toml\",\n    \"exists\": true,\n    \"parses\": true,\n    \"error\": null,\n    \"note\": null\n  },\n  \"managed\": {\n    \"role\": \"managed\",\n    \"path\": \"<scratch>/managed/managed.toml\",\n    \"exists\": false,\n    \"parses\": false,\n    \"error\": null,\n    \"note\": null\n  },\n  \"settings\": {\n    \"storage\": {\n      \"directory\": {\n        \"value\": null,\n        \"source\": \"default\"\n      },\n      \"cwd_store\": {\n        \"value\": true,\n        \"source\": \"default\"\n      }\n    },\n    \"behavior\": {\n      \"write_supersession\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"prompt_recall\": {\n        \"value\": \"project\",\n        \"source\": \"default\"\n      },\n      \"session_brief\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"tombstone_retention_days\": {\n        \"value\": 0,\n        \"source\": \"default\"\n      }\n    },\n    \"scopes\": {\n      \"allowed\": {\n        \"value\": [],\n        \"source\": \"default\"\n      },\n      \"typo_exceptions\": {\n        \"value\": [],\n        \"source\": \"default\"\n      }\n    },\n    \"policy\": {\n      \"forbid_force\": {\n        \"value\": false,\n        \"source\": \"default\"\n      },\n      \"forbid_acknowledge\": {\n        \"value\": [],\n        \"source\": \"default\"\n      }\n    },\n    \"telemetry\": {\n      \"enabled\": {\n        \"value\": true,\n        \"source\": \"default\"\n      }\n    },\n    \"daemon\": {\n      \"port\": {\n        \"value\": 7397,\n        \"source\": \"default\"\n      }\n    },\n    \"capture\": {\n      \"stop_checkpoint\": {\n        \"value\": false,\n        \"source\": \"default\"\n      },\n      \"checkpoint_tokens\": {\n        \"value\": 12000,\n        \"source\": \"default\"\n      },\n      \"daily_cap\": {\n        \"value\": 12,\n        \"source\": \"default\"\n      }\n    },\n    \"membership\": {\n      \"write_token\": {\n        \"value\": true,\n        \"source\": \"default\"\n      },\n      \"strict\": {\n        \"value\": false,\n        \"source\": \"default\"\n      }\n    },\n    \"security\": {\n      \"strict_provenance\": {\n        \"value\": false,\n        \"source\": \"default\"\n      }\n    }\n  },\n  \"notices\": [\n    \"bettermemory: TOML config at <scratch>/user/config.toml sets [behavior] `endorsement_boost`, which was removed in bettermemory 9.0.0 \\u2014 measured a wash on the owner's labelled replay and ruled out of 9.0. The line is ignored; delete it to silence this warning.\",\n    \"bettermemory: TOML config at <scratch>/user/config.toml sets [behavior] `full_tool_surface`, which was removed in bettermemory 9.0.0 \\u2014 the surface is five tools, always. The line is ignored; delete it to silence this warning.\",\n    \"bettermemory: TOML config at <scratch>/user/config.toml sets [behavior] `curation_hint_threshold`, which was removed in bettermemory 9.0.0 \\u2014 the one-shot curation hint on memory_write left with the nine-tool surface; `bettermemory health` carries the counts. The line is ignored; delete it to silence this warning.\",\n    \"bettermemory: TOML config at <scratch>/user/config.toml sets [behavior] `recall_in_project`, which was removed in bettermemory 9.0.0 \\u2014 the prompt recall delivers in the caller's project by default now; `prompt_recall = \\\"everywhere\\\"` widens it and `\\\"off\\\"` stops it. The line is ignored; delete it to silence this warning.\",\n    \"bettermemory: TOML config at <scratch>/user/config.toml sets [telemetry] `max_bytes`, which was removed in bettermemory 9.0.0 \\u2014 the event log no longer rotates. The line is ignored; delete it to silence this warning.\",\n    \"bettermemory: TOML config at <scratch>/user/config.toml sets [consolidate] `auto_apply_interval_hours`, which was removed in bettermemory 9.0.0 \\u2014 unattended consolidation left with the nine-tool surface; `bettermemory health` carries the counts it acted on. The line is ignored; delete it to silence this warning.\",\n    \"bettermemory: TOML config at <scratch>/user/config.toml sets [consolidate] `auto_apply_max_memories`, which was removed in bettermemory 9.0.0 \\u2014 unattended consolidation left with the nine-tool surface; `bettermemory health` carries the counts it acted on. The line is ignored; delete it to silence this warning.\",\n    \"bettermemory: TOML config at <scratch>/user/config.toml sets [proposals] `max_pending`, which was removed in bettermemory 9.0.0 \\u2014 the write-reflex proposal queue left with the nine-tool surface. The line is ignored; delete it to silence this warning.\",\n    \"bettermemory: TOML config at <scratch>/user/config.toml sets [proposals] `auto_propose`, which was removed in bettermemory 9.0.0 \\u2014 the write-reflex proposal queue left with the nine-tool surface. The line is ignored; delete it to silence this warning.\"\n  ]\n}\n"
+   }
+  },
+  {
+   "audit_config_findings": [
+    {
+     "details": {
+      "behavior.write_supersession": true,
+      "capture.stop_checkpoint": false,
+      "daemon.port": 7397,
+      "membership.strict": false,
+      "security.strict_provenance": false,
+      "storage.cwd_store": true,
+      "telemetry.enabled": true
+     },
+     "fix": null,
+     "id": "config.settings",
+     "path": "<scratch>/user/config.toml",
+     "status": "info",
+     "summary": "telemetry on, capture checkpoint off, write supersession on, membership strict off, strict provenance off, daemon port 7397"
+    },
+    {
+     "details": {
+      "managed_keys": [],
+      "policy.forbid_acknowledge": [],
+      "policy.forbid_force": false
+     },
+     "fix": null,
+     "id": "config.policy",
+     "path": null,
+     "status": "info",
+     "summary": "agents may pass force and every acknowledge flag ([policy] at its defaults)"
+    }
+   ],
    "case": "removed_section_as_scalar",
    "check": {
     "exit_code": 2,
@@ -2154,17 +2240,32 @@
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": "on",
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": " Off ",
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": "ture",
      "warned": false
     },
@@ -2214,17 +2315,32 @@
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": "42",
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": "x",
      "warned": false
     },
     {
-     "check": [],
+     "check": [
+      [
+       "warning",
+       "relative_directory"
+      ]
+     ],
      "value": "Everywhere",
      "warned": false
     },

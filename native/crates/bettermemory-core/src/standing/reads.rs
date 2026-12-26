@@ -1,7 +1,8 @@
 //! The store-reading half of `standing.py` (unit standing-2): the body
 //! sha memo (`_SHA_BOUND`, `_SHAS`, `_clear_shas`), `_current`,
 //! `answers`, `Backlog`, `backlog`, `guarded_ids`, `makes_standing`,
-//! `held_ids`, `standing_ids`, `refusal_rows` and `held_by_removal`.
+//! `_marks`, `held_ids`, `out_of_force`, `standing_ids`, `refusal_rows` and
+//! `held_by_removal`.
 //!
 //! The store is the trait [`StandingStore`] (its reads named as the
 //! reference's `Store` methods) and the admission the trait [`Admission`]
@@ -17,7 +18,7 @@ use sha2::{Digest, Sha256};
 use super::{is_standing, record_text, TAU_STANDING};
 use crate::admission::EveryRecord;
 use crate::datetime::DateError;
-use crate::in_force::{in_force, LinkReader, RecordView};
+use crate::in_force::{in_force, InForce, LinkReader, RecordView, WALKED};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{LinkType, Memory, MemoryLink};
 use crate::store::caller::ModelError;
@@ -68,9 +69,9 @@ pub trait StandingStore: LinkReader {
     fn standing_rows(&mut self, ids: Option<&[String]>) -> Vec<StandingRow>;
     /// `Store.digest_unanswered_ids()`.
     fn digest_unanswered_ids(&mut self) -> Option<Vec<String>>;
-    /// `Store.returned_rows(ids)`: the marked ids, in the order of the
-    /// reference's dict (its values are not read here).
-    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<String>;
+    /// `Store.returned_rows(ids)`: the marked ids, each with its ``via``,
+    /// in the order of the reference's dict.
+    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<(String, String)>;
     /// `Store.standing_candidate_ids(tau)`.
     fn standing_candidate_ids(&mut self, tau: Option<f64>) -> Option<Vec<String>>;
     /// `Store.get_many(ids)`: the records found, in the order asked.
@@ -282,8 +283,88 @@ pub fn backlog<S: StandingStore + ?Sized, A: Admission + ?Sized>(
     Ok(Backlog { ids: waiting })
 }
 
+/// `membership_records.GLOBAL`: the home of a record that holds in every
+/// project.
+const GLOBAL: &str = "global";
+/// `membership_records.PROJECT_SCOPE`: the prefix a record names a project
+/// with.
+const PROJECT_SCOPE: &str = "projects:";
+
+fn global(row: &StandingRow) -> bool {
+    row.recorded.as_deref() == Some(unicode::cps(GLOBAL).as_slice())
+}
+
+fn names_a_project(row: &StandingRow) -> bool {
+    let named = unicode::cps(PROJECT_SCOPE);
+    row.scopes.iter().any(|s| s.starts_with(&named))
+}
+
+/// `handlers.everywhere.recorded_everywhere(store, memory)`: whether an
+/// active record holds in every project, by its home row.
+pub fn recorded_everywhere<S: StandingStore + ?Sized>(store: &mut S, id: &str) -> bool {
+    store
+        .standing_rows(Some(&[id.to_owned()]))
+        .first()
+        .is_some_and(|row| global(row) && !names_a_project(row))
+}
+
+/// `in_force.HeldEverywhere`: the view under which records written outside any
+/// project are read for being replaced in every project: the ones among
+/// their successors that hold in every project too.
+struct HeldEverywhere {
+    ids: HashSet<String>,
+}
+
+impl HeldEverywhere {
+    fn read<S: StandingStore + ?Sized>(store: &mut S, ids: &[String]) -> Self {
+        let mut kept: HashSet<String> = HashSet::new();
+        let mut seen: HashSet<String> = ids.iter().cloned().collect();
+        let mut frontier = ids.to_vec();
+        while !frontier.is_empty() {
+            let found = store.inbound_links(&frontier, &WALKED);
+            let mut sources: Vec<String> = Vec::new();
+            for target in &frontier {
+                for (_, source, _) in found.get(target).into_iter().flatten() {
+                    if seen.insert(source.clone()) {
+                        sources.push(source.clone());
+                    }
+                }
+            }
+            frontier = Vec::new();
+            if sources.is_empty() {
+                break;
+            }
+            for row in store.standing_rows(Some(&sources)) {
+                if global(&row) && !names_a_project(&row) {
+                    kept.insert(row.id.clone());
+                    frontier.push(row.id);
+                }
+            }
+        }
+        HeldEverywhere { ids: kept }
+    }
+}
+
+impl RecordView for HeldEverywhere {
+    fn prime(&mut self, _ids: &[String]) {}
+    fn admits_id(&mut self, id: &str) -> bool {
+        self.ids.contains(id)
+    }
+}
+
+impl Admission for HeldEverywhere {
+    fn admits_row(
+        &mut self,
+        _scopes: &[PyStr],
+        recorded: Option<&[u32]>,
+    ) -> Result<bool, ModelError> {
+        Ok(recorded == Some(unicode::cps(GLOBAL).as_slice()))
+    }
+}
+
 /// `guarded_ids(store, ids)`: `standing_ids` under every record, held
-/// ones included.
+/// ones included, and of the ones written outside any project the ones no
+/// record that holds in every project replaced.
 pub fn guarded_ids<S: StandingStore>(
     store: &mut S,
     ids: &[String],
@@ -291,7 +372,27 @@ pub fn guarded_ids<S: StandingStore>(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    standing_ids(store, &mut EveryRecord, Some(ids), true)
+    let mut known = standing_ids(store, &mut EveryRecord, Some(ids), true)?;
+    let mut left: Vec<String> = Vec::new();
+    for id in ids {
+        if !known.contains(id) && !left.contains(id) {
+            left.push(id.clone());
+        }
+    }
+    if left.is_empty() {
+        return Ok(known);
+    }
+    let wide: Vec<String> = store
+        .standing_rows(Some(&left))
+        .into_iter()
+        .filter(global)
+        .map(|row| row.id)
+        .collect();
+    if !wide.is_empty() {
+        let mut view = HeldEverywhere::read(store, &wide);
+        known.extend(standing_ids(store, &mut view, Some(&wide), true)?);
+    }
+    Ok(known)
 }
 
 /// `makes_standing(store, record_id, category=, probability=,
@@ -310,13 +411,27 @@ pub fn makes_standing<S: StandingStore>(
         return Ok(false);
     }
     let asked = [record_id.to_owned()];
-    let forced = in_force(store, &asked, &mut EveryRecord);
-    let forced = forced
-        .into_iter()
-        .find(|f| f.asked == record_id)
-        .expect("in_force answers every asked id");
+    let of = |forced: Vec<InForce>| {
+        forced
+            .into_iter()
+            .find(|f| f.asked == record_id)
+            .expect("in_force answers every asked id")
+    };
+    let mut forced = of(in_force(store, &asked, &mut EveryRecord));
     if forced.history() {
-        return Ok(false);
+        if !store
+            .standing_rows(Some(&asked))
+            .first()
+            .is_some_and(global)
+        {
+            return Ok(false);
+        }
+        // `replaced_everywhere`.
+        let mut view = HeldEverywhere::read(store, &asked);
+        forced = of(in_force(store, &asked, &mut view));
+        if forced.history() {
+            return Ok(false);
+        }
     }
     if forced.held {
         return Ok(true);
@@ -345,19 +460,84 @@ pub fn held_ids<S: StandingStore + ?Sized>(
     if !super::asking(tau_set) {
         return Ok(HashSet::new());
     }
+    Ok(marks(store, ids)?
+        .into_iter()
+        .filter(|mark| mark.standing)
+        .map(|mark| mark.id)
+        .collect())
+}
+
+/// One entry of `_marks`: a marked record, the record whose change brought
+/// it back, and whether it is standing.
+struct Mark {
+    id: String,
+    via: String,
+    standing: bool,
+}
+
+/// `_marks(store, ids)`, in the standing rows' order.
+fn marks<S: StandingStore + ?Sized>(
+    store: &mut S,
+    ids: Option<&[String]>,
+) -> Result<Vec<Mark>, ReadError> {
     let marked = store.returned_rows(ids);
     if marked.is_empty() {
-        return Ok(HashSet::new());
+        return Ok(Vec::new());
     }
-    let mut out = HashSet::new();
-    for row in store.standing_rows(Some(&marked)) {
-        if is_standing(
+    let asked: Vec<String> = marked.iter().map(|(id, _)| id.clone()).collect();
+    let vias: HashMap<String, String> = marked.into_iter().collect();
+    let mut out = Vec::new();
+    for row in store.standing_rows(Some(&asked)) {
+        let standing = is_standing(
             cps_of(row.category.as_ref()).as_deref(),
             current(store, &row)?,
-        ) {
-            out.insert(row.id);
+        );
+        if let Some(via) = vias.get(&row.id) {
+            out.push(Mark {
+                via: via.clone(),
+                id: row.id,
+                standing,
+            });
         }
     }
+    Ok(out)
+}
+
+/// `out_of_force(store, ids)`, given whether the review is in force: the
+/// held standing records, and the plain ones whose mark names another
+/// record that is no longer active.
+pub fn out_of_force<S: StandingStore + ?Sized>(
+    store: &mut S,
+    ids: Option<&[String]>,
+    tau_set: bool,
+) -> Result<HashSet<String>, ReadError> {
+    let mut out = HashSet::new();
+    if !super::asking(tau_set) {
+        return Ok(out);
+    }
+    let mut plain: Vec<(String, String)> = Vec::new();
+    for mark in marks(store, ids)? {
+        if mark.standing {
+            out.insert(mark.id);
+        } else if mark.via != mark.id {
+            plain.push((mark.id, mark.via));
+        }
+    }
+    if plain.is_empty() {
+        return Ok(out);
+    }
+    let sources = first_seen(&plain.iter().map(|(_, via)| via.clone()).collect::<Vec<_>>());
+    let active: HashSet<String> = store
+        .standing_rows(Some(&sources))
+        .into_iter()
+        .map(|row| row.id)
+        .collect();
+    out.extend(
+        plain
+            .into_iter()
+            .filter(|(_, via)| !active.contains(via))
+            .map(|(id, _)| id),
+    );
     Ok(out)
 }
 

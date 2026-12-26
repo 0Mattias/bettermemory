@@ -30,13 +30,17 @@ use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, Origin};
 use crate::response_counts::{apply_commit_drift_unchecked, apply_commit_drift_unread};
 use crate::response_reason::{verdict_and_reason, Raised};
+use crate::response_rejections::settled_at;
 use crate::response_render::{render_show, ClaimRejected, Fault, PathDriftLists};
 use crate::response_trust::{
     apply_trust, apply_trust_unavailable, get, set, Row, TRUST_UNAVAILABLE_RECOMMENDATION,
 };
 use crate::response_write::{actor_to_dict, origin_to_dict, UnicodeEncodeError};
 use crate::session::{Effects, SessionState};
-use crate::standing::{answers, asking, held_ids, question, ReadError, StandingStore};
+use crate::standing::{
+    answers, asking, held_ids, out_of_force, question, recorded_everywhere, ReadError,
+    StandingStore,
+};
 use crate::store::exception::StoreException;
 use crate::store::provenance::TrustRow;
 use crate::unicode::cps;
@@ -46,10 +50,8 @@ use crate::verify_anchoring::anchor::ClaimAnchor;
 use crate::verify_anchoring::report::{DictField, PathDriftReport, ZipLengthError};
 
 /// `DESC_MEMORY_SHOW`.
-pub const DESC_MEMORY_SHOW: &str = concat!(
-    "One memory in full: body, links both ways, verification and drift. A ",
-    "staleness_verdict other than fresh: act on what `reason` names first."
-);
+pub const DESC_MEMORY_SHOW: &str =
+    "One memory in full: body, links both ways, verification and drift.";
 
 /// The name `async_call` opens the call's budget scope under.
 pub const QUALIFIED: &str = "bettermemory.handlers.show.memory_show";
@@ -86,11 +88,13 @@ pub trait ShowObjections<D> {
         admission: &mut D,
         excluded: &BTreeSet<PyStr>,
     ) -> Result<Vec<PyValue>, Self::Error>;
-    /// `recent_rejections(store, [id], now=)`: the entries of `id`, or
-    /// None where the dict is empty.
+    /// `recent_rejections(store, [memory], now=)`: the entries of `id`,
+    /// made or last verified at `settled` (`settled_at`), or None where
+    /// the dict is empty.
     fn recent_rejections(
         &mut self,
         id: &str,
+        settled: &DateTime,
         now: &DateTime,
     ) -> Result<Option<PyValue>, Self::Error>;
 }
@@ -331,15 +335,41 @@ fn opt_str(value: Option<&str>) -> PyValue {
     value.map_or(PyValue::None, PyValue::str)
 }
 
-/// The held record's hint, verbatim.
+/// The held record's hint, verbatim, with `standing.held_calls` of its id.
 pub fn held_hint(id: &[u32]) -> PyValue {
     let mut hint = cps(concat!(
-        "This standing memory came back into force and is held out of ",
-        "force, not delivered and on no roster, until it is read against ",
-        "the standing roster: memory_update(id=\""
+        "This standing memory came back when what replaced it was removed or ",
+        "unlinked, or by a restore. That does not make it a rule again: it is ",
+        "out of force and not delivered. Do not state it as current. If the ",
+        "user wants it gone: memory_remove(id=\""
     ));
     hint.extend_from_slice(id);
-    hint.extend(cps("\", standing=<0 to 1>) shows it the roster."));
+    hint.extend(cps(concat!(
+        "\", said=<the user's words>). If the user says it holds: ",
+        "memory_update(id=\""
+    )));
+    hint.extend_from_slice(id);
+    hint.extend(cps(
+        "\", standing=<0 to 1>), which reads it against the rules in force.",
+    ));
+    PyValue::Str(hint)
+}
+
+/// The `held_hint` of a fact whose replacement was removed:
+/// `standing.UNCOVERED_HINT` and `standing.settling_calls` of its id.
+pub fn uncovered_hint(id: &[u32]) -> PyValue {
+    let mut hint = cps(concat!(
+        "The memory that replaced this one was removed. ",
+        "That does not make it true again: it is out of force, so no brief ",
+        "delivers it and a search marks it `held`. Do not state it as current. ",
+        "If the user wants it forgotten too: memory_remove(id=\""
+    ));
+    hint.extend_from_slice(id);
+    hint.extend(cps(
+        "\"). If the user says it holds again: memory_update(id=\"",
+    ));
+    hint.extend_from_slice(id);
+    hint.extend(cps("\", content=<its text>, standing=<0 to 1>)."));
     PyValue::Str(hint)
 }
 
@@ -508,10 +538,16 @@ where
             set(&mut row, "standing_question", question(&f.id));
         }
     }
-    let held = held_ids(store, Some(&ids), tau_set).map_err(ShowError::Standing)?;
-    if !held.is_empty() {
+    let out = out_of_force(store, Some(&ids), tau_set).map_err(ShowError::Standing)?;
+    if !out.is_empty() {
         set(&mut row, "held", PyValue::Bool(true));
-        set(&mut row, "held_hint", held_hint(&f.id));
+        let held = held_ids(store, Some(&ids), tau_set).map_err(ShowError::Standing)?;
+        let hint = if held.is_empty() {
+            uncovered_hint(&f.id)
+        } else {
+            held_hint(&f.id)
+        };
+        set(&mut row, "held_hint", hint);
     }
     // `_apply_objection`.
     let excluded = state.lock().disabled_scopes.clone();
@@ -521,7 +557,11 @@ where
     set(&mut row, "_contradicted_by", PyValue::List(contradicted));
     let later = (now)();
     let rejections = objections
-        .recent_rejections(&record_id, &later)
+        .recent_rejections(
+            &record_id,
+            &settled_at(&f.created, f.last_verified_at.as_ref()),
+            &later,
+        )
         .map_err(ShowError::Objections)?;
     if let Some(entries) = rejections {
         set(&mut row, "recent_negative_outcomes", entries);
@@ -559,5 +599,11 @@ where
             .map(|c| (cps(c.kind.name()), c.rel_path))
             .map_err(|_| ClaimRejected)
     };
-    render_show(&row, &memory, &drift_lists(drift), &mut parse).map_err(ShowError::Render)
+    let mut out =
+        render_show(&row, &memory, &drift_lists(drift), &mut parse).map_err(ShowError::Render)?;
+    // A held rule is delivered nowhere, whatever its home says.
+    if get(&out, "held").is_none() && recorded_everywhere(store, &record_id) {
+        set(&mut out, "holds_in", PyValue::str("every project"));
+    }
+    Ok(out)
 }

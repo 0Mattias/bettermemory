@@ -4,7 +4,7 @@
 //! truthiness, a skip of an unhashable session, a sort by UTF-16 or by
 //! retrieval order, a join asked when the server session is given.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::hook::{
@@ -36,6 +36,7 @@ fn pending(evs: &str, now: &str) -> Result<BTreeSet<PyStr>, ScanError> {
     let s = cps("S");
     let t = cps("T");
     pending_retrievals(&events(evs), &clock(now), &s, &[&s, &t], 600)
+        .map(|found| found.into_keys().collect())
 }
 
 #[test]
@@ -121,7 +122,7 @@ fn a_tuple_holding_a_list_is_unhashable() {
     let nested = PyValue::Tuple(vec![PyValue::Tuple(vec![PyValue::Dict(Vec::new())])]);
     assert_eq!(scan(row(nested)), Err(ScanError::Unhashable));
     let fine = PyValue::Tuple(vec![PyValue::str("S"), PyValue::Tuple(Vec::new())]);
-    assert_eq!(scan(row(fine)), Ok(BTreeSet::new()));
+    assert_eq!(scan(row(fine)), Ok(BTreeMap::new()));
 }
 
 struct Rows(Vec<Vec<(PyStr, PyValue)>>);

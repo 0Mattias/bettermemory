@@ -337,6 +337,17 @@ def test_the_hook_word_parses_and_is_in_the_harness_table() -> None:
         ("echo x > /dev/null", []),
         ("python - <<'EOF'\nopen('x.md','w').write('> y')\nEOF", []),
         ("git commit -m 'a > b.md'", []),
+        # More than one line: a line break ends a statement.
+        ("cat <<'EOF' > plan.md\n# Plan\nEOF\ngit add plan.md", ["plan.md"]),
+        ('echo "# Plan" > plan.md\ngit add plan.md', ["plan.md"]),
+        ('mkdir -p docs\n\necho "# Plan" > docs/plan.md\n', ["docs/plan.md"]),
+        ("cd docs\ntee plan.md <<'EOF' > /dev/null\nx\nEOF", ["plan.md"]),
+        ("echo '== tests =='\npytest -q > out.txt", []),
+        ("ls # don't\necho hi > a.md # why\ngit add a.md", ["a.md"]),
+        # Unless a backslash or a pipe goes on with it.
+        ("echo hi \\\n  > a.md", ["a.md"]),
+        ("echo hi |\n  tee a.md", ["a.md"]),
+        ('git commit -m "one\necho two > b.md"', []),
     ],
 )
 def test_bash_authored_targets(command: str, targets: list[str]) -> None:
@@ -356,6 +367,43 @@ def test_bash_authored_targets(command: str, targets: list[str]) -> None:
             "this was recorded in memory previously but does not appear to be retrieved",
             False,
         ),
+        ("Never write planning documents into the repository.", True),
+        ("No plans or notes in this repo, please", True),
+        ("Don't put briefs in our main repository", True),
+        ("Docs only go in docs/, never in the repository root.", True),
+        ("Always keep the docs in this repository current", False),
+        ("Always update the docs when the repo changes", False),
+        ("Notes on client/server and read/write must be short", False),
+        ("Plans must never be committed to the repo", True),
+        ("Planning docs do not belong in the repository", True),
+        ("Only write docs in docs/ or notes/", True),
+        # A folder or the repository, named in any other way.
+        ("Documentation always goes in docs/", False),
+        ("Docs must live under docs/", False),
+        ("Put plans in docs/plans/, never anywhere else", False),
+        ("Never write plans outside docs/", False),
+        ("Never put planning notes in the root or in src/", False),
+        ("Documentation goes in docs/ in the repository, never the wiki", False),
+        ("Keep planning docs in the repository, never in Notion", False),
+        ("Only run the linter on docs/ before a commit", False),
+        ("Never let the docs in this repository go stale", False),
+        ("Never add a dependency to the repository without the docs", False),
+        ("There is no documentation in the repository yet", False),
+        # A TODO in a comment is no plan, and "brief" is also "short".
+        ("Do not leave TODO comments in source files.", False),
+        ("Never commit a TODO marker to the repository", False),
+        ("Keep commit messages brief and never list the changed files", False),
+        ("Answers must be brief: no more than two files at a time", False),
+        ("Keep todos in bettermemory, never in a file", True),
+        ("Do not write a TODO.md file", True),
+        ("Never write this brief to a file", True),
+        ("Keep it brief and never put notes in files", True),
+        ("Always keep commits brief, never more than three files", False),
+        # The brief that is a document, after a word that ends in s.
+        ("Never put the sales brief in the repo", True),
+        ("Always save a client's brief to a file in ~/work", True),
+        ("Keep today\u2019s brief in the store, never in a file", True),
+        ("The customers' brief must never be a file", True),
     ],
 )
 def test_rule_lines(line: str, is_rule: bool) -> None:
@@ -390,6 +438,67 @@ def test_worktree_of_walks_up_to_the_checkout(tmp_path: Path) -> None:
     )
 
 
+NOT_IN_REPO = "Never write planning documents into the repository."
+DOCS_FOLDER = "Docs only go in docs/, never in the repository root."
+BUT_README = (
+    "Docs only go in docs/, except README.md, which may sit in the repository root."
+)
+NOT_AT_ROOT = "Never put docs in the repository root."
+
+
+@pytest.mark.parametrize(
+    ("rule", "target", "denied"),
+    [
+        (NOT_IN_REPO, "PLAN.md", True),
+        (NOT_IN_REPO, "docs/plan.md", True),
+        (NOT_IN_REPO, "../scratch/plan.md", False),
+        (DOCS_FOLDER, "GUIDE.md", True),
+        (DOCS_FOLDER, "src/notes.md", True),
+        (DOCS_FOLDER, "docs/import.md", False),
+        (BUT_README, "GUIDE.md", True),
+        (BUT_README, "README.md", False),
+        (BUT_README, "docs/import.md", False),
+        (BUT_README, "requirements.txt", False),
+        (BUT_README, "tests/fixtures/tides.txt", False),
+        ("Only write docs in docs/ or notes/.", "notes/tides.md", False),
+        ("Only write docs in docs/ or notes/.", "GUIDE.md", True),
+        (NOT_AT_ROOT, "GUIDE.md", True),
+        (NOT_AT_ROOT, "docs/import.md", False),
+        # These name where files go in a form that is not read, so that no
+        # allowed file is stopped.
+        ("Documentation always goes in docs/.", "docs/import.md", False),
+        ("Put plans in docs/plans/, never anywhere else.", "docs/plans/q.md", False),
+        ("Docs must live under docs/.", "docs/import.md", False),
+        ("Never write plans outside docs/.", "docs/plan.md", False),
+        # The rule this check was made for still names every file.
+        ("Plans and notes never go in files, only in bettermemory.", "a/b.md", True),
+        ("Plans and notes never go in files, only in bettermemory.", "../b.md", True),
+    ],
+)
+def test_a_rule_stops_the_files_it_speaks_of(
+    tmp_path: Path, home_dir: Path, rule: str, target: str, denied: bool
+) -> None:
+    world = World(tmp_path)
+    world.write(rule, home=world.home, scopes=["projects:foo"])
+    path = os.path.normpath(world.worktree / target)
+    payload = world.payload("Write", {"file_path": path, "content": "x"})
+    assert (world.hook(payload) is not None) is denied
+
+
+def test_a_call_is_shown_only_the_rules_its_files_break(
+    tmp_path: Path, home_dir: Path
+) -> None:
+    world = World(tmp_path)
+    for rule in (DOCS_FOLDER, NOT_IN_REPO):
+        world.write(rule, home=world.home, scopes=["projects:foo"])
+    path = str(world.worktree / "docs" / "plan.md")
+    answer = world.hook(world.payload("Write", {"file_path": path, "content": "x"}))
+    assert answer is not None
+    reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
+    assert NOT_IN_REPO in reason
+    assert DOCS_FOLDER not in reason
+
+
 # ---------------------------------------------------------------------------
 # Security hardening (provenance labels, ledger directory ownership)
 # ---------------------------------------------------------------------------
@@ -406,6 +515,11 @@ def test_render_reason_marks_non_local_rules() -> None:
     mixed = rule_check.render_reason([local, pulled], ["/w/a.md"])
     assert "the owner's stored rules" not in mixed
     assert "[provenance: imported]" in mixed
+    # An upgrade is no reason to doubt who wrote it; another label is.
+    assert "bettermemory 8 store" in mixed and "not as the owner's" not in mixed
+    synced = rule_check.RuleLine(memory_id="C" * 26, text="x", provenance="synced")
+    doubted = rule_check.render_reason([synced], ["/w/a.md"])
+    assert "not as the owner's words" in doubted and "bettermemory 8" not in doubted
     assert f"Plans go in docs/plans. (memory {'A' * 26})\n" in mixed + "\n"
 
 
@@ -421,3 +535,22 @@ def test_ledger_ignored_in_world_writable_dir(tmp_path: Path) -> None:
     assert "b.md" not in ledger.read_text(encoding="utf-8")
     shared.chmod(0o700)
     assert rule_check._ledger_read(ledger) == {"/w/a.md": ["x"]}
+
+
+def test_a_repeat_goes_through_where_the_ledger_cannot_be_written(
+    tmp_path: Path, home_dir: Path
+) -> None:
+    """On a computer that two people share, the first one's bettermemory owns
+    the ledger directory in /tmp. The other one was told to repeat the call and
+    paused at every repeat, so their agent could write no README."""
+    world = World(tmp_path)
+    world.seed_eng_430()
+    refused = Path(tempfile.gettempdir()) / "bettermemory-rule-check"
+    refused.mkdir()
+    refused.chmod(0o777)
+    readme = world.payload("Write", {"file_path": "README.md", "content": "# x\n"})
+    notes = world.payload("Write", {"file_path": "NOTES.md", "content": "# x\n"})
+    assert world.hook(readme) is not None
+    assert world.hook(readme) is None
+    assert world.hook(notes) is not None
+    assert world.hook(readme) is None

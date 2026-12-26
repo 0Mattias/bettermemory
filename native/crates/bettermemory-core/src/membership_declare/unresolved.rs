@@ -32,7 +32,7 @@ use crate::membership_lines::line_unresolved;
 use crate::membership_records::outcomes::Declaration;
 use crate::membership_records::paths::basename;
 use crate::membership_records::records::{
-    Checkout, Project, Proposal, View, IMPORT, LEGACY, UNRESOLVED,
+    Checkout, Project, Proposal, View, FOLDER, IMPORT, LEGACY, UNRESOLVED,
 };
 use crate::pyvalue::{PyStr, PyValue};
 use crate::store::caller::Resolution;
@@ -248,6 +248,38 @@ impl<S: MembershipStore> Membership<S> {
             }
         }
         Ok(best)
+    }
+
+    /// `location._seen_as(model, folder, repository)`: whether
+    /// `folder` is where this machine last saw a checkout, a repository's
+    /// or else a folder project's.
+    pub fn seen_as(&self, folder: &[u32], repository: bool) -> Result2<bool, S::Error> {
+        let views = self.read(
+            "checkout_views",
+            &Query {
+                where_: Some(vec![
+                    (cps("machine"), s(&self.machine)),
+                    (cps("path"), s(&norm(folder))),
+                ]),
+                ..Query::default()
+            },
+        )?;
+        let mut seen = false;
+        for view in &views {
+            let k = self.checkout(&str_of(column(view, "checkout")?)?)?;
+            if k.views_on(&self.machine)
+                .last()
+                .is_none_or(|v| v.path != norm(folder))
+            {
+                continue; // moved on since
+            }
+            seen |= if repository {
+                !is(&k.kind, FOLDER) && !is(&k.kind, UNRESOLVED)
+            } else {
+                is(&k.kind, FOLDER)
+            };
+        }
+        Ok(seen)
     }
 
     /// `_unresolved_of(session, path)` (779-791): on any machine, those
@@ -525,12 +557,16 @@ impl<S: MembershipStore> Membership<S> {
             })?;
             (lit("new"), unresolved)
         };
-        let u = self.checkout(&str_of(column(&pr.evidence, "unresolved_checkout")?)?)?;
-        if u.replaced_by.is_none() {
-            self.put_checkout(Checkout {
-                replaced_by: Some(k.id.clone()),
-                ..u
-            })?;
+        // Records that name no folder have no checkout.
+        let kid = column(&pr.evidence, "unresolved_checkout")?;
+        if *kid != PyValue::None {
+            let u = self.checkout(&str_of(kid)?)?;
+            if u.replaced_by.is_none() {
+                self.put_checkout(Checkout {
+                    replaced_by: Some(k.id.clone()),
+                    ..u
+                })?;
+            }
         }
         self.close(pr, &answer, by, decl.said.as_deref())?;
         Ok(result)
@@ -565,6 +601,16 @@ impl<S: MembershipStore> Membership<S> {
             }
             let evidence = joined(&[by, &lit(": import question "), &pr.id]);
             self.merge_in(&imported, &target, &evidence)?;
+            // The file that says so may be read first in a folder further in.
+            if let Some(PyValue::List(files)) = pr.evidence.get("file_ids") {
+                for file in files {
+                    let file = str_of(file)?;
+                    if self.file_binding_read(&file)?.is_none() {
+                        let evidence = joined(&[&lit("import question "), &pr.id]);
+                        self.bind_file(&file, &target, &evidence, false, None, None)?;
+                    }
+                }
+            }
             (joined(&[&lit("join:"), &target]), target)
         } else {
             let p = self.project(&imported)?;

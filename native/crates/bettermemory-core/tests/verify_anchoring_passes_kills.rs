@@ -53,7 +53,7 @@ fn filtered_matches_do_not_spend_the_budget() {
 
 #[test]
 fn seen_citations_do_not_spend_the_budget_and_the_budget_stops() {
-    let words: Vec<String> = (0..20).map(|i| format!("d/f{i}.py")).collect();
+    let words: Vec<String> = (0..40).map(|i| format!("d/f{i}.py")).collect();
     let body = cps(&words.join(" "));
     let refs: Vec<&str> = words.iter().map(String::as_str).collect();
     let m = spans_of(&body, &refs);
@@ -144,7 +144,12 @@ fn the_citation_filter() {
         (".github/x.yml", true),
         ("x/.a.py", true),
         ("a/b.PY", true),
-        ("a.py", false),
+        ("a.py", true),
+        ("Makefile", true),
+        ("a/Makefile", true),
+        ("a.b/Makefile", false),
+        ("Buildfile", false),
+        ("a", false),
         ("a.b/c.py", false),
         ("path/to/x.py", false),
         ("a/b.pyc", false),

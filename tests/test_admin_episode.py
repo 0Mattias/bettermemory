@@ -1,5 +1,5 @@
-"""The two dispatch tools of the nine-tool surface: `episode` and
-`memory_admin`. Each action is a former tool of its own; these tests pin
+"""The bodies of `episode` and `memory_admin`, two dispatch tools no client
+is served since 9.0.0 (`tests/_unserved.py`). These tests pin
 the dispatch (the action reaches its body, a missing argument is named)
 and that each action returns the keys its former tool returned.
 """
@@ -247,7 +247,6 @@ async def test_admin_rejects_an_unknown_action(served: Any) -> None:
 #: The handler modules whose bodies the two dispatchers route to.
 _ACTION_MODULES = (
     "acknowledge_miss",
-    "capture_relations",
     "conflicts",
     "episode_handoff",
     "episode_write",
@@ -258,14 +257,14 @@ _ACTION_MODULES = (
     "scope_toggle",
     "standing",
     "tombstones",
+    "uncovered",
 )
 
 
 @pytest.mark.parametrize("name", _ACTION_MODULES)
 def test_an_action_body_keeps_no_description_of_its_own(name: str) -> None:
-    """The tool list serves `DESC_EPISODE` and `DESC_MEMORY_ADMIN`, whose
-    clauses describe every action. A description kept beside an action's
-    body is never served, so nothing holds it to what the action does."""
+    """No client is served an action body, so nothing would hold a
+    description kept beside one to what the action does."""
     module = importlib.import_module(f"bettermemory.handlers.{name}")
     assert [n for n in vars(module) if n.startswith("DESC_")] == []
 
@@ -342,7 +341,8 @@ async def test_every_description_constant_in_the_package_is_served(
 ) -> None:
     """Every `DESC_*` binding anywhere in the package is a module-level
     constant and the description of a tool the server lists (ENG-192).
-    The eight unserved ones (`DESC_MEMORY_RENAME_SCOPE`,
+    The unserved ones (`DESC_MEMORY_ADMIN`, `DESC_EPISODE`,
+    `DESC_MEMORY_VERIFY`, `DESC_MEMORY_RECORD_USE`, `DESC_MEMORY_RENAME_SCOPE`,
     `DESC_MEMORY_CONFLICTS`, `DESC_MEMORY_RESTORE`,
     `DESC_MEMORY_LIST_TOMBSTONES`, `DESC_MEMORY_SCOPE_DISABLE`,
     `DESC_MEMORY_SCOPE_ENABLE`, `DESC_EPISODE_HANDOFF` and
@@ -369,5 +369,5 @@ async def test_every_description_constant_in_the_package_is_served(
                 unserved.append(f"{dotted}.{name}")
     assert not_top_level == []
     assert unserved == []
-    # The nine served tools' constants and `_handlers`' nine re-exports.
-    assert bound == 18
+    # The five served tools' constants and `_handlers`' five re-exports.
+    assert bound == 10

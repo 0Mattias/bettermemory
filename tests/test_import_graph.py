@@ -47,6 +47,8 @@ RECALL_FAMILY: tuple[str, ...] = (
     "bettermemory.recall_settle",
     "bettermemory.recall_prompt",
     "bettermemory.recall_result",
+    "bettermemory.brief_select",
+    "bettermemory.brief_text",
 )
 
 #: The edges that must not exist, of any kind: a module-level import, an
@@ -59,6 +61,8 @@ FORBIDDEN: dict[str, frozenset[str]] = {
     "bettermemory.recall_prompt": frozenset(
         {"bettermemory.hook", "bettermemory.recall"}
     ),
+    # Above `recall`: it calls both surfaces.
+    "bettermemory.recall_opening": frozenset({"bettermemory.hook"}),
     "bettermemory.sessions": frozenset({*RECALL_FAMILY, "bettermemory.hook"}),
 }
 

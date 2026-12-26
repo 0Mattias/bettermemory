@@ -21,6 +21,9 @@ call here, with all four properties:
   variables (`run_git`'s `env`, and its `unset`, removed) are applied to
   it first, so none of them puts back a variable removed here or undoes
   a setting below;
+* git is looked for in PATH's absolute folders alone, and the PATH it
+  runs under names no other (`_programs`), so a ``git`` lying in the
+  project's folder is never the one that runs;
 * ``GIT_NO_LAZY_FETCH=1`` and an empty ``GIT_ALLOW_PROTOCOL`` are set, so
   no call fetches: a repository whose own config makes it a partial clone
   of an ``ext::`` remote (``protocol.ext.allow=always``) otherwise has git
@@ -54,11 +57,12 @@ call here, with all four properties:
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import subprocess
 import threading
-from . import git_read_budget
+from . import _programs, git_read_budget
 from pathlib import Path
 from typing import Collection, Literal, Mapping, Sequence, overload
 
@@ -131,6 +135,11 @@ PINS = (
 
 #: Whether this is Windows, where no file name holds a CR (`printed_path`).
 _WINDOWS = os.name == "nt"
+
+#: git's file name, looked up on PATH (`_programs.find`). On Windows only
+#: ``git.exe``, the one file ``subprocess`` starts for a bare ``git``: a
+#: ``git.cmd`` found first would run its arguments through a shell.
+PROGRAM = "git.exe" if _WINDOWS else "git"
 
 # How many git invocations could not run at all since import, on any
 # thread. Read through `unanswered_calls`.
@@ -263,7 +272,26 @@ def _environment(
     env.update(NO_FETCH)
     for name in (*SCRUBBED_ENV, *RESHAPING_ENV):
         env.pop(name, None)
+    path = env.get("PATH")
+    if path is not None:
+        env["PATH"] = os.pathsep.join(_programs.folders(path))
     return env
+
+
+def _program(env: Mapping[str, str]) -> str | None:
+    """The file `subprocess` starts for the command's ``git``, or None to
+    leave the search to it. On POSIX it searches `env`'s PATH, which
+    `_environment` has left only absolute folders on. On Windows it looks
+    in the working directory before PATH, so it is handed git's full path.
+    Raises what the spawn raises where there is no git to start."""
+    path = env.get("PATH")
+    if _WINDOWS:
+        found = _programs.find(PROGRAM, path)
+        if found is not None:
+            return found
+    elif path != "":
+        return None
+    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), "git")
 
 
 @overload
@@ -327,15 +355,17 @@ def run_git(
         command.append(f"--git-dir={git_dir}")
     command.extend(args)
     where = str(cwd) if cwd is not None else git_dir
+    environ = _environment(env, unset)
     try:
         done = subprocess.run(
             command,
+            executable=_program(environ),
             cwd=None if cwd is None else str(cwd),
             input=stdin,
             capture_output=True,
             timeout=timeout,
             check=False,
-            env=_environment(env, unset),
+            env=environ,
         )
         if not text:
             return done

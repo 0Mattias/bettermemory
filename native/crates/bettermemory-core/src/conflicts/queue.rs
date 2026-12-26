@@ -19,7 +19,7 @@ use super::{body_hash, find_conflict_candidates, ConflictCandidate, ConflictErro
 use crate::datetime::{parse_event_ts, DateTime};
 use crate::location_witness::py_eq;
 use crate::pyvalue::{repr_str, PyStr, PyValue};
-use crate::records::Memory;
+use crate::records::{Category, Memory};
 use crate::store::caller::bytes_repr;
 use crate::store::create::Provider;
 use crate::store::open::WritableStore;
@@ -606,7 +606,8 @@ fn replace_all<W: ConflictWrites + ?Sized>(
 }
 
 /// `scan_conflicts(store, memories, threshold=, session=)` with
-/// `utcnow()` as `now`: the candidates found, folded into the queue.
+/// `utcnow()` as `now`: the candidates found, folded into the queue. A
+/// hunch is paired with nothing and counts in the snapshot.
 pub fn scan_conflicts<S: QueueStore>(
     store: &mut S,
     memories: &[Memory],
@@ -615,7 +616,9 @@ pub fn scan_conflicts<S: QueueStore>(
     now: &DateTime,
     warn: &mut dyn FnMut(&str),
 ) -> Result<Upserted, QueueError> {
-    let fresh = find_conflict_candidates(memories, threshold, now)?;
+    let is_claim = |m: &&Memory| m.fields.category != Some(Category::Hunch);
+    let claims: Vec<Memory> = memories.iter().filter(is_claim).cloned().collect();
+    let fresh = find_conflict_candidates(&claims, threshold, now)?;
     ConflictQueue::new(store).upsert_scan(&fresh, memories, session, warn)
 }
 

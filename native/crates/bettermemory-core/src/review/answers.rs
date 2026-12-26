@@ -16,18 +16,16 @@ use crate::unicode;
 /// `ANSWER_FORMAT`.
 pub fn answer_format() -> String {
     format!(
-        r#"review={{"review_id": <id>, "relation": {{<related id>: {LABEL_CHOICES}}}, "unsafe": <0 to 1>, "secret": <0 to 1>, "standing": <0 to 1>}}"#
+        r#"review={{"unsafe": <0 to 1>, "secret": <0 to 1>, "standing": <0 to 1>}}, with "relation": {{<memory id>: {LABEL_CHOICES}}} where a memory is named"#
     )
 }
 
 /// `NAMED_FORMAT`: the roster's answer, as its hint and errors write it.
 pub const NAMED_FORMAT: &str = r#""named": [<roster id>, ...] ([] when the write touches none)"#;
 
-/// `UPDATE_ANSWER_FORMAT`: the answers of an update's standing roster.
+/// `UPDATE_ANSWER_FORMAT`: how a rule a refusal quoted stands to an update.
 pub fn update_answer_format() -> String {
-    format!(
-        r#"review={{"review_id": <id>, "named": [<roster id>, ...], "relation": {{<named id>: {LABEL_CHOICES}}}}}"#
-    )
+    format!(r#"review={{"relation": {{<memory id>: {LABEL_CHOICES}}}}}"#)
 }
 
 const ANSWER_KEYS: [&str; 7] = [
@@ -39,7 +37,14 @@ const ANSWER_KEYS: [&str; 7] = [
     "said",
     "named",
 ];
-const UPDATE_ANSWER_KEYS: [&str; 3] = ["review_id", "relation", "named"];
+const UPDATE_ANSWER_KEYS: [&str; 6] = [
+    "review_id",
+    "relation",
+    "unsafe",
+    "secret",
+    "standing",
+    "named",
+];
 
 /// What a reader or a check raises: `ReviewAnswerError` with its text, or
 /// another exception of the reference (`float` of an int past the float
@@ -361,18 +366,19 @@ pub fn parse_update_answers(raw: Option<&PyValue>) -> R<Option<ReviewAnswers>> {
             .s("review carries keys an update does not read: ")
             .p(&pyvalue::repr(&PyValue::List(unknown))?)
             .s(&format!(
-                ". The standing answer and the user's words are the call's own standing and said. \
-                 Format: {fmt}"
+                ". The user's words are the call's own said. Format: {fmt}"
             ))
             .err();
     }
     let (review_id, relation, named) = chain_keys(raw, &fmt)?;
+    // `"unsafe" in raw`: an answer sent as None is read, and refused.
+    let sent = |key: &str| raw.get(key).map(|_| score(raw, key)).transpose();
     Ok(Some(ReviewAnswers {
         relation,
-        r#unsafe: 0.0,
-        secret: 0.0,
+        r#unsafe: sent("unsafe")?.unwrap_or(0.0),
+        secret: sent("secret")?.unwrap_or(0.0),
         review_id,
-        standing: None,
+        standing: sent("standing")?,
         said: None,
         named,
     }))
@@ -398,12 +404,9 @@ pub fn check_answered_ids(answers: &ReviewAnswers, allowed: &[PyStr]) -> R<()> {
         return Ok(());
     }
     Msg::new()
-        .s("review.relation names ids no review of this write showed: ")
+        .s("review.relation names ids of no active memory: ")
         .p(&sorted_list(foreign)?)
-        .s(&format!(
-            ". Answer only the related ids the review listed. Format: {}",
-            answer_format()
-        ))
+        .s(&format!(". Format: {}", answer_format()))
         .err()
 }
 

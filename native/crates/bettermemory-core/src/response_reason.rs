@@ -25,11 +25,13 @@ pub const REASON_PATHS: usize = 3;
 pub const NEGATIVE_OUTCOME_WINDOW_DAYS: i64 = 30;
 /// `_UNTRUSTED_PROVENANCE["unaccounted"]`.
 pub const UNTRUSTED_UNACCOUNTED: &str = "It entered the store without a log record on this host, \
-so nothing says who wrote it; memory_verify does not clear that. Remove it, or restore it after \
-a memory_remove with restorable=True if you recognise it.";
+so nothing says who wrote it; memory_update(id, verified=True) does not clear that. Remove it; \
+one you recognise comes back with `bettermemory tombstones restore <id>` after a memory_remove \
+with restorable=True.";
 /// `_UNTRUSTED_PROVENANCE["synced"]`.
 pub const UNTRUSTED_SYNCED: &str =
-    "It arrived by sync and has not been verified on this host; memory_verify here clears that.";
+    "It arrived by sync and has not been verified on this host; memory_update(id, \
+verified=True) here clears that.";
 
 /// The class of what the reference raises.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,7 +159,9 @@ pub fn rejection_note(entries: &PyValue) -> R<PyStr> {
         part.push(u32::from('.'));
         parts.push(part);
     }
-    parts.push(cps("It clears once a later use applies it."));
+    parts.push(cps(
+        "It clears once the memory's text is corrected, it is verified, or a later use applies it.",
+    ));
     Ok(parts.join(&u32::from(' ')))
 }
 
@@ -280,7 +284,8 @@ pub fn check_reason(a: &CheckReason) -> R<Option<PyStr>> {
         parts.push(sentence(
             "A recorded link says it contradicts ",
             named_sliced(&a.contradicted_by)?,
-            ": read it, then fix whichever is wrong or remove the link; memory_verify does not clear it.",
+            ": read it, then fix whichever is wrong or remove the link; \
+             memory_update(id, verified=True) does not clear it.",
         ));
     }
     if truthy(&a.rejections) {

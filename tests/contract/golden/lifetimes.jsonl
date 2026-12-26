@@ -1,0 +1,153 @@
+{"cases":152,"days":{"fact":90,"hunch":30,"state":14},"k":"header","key_scope":"key:"}
+{"k":"key","r":null,"s":[]}
+{"k":"key","r":null,"s":["global"]}
+{"k":"key","r":"deploy","s":["key:deploy"]}
+{"k":"key","r":"deploy","s":["global","key:deploy","key:other"]}
+{"k":"key","r":null,"s":["key:"]}
+{"k":"key","r":"a","s":["key:","key:a"]}
+{"k":"key","r":null,"s":["key","keys:a","Key:a","projects:key:a"]}
+{"k":"key","r":"a:b","s":["key:a:b"]}
+{"k":"days","m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":null,"re":null,"s":["global","key:deploy"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global","key:deploy"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"r":90}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"k":"days","m":{"b":"The port is 6543.","c":null,"re":null,"s":["global","key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"r":14}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global","key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"k":"days","m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":null,"re":null,"s":["global","key:deploy"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global","key:deploy"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global","key:deploy"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global","key:deploy"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"r":90}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"k":"days","m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global","key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"r":14}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global","key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"k":"days","m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global","key:deploy"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global","key:deploy"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global","key:deploy"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global","key:deploy"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"r":90}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"k":"days","m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global","key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"r":14}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global","key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"k":"days","m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global","key:deploy"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global","key:deploy"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global","key:deploy"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global","key:deploy"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global","key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global","key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global","key:deploy"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global","key:deploy"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global","key:deploy"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global","key:deploy"],"src":"explicit-statement","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"r":30}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"k":"days","m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global","key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"r":30}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global","key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"k":"days","m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"k":"days","m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global","key:deploy"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"r":null}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global","key:deploy"],"src":"user-correction","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-04-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-04-02T03:04:05.000001+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-04-02T03:04:04+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-04-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-04-02T03:04:05.000001+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-04-02T03:04:04+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-04-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-04-02T03:04:05.000001+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"user-inference","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-04-02T03:04:04+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-02-01T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-02-01T03:04:05.000001+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-02-01T03:04:04+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-16T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-16T03:04:05.000001+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-16T03:04:04+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":"2025-01-02T03:04:05+00:00"},"n":"2026-01-30T03:04:05+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":"2025-01-02T03:04:05+00:00","s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05+00:00","r":true}
+{"a":null,"k":"lapsed","l":"2025-01-02T03:04:05+00:00","m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":"2025-01-02T03:04:05+00:00"},"n":"2026-01-30T03:04:05.000001+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":"2025-01-02T03:04:05+00:00","s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05.000001+00:00","r":true}
+{"a":null,"k":"lapsed","l":"2025-01-02T03:04:05+00:00","m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05.000001+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":"2026-01-16T03:04:05+00:00"},"n":"2026-01-30T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":"2026-01-16T03:04:05+00:00","s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":"2026-01-16T03:04:05+00:00","m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":"2026-01-16T03:04:05+00:00"},"n":"2026-01-30T03:04:05.000001+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":"2026-01-16T03:04:05+00:00","s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05.000001+00:00","r":true}
+{"a":null,"k":"lapsed","l":"2026-01-16T03:04:05+00:00","m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05.000001+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":"2026-01-17T03:04:05+00:00"},"n":"2026-01-30T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":"2026-01-17T03:04:05+00:00","s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":"2026-01-17T03:04:05+00:00","m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":"2026-01-17T03:04:05+00:00"},"n":"2026-01-30T03:04:05.000001+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":"2026-01-17T03:04:05+00:00","s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05.000001+00:00","r":false}
+{"a":null,"k":"lapsed","l":"2026-01-17T03:04:05+00:00","m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-30T03:04:05.000001+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-16T05:04:05+02:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2026-01-16T05:04:05.000001+02:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05","v":null},"n":"2026-01-16T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-02T03:04:05","v":null},"n":"2026-01-16T03:04:06+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["key:deploy"],"src":"inferred","u":"2026-01-01T19:34:05-07:30","v":null},"n":"2026-01-16T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.0,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.29,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.3,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":1.0,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":0.0,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.29,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.3,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":1.0,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.0,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.29,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.3,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":1.0,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":0.0,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.29,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.3,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":1.0,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"fact","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.0,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.29,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.3,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":1.0,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.0,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.29,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":0.3,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":1.0,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"hunch","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":0.0,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":0.29,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":0.3,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":1.0,"k":"lapsed","l":null,"m":{"b":"The port is 6543.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":0.0,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":0.29,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":0.3,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":1.0,"k":"lapsed","l":null,"m":{"b":"Ruling: the tag waits for the owner.","c":"ambient","re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":false}
+{"a":null,"k":"lapsed","l":null,"m":{"b":"The job never retries.","c":null,"re":null,"s":["global"],"src":"inferred","u":"2026-01-02T03:04:05+00:00","v":null},"n":"2036-01-02T03:04:05+00:00","r":true}

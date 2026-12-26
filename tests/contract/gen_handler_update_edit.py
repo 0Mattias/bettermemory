@@ -8,7 +8,7 @@ The native build reads them in
 generator calls the reference's own functions: `_new_category`,
 `_gate_body_edit` (and through it the five gates), `_parse_link`,
 `_new_links`, `_guard_change` and `_asks_standing`, with a duck-typed
-deps holding the real `ResponseBuilder`. `standing.guarded_ids` (each
+deps holding the real `ResponseBuilder`. `standing.guarded_anywhere` (each
 asked id that is in the row's guarded set, in the asked order),
 `standing.answers`, `standing.asking`, `standing.refusal_rows`, the
 store's `has_memory`, the guard's `caller_anchoring`, `recall.WORDS` and
@@ -60,7 +60,7 @@ apostrophes, the lengths in code points), gated on the Unicode data.
 from __future__ import annotations
 
 import types
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime
 from typing import Any
 from unittest import mock
@@ -205,13 +205,17 @@ def _gate(
     ex: str | None = None,
     cat: str | None = "fact",
     ack: list[bool] | None = None,
+    scopes: Sequence[str] = ("tools",),
+    had: Sequence[str] = ("tools",),
 ) -> dict[str, Any]:
     ack = ack or NONE
+    existing = _mem(body=old, cat=ex).model_copy(update={"scopes": list(had)})
     edit = U._gate_body_edit(
         _DEPS,
         R,
-        _mem(body=old, cat=ex),
+        existing,
         content,
+        scopes,
         None if cat is None else Category(cat),
         acknowledge_credential=ack[0],
         acknowledge_transient=ack[1],
@@ -224,6 +228,8 @@ def _gate(
         "ex": ex,
         "content": C(content),
         "cat": cat,
+        "scopes": list(scopes),
+        "had": list(had),
         "ack": ack,
         "o": [
             C(edit.body),
@@ -260,6 +266,26 @@ def _gate_rows() -> Iterator[dict[str, Any]]:
     yield _gate("Human: hello there.\n\nAssistant: hi.")
     yield _gate(TRANSIENT)
     yield _gate(TRANSIENT, ack=[False, True, False, False])
+    # A key:<name> slot holds a value replaced in place, so what is true now
+    # is what it is for: no transient refusal, and only that one lifted.
+    yield _gate(TRANSIENT, scopes=["tools", "key:release"])
+    yield _gate(TRANSIENT, scopes=["keys", "monkey:x"])
+    yield _gate(TRANSIENT + " " + CLAIM, scopes=["key:release"])
+    yield _gate(CRED + " " + TRANSIENT, scopes=["key:release"])
+    yield _gate(TRANSIENT, scopes=["key:release"], cat="hunch")
+    # The body alone stays, and its slot goes, stays or never was.
+    yield _gate(None, old=TRANSIENT, had=["key:release"])
+    yield _gate(None, old=TRANSIENT, had=["key:release"], ack=ALL)
+    yield _gate(None, old=TRANSIENT, had=["key:release"], scopes=["key:other"])
+    yield _gate(None, old=TRANSIENT)
+    yield _gate(None, old=LONG, had=["key:release"])
+    # A hunch and a rule have no slot, whichever side of the edit they are.
+    yield _gate(None, old=TRANSIENT, had=["key:release"], ex="hunch", cat=None)
+    yield _gate(
+        None, old=TRANSIENT, had=["key:release"], scopes=["key:release"], cat="ambient"
+    )
+    yield _gate(TRANSIENT, scopes=["key:release"], ex="hunch", cat=None)
+    yield _gate(TRANSIENT, scopes=["key:release"], ex="ambient", cat=None)
     yield _gate(CLAIM)
     yield _gate(CLAIM, ack=[False, False, True, False])
     yield _gate("We use ruff for linting. my editor is vim.")
@@ -511,7 +537,7 @@ def _guard_row(
 
     deps: Any = types.SimpleNamespace(store=Store(), config=None)
     patches: list[Any] = [
-        mock.patch.object(standing, "guarded_ids", guarded_ids),
+        mock.patch.object(standing, "guarded_anywhere", guarded_ids),
         mock.patch.object(standing, "answers", answers),
         mock.patch.object(standing, "asking", ask),
         mock.patch.object(standing, "refusal_rows", refusal_rows),

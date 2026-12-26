@@ -31,7 +31,7 @@ from bettermemory import _daemon_client
 from bettermemory import key_lifecycle as lifecycle
 from bettermemory._fsutil import atomic_write_bytes
 from bettermemory.log import REKEY, KeyRing, fingerprint
-from bettermemory.store import STORE_FILENAME, Store
+from bettermemory.store import LOCAL, STORE_FILENAME, Store
 from bettermemory import store_keys
 from bettermemory.store_keys import _signing_key
 
@@ -342,3 +342,27 @@ def test_rotate_refuses_while_a_daemon_holds_the_store(
     assert _ring_files(keys_dir, store_id) == before
     assert _rows(path, REKEY) == []
     assert path.name == STORE_FILENAME
+
+
+def test_a_store_opened_before_the_rotation_trusts_what_is_written_after_it(
+    tmp_path: Path,
+) -> None:
+    """`key rotate` refuses beside a daemon, and not beside a `serve` or the
+    shim's fallback. Such a server kept the segments it had read, and called
+    every later memory `unaccounted` for as long as it lived."""
+    path, _ = _store(tmp_path / "home")
+    with Store.open(path) as open_before:
+        first = open_before.write(
+            content="The queue listens on 8101.", scopes=["infra"]
+        )
+        assert open_before.provenance_for([first.id]) == {first.id: LOCAL}
+        assert lifecycle.rotate_key(path, apply=True)["status"] == "done"
+        for number in range(2):
+            with Store.open(path) as later:
+                new = later.write(
+                    content=f"Mail listens on {number}.", scopes=["infra"]
+                )
+            assert open_before.provenance_for([new.id, first.id]) == {
+                new.id: LOCAL,
+                first.id: LOCAL,
+            }

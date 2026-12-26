@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from .admission import Admission
+from .admission import Admission, RecordView
 from .audit import (
     REAUDIT_DEDUP_WINDOW_SECONDS,
     MissHit,
@@ -59,7 +59,8 @@ from .recall_state import (
     RecallState,
     SegmentView,
 )
-from .sessions import _disabled_scopes_from_events, bridged_session
+from .rules import RuleView
+from .sessions import _disabled_scopes_from_events, bridged_session, join_window
 from .store import Store, TrustRow
 
 # The recall surface's log, the one `recall` writes to.
@@ -94,6 +95,16 @@ class _PromptTurn:
     prompt_id: str | None
     transcript_path: str | None
 
+    @property
+    def replacing(self) -> RecordView:
+        """The records whose `supersedes` links count (`in_force`). Under
+        PROMPT_RECALL also the ones written outside any project, as in the
+        session brief: a value moved to ``global`` is not shown by this
+        surface, and still replaced the one it left behind."""
+        if self.surface == PROMPT_RECALL:
+            return RuleView(self.admission, self.store)
+        return self.admission
+
 
 def _prompt_window(
     turn: _PromptTurn, view: SegmentView
@@ -108,7 +119,7 @@ def _prompt_window(
         if view.segment > 0
         else now - timedelta(seconds=STATE_IDLE_SECONDS)
     )
-    recent = list(turn.store.events_since(recent_cut))
+    recent = join_window(turn.store, key[1], since=recent_cut)
     # The conversation's in-process rows: the harness join first (tool
     # events stamped with this session id), the worktree bridge only
     # when nothing is stamped with it.

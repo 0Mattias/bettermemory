@@ -1,6 +1,6 @@
 """memory_search MCP tool: handler implementation and DESC.
 
-The handler is the busiest of the nine tools: it issues use-tokens,
+The handler is the busiest of the five tools: it issues use-tokens,
 attaches per-hit drift signals, optionally expands the top hit, and
 records its own event with a generous payload shape so the eval CLI
 can rebuild what the model saw.
@@ -72,10 +72,13 @@ from ..search import (
 )
 from ..search_lexicon import _expand_kebab, _strip_stopwords, tokenize
 from ..store import MemoryNotFoundError, Store, TombstonedError
-from ..verdict import memory_verdict
+from ..time_utils import parse_event_ts
+from ..verdict import claims_gone_false, memory_verdict
 from ..commit_legs import UNCHECKED_RECOMMENDATIONS
 from ..verify_basis import UNREAD_RECOMMENDATIONS
 from ._shared import Context, _advance_turn, _attach_use_tokens, caller_anchoring
+from .sight import note_overtaken
+from .write_settle import log_end
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -83,7 +86,9 @@ if TYPE_CHECKING:
     from .._handlers import ToolHandlers
     from ..admission import Admission
     from ..models import MemoryHit
+    from ..membership import Resolution
     from ..origin import Origin
+    from ..session import SessionState
     from ..verdict import MemoryVerdict
     from ..verify import Anchoring
 
@@ -93,8 +98,7 @@ DESC_MEMORY_SEARCH = (
     "(auto_scope=False: cross-project). `scopes` keeps tags, "
     "`exclude_scopes` drops them; `since_prior_session`: this session's "
     "changes; `expand_top`: the top hit's body; `client`, `model`: one "
-    "declared writer. A staleness_verdict other than fresh: `reason` names "
-    "the failed check or objection and its remedy."
+    "declared writer."
 )
 
 
@@ -138,11 +142,15 @@ class SearchPool(NamedTuple):
 
     `memories` is a search pool, never a census: at most `POOL_SIZE`
     admitted records. Anything that wants the store's size counts it.
+
+    `more` says the pool was filled: the request may admit further
+    records the query matches.
     """
 
     memories: list[Any]
     corpus_stats_provider: Callable[[list[str]], CorpusStats | None] | None
     hydrate: Hydrator | None = None
+    more: bool = False
 
 
 # The ceiling on how many hits one search serves; with the floor of 1 it
@@ -275,6 +283,7 @@ def resolve_search_pool(
         model_filter=model_filter,
         size=size,
     )
+    more = len(memories) >= size
     provider = _corpus_stats_provider(
         store,
         scopes=scopes,
@@ -292,6 +301,7 @@ def resolve_search_pool(
         memories=memories,
         corpus_stats_provider=provider,
         hydrate=Hydrator(store),
+        more=more,
     )
 
 
@@ -464,6 +474,27 @@ def _corpus_stats_provider(
     return _corpus_stats
 
 
+def _open_questions(
+    deps: ToolHandlers, state: SessionState, caller: Resolution | None
+) -> list[str]:
+    """The questions open on the caller's checkout that this session has not
+    been told of, for a client with no hook to say them: one asks about
+    memories no search here shows, which would look lost. None where the
+    prompt hook has run in the checkout, whose session start says them."""
+    from ..recall import WORDS, membership_model
+
+    if caller is None or caller.checkout is None:
+        return []
+    if WORDS.seen(deps.store.path, caller.checkout):
+        return []
+    session = deps.recorder.session_for_request()
+    return [
+        line
+        for question, line in membership_model(deps.store).questions_here(caller)
+        if state.first_time(session, question)
+    ]
+
+
 @git_read_budget.async_call
 async def memory_search(
     deps: ToolHandlers,
@@ -478,6 +509,7 @@ async def memory_search(
     client: str | None = None,
     model: str | None = None,
     ctx: Context | None = None,
+    tell: Callable[[str], None] | None = None,
 ) -> list[dict[str, Any]]:
     """Body of the ``memory_search`` MCP tool — pre-Round-2 was a method
     on ``ToolHandlers``. The signature mirrors the original (minus the
@@ -489,6 +521,7 @@ async def memory_search(
 
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
+    read_at = log_end(deps.store)
     max_results, resolved_mode = _request_width_and_mode(deps, max_results, mode)
     if scopes:
         scopes = [validate_scope(s) for s in scopes]
@@ -516,7 +549,6 @@ async def memory_search(
     surface = SEARCH_AUTO_SCOPE if auto_scope else SEARCH_UNSCOPED
     admission = Admission.of(surface, caller)
     links = admission.on(LINKS)
-
     prior_boundary = _prior_session_boundary(deps, since_prior_session)
     pool = _candidate_pool(
         deps,
@@ -529,7 +561,7 @@ async def memory_search(
         client=client,
         model=model,
     )
-    hits, matched_leg = _rank_pool(
+    hits, matched_leg, unlisted = _rank_pool(
         deps,
         pool,
         query,
@@ -610,9 +642,19 @@ async def memory_search(
         since_prior_session=since_prior_session,
         prior_boundary=prior_boundary,
     )
+    note_overtaken(deps, [str(row["id"]) for row in out], read_at, search=True)
     # The rows above are the search's working state, which the event
     # reads; the caller gets each hit's wire shape (`render_hit`).
-    return [deps.responses.render_hit(row) for row in out]
+    rendered = [deps.responses.render_hit(row) for row in out]
+    if unlisted and rendered:
+        # Only when the width cut the list: a caller about to act on every
+        # match ("forget everything about my old job") has to know that
+        # these are not all of them.
+        rendered[-1]["more_matches_not_listed"] = unlisted
+    if tell is not None:
+        for line in _open_questions(deps, state, caller.resolution):
+            tell(f"Tell the user: {line}")
+    return rendered
 
 
 class _TopExpansion(NamedTuple):
@@ -673,8 +715,17 @@ def _prior_session_boundary(
     if since_prior_session:
         from ..health import find_prior_session_boundary
 
+        # A row stamped ahead of the clock was recorded while the clock was
+        # wrong. As the boundary it hid everything saved since it was set
+        # right, until its date came; without it the boundary falls on the
+        # last row before it.
+        now = utcnow()
         prior_boundary = find_prior_session_boundary(
-            deps.store.iter_events(),
+            (
+                event
+                for event in deps.store.iter_events()
+                if (at := parse_event_ts(event.get("ts"))) is None or at <= now
+            ),
             deps.recorder.session_for_request(),
             current_harness_session_id=identity.current_harness_session(),
         )
@@ -715,9 +766,8 @@ def _candidate_pool(
             admission=admission,
             client_filter=client,
             model_filter=model,
-            # A search returns a hunch, named as one on its hit
-            # (`ResponseBuilder.render_hit`), until it fades
-            # (`search.search`).
+            # A search returns a hunch, whatever its age, named as one on
+            # its hit (`ResponseBuilder.render_hit`).
             hunches=True,
             other_words=True,
         )
@@ -755,13 +805,15 @@ def _rank_pool(
     resolved_mode: str,
     since_prior_session: bool,
     anchoring: Anchoring,
-) -> tuple[list[MemoryHit], dict[str, str]]:
-    """Take the pool and the request; return the ranked hits and each hit's leg."""
+) -> tuple[list[MemoryHit], dict[str, str], int]:
+    """Take the pool and the request; return the ranked hits, each hit's leg
+    and how many more records of the pool matched."""
     # Filled by `run_search` with `{memory_id: lexical|expansion}` for
     # the returned hits — see the note in `search_steps._record_matched_legs`
     # for why the leg travels as an out-parameter rather than a `MemoryHit`
     # field.
     matched_leg: dict[str, str] = {}
+    unlisted: list[int] = []
     hits = run_search(
         pool.memories,
         query,
@@ -790,8 +842,9 @@ def _rank_pool(
         # The hits are built from the whole record; the pool's records
         # carry what the ranking read.
         hydrate=pool.hydrate,
+        unlisted_out=unlisted,
     )
-    return hits, matched_leg
+    return hits, matched_leg, sum(unlisted)
 
 
 def _attach_hit_signals(
@@ -851,6 +904,15 @@ def _attach_hit_signals(
     # has not classified the row; never read from the file.
     deps.responses.attach_provenance(out, store=deps.store)
     _attach_sources(out, memories)
+    # The commit leg counts from a verify's stamp; a hit without one has its
+    # claims on names asked again, as `memory_show` asks them.
+    wanted = {row["id"] for row in out}
+    gone_false = claims_gone_false(
+        (m for m in memories if m.id in wanted), anchoring=anchoring
+    )
+    for row in out:
+        if row["id"] in gone_false:
+            row["_claims_false"] = gone_false[row["id"]]
 
 
 def _attach_sources(out: list[dict[str, Any]], memories: list[Any]) -> None:
@@ -884,12 +946,13 @@ def _attach_hit_relations(
     now: datetime,
 ) -> None:
     """Take the response rows; attach recent negative outcomes and link
-    relations. `excluded` keeps records out of the displayed annotations;
-    only `disabled`, the session's disabled scopes, keeps a contradiction
-    from objecting."""
+    relations. `excluded` keeps records out of the annotation pass; only
+    `disabled`, the session's disabled scopes, keeps the record that
+    contradicts or replaces a hit from being named on it."""
     # Per-hit `recent_negative_outcomes`: a hit that was ignored or
-    # contradicted inside the window and not validated since says so, so
-    # the model does not keep re-suggesting what was rejected. The window
+    # contradicted inside the window and not applied, corrected or verified
+    # since says so, so the model does not keep re-suggesting what was
+    # rejected. The window
     # is thirty days and nearly every ``use`` row in it is an applied
     # one, so the read is in two steps: the window's negative rows, which
     # the store keeps as it reads them (`Store.negative_uses`), and, only
@@ -900,7 +963,7 @@ def _attach_hit_relations(
     if out:
         from .._response import recent_rejections
 
-        rejected = recent_rejections(deps.store, [hit.id for hit in hits], now=now)
+        rejected = recent_rejections(deps.store, hits, now=now)
         for row in out:
             if row["id"] in rejected:
                 row["recent_negative_outcomes"] = rejected[row["id"]]
@@ -926,8 +989,10 @@ def _attach_hit_relations(
         # (`verdict_and_reason`, `render_hit`), the same read memory_show
         # makes. Only the session's disabled scopes keep a contradicting
         # record out: `exclude_scopes` narrows what the search lists, not
-        # what objects to a record it lists.
-        from .._response import contradicting_ids
+        # what objects to a record it lists. The records that supersede a
+        # hit are read the same way: a hit whose replacement goes unnamed
+        # reads as current.
+        from .._response import contradicting_ids, superseding_ids
 
         contradicted = contradicting_ids(
             deps.store,
@@ -936,16 +1001,56 @@ def _attach_hit_relations(
             excluded_scopes=disabled,
             links_map=links_map,
         )
+        superseded = superseding_ids(
+            deps.store,
+            [str(row["id"]) for row in out],
+            admission=links,
+            excluded_scopes=disabled,
+            links_map=links_map,
+        )
         for row in out:
             row["_contradicted_by"] = contradicted.get(row["id"], [])
-        # A standing hit held out of force (ENG-200) is flagged, so a
-        # search is not read as putting it back in force.
-        from ..standing import held_ids
+            row["_superseded_by"] = superseded.get(row["id"], [])
+            _leave_out_exceptions(row, links)
+        # A hit held out of force (a standing record no roster has read,
+        # ENG-200, or a fact whose replacement was removed) is flagged, so
+        # a search is not read as putting it back in force.
+        from ..standing import out_of_force
 
-        held = held_ids(deps.store, [str(row["id"]) for row in out])
+        held = out_of_force(deps.store, [str(row["id"]) for row in out])
         for row in out:
             if row["id"] in held:
                 row["held"] = True
+
+
+def _leave_out_exceptions(row: dict[str, Any], links: Admission | None) -> None:
+    """Drop from a hit's replacements those that hold in a part of the
+    caller's project alone. A search in a repository lists the memories of
+    its sub-projects too, but a rule of one part replaces the repository's
+    only there (`uncovered`): at the root "write tests with pytest" is in
+    force, whatever ``legacy/`` says. The annotated entries and the whole
+    list of ids (`_superseded_by`) alike."""
+    if links is None or links.caller is None:
+        return
+    found = links.home(row["id"])
+    if found is None:
+        return
+    here = links.caller.project
+
+    def holds(other: str) -> bool:
+        home = links.home(other)
+        return (
+            home is None
+            or home.project in (here, *found.chain)
+            or here not in home.chain
+        )
+
+    for key in ("superseded_by", "partly_superseded_by"):
+        kept = [entry for entry in row.pop(key, ()) if holds(entry["id"])]
+        if kept:
+            row[key] = kept
+    if "_superseded_by" in row:
+        row["_superseded_by"] = [i for i in row["_superseded_by"] if holds(i)]
 
 
 def _expand_unread(

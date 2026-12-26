@@ -19,10 +19,12 @@ every name here a caller imports from it. This module lives apart from
 
 from __future__ import annotations
 
+import contextlib
 import threading
+import time
 from collections import OrderedDict
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -43,9 +45,10 @@ from .transcript import CompactMarker
 # rs-v6: RS-F7's delivery of what is in force; the brief is standing and work; every outcome a row
 # rs-v7: ENG-115's prompt recall probes the owner's words without the audit's content-token floor
 # rs-v8: ENG-115's brief is shown at a startup or a clear, never at a resume or a compaction
+# rs-v9: ENG-408's session brief prints the rules whole, then the values; a compaction shows the rules again; the prompt recall leaves out a lapsed memory
 # Every row written after a landing carries its rule, so a read of the
 # log splits on the row's rule and never on a clock.
-RULE = "rs-v8"
+RULE = "rs-v9"
 
 # The harness a hook payload names when it names none: the one whose
 # hook protocol the plugin implements.
@@ -66,6 +69,12 @@ SUMMARY_CHARS = 80
 # -- the session cooldown -----------------------------------------------------
 
 STATE_IDLE_SECONDS = 24 * 3600
+#: How long one session's opening may hold the others in this process up
+#: (`RecallState.one_start`) before they go on beside it: over what one takes
+#: (0.5 s of CPU at 15,000 memories, so a second or two on a busy computer),
+#: far under a hook's time, so one that waits on a slow git costs the others
+#: this much and no more.
+START_TURN_SECONDS = 3.0
 STATE_MAX_SESSIONS = 1_000
 
 # The event kinds a session's state is rebuilt from: the two show
@@ -76,7 +85,8 @@ STATE_MAX_SESSIONS = 1_000
 # unanswered-review count. A compact or clear whose brief showed nothing
 # leaves a `segment_opened` row, as does the later read that confirms a
 # compaction (with `opened_at`), so the segment, and a compact's pending
-# signal, are read back too.
+# signal, are read back too. A resume or a fork leaves one that names the
+# segment the session was in, and opens none.
 _STATE_KINDS: tuple[str, ...] = (
     "session_brief",
     "prompt_recall",
@@ -192,10 +202,9 @@ class _Signal:
     yet: when it came, and what the segment had shown and delivered by
     then. When a later read finds the marker, the segment it opens holds
     what was shown and delivered since (`_reopen`). `event_id` is the
-    event of the brief a compact showed before rs-v8, read back from its
-    row (`_replay`); a compact shows no brief from rs-v8, so a signal
-    held live names none. When the compaction turns out to be a
-    subagent's, that brief's ids leave the segment (`_withdraw`)."""
+    event of the brief the compact showed, if any (`claim_brief`, or its
+    row, `_replay`). When the compaction turns out to be a subagent's, the
+    ids that brief showed first leave the segment (`_withdraw`)."""
 
     at: datetime
     shown: frozenset[str]
@@ -229,6 +238,10 @@ class _SessionRecall:
     review_roots: set[str] = field(default_factory=set)
     marker: str | None = None
     signal: _Signal | None = None
+    #: Whether a SessionStart of the session was answered: the log holds the
+    #: row of one, or this process answered one that left none
+    #: (`RecallState.note_opened`).
+    opened: bool = False
     #: The segment the session last left (`_closing_view`), set and taken
     #: within one hook call: `open_segment` or `resolve_compaction` sets it
     #: under the lock and `settle_unused`, in the same call, takes it
@@ -330,7 +343,8 @@ def _hold_signal(
     entry: _SessionRecall, *, at: datetime, event_id: str | None = None
 ) -> None:
     """Hold a compact SessionStart whose marker is not read yet, and the
-    event of the brief it showed before rs-v8 (`event_id`, from its row)."""
+    event of the brief it showed (`event_id`, from its row; a live one is
+    named when the brief claims its ids)."""
     entry.signal = _Signal(
         at=at,
         shown=frozenset(entry.shown),
@@ -339,16 +353,22 @@ def _hold_signal(
     )
 
 
+def _show_anew(entry: _SessionRecall, ids: Iterable[str]) -> None:
+    """`ids` leave the segment's shown and settled sets: the show that
+    follows is a show of its own, settled against its own event."""
+    gone = set(ids)
+    entry.shown -= gone
+    entry.shown_by = {k: v for k, v in entry.shown_by.items() if k not in gone}
+    entry.settled -= gone
+
+
 def _withdraw(entry: _SessionRecall, ids: Iterable[str]) -> None:
     """The held compact signal was a subagent's (ENG-150): it ends, and
     `ids`, what that compact's brief printed into the subagent, leave the
     segment's shown and settled sets, as the session was never shown
     them."""
-    gone = set(ids)
     entry.signal = None
-    entry.shown -= gone
-    entry.shown_by = {k: v for k, v in entry.shown_by.items() if k not in gone}
-    entry.settled -= gone
+    _show_anew(entry, ids)
 
 
 def _replay(entry: _SessionRecall, event: Mapping[str, Any], stamp: datetime) -> None:
@@ -385,6 +405,8 @@ def _replay(entry: _SessionRecall, event: Mapping[str, Any], stamp: datetime) ->
         else:
             _restart(entry, segment=number, at=opened_at or stamp, marker=marker)
     kind = event.get("kind")
+    if kind in ("session_brief", "segment_opened"):
+        entry.opened = True
     shown_event_id = event.get("event_id")
     shown_event = shown_event_id if isinstance(shown_event_id, str) else None
     if event.get("marker_absent") is True:
@@ -422,6 +444,9 @@ def _replay(entry: _SessionRecall, event: Mapping[str, Any], stamp: datetime) ->
             if isinstance(first, dict) and isinstance(first.get("id"), str)
             else []
         )
+    # A recall shows an id twice in a segment only when its text changed
+    # in between (`RecallState.show_again`).
+    _show_anew(entry, delivered)
     entry.shown.update(delivered)
     for memory_id in delivered:
         entry.shown_by.setdefault(memory_id, (surface, shown_event))
@@ -520,16 +545,61 @@ class RecallState:
         agent_id: str | None = None,
     ) -> None:
         self._lock = threading.Lock()
+        self._starting = threading.Lock()
+        self._started_at: float | None = None
         self._sessions: OrderedDict[tuple[str, str], _SessionRecall] = OrderedDict()
+        self._told: OrderedDict[tuple[str, str], str] = OrderedDict()
         self._max_sessions = max_sessions
         self._idle_seconds = idle_seconds
         self._agent_id = agent_id
+
+    def tell_once(self, key: tuple[str, str], line: str) -> bool:
+        """Whether `line`, on why nothing is shown where the session stands, is
+        news to it: one that every prompt repeated would fill the context of a
+        session whose folder is gone."""
+        with self._lock:
+            if self._told.get(key) == line:
+                return False
+            self._told[key] = line
+            self._told.move_to_end(key)
+            while len(self._told) > self._max_sessions:
+                self._told.popitem(last=False)
+            return True
 
     # -- sessions -------------------------------------------------------------
 
     def __len__(self) -> int:
         with self._lock:
             return len(self._sessions)
+
+    @contextlib.contextmanager
+    def one_start(self) -> Iterator[None]:
+        """Run the block while no other session's opening is made. An opening
+        reads thousands of rows, and `sqlite3` gives the interpreter's lock up
+        at every one: openings side by side on the hook workers spend nearly
+        all their time handing it round. Twelve at once on a store of 4,400
+        memories took 12 s so, and take 1.1 s one after the other. Once one
+        opening has held the turn for `START_TURN_SECONDS` the block runs all
+        the same. The time is that opening's, not the wait: several quick
+        ones ahead of this one are no reason to run beside them, and one that
+        hangs is waited for once and not again by each that comes after."""
+        mine = False
+        while not mine:
+            held_from = self._started_at
+            left = START_TURN_SECONDS
+            if held_from is not None:
+                left += held_from - time.monotonic()
+            mine = self._starting.acquire(timeout=max(left, 0.0))
+            if not mine and self._started_at == held_from:
+                break
+        if mine:
+            self._started_at = time.monotonic()
+        try:
+            yield
+        finally:
+            if mine:
+                self._started_at = None
+                self._starting.release()
 
     def _sweep(self, now: datetime) -> None:
         """Drop sessions idle past the window (lock held). The table is in
@@ -569,6 +639,19 @@ class RecallState:
         self._entry(store, key, now)
         with self._lock:
             return _view(self._held(key, now))
+
+    def was_opened(self, store: Store, key: tuple[str, str], *, now: datetime) -> bool:
+        """Whether a SessionStart of the session was answered."""
+        self._entry(store, key, now)
+        with self._lock:
+            return self._held(key, now).opened
+
+    def note_opened(self, key: tuple[str, str], *, now: datetime) -> None:
+        """A SessionStart of the session was answered, whatever it showed. A
+        startup that shows nothing leaves no row, so a restarted daemon asks
+        once more what there is to show."""
+        with self._lock:
+            self._held(key, now).opened = True
 
     def open_segment(
         self,
@@ -652,9 +735,8 @@ class RecallState:
         """The compact signal held since `at` was a subagent's (ENG-150):
         end it and take the ids its SessionStart's brief printed out of
         the segment (`_withdraw`); those ids, sorted, and that brief's
-        event id. Only a signal read back from a row before rs-v8 names a
-        brief; one held since withdraws nothing. None when the signal was
-        resolved meanwhile."""
+        event id. A signal whose compact showed no brief withdraws nothing.
+        None when the signal was resolved meanwhile."""
         with self._lock:
             entry = self._sessions.get(key)
             if entry is None or entry.signal is None or entry.signal.at != at:
@@ -716,6 +798,27 @@ class RecallState:
             if delivery:
                 entry.deliveries += 1
 
+    def show_again(
+        self, key: tuple[str, str], view: SegmentView, ids: Iterable[str]
+    ) -> None:
+        """Let the next claim take those of `ids` that `view` has shown:
+        another session changed their text since (`recall._seen_in_log`).
+        One a concurrent prompt has shown since the view was read stays,
+        so the change still comes up once."""
+        with self._lock:
+            entry = self._sessions.get(key)
+            if entry is None or entry.segment != view.segment:
+                return
+            _show_anew(
+                entry,
+                [
+                    memory_id
+                    for memory_id in ids
+                    if memory_id in view.shown
+                    and entry.shown_by.get(memory_id) == view.shown_by.get(memory_id)
+                ],
+            )
+
     def claim_delivery(
         self,
         key: tuple[str, str],
@@ -759,7 +862,8 @@ class RecallState:
         some of these ids since, or a compaction opened the next segment;
         this is the step that decides, so no id is shown twice in a
         segment by either surface and the row names the segment the ids
-        were claimed in. A brief counts as no delivery."""
+        were claimed in. A brief counts as no delivery. One that a compact
+        shows is named on the signal held at the same `now`."""
         with self._lock:
             entry = self._held(key, now)
             kept_standing = [m for m in standing if m not in entry.shown]
@@ -767,6 +871,8 @@ class RecallState:
             for memory_id in [*kept_standing, *kept_work]:
                 entry.shown.add(memory_id)
                 entry.shown_by.setdefault(memory_id, (SURFACE_BRIEF, event_id))
+            if entry.signal is not None and entry.signal.at == now:
+                entry.signal = replace(entry.signal, event_id=event_id)
             return kept_standing, kept_work, entry.segment
 
     def forget(self, key: tuple[str, str]) -> None:

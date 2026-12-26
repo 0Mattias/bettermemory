@@ -25,6 +25,7 @@ pub struct World {
     pub bodies: HashMap<String, PyStr>,
     pub links: HashMap<String, Vec<Inbound>>,
     pub returned: Vec<String>,
+    pub vias: HashMap<String, String>,
     pub unanswered: Option<Vec<String>>,
     pub candidates: Option<Vec<String>>,
     pub tombs: HashMap<String, Vec<(String, String)>>,
@@ -147,6 +148,12 @@ pub fn build(c: &Value) -> (World, View) {
         bodies,
         links,
         returned: strs(&c["returned"]),
+        vias: c["vias"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(id, via)| (id.clone(), via.as_str().expect("via").to_owned()))
+            .collect(),
         unanswered: opt_strs(&c["unanswered"]),
         candidates: opt_strs(&c["candidates"]),
         tombs,
@@ -186,7 +193,7 @@ impl LinkReader for World {
 
     fn held_ids(&mut self, ids: &[String]) -> HashSet<String> {
         let tau = self.tau;
-        standing::held_ids(self, Some(ids), tau).expect("held_ids")
+        standing::out_of_force(self, Some(ids), tau).expect("out_of_force")
     }
 }
 
@@ -215,16 +222,23 @@ impl StandingStore for World {
         self.unanswered.clone()
     }
 
-    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<String> {
+    fn returned_rows(&mut self, ids: Option<&[String]>) -> Vec<(String, String)> {
         let w = wanted(ids);
         self.call(json!(["m", w]));
-        match ids {
+        let marked = match ids {
             None => self.returned.clone(),
             Some(_) => strs(&w)
                 .into_iter()
                 .filter(|i| self.returned.contains(i))
                 .collect(),
-        }
+        };
+        marked
+            .into_iter()
+            .map(|id| {
+                let via = self.vias.get(&id).map_or("v", String::as_str).to_owned();
+                (id, via)
+            })
+            .collect()
     }
 
     fn standing_candidate_ids(&mut self, tau: Option<f64>) -> Option<Vec<String>> {
@@ -353,6 +367,16 @@ pub fn op(world: &mut World, view: &mut View, op: &Value) -> Value {
             let ids = ids_of(&op[1]);
             let mut got: Vec<String> = standing::held_ids(world, ids.as_deref(), tau)
                 .expect("held")
+                .into_iter()
+                .collect();
+            got.sort();
+            json!(got)
+        }
+        "out" => {
+            let tau = world.tau;
+            let ids = ids_of(&op[1]);
+            let mut got: Vec<String> = standing::out_of_force(world, ids.as_deref(), tau)
+                .expect("out")
                 .into_iter()
                 .collect();
             got.sort();

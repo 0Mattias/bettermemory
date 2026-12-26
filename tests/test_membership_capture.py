@@ -616,14 +616,16 @@ def test_e16_a_known_checkout_spawns_no_git_and_stats_little(
     warm = counted(prompt, within)
     report("steady", warm)
     assert warm.spawns == 0
-    assert warm.stats <= 12 and warm.lstats <= 2 and len(warm.files) <= 14
+    # One of them for a project file that came since (`_files_moved`), once
+    # for each folder above, of which the repository's own is counted here.
+    assert warm.stats <= 13 and warm.lstats <= 2 and len(warm.files) <= 14
     assert warm.opens <= 3 and warm.accesses <= 2
 
     git(repo, "commit", "-q", "--allow-empty", "-m", "work")
     moved = counted(prompt, within)
     report("after a commit", moved)
     assert moved.spawns == 0
-    assert moved.stats <= 43 and moved.lstats <= 17 and len(moved.files) <= 24
+    assert moved.stats <= 44 and moved.lstats <= 17 and len(moved.files) <= 24
     assert moved.opens <= 34 and moved.accesses <= 6
 
 
@@ -694,6 +696,7 @@ print(json.dumps(sorted(sys.modules)))
         "bettermemory._location_probe",
         "bettermemory._paths",
         "bettermemory._printable",
+        "bettermemory._programs",
         "bettermemory.checkout_token",
         "bettermemory.git_read_budget",
         "bettermemory.gitconfig",

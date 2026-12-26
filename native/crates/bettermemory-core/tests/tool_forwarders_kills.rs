@@ -52,8 +52,7 @@ macro_rules! keep {
 
 keep!(
     memory_search: SearchArgs, memory_show: ShowArgs, memory_write: WriteArgs,
-    memory_update: UpdateArgs, memory_remove: RemoveArgs, memory_verify: VerifyArgs,
-    memory_record_use: RecordUseArgs, episode: EpisodeArgs, memory_admin: AdminArgs
+    memory_update: UpdateArgs, memory_remove: RemoveArgs
 );
 
 fn s(t: &str) -> PyValue {
@@ -77,12 +76,7 @@ fn defaults_that_change_every_call() {
     assert_eq!(w.category, s("fact"));
     assert_eq!(w.force, PyValue::Bool(false));
     assert_eq!(w.review, None);
-    assert_eq!(VerifyArgs::new(s("m")).path_mode, s("auto"));
-    assert_eq!(
-        EpisodeArgs::new(s("write")).include_bodies,
-        PyValue::Bool(false)
-    );
-    assert_eq!(AdminArgs::new(s("health")).scan, PyValue::Bool(false));
+    assert_eq!(UpdateArgs::new(s("m")).verified, PyValue::Bool(false));
     assert_eq!(UpdateArgs::new(s("m")).standing, PyValue::None);
 }
 
@@ -91,31 +85,29 @@ fn signature_order() {
     let names = |f: Vec<(&'static str, Option<&PyValue>)>| -> Vec<&'static str> {
         f.into_iter().map(|p| p.0).collect()
     };
-    let v = VerifyArgs::new(s("m"));
-    assert_eq!(names(v.fields()).last(), Some(&"path_mode"));
-    let a = AdminArgs::new(s("health"));
-    let n = names(a.fields());
+    let u = UpdateArgs::new(s("m"));
+    let n = names(u.fields());
     let at = |x: &str| n.iter().position(|y| *y == x).unwrap();
-    assert_eq!(at("relations"), at("before") + 1);
-    assert_eq!(at("answer"), at("relations") + 1);
-    assert_eq!(at("standing"), at("said") + 1);
-    assert_eq!(at("section"), at("standing") + 1);
+    assert_eq!(at("said"), at("standing") + 1);
+    assert_eq!(at("verified"), at("said") + 1);
+    assert_eq!(at("review"), at("verified") + 1);
     let w = WriteArgs::new(s("c"), s("x"));
     assert_eq!(names(w.fields())[..2], ["content", "scopes"]);
-    assert_eq!(names(w.fields()).last(), Some(&"review"));
-    assert_eq!(RecordUseArgs::REQUIRED, ["memory_ids", "outcome"]);
+    assert_eq!(names(w.fields()).last(), Some(&"everywhere"));
+    assert_eq!(WriteArgs::REQUIRED, ["content", "scopes"]);
 }
 
 #[test]
 fn set_by_name() {
-    let mut a = AdminArgs::new(s("health"));
+    let mut a = UpdateArgs::new(s("m"));
     assert!(!a.set("ctx", PyValue::None));
     assert!(!a.set("self", PyValue::None));
-    assert!(!a.set("Standing", PyValue::None));
-    assert!(a.set("standing", PyValue::None));
-    assert_eq!(a.standing, Some(PyValue::None));
-    assert!(a.set("action", s("relations")));
-    assert_eq!(a.action, s("relations"));
+    assert!(!a.set("Review", PyValue::None));
+    assert!(a.set("review", PyValue::None));
+    assert_eq!(a.review, Some(PyValue::None));
+    assert!(!a.set("relations", PyValue::None));
+    assert!(a.set("id", s("n")));
+    assert_eq!(a.id, s("n"));
 }
 
 #[test]
@@ -129,24 +121,18 @@ fn omitted_objects_become_empty_and_given_ones_pass() {
     w.review = Some(PyValue::None);
     deps.memory_write(&keep, w, None, &retryable).unwrap();
     assert_eq!(keep.get("review"), Some(PyValue::None));
-    let mut u = UpdateArgs::new(s("m"));
-    u.review = Some(PyValue::List(vec![s("k")]));
-    deps.memory_update(&keep, u, None, &retryable).unwrap();
+    let mut w = WriteArgs::new(s("c"), s("x"));
+    w.review = Some(PyValue::List(vec![s("k")]));
+    deps.memory_write(&keep, w, None, &retryable).unwrap();
     assert_eq!(keep.get("review"), Some(PyValue::List(vec![s("k")])));
+    let mut u = UpdateArgs::new(s("m"));
+    u.review = Some(PyValue::List(vec![s("u")]));
+    deps.memory_update(&keep, u, None, &retryable).unwrap();
+    assert_eq!(keep.get("review"), Some(PyValue::List(vec![s("u")])));
     // memory_update's `standing` is a number: None stays None.
-    assert_eq!(keep.get("standing"), Some(PyValue::None));
     deps.memory_update(&keep, UpdateArgs::new(s("m")), None, &retryable)
         .unwrap();
     assert_eq!(keep.get("review"), empty());
-    let mut a = AdminArgs::new(s("relations"));
-    a.relations = Some(PyValue::Bool(true));
-    deps.memory_admin(&keep, a, None, &retryable).unwrap();
-    assert_eq!(keep.get("relations"), Some(PyValue::Bool(true)));
-    assert_eq!(keep.get("standing"), empty());
-    let mut a = AdminArgs::new(s("answer_standing"));
-    a.standing = Some(PyValue::None);
-    deps.memory_admin(&keep, a, None, &retryable).unwrap();
-    assert_eq!(keep.get("relations"), empty());
     assert_eq!(keep.get("standing"), Some(PyValue::None));
 }
 
@@ -198,8 +184,7 @@ macro_rules! refuse {
 
 refuse!(
     memory_search: SearchArgs, memory_show: ShowArgs, memory_write: WriteArgs,
-    memory_update: UpdateArgs, memory_remove: RemoveArgs, memory_verify: VerifyArgs,
-    memory_record_use: RecordUseArgs, episode: EpisodeArgs, memory_admin: AdminArgs
+    memory_update: UpdateArgs, memory_remove: RemoveArgs
 );
 
 #[test]
@@ -213,10 +198,6 @@ fn every_forwarder_refuses_through_the_wrapper() {
         deps.memory_write(&Refuse, WriteArgs::new(n(), n()), None, r),
         deps.memory_update(&Refuse, UpdateArgs::new(n()), None, r),
         deps.memory_remove(&Refuse, RemoveArgs::new(n()), None, r),
-        deps.memory_verify(&Refuse, VerifyArgs::new(n()), None, r),
-        deps.memory_record_use(&Refuse, RecordUseArgs::new(n(), n()), None, r),
-        deps.episode(&Refuse, EpisodeArgs::new(n()), None, r),
-        deps.memory_admin(&Refuse, AdminArgs::new(n()), None, r),
     ];
     for g in got {
         let Err(Failure::Tool(refusal)) = g else {
@@ -239,16 +220,11 @@ fn descriptions() {
         DESC_MEMORY_WRITE,
         DESC_MEMORY_UPDATE,
         DESC_MEMORY_REMOVE,
-        DESC_MEMORY_VERIFY,
-        DESC_MEMORY_RECORD_USE,
-        DESC_EPISODE,
-        DESC_MEMORY_ADMIN,
     ];
     for (i, d) in all.iter().enumerate() {
         assert!(!d.ends_with(' ') && !d.contains("  "), "{d}");
         assert!(all[i + 1..].iter().all(|e| e != d));
     }
-    assert!(DESC_MEMORY_ADMIN
-        .contains("`section` (names, comma-separated), return detail. relations: a capture's"));
+    assert!(DESC_MEMORY_UPDATE.contains("verified=True, alone: checked, still holds. `links`"));
     assert!(DESC_MEMORY_SEARCH.starts_with("Rank stored memories for `query`. "));
 }

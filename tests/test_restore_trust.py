@@ -95,7 +95,7 @@ async def test_a_claim_the_tree_now_contradicts_leaves_with_the_stamp(
         "verification_cleared": True,
         "verified_head_dropped": False,
     }
-    assert "memory_verify" in res["hint"]
+    assert "memory_update(id, verified=True)" in res["hint"]
     restored = store.load_one(mid)
     assert restored.claims == []
     assert restored.last_verified_at is None

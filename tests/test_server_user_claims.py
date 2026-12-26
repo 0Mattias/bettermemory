@@ -18,7 +18,7 @@ What these tests pin, beyond "the gate fires":
 - The gate's POSITION: before dedup (or a re-issue gets routed to
   memory_update against a mis-filed parent).
 - The per-sentence, apostrophe-normalized application. Matching the raw
-  body instead silently kills the `^(?:my|our)` branch and every curly-quote
+  body instead silently kills the `^my` branch and every curly-quote
   contraction — both fail open, with no test noticing.
 """
 
@@ -157,6 +157,48 @@ async def test_ordinary_project_fact_is_untouched(
             server, "memory_write", content=body, scopes=["infrastructure"]
         )
         assert res["status"] == "committed", body
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "We never deploy on Fridays.",
+        "We use ruff for linting in this repo.",
+        "We're using pnpm, not npm, in the web folder.",
+        "We prefer small pull requests, under 400 lines.",
+        "Migrations: we always add the column first and backfill later.",
+        "Our staging database is a nightly copy of production.",
+        "Our API uses cursor pagination everywhere.",
+    ],
+)
+async def test_a_teams_rule_is_no_claim_about_the_user(
+    server_with_events: tuple[Any, Store], body: str
+) -> None:
+    """`we` and `our` in a memory are a team's: its rules and its setup."""
+    server, _ = server_with_events
+    res = await _call(
+        server,
+        "memory_write",
+        content=body,
+        scopes=["infrastructure"],
+        category="fact",
+        source="explicit-statement",
+    )
+    assert res["status"] == "committed"
+
+
+@pytest.mark.parametrize(
+    ("body", "phrase"),
+    [
+        ("I never use a mouse.", "I never"),
+        ("My working hours are 7 to 15.", "My working hours are"),
+        ("My wife and I prefer the window seat.", "My wife and I prefer"),
+        ("We use ruff, but I prefer black.", "I prefer"),
+        ("We never deploy on Fridays: the user hates it.", "the user hates"),
+    ],
+)
+def test_a_person_speaking_of_themself_still_warns(body: str, phrase: str) -> None:
+    assert [hit.phrase for hit in _find_user_claims(body)] == [phrase]
 
 
 # ---------------------------------------------------------------------------
@@ -312,7 +354,7 @@ async def test_transient_marker_still_reported_first(
 async def test_possessive_claim_matches_only_per_sentence(
     server_with_events: tuple[Any, Store],
 ) -> None:
-    """`_PREFERENCE_RE`'s `^(?:my|our)` branch anchors to the START of
+    """`_PREFERENCE_RE`'s `^my` branch anchors to the START of
     whatever string it is handed. Hand it the whole body and this
     commits — the gate fails open with every test above still green."""
     server, _ = server_with_events

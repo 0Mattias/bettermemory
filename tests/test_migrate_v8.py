@@ -16,7 +16,9 @@ the migrated store is byte-identical to the fixture.
 
 from __future__ import annotations
 
+import gzip
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -33,7 +35,7 @@ from bettermemory.eval import compute_report, render_report_markdown
 from bettermemory.events import redact_query
 from bettermemory.log import MIGRATE_V8, STORE_CREATED
 from bettermemory.migrate_v8 import MigrationReport, inventory, migrate
-from bettermemory.mirror import write_mirror
+from bettermemory.mirror import render_memory, write_mirror
 from bettermemory.mirror_format import (
     EPISODES_DIR,
     TOMBSTONE_DIR,
@@ -41,7 +43,7 @@ from bettermemory.mirror_format import (
     memory_filename,
     tombstone_filename,
 )
-from bettermemory.models import Episode, Memory
+from bettermemory.models import Episode, LinkType, Memory, MemoryLink, generate_ulid
 from bettermemory.store import IMPORTED, STORE_FILENAME, Store
 from bettermemory.v8 import (
     EVENT_LOG_FILENAME,
@@ -417,6 +419,22 @@ def test_a_record_removed_or_restored_in_the_new_store_is_left_alone(
         assert store.log_verify()["status"] == "ok"
 
 
+def test_a_pruned_episode_is_not_brought_back_by_a_later_run(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """`bettermemory episodes prune` is a deletion for good, and the 8.x
+    files still hold what it deleted."""
+    first = migrate(v8.root, store_path, keys_dir=keys_dir)
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert store.prune_episode_sessions(ttl_days=1)
+        assert store.count_episodes() == 0
+    report = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert report.episodes["imported"] == 0
+    assert report.episodes["present"] == first.episodes["found"]
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert store.count_episodes() == 0
+
+
 def test_new_v8_events_are_imported_by_a_later_run(
     v8: V8Fixture, store_path: Path, keys_dir: Path
 ) -> None:
@@ -435,6 +453,29 @@ def test_new_v8_events_are_imported_by_a_later_run(
     assert report.events["found"] == total + 1
     assert report.events["imported"] == 1 and report.events["present"] == total
     assert report.log_rows == 2
+
+
+def test_an_event_with_no_time_of_its_own_is_imported_once(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """Such a row carries the time of the run that brought it in, which no
+    later run has."""
+    for n in range(2):
+        _append_event(v8.root, {"session": "sess_c", "kind": "show", "n": n})
+    first = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert first.events["unstamped"] == 2
+    second = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert second.events["imported"] == 0 and second.log_rows == 0
+    assert second.events["present"] == first.events["found"]
+
+
+def test_only_a_write_that_still_waits_is_counted_as_dropped(v8: V8Fixture) -> None:
+    """8.x leaves a row for each write it saved or let expire."""
+    waiting = inventory(v8.root).dropped["pending_writes"]
+    with (v8.root / ".pending_writes.jsonl").open("a", encoding="utf-8") as handle:
+        for state in ({"consumed_at": 1.0}, {"expired_at": 1.0}, {"expired_at": None}):
+            handle.write(json.dumps({"pending_id": "p", **state}) + "\n")
+    assert inventory(v8.root).dropped["pending_writes"] == waiting + 1
 
 
 def _as_rc17(fields: dict[str, Any]) -> dict[str, Any]:
@@ -710,3 +751,152 @@ def test_export_mirror_command_finds_the_store_in_the_resolved_directory(
     for source in v8.root.iterdir():
         if source.is_file() and source.suffix == ".md":
             assert (target / source.name).read_bytes() == source.read_bytes()
+
+
+def test_what_the_store_let_go_of_does_not_come_back(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """A journal entry grown old here, and a conflict settled here."""
+    migrate(v8.root, store_path, keys_dir=keys_dir)
+    gone = v8.episodes[0].id
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        store.delete_episode(gone)
+        store.delete_conflict("pair1")
+    again = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert again.episodes["imported"] == again.conflicts["imported"] == 0
+    assert again.episodes["present"] == len(v8.episodes)
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert not store.list_conflicts()
+        assert gone not in {
+            str(r[0]) for r in store.conn.execute("SELECT id FROM episodes")
+        }
+
+
+def test_a_later_link_to_a_forgotten_memory_stays_out(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """Its note may quote the words that were forgotten."""
+    migrate(v8.root, store_path, keys_dir=keys_dir)
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        store.forget([v8.plain.id])
+    links = [
+        MemoryLink(target_id=v8.plain.id, type=LinkType.EXTENDS, note="see zqsecretq"),
+        MemoryLink(target_id=v8.full.id, type=LinkType.EXTENDS, note="kept"),
+    ]
+    later = v8.verified.model_copy(update={"id": generate_ulid(), "links": links})
+    (v8.root / memory_filename(later)).write_bytes(render_memory(later))
+    again = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert again.memories["imported"] == 1 and not again.changed
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert [link.note for link in store.get_memory(later.id).links] == ["kept"]
+        assert not store.conn.execute(
+            "SELECT 1 FROM log WHERE instr(payload, 'zqsecretq')"
+        ).fetchone()
+    assert not migrate(v8.root, store_path, keys_dir=keys_dir).changed
+
+
+def test_a_file_whose_name_is_no_text_is_brought_in(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    for path, tail in (
+        (v8.root / MANIFEST["memories"]["plain"]["filename"], b".md"),
+        (v8.tombstoned_path, f".{v8.tombstoned_id}.tombstone.md".encode()),
+    ):
+        try:
+            odd = os.path.join(os.fsencode(path.parent), b"caf\xe9" + tail)
+            os.rename(path, odd)
+        except (OSError, UnicodeDecodeError):  # Windows keeps names as text
+            pytest.skip("this disk keeps no such name")
+    report = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert not [s for s in report.skipped if s.id in (v8.plain.id, v8.tombstoned_id)]
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert store.get_memory(v8.plain.id).body == v8.plain.body
+        assert store.get_tombstone(v8.tombstoned_id)
+    again = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert again.memories["imported"] == 0 and not again.changed
+
+
+def test_a_damaged_file_with_an_old_short_name_is_not_called_gone(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    named = v8.root / MANIFEST["memories"]["plain"]["filename"]
+    short = named.rename(v8.root / f"2024-01-02-a-note-{v8.plain.id[-6:].lower()}.md")
+    migrate(v8.root, store_path, keys_dir=keys_dir)
+    short.write_bytes(b"\xff half")
+    again = migrate(v8.root, store_path, keys_dir=keys_dir)
+    assert short.name in {item.file for item in again.skipped}
+    assert not again.changed
+
+
+def test_a_line_without_its_time_is_brought_in_once(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """It gets the time of the run that reads it, so the next run did not
+    know it again and wrote one more row."""
+    migrate(v8.root, store_path, keys_dir=keys_dir)
+    _append_event(v8.root, {"kind": "search", "session": "s-untimed"})
+    later = datetime.fromisoformat("2027-01-01T00:00:00+00:00")
+    first = migrate(v8.root, store_path, keys_dir=keys_dir, now=later)
+    assert first.events["imported"] == 1
+    again = migrate(
+        v8.root, store_path, keys_dir=keys_dir, now=later + timedelta(days=1)
+    )
+    assert again.events["imported"] == 0
+
+
+def test_event_files_that_cannot_be_read_are_named(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    whole = b"".join(
+        json.dumps(
+            {"kind": "search", "session": f"s{n}", "ts": "2026-01-01T00:00:00Z"}
+        ).encode()
+        + b"\n"
+        for n in range(3000)
+    )
+    packed = gzip.compress(whole)
+    cut = v8.root / ".events-20260101T000000Z-s03.jsonl.gz"
+    cut.write_bytes(packed[: len(packed) // 2])
+    empty = v8.root / ".events-20260102T000000Z-s03.jsonl.gz"
+    empty.write_bytes(b"\x1f")
+    with (v8.root / EVENT_LOG_FILENAME).open("ab") as handle:
+        handle.write(b'{"kind": "sea')
+    report = migrate(v8.root, store_path, keys_dir=keys_dir)
+    said = {s.file: s.why for s in report.skipped if s.kind == "events"}
+    assert set(said) == {cut.name, empty.name, EVENT_LOG_FILENAME}
+    assert said[EVENT_LOG_FILENAME] == "1 line could not be read"
+    assert report.events["imported"] == report.events["found"] > len(v8.episodes)
+
+
+def test_of_two_files_with_one_date_8xs_own_is_kept(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    """A sync's conflict copy sorts before or after it."""
+    path = v8.root / MANIFEST["memories"]["plain"]["filename"]
+    own = path.rename(v8.root / memory_filename(v8.plain))
+    other = v8.plain.model_copy(update={"body": "Other words.\n"})
+    copies = [own.with_name(f"{own.stem} (conflicted copy).md"), v8.root / "0 copy.md"]
+    for copy in copies:
+        copy.write_bytes(render_memory(other))
+    report = migrate(v8.root, store_path, keys_dir=keys_dir)
+    aside = {s.file: s for s in report.settled if s.id == v8.plain.id}
+    assert set(aside) == {copy.name for copy in copies}
+    for item in aside.values():
+        assert item.kept == own.name and "different words" in item.why
+        assert f"({own.name}, not {item.file})" in report.render_text()
+    with Store.open(store_path, keys_dir=keys_dir) as store:
+        assert store.get_memory(v8.plain.id).body == v8.plain.body
+
+
+def test_an_untimed_line_like_a_timed_one_comes_in(
+    v8: V8Fixture, store_path: Path, keys_dir: Path
+) -> None:
+    line = {"kind": "search", "session": "s-twice"}
+    _append_event(v8.root, {**line, "ts": "2026-01-01T00:00:00Z"})
+    migrate(v8.root, store_path, keys_dir=keys_dir)
+    _append_event(v8.root, line)
+    counted = [
+        migrate(v8.root, store_path, keys_dir=keys_dir).events["imported"]
+        for _ in range(2)
+    ]
+    assert counted == [1, 0]

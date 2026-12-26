@@ -387,6 +387,8 @@ from . import (
     gen_models_hits,
     gen_standing,
     gen_hunch,
+    gen_lifetimes,
+    gen_rules,
     gen_review_tables,
     gen_review_answers,
     gen_review_decision,
@@ -588,6 +590,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "supersession_features": gen_supersession_features.generate,
     "supersession_features_unicode": gen_supersession_features.generate_unicode,
     "supersession_detect": gen_supersession_detect.generate,
+    "supersession_detect_pairs": gen_supersession_detect.generate_pairs,
     "supersession_detect_unicode": gen_supersession_detect.generate_unicode,
     "conflicts": gen_conflicts.generate,
     "conflicts_unicode": gen_conflicts.generate_unicode,
@@ -635,6 +638,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "models_hits": gen_models_hits.generate,
     "standing": gen_standing.generate,
     "hunch": gen_hunch.generate,
+    "lifetimes": gen_lifetimes.generate,
+    "rules": gen_rules.generate,
     "review_tables": gen_review_tables.generate,
     "review_tables_unicode": gen_review_tables.generate_unicode,
     "review_answers": gen_review_answers.generate,
@@ -1041,7 +1046,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "git_process_posix": gen_git_process.generate_posix,
     "git_process_posix_python": gen_git_process.generate_posix_python,
     "gitsystem_sources_python": gen_gitsystem_sources.generate_python,
-    "gitsystem_which_windows_python": (gen_gitsystem_ask.generate_which_windows_python),
     "gitsystem_probe_python": gen_gitsystem_probe.generate_python,
     "gitsystem_probe_names": gen_gitsystem_probe.generate_names,
     "gitsystem_probe_names_unicode": gen_gitsystem_probe.generate_names_unicode,
@@ -1357,9 +1361,7 @@ PYTHON_VERSION = "3.13.13"
 #: begins (3.11's `ntpath.splitdrive` reads a drive there) and digit runs
 #: past `int`'s limit. ``gitsystem_probe_python`` checks links and folders
 #: through a folder that cannot be searched, where 3.13's `Path.is_dir`
-#: raises and 3.14's answers False. ``gitsystem_which_windows_python``
-#: names ``NoDefaultCurrentDirectoryInExePath`` or a PATHEXT entry ending in
-#: a dot, which `shutil.which` before 3.12 does not read as 3.13 does.
+#: raises and 3.14's answers False.
 #: ``history_rows_python`` holds log payloads nested near `json.loads`'s
 #: recursion budget (`gen_history_rows`). ``membership_shared_python``
 #: holds log payloads nested 200,000 arrays deep, which `json.loads` reads
@@ -1536,7 +1538,6 @@ PYTHON_GATED = frozenset(
         # `int` of milliseconds meets `subprocess` and `selectors`
         # internals of the release (`gen_git_process`).
         "git_process_posix_python",
-        "gitsystem_which_windows_python",
         "gitsystem_sources_python",
         # Stamps whose offset is zero hours, minutes and seconds with a
         # fraction: 3.13.13 reads UTC, 3.14 keeps the offset

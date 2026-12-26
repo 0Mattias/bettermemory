@@ -117,6 +117,10 @@ impl<S: MembershipLog> Membership<S> {
                 let k = m.checkout(checkout)?;
                 m.settle_part_questions(&k)?;
             }
+            if let Some(project) = project.as_deref() {
+                let project = m.canon(project)?;
+                m.close_found(&project)?;
+            }
             Ok((project, m.rows.clone(), m.remint.clone()))
         })?;
         Ok(Declared {

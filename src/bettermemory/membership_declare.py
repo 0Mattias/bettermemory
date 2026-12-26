@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .location import NO_MACHINE, view_path
@@ -84,9 +84,14 @@ def _merge(self: Membership, source: str, target: str, *, evidence: str) -> None
     moving = _merging_projects(self, project)
     self._put_project(dataclasses.replace(project, merged_into=dst, provisional=None))
     self._event("project_merged", project=src, into=dst, evidence=evidence)
-    if project.boundary:
-        # The file that made it a tenant names the merged project now.
+    joined = self.project(dst)
+    if project.boundary and not joined.boundary:
+        # The file that made it a tenant names the merged project now. What
+        # was used in its folders here goes inside, as where that file says so.
         self._make_boundary(dst)
+        for k in self._checkouts_of(dst):
+            if not k.retired and (path := self.live_view(k)) is not None:
+                self._take_inside(dst, around=path, outer=joined.tenant)
     tenant = self.project(dst).tenant
     for pid in moving:
         current = self.project(pid)
@@ -141,6 +146,8 @@ def declare(self: Membership, decl: Declaration) -> Declared:
             self._declared(decl, project)
         if decl.checkout is not None:
             self._settle_part_questions(self.checkout(decl.checkout))
+        if project is not None:
+            self._close_found(self._canon(project))
         rows = tuple(self._rows)
         remint = self._remint
     return Declared(
@@ -399,6 +406,11 @@ def _answer_join(
         pass  # that folder is the other project: read by `_nested_answer`
     elif pr.kind == FILE_CONTRADICTION:
         self._move_checkout(k, target, by)
+    elif pr.kind == REMOTE_DIVERGED:
+        # A project it was not asked about: this one checkout goes there.
+        # Its project is a settled one, with other checkouts and their
+        # records, not the placeholder a first sight's question is about.
+        self._join_checkout(k, target, by)
     elif pr.kind == DUPLICATE_CHECKOUT:
         # The first record's project: this checkout and its records move
         # there (ENG-215), and the first record, which no sighting reads
@@ -520,12 +532,29 @@ def _rehome_checkout(
     """A declared move of a checkout: the checkout row and its records'
     homes name the target, each a logged row naming the declaration.
     A record homed in one of `parts`, the parts the checkout takes
-    along (B10), stays in its part."""
+    along (B10), stays in its part; one that is not in the checkout's
+    project any more (`_moved_away`) stays where it is."""
+    mine = self._canon(k.project)
     self._put_checkout(dataclasses.replace(k, project=target))
     for row in self._store.membership_rows("homes", where={"checkout": k.id}):
-        if self._canon(str(row["project"])) in parts:
+        home = self._canon(str(row["project"]))
+        if home in parts or _moved_away(self, row, home, mine):
             continue
         self._put("home", {**row, "project": target, "rule": f"{row['rule']}|{by}"})
+
+
+def _moved_away(self: Membership, row: Mapping[str, Any], home: str, mine: str) -> bool:
+    """Whether the record of the home row `row` has left project `mine`,
+    whose checkout it was written in: `home` is `mine` for none that is
+    still there, and a part of it for one written in a part. Every other
+    home is one `memory move` gave it, global (a rule for every project)
+    or another project's, and so is a part it was moved to: the user's
+    word on that record, which a move of the checkout does not take back."""
+    if home == mine:
+        return False
+    if home == GLOBAL or mine not in self.chain_of(home):
+        return True
+    return str(row["rule"]).endswith(":move")
 
 
 def _move_checkout(self: Membership, k: Checkout, target: str, by: str) -> None:
@@ -581,15 +610,69 @@ def _absorb(
 def _unmerge(self: Membership, target: str, by: str) -> str:
     """The agent's ``unjoin_project``: the merge of project `target`
     undone, its records its own again; one project row and one
-    ``project_unmerged`` row. A project not merged into another
-    raises ValueError."""
+    ``project_unmerged`` row. What was written meanwhile in the project's
+    own checkouts goes back with it (`_written_meanwhile`). A project not
+    merged into another raises ValueError."""
     p = self.project(target)
     if p.merged_into is None:
         raise ValueError(f"project {target} is not merged into another")
     was = p.merged_into
+    meanwhile = _written_meanwhile(self, p)
     self._put_project(dataclasses.replace(p, merged_into=None))
     self._event("project_unmerged", project=p.id, was_into=was, evidence=by)
+    for k, parts, homes in meanwhile:
+        for row in homes:
+            self._put(
+                "home", {**row, "project": p.id, "rule": f"{row['rule']}|{by}:unjoin"}
+            )
+        self._reparent_parts(k, parts, p.id, by, "project unjoin")
     return p.id
+
+
+def _written_meanwhile(
+    self: Membership, p: Project
+) -> list[tuple[Checkout, list[tuple[Project, str, str | None]], list[dict[str, Any]]]]:
+    """What a declared merge of `p` filed under the project it went into
+    though it was written in a checkout of `p`, by checkout: the parts
+    first seen there and the home rows. The merge left the checkouts on
+    `p`, so undone it takes them back, and without these their next session
+    would miss what the last ones saved. A record moved there by name stays.
+    Empty where evidence made the merge: an alias clone and the clone it
+    was joined to are one repository, and its line says that what is
+    written before an undo stays."""
+    merges = [
+        payload
+        for row in self._store.membership_log(["project_merged"])
+        if (payload := json.loads(row.payload)).get("project") == p.id
+    ]
+    if not merges or not str(merges[-1].get("evidence")).startswith("declaration:"):
+        return []
+    over: list[str] = []
+    into = p.merged_into
+    while into is not None and into not in over:
+        over.append(into)
+        into = self.project(into).merged_into
+    out = []
+    for k in self._checkouts():
+        if k.kind == UNRESOLVED or not _on_before_merges(self, k.project, p.id):
+            continue
+        parts = [x for x in self.parts_in(k.id) if x[0].parent in over]
+        homes = [
+            row
+            for row in self._store.membership_rows("homes", where={"checkout": k.id})
+            if str(row["project"]) in over and not str(row["rule"]).endswith(":move")
+        ]
+        if parts or homes:
+            out.append((k, parts, homes))
+    return out
+
+
+def _on_before_merges(self: Membership, project: str, pid: str) -> bool:
+    """Whether `project` is `pid`, or was merged into it."""
+    at: str | None = project
+    while at is not None and at != pid:
+        at = self.project(at).merged_into
+    return at == pid
 
 
 def _split(self: Membership, k: Checkout, name: str, by: str) -> str:
@@ -964,9 +1047,11 @@ def _answer_unresolved(
             dataclasses.replace(p, provisional=None, name=decl.name or p.name)
         )
         answer, result = "new", unresolved
-    u = self.checkout(str(pr.evidence["unresolved_checkout"]))
-    if u.replaced_by is None:
-        self._put_checkout(dataclasses.replace(u, replaced_by=k.id))
+    # Records that name no folder have no checkout.
+    if (kid := pr.evidence["unresolved_checkout"]) is not None:
+        u = self.checkout(str(kid))
+        if u.replaced_by is None:
+            self._put_checkout(dataclasses.replace(u, replaced_by=k.id))
     self._close(pr, answer, by, said=decl.said)
     return result
 
@@ -993,6 +1078,10 @@ def _answer_import(
         if target == imported:
             target = mine
         self._merge(imported, target, evidence=f"{by}: import question {pr.id}")
+        # The file that says so may be read first in a folder further in.
+        for fid in pr.evidence.get("file_ids") or ():
+            if self._file_binding(fid) is None:
+                self._bind_file(fid, target, evidence=f"import question {pr.id}")
         answer, result = f"join:{target}", target
     else:
         p = self.project(imported)

@@ -71,6 +71,7 @@ import json
 import logging
 import os
 import sys
+import time
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, fields, is_dataclass
@@ -79,6 +80,7 @@ from typing import Any, TypeGuard
 
 from .. import config as _config
 from .. import managed as _managed
+from .._paths import refuse_a_variable
 
 #: The levels of a `check` finding, worst first. A note never moves the
 #: exit code.
@@ -312,8 +314,13 @@ def _store_entry(config: _config.Config | None, error: str | None) -> dict[str, 
     from ..sandbox_settings import store_rule
 
     entry: dict[str, Any] = {"path": None, "rule": None, "exists": False, "notes": []}
+    named = os.environ.get(_config.ENV_DIR_OVERRIDE)
+    try:
+        refuse_a_variable(_config.ENV_DIR_OVERRIDE, named or "")
+    except ValueError as exc:
+        entry["notes"] = [f"not resolved: {exc}"]
+        return entry
     if config is None:
-        named = os.environ.get(_config.ENV_DIR_OVERRIDE)
         if not named:
             entry["notes"] = [f"not resolved: the config does not load ({error})"]
             return entry
@@ -882,6 +889,7 @@ def _value_findings(
     elif section == "scopes" and isinstance(parsed, list):
         findings.extend(_scope_findings(role, key, parsed))
     elif (section, key) == ("storage", "directory") and isinstance(parsed, str):
+        findings.extend(_relative_dir_findings(role, parsed))
         findings.extend(_system_dir_findings(role, parsed))
     return findings
 
@@ -910,6 +918,29 @@ def _system_dir_findings(role: str, directory: str) -> list[Finding]:
             "under a system directory; bettermemory will try to use it, but it "
             "is almost always a misconfiguration.",
             "point it at a directory your account owns",
+        )
+    ]
+
+
+def _relative_dir_findings(role: str, directory: str) -> list[Finding]:
+    """`[storage] directory` that is no whole path: it counts from the
+    folder each session runs in, so each has a store of its own."""
+    try:
+        if not directory or Path(directory).expanduser().is_absolute():
+            return []
+    except RuntimeError:
+        return []
+    return [
+        Finding(
+            WARNING,
+            "relative_directory",
+            role,
+            "storage",
+            "directory",
+            f"[storage] directory = {_shown(directory)} is not a whole path: it "
+            "counts from the folder a session runs in, so every folder gets a "
+            "store of its own.",
+            "write the whole path, or one that begins with ~",
         )
     ]
 
@@ -1282,6 +1313,45 @@ def add_subparser(
     return parser
 
 
+def changed_since(started: object) -> Path | None:
+    """The settings file written after a daemon started at ``started`` (its
+    state file's timestamp), or None. A daemon reads the files once, at its
+    start (docs/operations.md), so it still uses what they held then."""
+    from .daemon_cmd import uptime_seconds
+
+    uptime = uptime_seconds(started)
+    if uptime is None:
+        return None
+    for file in read_files():
+        if isinstance(file.path, Path):
+            with contextlib.suppress(OSError):
+                if time.time() - file.path.stat().st_mtime < uptime:
+                    return file.path
+    return None
+
+
+def _running_daemon_note() -> str:
+    """The line `show` and `check` end on, on stderr, where a daemon of this
+    store started before the file it is asked about was written; empty
+    otherwise."""
+    from .. import _daemon_client as _dc
+
+    with contextlib.suppress(OSError, ValueError, RuntimeError):
+        store_path = _load().resolved_directory() / _config.STORE_FILENAME
+        state = _dc.read_state_file(
+            _dc.state_file_for(_dc.resolve_state_dir(), store_path)
+        )
+        if state is not None and _dc.pid_alive(int(state["pid"])):
+            path = changed_since(state.get("started"))
+            if path is not None:
+                return (
+                    f"\nThe running daemon started before {path} was last written "
+                    "and still uses the earlier settings: run `bettermemory down`; "
+                    "the next session starts one that reads it.\n"
+                )
+    return ""
+
+
 def _run_path(args: argparse.Namespace) -> None:
     report = path_report()
     _emit(report, render_path(report), as_json=args.json)
@@ -1303,12 +1373,16 @@ def _run_show(args: argparse.Namespace) -> None:
             )
         raise SystemExit(EXIT_ERROR) from None
     _emit(report, render_show(report), as_json=args.json)
+    if not args.json:
+        sys.stderr.write(_terminal_safe(_running_daemon_note()))
     raise SystemExit(EXIT_OK)
 
 
 def _run_check(args: argparse.Namespace) -> None:
     report = check_report()
     _emit(report, render_check(report), as_json=args.json)
+    if not args.json:
+        sys.stderr.write(_terminal_safe(_running_daemon_note()))
     raise SystemExit(report["exit_code"])
 
 

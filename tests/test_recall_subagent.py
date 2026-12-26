@@ -24,10 +24,11 @@ subagent's marker in its own transcript: the signal is then taken back
 for the subagent. The review's cases (D1, D2) are pinned here too, with
 what the timing rule cannot tell.
 
-From rs-v8 no compaction shows a brief, the session's or a subagent's
-(ENG-115 Stage 2), so a take-back has no ids to withdraw, but for a
-signal the log held from a brief before rs-v8 (pinned once). What is pinned
-is the rest: the session's segment and shown set are left as they were,
+A compaction, the session's or a subagent's, shows the standing records
+alone (rs-v8 as of 2026-12-24), so where nothing is standing it shows
+nothing and a take-back has no ids to withdraw. That is the case most
+tests here pin, with one signal the log held from a brief before rs-v8 and
+one that a standing record was printed at. What is pinned is the rest: the session's segment and shown set are left as they were,
 read through its prompt recall; the subagent's segments open on its own
 transcript's markers; the signals are held and answered as before; and
 the `segment_opened` rows carry the subagent.
@@ -61,6 +62,7 @@ from bettermemory.recall import (
     session_brief,
 )
 from bettermemory.recall_counters import compute_surface_report
+from bettermemory.store import StandingAnswer
 from bettermemory.time_utils import isoformat_utc
 
 from . import _transcript_rows as tr
@@ -242,8 +244,8 @@ def _memory(world: PromptWorld, clock: Clock) -> str:
 def test_a_subagent_compaction_named_in_the_payload_leaves_the_parent_alone(
     parent: Parent, world: PromptWorld, clock: Clock
 ) -> None:
-    """The subagent's compact SessionStart shows no brief (rs-v8), and the
-    parent's segment, signal and shows are what they were before it: the
+    """The subagent's compact SessionStart, with nothing standing, shows
+    nothing, and the parent's segment, signal and shows are what they were before it: the
     parent's next prompt still holds the id its startup showed as seen
     in segment 0."""
     first = _memory(world, clock)
@@ -272,8 +274,8 @@ def test_a_subagent_compaction_named_in_the_payload_leaves_the_parent_alone(
 def test_the_subagents_compaction_records_its_segment_with_the_subagent(
     parent: Parent, world: PromptWorld, clock: Clock
 ) -> None:
-    """On a store the brief selects from, a subagent's compaction shows no
-    brief, as the session's does (rs-v8), and records `segment_opened`:
+    """On a store the brief selects from and nothing is standing in, a
+    subagent's compaction shows nothing, as the session's does, and records `segment_opened`:
     under the session's id, as every hook row of the conversation is,
     naming the subagent, where its identity was read, ``agent_type`` when
     the payload names one, and the segment of the subagent's own scope,
@@ -362,7 +364,7 @@ def test_the_parents_own_compaction_is_unchanged(
     parent: Parent, world: PromptWorld, clock: Clock
 ) -> None:
     """A compact SessionStart naming no subagent is the session's, as
-    before: it shows no brief (rs-v8) and holds the signal, and the later
+    before: with nothing standing it shows nothing and holds the signal, and the later
     read that finds the session's own marker opens the session's segment
     at the signal, where the prompt recall shows its id again."""
     memory = _memory(world, clock)
@@ -392,7 +394,7 @@ def _subagent_compacts(
     """The receipt's shape (D1, 2026-10-28): the session showed `first`;
     a subagent compacts, and Claude Code raises its SessionStart under the
     session's id and transcript path with no `agent_id`, so its signal is
-    held as the session's (from rs-v8 it shows no brief); the subagent's
+    held as the session's (nothing is standing, so it shows nothing); the subagent's
     marker lands in its own transcript, stamped half a second before the
     hook, and never in the session's. `second` is a memory no hook has
     shown."""
@@ -525,6 +527,37 @@ def test_a_signal_held_from_a_brief_before_rs_v8_takes_its_ids_back(
         "brief-before-rs-v8",
     )
     assert parent.scope(AGENT).shown == {second}
+
+
+def test_the_rules_printed_into_a_subagent_are_taken_back_from_the_session(
+    parent: Parent, world: PromptWorld, clock: Clock
+) -> None:
+    """A subagent's compaction, answered as the session's, prints the
+    standing records into the subagent. The signal names that brief, held
+    and rebuilt alike, so the take-back withdraws the rule the session had
+    not been shown and leaves the one its own start showed."""
+    first = _memory(world, clock)
+    world.store.put_standing(first, StandingAnswer(0.9, "asked", "test/test"))
+    assert parent.start("startup").ids == (first,)
+    second = world.write(OTHER_BODY).id
+    world.store.put_standing(second, StandingAnswer(0.9, "asked", "test/test"))
+    clock.advance(seconds=30)
+    signal = clock.now
+
+    shown = parent.start("compact")
+
+    assert set(shown.ids) == {first, second}
+    assert parent.segment().shown == {first, second}
+    path = parent.subagent_boundary(AGENT, signal - timedelta(milliseconds=500))
+    path.with_name(f"{path.stem}.meta.json").write_text('{"agentType": "Explore"}')
+    clock.advance(seconds=300)
+    parent.goes_on()
+
+    assert parent.prompt(OTHER_QUERY).ids == (second,)
+    assert parent.prompt().ids == ()
+    assert parent.rebuilt() == parent.segment()
+    [taken] = parent.taken()
+    assert (taken["withdrawn"], taken["brief_event_id"]) == ([second], shown.event_id)
 
 
 def test_a_read_inside_the_wait_keeps_the_signal_and_the_sessions_marker_wins(

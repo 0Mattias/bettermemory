@@ -40,8 +40,10 @@ fn text(t: &[u32]) -> String {
 fn the_cue_alternation_is_longest_first_in_table_order() {
     let _g = serial();
     let pattern = text(&cue_pattern());
-    assert!(pattern.starts_with(r"\b(decommissioned|the\ previous|rolled\ back|instead\ of|"));
-    assert!(pattern.ends_with(r"|adopts|again|moved|moves|now)\b"));
+    assert!(
+        pattern.starts_with(r"\b(brought\ forward|decommissioned|extended\ until|going\ forward|")
+    );
+    assert!(pattern.ends_with(r"|adopts|cut\ to|halved|again|moved|moves|now)\b"));
     // No cue is a prefix of another, so another order changes no match;
     // the order is pinned through the pattern's text.
     for (a, _) in CHANGE_CUES {

@@ -14,8 +14,11 @@ from typing import TYPE_CHECKING, Any
 from .. import standing as _standing
 from .._response import isoformat, isoformat_optional, verdict_and_reason
 from ..models import utcnow
-from ..verdict import memory_verdict
+from ..verdict import claims_gone_false, memory_verdict
+from . import everywhere as _everywhere
 from ._shared import Context, _advance_turn, caller_anchoring
+from .sight import note_overtaken
+from .write_settle import log_end
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -24,10 +27,7 @@ if TYPE_CHECKING:
     from ..verdict import MemoryVerdict
 
 
-DESC_MEMORY_SHOW = (
-    "One memory in full: body, links both ways, verification and drift. A "
-    "staleness_verdict other than fresh: act on what `reason` names first."
-)
+DESC_MEMORY_SHOW = "One memory in full: body, links both ways, verification and drift."
 
 
 @git_read_budget.async_call
@@ -37,10 +37,11 @@ async def memory_show(
     """Body of the ``memory_show`` MCP tool."""
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
+    read_at = log_end(deps.store)
     # A removed or unknown id raises the store's own error, which the tool
     # boundary refuses with its words (`_refusals_as_tool_errors`).
     memory = deps.store.load_one(id)
-    shown, links = _show_verdict(deps, memory)
+    shown, links, gone_false = _show_verdict(deps, memory)
     drift = shown.path_drift
     commit_drift = shown.commit_drift
     # The links payload carries `provenance` too: how the record entered
@@ -58,10 +59,12 @@ async def memory_show(
     # turn if the model doesn't override.
     token_map = state.issue_use_tokens([memory.id])
     shown_state = _show_response(deps, memory, shown, index_reads, token_map[memory.id])
+    if gone_false:
+        shown_state["_claims_false"] = gone_false
     _apply_show_trust_and_standing(
         deps, memory, shown_state, trust_unavailable, verified_locally_at
     )
-    _apply_objection(deps, shown_state, links, set(state.disabled_scopes))
+    _apply_objection(deps, memory, shown_state, links, set(state.disabled_scopes))
     deps.recorder.record(
         "show",
         id=memory.id,
@@ -74,17 +77,23 @@ async def memory_show(
             commit_drift.commits_since_verify if commit_drift is not None else None
         ),
     )
-    return deps.responses.render_show(shown_state, memory, drift)
+    note_overtaken(deps, [memory.id], read_at)
+    out = deps.responses.render_show(shown_state, memory, drift)
+    # A held rule is delivered nowhere, whatever its home says.
+    if not out.get("held") and _everywhere.recorded_everywhere(deps.store, memory.id):
+        out["holds_in"] = _everywhere.EVERY_PROJECT
+    return out
 
 
 def _apply_objection(
     deps: ToolHandlers,
+    memory: Memory,
     shown_state: dict[str, Any],
     links: Admission,
     excluded: set[str],
 ) -> None:
-    """Take the show's state; keep on it what on record objects to the
-    record, as the search keeps it on a hit: the active, admitted records
+    """Take the record and the show's state; keep on the state what on
+    record objects to it, as the search keeps it on a hit: the active, admitted records
     a `contradicts` link names in either direction
     (`_response.contradicting_ids`) and the recent uses that rejected it
     (`_response.recent_rejections`). `_response.verdict_and_reason` reads
@@ -96,16 +105,17 @@ def _apply_objection(
         deps.store, [record_id], admission=links, excluded_scopes=excluded
     )
     shown_state["_contradicted_by"] = contradicted.get(record_id, [])
-    rejections = recent_rejections(deps.store, [record_id], now=utcnow())
+    rejections = recent_rejections(deps.store, [memory], now=utcnow())
     if rejections:
         shown_state["recent_negative_outcomes"] = rejections[record_id]
 
 
 def _show_verdict(
     deps: ToolHandlers, memory: Memory
-) -> tuple[MemoryVerdict, Admission]:
+) -> tuple[MemoryVerdict, Admission, list[str]]:
     """Take the shown memory; return its verdict for the caller's checkout,
-    and the caller's LINKS admission."""
+    the caller's LINKS admission, and the claims of an unstamped record that
+    no longer hold (`verdict.claims_gone_false`)."""
     from .. import _handlers as _h
 
     # One verdict for show and search (`verdict.memory_verdict`): the
@@ -138,7 +148,8 @@ def _show_verdict(
         anchoring=anchoring,
         admission=links,
     )
-    return verdict, links
+    gone_false = claims_gone_false([memory], anchoring=anchoring)
+    return verdict, links, gone_false.get(memory.id, [])
 
 
 def _show_response(
@@ -217,23 +228,30 @@ def _apply_show_trust_and_standing(
     # The standing question (unit RS-F7 part 1) rides the response of a
     # record with no answer for its current body while the question is
     # asked: the agent has it in hand, and memory_update(standing=...)
-    # takes the answer, through the standing roster when it makes the
-    # record standing (ENG-112).
+    # takes the answer, and reads the record against the rules in force
+    # when it makes the record one (ENG-112).
     if (
         _standing.asking()
         and _standing.answers(deps.store, [memory.id]).get(memory.id) is None
     ):
         response["standing_question"] = _standing.question(memory.id)
-    # A standing record held out of force (ENG-200) says so, with the
-    # call that reads it against the standing roster.
-    if _standing.held_ids(deps.store, [memory.id]):
+    # A record held out of force says so: a standing one (ENG-200) with the
+    # call that reads it against the rules in force, a fact whose
+    # replacement was removed with the calls that settle it.
+    if _standing.out_of_force(deps.store, [memory.id]):
         response["held"] = True
-        response["held_hint"] = (
-            "This standing memory came back into force and is held out of "
-            "force, not delivered and on no roster, until it is read against "
-            f'the standing roster: memory_update(id="{memory.id}", '
-            "standing=<0 to 1>) shows it the roster."
-        )
+        if _standing.held_ids(deps.store, [memory.id]):
+            response["held_hint"] = (
+                "This standing memory came back when what replaced it was "
+                "removed or unlinked, or by a restore. "
+                + _standing.held_calls([memory.id])
+            )
+        else:
+            response["held_hint"] = (
+                "The memory that replaced this one was removed. "
+                + _standing.UNCOVERED_HINT
+                + _standing.settling_calls([memory.id])
+            )
 
 
 def _links_payload(deps: ToolHandlers, memory: Any) -> dict[str, Any]:

@@ -44,6 +44,7 @@
       "review",
       "care",
       "outside",
+      "remote",
       "capture",
       "recall",
       "rename-scope",
@@ -425,7 +426,7 @@
      "flags": [
       "--strict"
      ],
-     "help": "Exit non-zero when a memory or tombstone row could not be loaded and was left out of the export. The document is still written; only the exit status changes. Use this in a scheduled export so a short document fails the job instead of passing silently. Under --no-tombstones the tombstone half is never read, so --strict cannot fire on it \u2014 the export records null there rather than a zero nobody checked. The store loads every row it holds, so this fires only when a `memory_restore` lands between the export's count of the tombstones and its read of them; run the export again.",
+     "help": "Exit non-zero when a memory or tombstone row could not be loaded and was left out of the export. The document is still written; only the exit status changes. Use this in a scheduled export so a short document fails the job instead of passing silently. Under --no-tombstones the tombstone half is never read, so --strict cannot fire on it \u2014 the export records null there rather than a zero nobody checked. The store loads every row it holds, so this fires only when a restored memory lands between the export's count of the tombstones and its read of them; run the export again.",
      "metavar": null,
      "nargs": 0,
      "required": false,
@@ -439,7 +440,7 @@
      "flags": [
       "--mirror"
      ],
-     "help": "Write the bettermemory 9 store as a v8 directory under DIR: each active memory at its filename, tombstones under .tombstones/, episodes under episodes/<session>/, byte for byte what v8 wrote. DIR must be absent, empty, or a mirror this command made before; inside a mirror, unchanged files are left alone and files the store no longer holds are removed. Not combined with the JSON export's flags.",
+     "help": "Write the bettermemory 9 store as a v8 directory under DIR: each active memory at its filename, tombstones under .tombstones/, episodes under episodes/<session>/, byte for byte what v8 wrote. DIR must be absent, empty, or a mirror this command made before; inside a mirror, unchanged files are left alone and files the store no longer holds are removed. A mirror that holds a file added or changed by anything else, or that version 8 uses as its store, is refused. Not combined with the JSON export's flags.",
      "metavar": "DIR",
      "nargs": null,
      "required": false,
@@ -589,8 +590,8 @@
     "tombstones",
     "restore"
    ],
-   "description": "Bring a tombstoned memory back to the active set by id. Strips removal metadata and preserves original timestamps. The CLI counterpart of memory_admin's restore action.",
-   "help": "Bring a tombstoned memory back to the active set by id. Strips removal metadata and preserves original timestamps. The CLI counterpart of memory_admin's restore action."
+   "description": "Bring a tombstoned memory back to the active set by id. Strips removal metadata and preserves original timestamps.",
+   "help": "Bring a tombstoned memory back to the active set by id. Strips removal metadata and preserves original timestamps."
   },
   {
    "arguments": [
@@ -674,7 +675,7 @@
      "flags": [
       "--by-actor"
      ],
-     "help": "Select records whose writer declared this client (exact, case-sensitive \u2014 the same rule search and memory_list filter on). Required: there is no default, because a rollback with no selector would mean the whole store. Records that declared NO client are never selected \u2014 an absent actor is not evidence of some other writer \u2014 and the report says how many were passed over for that reason.",
+     "help": "Select records whose writer declared this client (exact, case-sensitive). Required: there is no default, because a rollback with no selector would mean the whole store. Records that declared NO client are never selected \u2014 an absent actor is not evidence of some other writer \u2014 and the report says how many were passed over for that reason.",
      "metavar": "CLIENT",
      "nargs": null,
      "required": true,
@@ -688,7 +689,7 @@
      "flags": [
       "--since"
      ],
-     "help": "Only records CREATED at or after this timestamp, e.g. '2026-09-01T00:00:00Z'. Filters `created` rather than `updated`, because the actor and the creation timestamp are stamped by the same write event. Requires an explicit UTC offset or trailing Z. Omit to select everything the actor ever wrote.",
+     "help": "Only records CREATED at or after this timestamp, e.g. '2026-09-01T00:00:00Z'. Filters `created` rather than `updated`, because the actor and the creation timestamp are stamped by the same write event; the value of a key: scope counts from when it was written. Requires an explicit UTC offset or trailing Z. Omit to select everything the actor ever wrote.",
      "metavar": "ISO_TS",
      "nargs": null,
      "required": false,
@@ -740,8 +741,8 @@
    "command": [
     "rollback"
    ],
-   "description": "Remove the memories one actor wrote, leaving every other actor's in place. Dry-run by default; --apply --yes commits. Every removal is a tombstone, so `tombstones restore` puts a record back.",
-   "help": "Remove the memories one actor wrote, leaving every other actor's in place. Dry-run by default; --apply --yes commits. Every removal is a tombstone, so `tombstones restore` puts a record back."
+   "description": "Remove the memories one actor wrote, leaving every other actor's in place. Dry-run by default; --apply --yes commits. Every removal is a tombstone, so `tombstones restore` puts a record back. The value of a key: scope the actor overwrote goes back to the one before.",
+   "help": "Remove the memories one actor wrote, leaving every other actor's in place. Dry-run by default; --apply --yes commits. Every removal is a tombstone, so `tombstones restore` puts a record back. The value of a key: scope the actor overwrote goes back to the one before."
   },
   {
    "arguments": [
@@ -879,8 +880,8 @@
     "episodes",
     "prune"
    ],
-   "description": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Episodes are normally pruned on each `episode_write` call; this is the manual surface for an offline cleanup pass.",
-   "help": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Episodes are normally pruned on each `episode_write` call; this is the manual surface for an offline cleanup pass."
+   "description": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Nothing writes an episode in version 9, so nothing prunes one by itself: the ones an import or an earlier build left go with this.",
+   "help": "Hard-delete episode session directories whose newest file is older than --ttl-days (default 30). Nothing writes an episode in version 9, so nothing prunes one by itself: the ones an import or an earlier build left go with this."
   },
   {
    "arguments": [
@@ -1508,6 +1509,9 @@
       "folder",
       "join",
       "new",
+      "answer",
+      "merge",
+      "unjoin",
       "init"
      ],
      "dest": "project_cmd",
@@ -1560,7 +1564,7 @@
      "default": null,
      "dest": "id",
      "flags": [],
-     "help": "The project id (P001).",
+     "help": "The project id (P001), or its name.",
      "metavar": "ID",
      "nargs": null,
      "required": true,
@@ -1676,7 +1680,7 @@
      "default": null,
      "dest": "id",
      "flags": [],
-     "help": "The project id (P001).",
+     "help": "The project id (P001), or its name.",
      "metavar": "ID",
      "nargs": null,
      "required": true,
@@ -1709,6 +1713,199 @@
    ],
    "description": "Declare this checkout a project of its own: answers the checkout's open question with 'separate', or with none takes the checkout and what was written there out of its project, and re-mints its checkout token.",
    "help": "Declare this checkout a project of its own: answers the checkout's open question with 'separate', or with none takes the checkout and what was written there out of its project, and re-mints its checkout token."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "question",
+     "flags": [],
+     "help": "The question (Q12).",
+     "metavar": "QUESTION_ID",
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": [
+      "separate",
+      "join"
+     ],
+     "default": null,
+     "dest": "answer",
+     "flags": [],
+     "help": "The answer.",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "project",
+     "flags": [],
+     "help": "The project to join (P001), where the question names several.",
+     "metavar": "ID",
+     "nargs": "?",
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "said",
+     "flags": [
+      "--said"
+     ],
+     "help": "The user's words the join rests on, kept on its log row.",
+     "metavar": "WORDS",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "project",
+    "answer"
+   ],
+   "description": "Answer an open question by its id, from any folder: `separate` keeps the two projects apart, `join` makes them one. `project pending` lists the questions. An agent joins only when the user said so, and quotes them with --said.",
+   "help": "Answer an open question by its id, from any folder: `separate` keeps the two projects apart, `join` makes them one. `project pending` lists the questions. An agent joins only when the user said so, and quotes them with --said."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "id",
+     "flags": [],
+     "help": "The project to merge in (P001).",
+     "metavar": "ID",
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "said",
+     "flags": [
+      "--said"
+     ],
+     "help": "The user's words the merge rests on, kept on its log row.",
+     "metavar": "WORDS",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "project",
+    "merge"
+   ],
+   "description": "Merge project ID into this checkout's project: its memories come up here from now on. `project unjoin ID` undoes it. (`project join ID` moves this checkout to that project instead.)",
+   "help": "Merge project ID into this checkout's project: its memories come up here from now on. `project unjoin ID` undoes it. (`project join ID` moves this checkout to that project instead.)"
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "id",
+     "flags": [],
+     "help": "The merged project's id (P001).",
+     "metavar": "ID",
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "project",
+    "unjoin"
+   ],
+   "description": "Undo a merge: project ID is a project of its own again. What was written in its own folders since goes back with it; anything else stays.",
+   "help": "Undo a merge: project ID is a project of its own again. What was written in its own folders since goes back with it; anything else stays."
   },
   {
    "arguments": [
@@ -1803,7 +2000,8 @@
      "aliases": {},
      "choices": [
       "move",
-      "history"
+      "history",
+      "verify"
      ],
      "dest": "memory_cmd",
      "flags": [],
@@ -1814,8 +2012,8 @@
    "command": [
     "memory"
    ],
-   "description": "One record at a time. `memory move` re-homes a record to another project (or global); `memory history` lists every log row that made, changed or removed it.",
-   "help": "One record at a time. `memory move` re-homes a record to another project (or global); `memory history` lists every log row that made, changed or removed it."
+   "description": "One record at a time. `memory move` re-homes a record to another project (or global); `memory history` lists every log row that made, changed or removed it; `memory verify` says it still holds.",
+   "help": "One record at a time. `memory move` re-homes a record to another project (or global); `memory history` lists every log row that made, changed or removed it; `memory verify` says it still holds."
   },
   {
    "arguments": [
@@ -1849,7 +2047,7 @@
      "flags": [
       "--project"
      ],
-     "help": "The project id (P001), or `global`.",
+     "help": "The project id (P001) or its name, or `global`.",
      "metavar": "ID",
      "nargs": null,
      "required": true,
@@ -1922,6 +2120,154 @@
    ],
    "description": "Every log row that made, changed, verified, removed or restored one memory or episode, in log order: seq, time, kind, what the row did, the actor of the tool call (or the record's author on a put row) and whether the row's MAC checks under this host's key. Links and conflicts from other records that name it are listed as references. Read-only. Exit 0 when the history reads clean, 1 when a row fails its MAC or the live record has no log row that put it as it stands, 2 when no store or no record by that id is found, or the config or the store file cannot be read.",
    "help": "Every log row that made, changed, verified, removed or restored one memory or episode, in log order: seq, time, kind, what the row did, the actor of the tool call (or the record's author on a put row) and whether the row's MAC checks under this host's key. Links and conflicts from other records that name it are listed as references. Read-only. Exit 0 when the history reads clean, 1 when a row fails its MAC or the live record has no log row that put it as it stands, 2 when no store or no record by that id is found, or the config or the store file cannot be read."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "record",
+     "flags": [],
+     "help": "A memory id.",
+     "metavar": "RECORD_ID",
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": null,
+     "dest": "path",
+     "flags": [
+      "--path"
+     ],
+     "help": "A path you checked, which exists. Repeatable.",
+     "metavar": "PATH",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": null,
+     "dest": "absent",
+     "flags": [
+      "--absent"
+     ],
+     "help": "A path that is missing on purpose. Repeatable.",
+     "metavar": "PATH",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": null,
+     "dest": "commit",
+     "flags": [
+      "--commit"
+     ],
+     "help": "A commit you checked. Repeatable.",
+     "metavar": "SHA",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": null,
+     "dest": "version",
+     "flags": [
+      "--version"
+     ],
+     "help": "A version you checked. Repeatable.",
+     "metavar": "TEXT",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": null,
+     "dest": "claim",
+     "flags": [
+      "--claim"
+     ],
+     "help": "What the memory says of the code: path, path::symbol, path::NAME=literal, or !path for absent. Checked now, watched after. Repeatable.",
+     "metavar": "CLAIM",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "note",
+     "flags": [
+      "--note"
+     ],
+     "help": "What you checked, in words.",
+     "metavar": "TEXT",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": [
+      "auto",
+      "literal",
+      "reference"
+     ],
+     "default": "auto",
+     "dest": "path_mode",
+     "flags": [
+      "--path-mode"
+     ],
+     "help": "Read paths as typed (literal) or as references in code (reference). Default: auto.",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "memory",
+    "verify"
+   ],
+   "description": "Say that one memory still holds. Alone, each path it names is recorded as it is found, present or absent; a declared claim that the code contradicts refuses. With evidence named, that evidence is recorded and no other, each list replacing the memory's own.",
+   "help": "Say that one memory still holds. Alone, each path it names is recorded as it is found, present or absent; a declared claim that the code contradicts refuses. With evidence named, that evidence is recorded and no other, each list replacing the memory's own."
   },
   {
    "arguments": [
@@ -2260,7 +2606,10 @@
      "aliases": {},
      "choices": [
       "samples",
-      "grade"
+      "grade",
+      "conflicts",
+      "misses",
+      "standing"
      ],
      "dest": "review_cmd",
      "flags": [],
@@ -2271,8 +2620,8 @@
    "command": [
     "review"
    ],
-   "description": "The write review's grading surface. `review samples` draws reviewed writes from a window and shows each one's related set, answers and action; `review grade` records the owner's grade of one as a review_grade event, which `bettermemory eval` counts.",
-   "help": "The write review's grading surface. `review samples` draws reviewed writes from a window and shows each one's related set, answers and action; `review grade` records the owner's grade of one as a review_grade event, which `bettermemory eval` counts."
+   "description": "What waits for a judgement. `review conflicts` lists the pairs of memories that may contradict each other and takes a verdict; `review misses` marks missed searches as false alarms; `review standing` asks which memories are rules. `review samples` draws reviewed writes from a window and shows each one's related set, answers and action; `review grade` records the owner's grade of one as a review_grade event, which `bettermemory eval` counts.",
+   "help": "What waits for a judgement. `review conflicts` lists the pairs of memories that may contradict each other and takes a verdict; `review misses` marks missed searches as false alarms; `review standing` asks which memories are rules. `review samples` draws reviewed writes from a window and shows each one's related set, answers and action; `review grade` records the owner's grade of one as a review_grade event, which `bettermemory eval` counts."
   },
   {
    "arguments": [
@@ -2457,6 +2806,251 @@
    ],
    "description": "Record the grade of one sampled write as a review_grade event: whether the answers were right and whether the action was right.",
    "help": "Record the grade of one sampled write as a review_grade event: whether the answers were right and whether the action was right."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "scan",
+     "flags": [
+      "--scan"
+     ],
+     "help": "Compare every memory, then list.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "resolve",
+     "flags": [
+      "--resolve"
+     ],
+     "help": "The pair to rule on.",
+     "metavar": "ID",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": [
+      "contradiction",
+      "compatible"
+     ],
+     "default": null,
+     "dest": "verdict",
+     "flags": [
+      "--verdict"
+     ],
+     "help": "The ruling.",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "note",
+     "flags": [
+      "--note"
+     ],
+     "help": "Why, kept with the ruling.",
+     "metavar": "TEXT",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": 10,
+     "dest": "limit",
+     "flags": [
+      "--limit"
+     ],
+     "help": "How many pairs to list. Default: 10.",
+     "metavar": "N",
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "review",
+    "conflicts"
+   ],
+   "description": "List the pairs of memories that may contradict each other. --scan compares every memory first. --resolve ID with --verdict rules on one pair: contradiction links the two, compatible sets the pair aside.",
+   "help": "List the pairs of memories that may contradict each other. --scan compares every memory first. --resolve ID with --verdict rules on one pair: contradiction links the two, compatible sets the pair aside."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "acknowledge",
+     "flags": [
+      "--acknowledge"
+     ],
+     "help": "One missed search.",
+     "metavar": "EVENT_ID",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "before",
+     "flags": [
+      "--before"
+     ],
+     "help": "Every one before this ISO-8601 time, its offset included (2026-10-01T00:00:00Z).",
+     "metavar": "TS",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "reason",
+     "flags": [
+      "--reason"
+     ],
+     "help": "Why. Required with --acknowledge.",
+     "metavar": "TEXT",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "review",
+    "misses"
+   ],
+   "description": "Mark missed searches as false alarms, so `bettermemory health` and `bettermemory eval` stop counting them: one by its event id (`health --json` lists them under recent_silent_misses), or every one before a time.",
+   "help": "Mark missed searches as false alarms, so `bettermemory health` and `bettermemory eval` stop counting them: one by its event id (`health --json` lists them under recent_silent_misses), or every one before a time."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "answer",
+     "flags": [
+      "--answer"
+     ],
+     "help": "How likely it is, from 0 to 1, that the memory is a rule. Repeatable.",
+     "metavar": "ID=P",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "said",
+     "flags": [
+      "--said"
+     ],
+     "help": "The user's own words, for an answer that ends a rule.",
+     "metavar": "WORDS",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "review",
+    "standing"
+   ],
+   "description": "List this folder's memories that nobody has said are, or are not, rules for later sessions, and record answers. An answer that makes a memory a rule is given with the memory_update tool instead, which reads it against the rules in force.",
+   "help": "List this folder's memories that nobody has said are, or are not, rules for later sessions, and record answers. An answer that makes a memory a rule is given with the memory_update tool instead, which reads it against the rules in force."
   },
   {
    "arguments": [
@@ -2745,6 +3339,339 @@
    ],
    "description": "Confirm one waiting memory, so it is delivered like any other. Needs a terminal on stdin and stdout and asks you to type the id back.",
    "help": "Confirm one waiting memory, so it is delivered like any other. Needs a terminal on stdin and stdout and asks you to type the id back."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "subcommands",
+     "aliases": {},
+     "choices": [
+      "serve",
+      "door",
+      "connect",
+      "list",
+      "disconnect",
+      "close"
+     ],
+     "dest": "remote_cmd",
+     "flags": [],
+     "help": null,
+     "required": false
+    }
+   ],
+   "command": [
+    "remote"
+   ],
+   "description": "Serve this store to Claude's apps on the web and phone, one connection for each. Subcommands: serve, door, connect, list, disconnect, close.",
+   "help": "Serve this store to Claude's apps on the web and phone, one connection for each. Subcommands: serve, door, connect, list, disconnect, close."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "socket",
+     "flags": [
+      "--socket"
+     ],
+     "help": "Where the two meet; by default beside the store.",
+     "metavar": "PATH",
+     "nargs": null,
+     "required": false,
+     "type": "Path"
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "redirect",
+     "flags": [
+      "--redirect"
+     ],
+     "help": "Another app's return address to allow, beside Claude's.",
+     "metavar": "URL",
+     "nargs": null,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "remote",
+    "serve"
+   ],
+   "description": "Hold the store and answer the door on a socket in the file system.",
+   "help": "Hold the store and answer the door on a socket in the file system."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "socket",
+     "flags": [
+      "--socket"
+     ],
+     "help": "Where the two meet; by default beside the store.",
+     "metavar": "PATH",
+     "nargs": null,
+     "required": false,
+     "type": "Path"
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "redirect",
+     "flags": [
+      "--redirect"
+     ],
+     "help": "Another app's return address to allow, beside Claude's.",
+     "metavar": "URL",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "url",
+     "flags": [
+      "--url"
+     ],
+     "help": "The address apps reach it at, like https://memory.example.com. The one to enter in Claude has /mcp behind it.",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": "127.0.0.1",
+     "dest": "host",
+     "flags": [
+      "--host"
+     ],
+     "help": "The address to listen on.",
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": 8791,
+     "dest": "port",
+     "flags": [
+      "--port"
+     ],
+     "help": null,
+     "metavar": null,
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    }
+   ],
+   "command": [
+    "remote",
+    "door"
+   ],
+   "description": "Answer the internet and ask `serve`. Needs neither the store nor its key: run it as a user that can read neither.",
+   "help": "Answer the internet and ask `serve`. Needs neither the store nor its key: run it as a user that can read neither."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "name",
+     "flags": [],
+     "help": "What to call it, like personal or work.",
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "project",
+     "flags": [
+      "--project"
+     ],
+     "help": "A project it may read and write, beside what holds for all work and the projects it makes itself. Repeat for more.",
+     "metavar": "NAME",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "every_project",
+     "flags": [
+      "--every-project"
+     ],
+     "help": "Let it into every project.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "reads",
+     "flags": [
+      "--reads"
+     ],
+     "help": "Different memories it may read in a day (300).",
+     "metavar": "N",
+     "nargs": null,
+     "required": false,
+     "type": "int"
+    }
+   ],
+   "command": [
+    "remote",
+    "connect"
+   ],
+   "description": "Print a code that connects one app: the owner types it into the page the app opens. It works once and for an hour.",
+   "help": "Print a code that connects one app: the owner types it into the page the app opens. It works once and for an hour."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "remote",
+    "list"
+   ],
+   "description": "Print the connections and when each was last used.",
+   "help": "Print the connections and when each was last used."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "name",
+     "flags": [],
+     "help": null,
+     "metavar": null,
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   ],
+   "command": [
+    "remote",
+    "disconnect"
+   ],
+   "description": "End a connection at once. What it saved stays; `bettermemory rollback --by-actor NAME` takes that back too.",
+   "help": "End a connection at once. What it saved stays; `bettermemory rollback --by-actor NAME` takes that back too."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    }
+   ],
+   "command": [
+    "remote",
+    "close"
+   ],
+   "description": "End every connection and every unused code at once.",
+   "help": "End every connection and every unused code at once."
   },
   {
    "arguments": [
@@ -3381,8 +4308,8 @@
    "command": [
     "rename-scope"
    ],
-   "description": "Replace OLD with NEW across every memory's scope list \u2014 the cheap fix for a typo'd or deprecated scope (e.g. `infra` -> `infrastructure`). The CLI counterpart of memory_admin's rename_scope action. Bumps `updated` but preserves `last_verified_at`; tombstones are renamed too unless --no-tombstones.",
-   "help": "Replace OLD with NEW across every memory's scope list \u2014 the cheap fix for a typo'd or deprecated scope (e.g. `infra` -> `infrastructure`). The CLI counterpart of memory_admin's rename_scope action. Bumps `updated` but preserves `last_verified_at`; tombstones are renamed too unless --no-tombstones."
+   "description": "Replace OLD with NEW across every memory's scope list \u2014 the cheap fix for a typo'd or deprecated scope (e.g. `infra` -> `infrastructure`). Bumps `updated` but preserves `last_verified_at`; tombstones are renamed too unless --no-tombstones.",
+   "help": "Replace OLD with NEW across every memory's scope list \u2014 the cheap fix for a typo'd or deprecated scope (e.g. `infra` -> `infrastructure`). Bumps `updated` but preserves `last_verified_at`; tombstones are renamed too unless --no-tombstones."
   },
   {
    "arguments": [
@@ -3551,6 +4478,20 @@
      "type": "str"
     },
     {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "key_file",
+     "flags": [
+      "--key-file"
+     ],
+     "help": "Check the bundle under the keys in FILE too (what `key export` wrote, or a .key file), kept apart from the bundle. May be given more than once.",
+     "metavar": "FILE",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
      "action": "store_true",
      "choices": null,
      "default": false,
@@ -3628,6 +4569,34 @@
      "action": "store_true",
      "choices": null,
      "default": false,
+     "dest": "move_store",
+     "flags": [
+      "--move-store"
+     ],
+     "help": "Restore into this directory though the store the bundle was made of is still in use in another one. The keys go with the restored store, and the other opens for reading only from then on; without this such a restore is refused.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "append",
+     "choices": null,
+     "default": [],
+     "dest": "key_file",
+     "flags": [
+      "--key-file"
+     ],
+     "help": "Take the store's keys from FILE (what `key export` wrote, or a .key file), kept apart from the bundle: on a new machine, where `key import` has no store to file them for yet. A key in it counts as one the keys directory holds, and the ones the bundle's log names are filed there. May be given more than once.",
+     "metavar": "FILE",
+     "nargs": null,
+     "required": false,
+     "type": null
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
      "dest": "json",
      "flags": [
       "--json"
@@ -3643,8 +4612,8 @@
     "backup",
     "restore"
    ],
-   "description": "Restore a bundle over the store this command resolves. Refuses while a daemon holds the store (close every session, run `bettermemory down`), refuses a store that is itself inside a backup bundle, and refuses a bundle that does not verify, including one signed only by a key it carries unless --trust-bundle-key. Moves the current store file and its -wal and -shm aside as <store>.pre-restore-<UTC timestamp> (never deleted), copies the bundle's database in, installs any key it needs from the bundle, rewinds the head checkpoint to the bundle's and records the rewind in <store_id>.backup_restore.json beside it, then runs log verify on the restored store. Without --yes prints the plan and changes nothing. Exit 0 when restored and the log verifies, 1 when refused or failed, 2 on a usage error, 3 when --yes was not given.",
-   "help": "Restore a bundle over the store this command resolves. Refuses while a daemon holds the store (close every session, run `bettermemory down`), refuses a store that is itself inside a backup bundle, and refuses a bundle that does not verify, including one signed only by a key it carries unless --trust-bundle-key. Moves the current store file and its -wal and -shm aside as <store>.pre-restore-<UTC timestamp> (never deleted), copies the bundle's database in, installs any key it needs from the bundle, rewinds the head checkpoint to the bundle's and records the rewind in <store_id>.backup_restore.json beside it, then runs log verify on the restored store. Without --yes prints the plan and changes nothing. Exit 0 when restored and the log verifies, 1 when refused or failed, 2 on a usage error, 3 when --yes was not given."
+   "description": "Restore a bundle over the store this command resolves. Refuses while a daemon holds the store (close every session, run `bettermemory down`), refuses a store that is itself inside a backup bundle, and refuses a bundle that does not verify, including one signed only by a key it carries unless --trust-bundle-key. Moves the current store file and its -wal and -shm aside as <store>.pre-restore-<UTC timestamp> (never deleted), copies the bundle's database in, installs any key it needs from the bundle, rewinds the head checkpoint to the bundle's and records the rewind in <store_id>.backup_restore.json beside it, then runs log verify on the restored store. Without --yes prints the plan and changes nothing. Old rows whose key is held nowhere (the store once lost its key) don't stop a restore: it names them, and log verify then reads unverifiable. Exit 0 when restored, 1 when refused or failed, 2 on a usage error, 3 when --yes was not given.",
+   "help": "Restore a bundle over the store this command resolves. Refuses while a daemon holds the store (close every session, run `bettermemory down`), refuses a store that is itself inside a backup bundle, and refuses a bundle that does not verify, including one signed only by a key it carries unless --trust-bundle-key. Moves the current store file and its -wal and -shm aside as <store>.pre-restore-<UTC timestamp> (never deleted), copies the bundle's database in, installs any key it needs from the bundle, rewinds the head checkpoint to the bundle's and records the rewind in <store_id>.backup_restore.json beside it, then runs log verify on the restored store. Without --yes prints the plan and changes nothing. Old rows whose key is held nowhere (the store once lost its key) don't stop a restore: it names them, and log verify then reads unverifiable. Exit 0 when restored, 1 when refused or failed, 2 on a usage error, 3 when --yes was not given."
   },
   {
    "arguments": [
@@ -3691,8 +4660,8 @@
     "backup",
     "unlock"
    ],
-   "description": "Remove the record a restore that did not finish left beside the store (<store>.restore-lock): while it is there, every writing open of the store is refused, since the store may be part restored. Running the restore again finishes it instead. Without --yes prints the record and changes nothing. Exit 0 when there is nothing to clear or it was cleared, 1 while a restore holds the lock or a command reads or opens the store, 2 on a usage error, 3 when --yes was not given.",
-   "help": "Remove the record a restore that did not finish left beside the store (<store>.restore-lock): while it is there, every writing open of the store is refused, since the store may be part restored. Running the restore again finishes it instead. Without --yes prints the record and changes nothing. Exit 0 when there is nothing to clear or it was cleared, 1 while a restore holds the lock or a command reads or opens the store, 2 on a usage error, 3 when --yes was not given."
+   "description": "Remove the record a restore that did not finish left beside the store (<store>.restore-lock): while it is there, every writing open of the store is refused, since the store may be part restored. Running the restore again finishes it instead. A store that restore had moved aside, with nothing in its place yet, is put back first. Without --yes prints the record and changes nothing. Exit 0 when there is nothing to clear or it was cleared, 1 while a restore holds the lock or a command reads or opens the store, or when no store is there and the record does not say where it went, 2 on a usage error, 3 when --yes was not given.",
+   "help": "Remove the record a restore that did not finish left beside the store (<store>.restore-lock): while it is there, every writing open of the store is refused, since the store may be part restored. Running the restore again finishes it instead. A store that restore had moved aside, with nothing in its place yet, is put back first. Without --yes prints the record and changes nothing. Exit 0 when there is nothing to clear or it was cleared, 1 while a restore holds the lock or a command reads or opens the store, or when no store is there and the record does not say where it went, 2 on a usage error, 3 when --yes was not given."
   },
   {
    "arguments": [
@@ -4745,6 +5714,72 @@
  ],
  "setup": "cli.main in process with sys.argv set and bettermemory.__version__ = '0.0.0+fixture'; every location variable points into <scratch> (_sandbox.world), FORCE_COLOR, PYTHON_COLORS, CLICOLOR and CLICOLOR_FORCE cleared, NO_COLOR=1 and TERM=dumb.",
  "type_rules": {
+  "Path": [
+   {
+    "refused": "invalid Path value: '0'",
+    "text": "0"
+   },
+   {
+    "refused": "invalid Path value: '1'",
+    "text": "1"
+   },
+   {
+    "refused": "invalid Path value: '7'",
+    "text": "7"
+   },
+   {
+    "refused": "invalid Path value: ' 7 '",
+    "text": " 7 "
+   },
+   {
+    "refused": "invalid Path value: '+7'",
+    "text": "+7"
+   },
+   {
+    "refused": "invalid Path value: '1_000'",
+    "text": "1_000"
+   },
+   {
+    "refused": "invalid Path value: '-1'",
+    "text": "-1"
+   },
+   {
+    "refused": "invalid Path value: '1.5'",
+    "text": "1.5"
+   },
+   {
+    "refused": "invalid Path value: '0x10'",
+    "text": "0x10"
+   },
+   {
+    "refused": "invalid Path value: 'x'",
+    "text": "x"
+   },
+   {
+    "refused": "invalid Path value: ''",
+    "text": ""
+   },
+   {
+    "refused": "invalid Path value: '365'",
+    "text": "365"
+   },
+   {
+    "refused": "invalid Path value: '366'",
+    "text": "366"
+   },
+   {
+    "refused": "invalid Path value: '3660'",
+    "text": "3660"
+   },
+   {
+    "refused": "invalid Path value: '3661'",
+    "text": "3661"
+   },
+   {
+    "refused": "invalid Path value: '\u0661'",
+    "text": "\u0661"
+   }
+  ],
   "_days": [
    {
     "refused": "DAYS must be 1 to 3660, got 0",

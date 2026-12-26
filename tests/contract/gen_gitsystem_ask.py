@@ -5,7 +5,7 @@ The native build reads them in
 ``native/crates/bettermemory-core/src/gitsystem/ask.rs``. This pins it to
 `gitsystem`'s `_ask`, `_older_system`, `_version`, `_reads_remotes` and
 `_probe_ask`, `_git.run_git`'s command shaping, `git_read_budget`'s
-allowance and `shutil.which`.
+allowance and `_programs.find`.
 
 No git runs. ``subprocess.run`` is a script here: each call is recorded
 whole (argv, working directory, the complete environment, timeout) and
@@ -15,7 +15,7 @@ and `git_read_budget`'s) and ``time.time`` read the case's clocks;
 default path. So the fixture holds nothing of the host's git,
 environment or clock.
 
-``gitsystem_ask.jsonl`` (POSIX only: `shutil.which` reads modes, the ask
+``gitsystem_ask.jsonl`` (POSIX only: `_programs.find` reads modes, the ask
 folder and the probe are made on disk) runs ``_ask(key, now)`` in a
 scratch folder ``R`` (the state directory ``R/state``, the working
 directory ``R`` and the rest the case's tree, `gen_gitsystem_probe`'s
@@ -46,17 +46,12 @@ the probe's) holds a byte past ASCII, which `str.strip` and
 `gitversion.parse` read through the Unicode data; in ``_python`` where a
 version part runs past `int`'s 4,300 digits.
 
-``gitsystem_which_windows.jsonl`` (every system) runs `shutil.which("git")`
-as Windows runs it, over a file system of the case's (``f`` files, ``d``
-folders, ``C:``-rooted, matched as written) with the working directory
-``C:\\w``: ``sys.platform``, ``os.path`` (`ntpath`), ``os.pathsep`` and
-``_winapi.NeedCurrentDirectoryForExePath`` (True unless
-``NoDefaultCurrentDirectoryInExePath`` is set) stand in for Windows'.
-Names are ASCII: `ntpath.normcase` off Windows lower-cases where Windows
-asks ``LCMapStringEx``. A case goes in ``gitsystem_which_windows_python``
-(Python-gated) where its input names ``NoDefaultCurrentDirectoryInExePath``
-or a PATHEXT entry ending in a dot: `shutil.which` before 3.12 reads
-neither as 3.13 does.
+``gitsystem_which_windows.jsonl`` (every system) runs `_programs.find` for
+``git.exe`` as Windows runs it, over a file system of the case's (``f``
+files, ``d`` folders, ``C:``-rooted, matched as written) with the working
+directory ``C:\\w``: ``os.path`` (`ntpath`) and ``os.pathsep`` stand in for
+Windows'. A folder PATH names without its drive or by a relative path is
+passed over, and so is the working directory.
 """
 
 from __future__ import annotations
@@ -72,7 +67,14 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from bettermemory import _daemon_client, _git, git_read_budget, gitconfig, gitsystem
+from bettermemory import (
+    _daemon_client,
+    _git,
+    _programs,
+    git_read_budget,
+    gitconfig,
+    gitsystem,
+)
 
 from . import _sandbox
 from ._common import jsonl
@@ -617,8 +619,7 @@ def _windows_which(
     environ: dict[str, str] = {}
     for k, v in env:
         environ[k.upper()] = v
-    # `ntpath` whole, so every version's `shutil.which` finds what it
-    # reads; only the questions put to the disk are the case's.
+    # `ntpath` whole; only the questions put to the disk are the case's.
     fake_path = types.SimpleNamespace(
         **{k: getattr(ntpath, k) for k in dir(ntpath) if not k.startswith("__")}
     )
@@ -630,31 +631,18 @@ def _windows_which(
     fake_os = types.SimpleNamespace(
         path=fake_path,
         pathsep=";",
-        curdir=".",
         environ=types.SimpleNamespace(get=lambda k, d=None: environ.get(k.upper(), d)),
-        getenv=lambda k, d=None: environ.get(k.upper(), d),
         access=lambda p, m: _key(p) in file_keys or _key(p) in dir_keys,
-        fsdecode=lambda p: p,
-        fsencode=lambda p: p.encode(),
         F_OK=os.F_OK,
         X_OK=os.X_OK,
         defpath=".;C:\\bin",
     )
-    winapi = types.SimpleNamespace(
-        NeedCurrentDirectoryForExePath=lambda name: (
-            "NODEFAULTCURRENTDIRECTORYINEXEPATH" not in environ or "\\" in name
-        )
-    )
-    with (
-        mock.patch.object(shutil, "os", fake_os),
-        mock.patch.object(shutil, "sys", types.SimpleNamespace(platform="win32")),
-        mock.patch.object(shutil, "_winapi", winapi, create=True),
-    ):
-        return shutil.which("git")
+    with mock.patch.object(_programs, "os", fake_os):
+        return _programs.find("git.exe")
 
 
 def _which_cases() -> Iterator[tuple[list[str], list[str], list[list[str]]]]:
-    exe = ["C:\\bin\\git.EXE"]
+    exe = ["C:\\bin\\git.exe"]
     yield exe, [], [["PATH", "C:\\bin"]]
     yield exe, [], [["Path", "C:\\bin"]]
     yield exe, [], [["PATH", "C:\\none"], ["path", "C:\\bin"]]
@@ -664,63 +652,33 @@ def _which_cases() -> Iterator[tuple[list[str], list[str], list[list[str]]]]:
     yield exe, [], [["PATH", ";;C:\\bin;"]]
     yield exe, [], [["PATH", "C:/bin"]]
     yield exe, [], [["PATH", "c:\\BIN;C:\\bin"]]
-    yield exe, [], [["PATH", "C:\\bin"], ["PATHEXT", ""]]
+    # `git.exe` alone, whatever PATHEXT says.
     yield exe, [], [["PATH", "C:\\bin"], ["PATHEXT", ".BAT"]]
-    yield exe, [], [["PATH", "C:\\bin"], ["PATHEXT", ".exe"]]
-    yield ["C:\\bin\\git.exe"], [], [["PATH", "C:\\bin"], ["PATHEXT", ".exe"]]
-    yield exe, [], [["PATH", "C:\\bin"], ["PATHEXT", ".EXE."]]
-    yield exe, [], [["PATH", "C:\\bin"], ["PATHEXT", ";;.exe;;"]]
-    yield exe, [], [["PATH", "C:\\bin"], ["PATHEXT", "."]]
-    yield exe, [], [["PATH", "C:\\bin"], ["PATHEXT", "EXE"]]
-    yield ["C:\\bin\\gitEXE"], [], [["PATH", "C:\\bin"], ["PATHEXT", "EXE"]]
-    yield ["C:\\bin\\git"], [], [["PATH", "C:\\bin"], ["PATHEXT", "."]]
     yield ["C:\\bin\\git"], [], [["PATH", "C:\\bin"]]
-    yield (
-        ["C:\\bin\\git", "C:\\bin\\git.EXE"],
-        [],
-        [["PATH", "C:\\bin"], ["PATHEXT", ".exe;.git"]],
-    )
-    yield ["C:\\bin\\git.CMD", "C:\\bin\\git.EXE"], [], [["PATH", "C:\\bin"]]
-    yield ["C:\\w\\git.EXE", "C:\\bin\\git.EXE"], [], [["PATH", "C:\\bin"]]
-    yield (
-        ["C:\\w\\git.EXE", "C:\\bin\\git.EXE"],
-        [],
-        [["PATH", "C:\\bin"], ["NoDefaultCurrentDirectoryInExePath", ""]],
-    )
-    yield ["C:\\w\\sub\\git.EXE"], [], [["PATH", "sub"]]
-    yield (
-        ["C:\\w\\git.EXE"],
-        [],
-        [["PATH", "C:\\bin"], ["NODEFAULTCURRENTDIRECTORYINEXEPATH", "1"]],
-    )
-    yield [], ["C:\\bin\\git.EXE"], [["PATH", "C:\\bin"]]
-    yield ["C:\\a\\git.EXE", "C:\\b\\git.EXE"], [], [["PATH", "C:\\b;C:\\a"]]
+    yield ["C:\\a\\git.CMD", "C:\\bin\\git.exe"], [], [["PATH", "C:\\a;C:\\bin"]]
+    # The working directory: not searched, and no entry leads there.
+    both = ["C:\\w\\git.exe", "C:\\bin\\git.exe"]
+    for before in ("", ".", "C:.", ".\\", "\\w", "C:", "/w"):
+        yield both, [], [["PATH", f"{before};C:\\bin"]]
+    yield ["C:\\w\\git.exe"], [], [["PATH", "."]]
+    yield ["C:\\w\\sub\\git.exe"], [], [["PATH", "sub"]]
+    yield both, [], [["PATH", "C:\\w;C:\\bin"]]
+    yield [], ["C:\\bin\\git.exe"], [["PATH", "C:\\bin"]]
+    yield ["C:\\a\\git.exe", "C:\\b\\git.exe"], [], [["PATH", "C:\\b;C:\\a"]]
+    share = "\\\\host\\tools"
+    yield [f"{share}\\git.exe"], [], [["PATH", share]]
 
 
-def _which_gated(env: list[list[str]]) -> bool:
-    """Whether `shutil.which`'s version changes the answer, by input.
-
-    Before 3.12 it searches the current folder always (no
-    ``NeedCurrentDirectoryForExePath``) and keeps a PATHEXT entry's
-    trailing dot.
-    """
-    for k, v in env:
-        if k.upper() == "NODEFAULTCURRENTDIRECTORYINEXEPATH":
-            return True
-        if k.upper() == "PATHEXT" and any(e.endswith(".") for e in v.split(";")):
-            return True
-    return False
-
-
-def _which_file(gated: bool) -> bytes:
-    lines = []
-    for files, dirs, env in _which_cases():
-        if _which_gated(env) != gated:
-            continue
-        got = _windows_which(files, dirs, env)
-        lines.append({"f": files, "d": dirs, "e": env, "r": got})
-    name = "gitsystem_which_windows" + ("_python" if gated else "")
-    header = {"fixture": name, "cases": len(lines), "cwd": WIN_CWD}
+def _which_file() -> bytes:
+    lines = [
+        {"f": files, "d": dirs, "e": env, "r": _windows_which(files, dirs, env)}
+        for files, dirs, env in _which_cases()
+    ]
+    header = {
+        "fixture": "gitsystem_which_windows",
+        "cases": len(lines),
+        "cwd": WIN_CWD,
+    }
     return jsonl([header, *lines])
 
 
@@ -737,8 +695,4 @@ def generate_python() -> dict[str, bytes]:
 
 
 def generate_which_windows() -> dict[str, bytes]:
-    return {"gitsystem_which_windows.jsonl": _which_file(False)}
-
-
-def generate_which_windows_python() -> dict[str, bytes]:
-    return {"gitsystem_which_windows_python.jsonl": _which_file(True)}
+    return {"gitsystem_which_windows.jsonl": _which_file()}

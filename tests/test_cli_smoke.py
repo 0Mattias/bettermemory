@@ -32,12 +32,14 @@ from typing import Any
 import pytest
 import yaml
 
+from bettermemory import standing
 from bettermemory import store as store_module
 from bettermemory.config import Config, load_config
 from bettermemory.models import utcnow
 from bettermemory.server import main as cli_main
 from bettermemory.store import STORE_FILENAME, Store
 
+from ._review_rows import set_tau
 from .conftest import shielded_child_env
 
 
@@ -163,6 +165,27 @@ def test_tombstones_restore_brings_back_a_removed_memory(
         (memory.id, ["tools"], "cli_tombstones_restore")
     ]
     assert store.provenance_for([memory.id]) == {memory.id: "local"}
+
+
+def test_tombstones_restore_puts_a_held_fact_back(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A fact whose replacement was removed is active and held. Its id has
+    no tombstone, and the command puts it back in force, as the tool does."""
+    set_tau(monkeypatch)
+    store = _seeded_store(tmp_path, monkeypatch)
+    old = store.write(content="Dmitri owns billing.", scopes=["tools"]).id
+    link = {"type": "supersedes", "target_id": old}
+    new = store.write(content="Elena owns billing.", scopes=["tools"], links=[link])
+    store.tombstone(new.id, reason="asked to", session="sess_t")
+    assert standing.uncovered_ids(store, [old]) == {old}
+    _default_config(monkeypatch)
+
+    _run_main(["tombstones", "restore", old], monkeypatch=monkeypatch, storage=tmp_path)
+    assert f"Restored {old}" in capsys.readouterr().out
+    assert standing.uncovered_ids(store, [old]) == set()
 
 
 def test_tombstones_restore_unknown_id_errors_cleanly(
@@ -709,7 +732,16 @@ def test_every_cli_recorder_attribution_carries_the_admin_prefix() -> None:
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
-            if not (isinstance(node.func, ast.Name) and node.func.id == "cli_recorder"):
+            if not isinstance(node.func, ast.Name):
+                continue
+            # `_curate` runs each handler body through `_run`, whose first
+            # argument is the attribution its one recorder is given.
+            if py_file.name == "_curate.py" and node.func.id == "_run":
+                first = node.args[0]
+                assert isinstance(first, ast.Constant), ast.dump(node)
+                found.append((py_file.name, str(first.value)))
+                continue
+            if node.func.id != "cli_recorder" or py_file.name == "_curate.py":
                 continue
             literal = next(
                 (
@@ -732,7 +764,12 @@ def test_every_cli_recorder_attribution_carries_the_admin_prefix() -> None:
         if not value.startswith(ADMIN_RECORDED_ATTRIBUTION_PREFIX)
     ]
     assert not bad, f"CLI attributions without the admin prefix: {bad}"
-    assert {name for name, _ in found} >= {"rename_scope.py", "tombstones.py"}
+    assert {name for name, _ in found} >= {
+        "_curate.py",
+        "rename_scope.py",
+        "tombstones.py",
+    }
+    assert len([name for name, _ in found if name == "_curate.py"]) == 7
 
 
 def test_tombstones_list_subcommand_runs_on_empty_store(

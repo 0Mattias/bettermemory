@@ -14,10 +14,14 @@ from typing import Any
 import pytest
 
 from bettermemory import capture, capture_review
+from bettermemory.admission import EVERY_RECORD
+from bettermemory.in_force import in_force
 from bettermemory.log import CAPTURE_UNDO, LogRow
 from bettermemory.mirror import MIRROR_MARKER, write_mirror
 from bettermemory.mirror_format import TOMBSTONE_DIR
 from bettermemory.models import LinkType, MemoryLink
+from bettermemory.standing import SOURCE_REVIEW, SOURCE_UPDATE
+from bettermemory.store import StandingAnswer
 
 from .test_capture_batch import World, _fixed_origin  # noqa: F401
 from .test_capture_batch import world as world  # noqa: F401
@@ -51,6 +55,30 @@ async def _captured(world: World) -> tuple[capture.Batch, list[str]]:
         transcript_bytes=100_000,
     )
     return batch, ids
+
+
+async def test_undo_puts_back_in_force_what_a_member_replaced(world: World) -> None:
+    """An undo takes the capture's write back, so the fact it replaced
+    holds as before; `memory_remove` of the same write leaves it out of
+    force (`test_uncovered_facts`)."""
+    old = world.store.write(
+        content="The bettermemory daemon listens on port 7396.", scopes=["tools"]
+    ).id
+    batch = world.open()
+    new = await world.capture_write(batch, BODIES[0], supersedes=[old])
+    assert new["status"] == "committed", new
+    capture.close_batch(
+        world.store,
+        batch,
+        outcome=capture.OUTCOME_SETTLED,
+        watermark=100_000,
+        transcript_bytes=100_000,
+    )
+    assert in_force(world.store, [old], EVERY_RECORD)[old].id == new["id"]
+    plan = capture_review.plan_undo(world.store, batch.batch)
+    assert capture_review.apply_undo(world.store, plan).committed
+    found = in_force(world.store, [old], EVERY_RECORD)[old]
+    assert (found.id, found.held) == (old, False)
 
 
 async def test_undo_tombstones_and_restore_reverses_it(
@@ -306,3 +334,25 @@ async def test_review_and_sample_read_a_malformed_undo_row_as_nothing(
     assert (row["members"], row["undone"]) == (2, 1)
     live = capture_review.live_members(world.store)
     assert [member.memory_id for member, _ in live] == [ids[0]]
+
+
+async def test_undo_leaves_what_the_user_said_again_or_made_a_rule(
+    world: World,
+) -> None:
+    """Neither moves ``updated``, and an undo called both unchanged."""
+    batch, ids = await _captured(world)
+    world.store.record_corroboration(ids[0])
+    rule = StandingAnswer(0.95, SOURCE_UPDATE, "test/test")
+    world.store.put_standing(ids[1], rule)
+    plan = capture_review.plan_undo(world.store, batch.batch)
+    assert plan.refusal_reason is not None and plan.to_undo == []
+    assert plan.changed == {ids[0]: ["said again"], ids[1]: ["made a rule"]}
+
+
+async def test_the_answer_a_capture_gave_itself_is_no_change(world: World) -> None:
+    batch, ids = await _captured(world)
+    own = StandingAnswer(0.95, SOURCE_REVIEW, "test/test")
+    world.store.put_standing(ids[0], own)
+    lower = StandingAnswer(0.0, SOURCE_UPDATE, "test/test")
+    world.store.put_standing(ids[1], lower)
+    assert capture_review.plan_undo(world.store, batch.batch).to_undo == ids

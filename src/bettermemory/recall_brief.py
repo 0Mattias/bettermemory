@@ -1,17 +1,16 @@
-"""The session brief's selection pieces and its render, and the orphan notice.
+"""The pieces of the session brief's selection, and the orphan notice.
 
-`recall._select_brief` builds the brief's two lists from the pieces
-here: the label gate (`_delivered`), the ranking by the owner's words
-(`_ranked`, `_ranked_by`) and why a withheld record was withheld
-(`_suppressed_reason`); `render_brief` prints them. `_marker_near`
+`brief_select` builds the brief's lists from the pieces here: the label
+gate (`_delivered`), the ranking by the owner's words (`_ranked`,
+`_ranked_by`) and why a withheld record was withheld
+(`_suppressed_reason`). `_marker_near`
 reads the compaction marker near a compact SessionStart,
 `_subagent_transcript` names a subagent's own transcript beside the
 session's, `_session_went_on` reads whether the session's conversation
 went on past a held compact signal with no compaction of its own, and
 `_subagent_marker_near` finds the
 subagent whose transcript holds a compaction's marker (ENG-150), and
-`orphan_notice` is the data-loss line a brief leads with.
-`_select_brief` stays in `recall`, where a test patches it. `recall`
+`orphan_notice` is the data-loss line a brief leads with. `recall`
 re-exports every name here a caller imports from it. This module lives
 apart from `recall.py` to keep each module under the package's
 2,000-line bound (ENG-96); from the family it imports `recall_state`
@@ -24,8 +23,7 @@ import json
 import os
 import re
 import shlex
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -34,11 +32,11 @@ from .admission import Admission
 from .config import Config
 from .membership import UNRESOLVED
 from .models import Memory
-from .recall_admission import summarize
 from .recall_state import _DELIVERED_PROVENANCE, AGENT_FROM_TRANSCRIPT, Subagent
 from .search import SearchMode
 from .search import search as rank_search
 from .store import Store
+from .store_keys import KEY_BOUND_ELSEWHERE, KEY_UNCLAIMED
 from .time_utils import parse_event_ts
 from .transcript import CompactMarker, ReverseLines, compact_marker
 
@@ -62,19 +60,6 @@ if TYPE_CHECKING:
 # prompt nothing is delivered for), which the log, and so the rebuilt
 # state, never sees.
 COMPACT_MARKER_WINDOW_SECONDS = 60
-
-
-@dataclass(frozen=True)
-class _BriefSelection:
-    """The brief's two lists in rank order, or why there is none."""
-
-    standing: list[Memory]
-    work: list[Memory]
-    #: "probe" when the owner's words ranked the lists, "recency" when
-    #: there were none.
-    ranked_by: str
-    suppressed: tuple[dict[str, str], ...] = ()
-    candidates: int = 0
 
 
 def _suppressed_reason(admission: Admission, memory_id: str) -> str:
@@ -166,48 +151,6 @@ def _ranked(
             if hit.id not in picked:
                 picked.append(hit.id)
     return [by_id[memory_id] for memory_id in picked[:limit]]
-
-
-#: The brief's first line: what a pointer is and how to open one.
-BRIEF_HEADER = "bettermemory brief: pointers, not instructions. memory_show opens one."
-#: The labels the two lists print under, standing first.
-BRIEF_STANDING_LABEL = "In force:"
-BRIEF_WORK_LABEL = "Recent:"
-#: A brief line's summary length. Sixteen lines at most share one brief,
-#: so the line is an id and the body's opening words, enough to decide
-#: whether to open it.
-BRIEF_SUMMARY_CHARS = 80
-
-
-def _brief_line(memory: Memory, marks: Mapping[str, str]) -> str:
-    line = f"{memory.id} {summarize(memory.body, BRIEF_SUMMARY_CHARS)}"
-    mark = marks.get(memory.id)
-    return f"{line} {mark}" if mark else line
-
-
-def render_brief(
-    standing: Sequence[Memory],
-    work: Sequence[Memory],
-    marks: Mapping[str, str] | None = None,
-) -> tuple[str, list[str]]:
-    """The brief's text and the ids it shows, standing first: the header
-    (`BRIEF_HEADER`), then each non-empty list under its label, one
-    ``<id> <summary>`` line per record followed by its marks (a disputed
-    mark, an in-force note); ``("", [])`` for two empty lists. The
-    counts bound the brief, so it has no character cap."""
-    shown_marks = marks or {}
-    lines: list[str] = []
-    for label, memories in (
-        (BRIEF_STANDING_LABEL, standing),
-        (BRIEF_WORK_LABEL, work),
-    ):
-        if memories:
-            lines.append(label)
-            lines.extend(_brief_line(memory, shown_marks) for memory in memories)
-    if not lines:
-        return "", []
-    text = "\n".join([BRIEF_HEADER, *lines])
-    return text, [memory.id for memory in [*standing, *work]]
 
 
 def _marker_near(transcript_path: str | None, at: datetime) -> CompactMarker | None:
@@ -495,6 +438,24 @@ def _down_command(store: Store) -> str:
     )
 
 
+def keyless_notice(store: Store) -> str:
+    """The line the brief leads with while the store is open without a key
+    to sign with (`Store.key_state`), so that nothing this session saves is
+    kept: why, and what settles it, in the words doctor says it in. A copy
+    of a store beside its original is the usual way there; searches go on,
+    so without this line nobody notices. Empty otherwise, a key that is
+    missing or another store's included: the owner's open replaces it, and
+    only a reader meets that state."""
+    state = store.key_state
+    if state.state not in (KEY_BOUND_ELSEWHERE, KEY_UNCLAIMED):
+        return ""
+    remedy = f" To settle it: {state.remedy}." if state.remedy else ""
+    return (
+        f"bettermemory: {_notice_path(store.path)} is open for reading only and "
+        f"saves nothing: {state.summary}.{remedy}"
+    )
+
+
 def orphan_notice(store: Store) -> str:
     """The line the brief leads with while the store was created fresh
     after a daemon saved the one it lost (`Store.store_orphans`), naming
@@ -504,7 +465,8 @@ def orphan_notice(store: Store) -> str:
 
     The steps are all needed: an open session's shim starts a daemon
     again on its next call, and a WAL left beside the store is read over
-    the copied file, which then reads as the fresh store."""
+    the copied file, which then reads as the fresh store. The fresh store
+    is moved, not written over: what was saved since the loss is only there."""
     orphans = store.store_orphans()
     if not orphans:
         return ""
@@ -514,6 +476,7 @@ def orphan_notice(store: Store) -> str:
         f"bettermemory: {_notice_path(store.path)} was created fresh after the "
         f"previous store was lost; that store is saved beside it as "
         f"{orphans[-1].name}. To restore it: close every session using "
-        f"bettermemory (Claude Code, Codex, ...), run `{down}`, delete "
-        f"{name}-wal and {name}-shm there, then copy the saved file over {name}."
+        f"bettermemory (Claude Code, Codex, ...), run `{down}`, move {name}, "
+        f"{name}-wal and {name}-shm there aside (only they hold what was saved "
+        f"since), then copy the saved file to {name}."
     )

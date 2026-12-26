@@ -9,28 +9,103 @@ spells out exactly what's stable.
 
 ## 9.0.0 - Unreleased
 
-A major by the [compatibility contract](CONTRIBUTING.md#versioning-and-the-compatibility-contract),
-and the first one to change the store. The markdown directory with a
-derived index becomes one SQLite file whose tables are the fold of a
-hash-chained log; the twenty-seven tools, eighteen of them registered
-by default, become nine; ten off-by-default flags leave with their
-code; and the modules that served the removed surfaces leave with
-them. An 8.x directory is imported once by
-`bettermemory migrate v8` and never written again; `bettermemory export
---mirror` writes the store back out as that directory, byte for byte.
+Version 9 is a rebuild. Your memories move from a folder of notes into one
+signed file, the agent gets five tools instead of eighteen, and forgetting is
+real.
 
-A 9.0.0 release candidate (`9.0.0rc1` and later) is a PEP 440
-pre-release, so `pip install bettermemory`, `uv tool install
-bettermemory` and `uvx bettermemory` keep resolving 8.0.x until the
-stable `9.0.0` is tagged. Ask for a candidate by version
-(`uvx bettermemory==9.0.0rc1`) to run it; the plugin of a candidate
-names its own version.
+**Coming from 8? Your memories need importing once.** Close every session that
+uses bettermemory, update it, then run:
+
+```sh
+bettermemory migrate v8                    # without the plugin
+uvx bettermemory@latest migrate v8         # with the Claude Code plugin
+```
+
+Your old memory files are only read, never changed, and version 9 won't start
+until the import is done. It needs git 2.34 or later. [Upgrade from 8 to 9](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md) has
+every step, and the way back.
+
+**What's new**
+
+- **Forgetting is final.** `memory_remove` erases the text from the store and its
+  history. In version 8 a copy stayed behind.
+- **Memories belong to a project,** and follow it into every clone and worktree.
+- **A guess is marked as a guess.** In a search, what the agent worked out itself
+  no longer reads as your own words.
+- **Hunches have a place.** With the Claude Code plugin, the agent can keep an open
+  question without storing it as a fact. It never comes up by itself; a search
+  finds it at any age.
+- **What came from outside waits for you.** With the plugin, anything saved in a
+  session after the agent used the web or another MCP server isn't brought up by
+  itself, even something you said. `bettermemory outside list` shows what's
+  waiting, and `bettermemory outside confirm ID` clears it. A search still finds
+  it.
+- **Your computers can share their memories** over `ssh`,
+  with no cloud in between. Pair them once with `bettermemory device`, then run
+  `bettermemory sync now`. In this release:
+  - It works on Macs with Apple silicon and on Linux on x86-64. Windows is planned
+    for 9.1. Everywhere else the rest of bettermemory works as usual.
+  - Nothing syncs by itself: you run the command, or have a scheduler run it.
+    `bettermemory device list` says when each computer last synced.
+  - Forgetting a memory erases it on the others too, at their next sync.
+  - Once a store is paired, no earlier version can open it again.
+  - On a Mac, a sync started by an app or a background job needs the "Local
+    Network" permission. From Terminal it needs none.
+
+  [How to pair](https://github.com/0Mattias/bettermemory/blob/main/docs/sync.md).
+- **Rules about where plans go are shown in time.** With the plugin, a rule like
+  "Plans live in Linear, never in a file" is shown to the agent once, before it
+  writes a document. It only knows rules that name plans or notes and a file,
+  folder or store.
+- **You can check the store.** Each change is signed with a key kept outside the
+  file, and `bettermemory log verify` says when something else changed it.
+- **New commands:** `backup`, `project`, `stats`, `config`, `security` and
+  `service`.
+
+**What changed or went**
+
+- **What you saved in a project shows only there,**
+  even a memory with the scope `global`. The upgrade guide says how to share one
+  with every project.
+- **Saving takes one call,** with three scores the agent gives itself. A script
+  that calls `memory_write` has to send them in `review`. A fact nobody uses
+  stops coming up by itself after 90 days. Nothing is erased, and a search still
+  finds it.
+- **The first session after an upgrade tidies up.** With the plugin, your agent is
+  asked once which old memories are standing rules, eleven at a time.
+- **Tools: five instead of eighteen.**
+  `memory_search`, `memory_show`, `memory_write`, `memory_update` and
+  `memory_remove` stay. Upkeep, like restoring a memory, is now a command.
+  [The table](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md#tools-that-moved) says
+  where each one went.
+- **Sharing through git is gone.** `bettermemory sync` now
+  goes from computer to computer over `ssh` (see above), so pair them anew. On
+  Windows or an Intel Mac, stay on version 8 if you need to share.
+- **`ingest`, `consolidate`, `proposals` and `reindex` are gone.**
+- **Settings:** many lines in an old `config.toml` no longer do anything,
+  `require_write_confirmation` among them. `bettermemory config check` names yours.
+- **One small background process** now serves every session, on your computer
+  only. `bettermemory status` shows it and `bettermemory down` stops it.
+- **`memory_write` stores `source="inferred"`** unless the call says otherwise.
+
+**Good to know**
+
+- If you installed the plugin at 8.0.0 or earlier, or your config runs a bare
+  `uvx bettermemory`, you can get version 9 without asking for it. It won't start
+  on your old files, and it names the command to run. The plugin from 8.0.1 on
+  stays on 8 until you update it.
+- Old files keep the text of everything you had, also what you later ask
+  version 9 to forget. The upgrade guide has the step that puts them away.
+
+Everything that changed, one release candidate at a time, is in
+[CHANGELOG.md](https://github.com/0Mattias/bettermemory/blob/main/CHANGELOG.md).
 
 ### 9.0.0rc20
 
-The twentieth candidate takes off the config file every setting no user
-or administrator decides, each fixed at the default it had, so no
-default behaviour moves.
+The twentieth candidate serves five tools instead of nine, saves a
+memory in one call and makes a removal final. It also takes off the
+config file every setting no user or administrator decides, each fixed
+at the default it had.
 
 #### Added
 
@@ -39,12 +114,71 @@ default behaviour moves.
   the product reads them, `care apply` checks the answers and writes them,
   `care log` shows every change and `care undo` puts a run back. The
   answers are other words to be found by, `supersedes` marks taken off or
-  set, and text the code has outgrown put right. Nothing is removed and no
-  rule of the user's is changed. On the committed retrieval bench the right
-  memory is among the first five for 67% of the questions asked in other
-  words instead of 48% (`bench/retrieval/run.py --other-words`). Python
-  only so far. `tests/test_care.py` pins it. (`care.py`, `other_words.py`,
-  `cli/care_cmd.py`, `search.py`, `handlers/search.py`)
+  set, and text the code has outgrown put right. Nothing is removed, no
+  rule of the user's is changed, and what a remote connection saved waits
+  for `bettermemory outside confirm` first. On the committed retrieval
+  bench the right memory is among the first five for 67% of the questions
+  asked in other words instead of 48% (`bench/retrieval/run.py
+  --other-words`). Python only so far. `tests/test_care.py` pins it.
+  (`care.py`, `other_words.py`, `cli/care_cmd.py`, `lifetimes.py`,
+  `search.py`, `handlers/search.py`)
+- **A rule for all your work (`everywhere`).** "Always use British
+  spelling" or "never commit without asking, in any repo" was saved in
+  the project it was said in, and the next project did not know it.
+  `memory_write(everywhere=True)` saves a memory that holds in every
+  project, and `memory_update(id, everywhere=True)` or `False` moves a
+  stored one there or into the project you are in, keeping its id, text,
+  links and answers. A rule written for every project from inside one, and
+  the move of a rule, need your words, as any change that loosens one
+  does. The reply to a rule says where it holds
+  (`holds_in`), and a rule kept to one project whose text says it is for
+  all your work comes with the call that widens it. The agent is told to
+  use it only when you meant all your work, and otherwise to say that the
+  rule holds in this project only, or to ask. It is for rules and
+  preferences: a plain fact is refused, since no session would open with
+  it. Claims and a `projects:` scope tie a memory to a project, so
+  neither goes with it, and a text that names the project or a file in it
+  is sent back once. A rule another project keeps is no repeat; one your
+  own project keeps is widened rather than stored twice. A rule that
+  comes to hold everywhere, written or moved, is compared with the rules
+  that hold everywhere, also where your project made an exception to one,
+  and takes their place on your words. An exception stays when the rule
+  is changed or replaced, and when you drop it the rule holds in that
+  project again and the reply says so. A rule you forgot stays out of
+  force everywhere when one project writes its own in its place, or when
+  it is restored beside such an exception, and one you keep in one project
+  is not lost when another drops its old exception to it. A `key:` scope
+  with `everywhere` takes a slot of its own and leaves the project's.
+  `memory_show` and the commands say "every project" of such a memory. A
+  rule saved after a web page was read waits for you, as any memory does;
+  its reply now says so, and the rule it is to replace stays in sight until
+  you confirm it. The served
+  descriptions paid for the new words within their ceiling: what a
+  staleness verdict means and what a key's next write does are said
+  once, not twice. (`handlers/everywhere.py`, `slots.py`, `write_settle.py`,
+  `write_gates.py`, `update.py`, `write.py`. `tests/test_everywhere.py`.)
+- **A session outside any project opens with the rules that hold in
+  every project.** It was shown nothing. It is shown no project's
+  memory, and no rule whose scopes name a project. (`brief_select.py`,
+  `recall.py`.)
+- **Lifetimes: a memory nobody uses stops coming up by itself.** The
+  hooks showed a fact for as long as it was stored, so in an old store
+  the prompt recall filled its three places with records no session had
+  used for months, and the Stop's audit counted them as missed. A
+  memory now comes up for a lifetime: a rule until it is replaced, a
+  fact 90 days, the value of a `key:` scope 14. Opening it,
+  a reply that uses it, an update, a verification and a write that
+  repeats it each start the lifetime again; being shown by a hook,
+  being returned by a search and the automatic `applied` of an
+  unsettled hit do not. Past its lifetime the prompt recall and the
+  audit leave a memory out before they rank, so it takes no other
+  memory's place. Age erases nothing: no row is written or changed, a
+  search returns the memory as before, and `memory_show` brings it
+  back. Nothing stored as the user's own words expires. A record
+  written through 9.0.0rc19 or 8.x with no `source` named carries that
+  label too, so it does not lapse either. (`lifetimes.py`, `rules.py`,
+  `recall_settle.py`, `recall.py`, `store_index.py`; natively `lifetimes`, `rules` and
+  `recall::choose`. `tests/test_lifetimes.py`.)
 - **A category for a hunch (`memory_write(category="hunch")`).** A
   half-formed thought or an open question had nowhere to go: a memory
   is a claim the store vouches for and an episode is a session's
@@ -53,10 +187,8 @@ default behaviour moves.
   it, and its hit carries `category: "hunch"`, the one category a hit
   names; the pool the session brief, the recall pointers, the
   silent-miss probe, the pre-tool rule check and the write review's
-  related statements draw from is read without hunches. A hunch is
-  returned for 30 days after its last change and is then dropped before
-  the ranking, so it takes no hit's place; `memory_show` still reads it
-  and any `memory_update` brings it back. It is standing under no
+  related statements draw from is read without hunches. A search
+  returns a hunch at any age. It is standing under no
   answer, a `supersedes` or `contradicts` link on it is refused,
   write-time supersession is not run for it, and no conflict pair names
   it, from a write or a scan. `memory_update(id, category="fact")`
@@ -96,8 +228,7 @@ default behaviour moves.
   `"explicit-statement"` adds nothing to either, the rule `memory_show`
   already followed, so the label that is printed is the one that changes
   how far a record can be relied on. Until now the label was readable
-  only on `memory_show`, after the hit had been chosen. The session
-  brief's lines are unchanged. (`handlers/search.py`'s
+  only on `memory_show`, after the hit had been chosen. (`handlers/search.py`'s
   `_attach_sources`, `_response.py`'s `render_hit`, `recall.py`'s
   `RecallPointer`; the native build's `hits::attach_sources`,
   `response_render::render_hit` and `recall::render` follow, on the
@@ -116,7 +247,7 @@ default behaviour moves.
   record out, prompt recall holds it back with the reason
   `outside_input`, and the rule check restates only the rule lines the
   prompt hook saw the user type. The record stays stored and searchable,
-  and `memory_show` and `memory_list` read it as before. A rule the user
+  and `memory_show` reads it as before. A rule the user
   dictated after a web search is still restated; one the model
   paraphrased waits. `bettermemory outside list` names what waits.
   Nothing changes on the record or in the schema, so older candidates
@@ -130,9 +261,76 @@ default behaviour moves.
   `plugin/hooks/hooks.json`; the native build's `recall::choose`,
   `events::STATE_FIELDS` and the CLI root follow, on the regenerated
   `recall_choose.jsonl` and the CLI and event goldens)
+- **A `key:<name>` memory takes work in progress.** The durability gate
+  refuses text that will not be true in a week, and its way out was an
+  episode. A body with a `key:` scope now passes it, at `memory_write` and
+  at `memory_update`: the next write with the key replaces it, so a stale
+  value cannot stay beside the new one. Every other gate still reads it,
+  the key lifts nothing for a hunch or an `ambient` memory, and a
+  `memory_update` that takes the key away, or makes the memory `ambient`,
+  reads the body it leaves behind.
+  (`handlers/write_gates.py`, `handlers/update.py`)
 
 #### Changed
 
+- A save made where the session's folder can't be read says that it is kept
+  apart and how to bring it home.
+- **Saving a memory takes one call (ENG-408).** A write answered with a
+  page: up to eleven stored statements to label, then, for a rule, every
+  other rule in force on a page of its own, then the ones named in full.
+  A rule cost three or four calls, and an agent that stopped half way had
+  saved nothing. `memory_write` now decides on the call that sends it.
+  The caller gives its three scores; the store finds by itself what the
+  text replaces and what it disagrees with, among the memories that apply
+  where the caller stands. A rule the text cannot hold beside refuses it
+  and is quoted; `review.said`, the user's words, puts the write in the
+  rule's place; `review.relation` says a rule is about something else. A
+  disagreement with anything but a rule is filed and stops nothing. A
+  `key:<name>` scope is a slot: the next write with the key replaces what
+  it holds, id kept. `memory_update` and captures work the same way. A
+  rule the text breaks in other words altogether is not found by a write
+  any more, as its writer is no longer shown every rule; the session brief
+  prints them all before the work starts. (`handlers/write.py`,
+  `handlers/write_settle.py`, `handlers/standing_review.py`,
+  `opposition.py`, `review.py`; the native build carries the new teaching
+  texts, and its live write path follows. `tests/test_write_settlement.py`,
+  `tests/test_write_review.py`)
+- **A session opens with the rules, not with pointers to them (ENG-408).**
+  The session brief printed an id and 80 characters for each of eight
+  rules and eight memories. On 2026-11-26 a session that had been given
+  such a list planned in a file the owner had ruled out: the ruling sat
+  behind an id, and in a busier store it was not on the list at all. The
+  brief now prints every rule that applies where the session starts,
+  whole, the project's first and then the ones written outside any
+  project, which never reached a session start before; a record with no
+  standing answer counts as a rule when its words read as one, and comes
+  after the ones an agent answered for. After them
+  come the project's current values (the newest memory in each `key:`
+  scope), whole, and up to eight recent memories by their first sentences.
+  It takes 6,000 characters at most, cuts no sentence and prints no id.
+  When not everything fits, the values are shortened first, then the rules
+  lose their reasons and then their length, and what is cut is marked; it
+  counts the rules that found no room. A lapsed memory gives its place to
+  the next live one. The `session_brief` row gains `values` and
+  `left_out`. On a store of 5,000 memories a session start takes about
+  40 ms longer than before. `tests/test_rule_reaches_session.py` replays
+  the miss in 32 set-ups, of which 8 passed before and all pass now; the
+  rule check before file writes stays. (`brief_select.py`,
+  `brief_text.py`, `rules.py`, `recall.py`, `recall_brief.py`; natively
+  `recall_brief::render`)
+- **An argument a call has no use for is named, not dropped.**
+  `memory_search(limit=3)` ignored the limit without a word, and a call that
+  changes the store dropped a misspelled argument the same way.
+  `memory_write`, `memory_update` and `memory_remove` now refuse a call with
+  a name they do not have, list the arguments they take and do nothing:
+  there, a call done without what was meant changes or removes the wrong
+  thing. `memory_search` and `memory_show` do the call as before and add a
+  note that says which name was left out and what the tool takes. A refusal
+  there would cost more than it saves: some clients put an argument of their
+  own on every call and would lose every search. An empty value still
+  passes, since some clients send every argument.
+  (`handlers/_arguments.py`, `builder.py`; the native server does not
+  validate calls yet. `tests/test_unknown_arguments.py`)
 - **A forget says it is final.** `memory_remove`'s reply carries a `note`:
   the text is gone, nothing restores it, and `restorable=True` with a
   reason is how to ask for a removal that can be taken back. The README
@@ -199,8 +397,8 @@ default behaviour moves.
 - **A paired store can take what another of its owner's devices sends.**
   Each change is checked against the signature of the device that made it
   before anything is written. Of two edits made apart one stands, the
-  other is kept beside it as a memory of its own, and `memory_conflicts`
-  lists the pair. An edit that lost on another device is kept beside its
+  other is kept beside it as a memory of its own, and `bettermemory
+  review conflicts` lists the pair. An edit that lost on another device is kept beside its
   memory here too, whether or not the copy made there ever arrives. A
   removal or a restore stands on every device until somebody undoes it,
   also where the memory's text was kept as a copy meanwhile. A
@@ -256,6 +454,40 @@ default behaviour moves.
 
 #### Removed
 
+- **Breaking: the server has five tools, not nine.** `memory_verify`,
+  `memory_record_use`, `episode` and `memory_admin` are gone;
+  `memory_search`, `memory_show`, `memory_write`, `memory_update` and
+  `memory_remove` stay. In the one store measured the four took 59 of
+  1,136 calls together and `memory_record_use` none, and every turn paid
+  for their descriptions. What an agent does while it works stays a tool:
+  `memory_update(id, verified=True)` says that a memory still holds. It
+  goes alone, attests each path the memory names as it is found, present
+  or absent, and refuses where a declared claim is false. The upkeep is
+  the command line's: `bettermemory memory verify`, `review conflicts`,
+  `review misses`, `review standing`, `project answer`, `project merge`
+  and `project unjoin` are new, beside `health`, `rename-scope` and `tombstones
+  restore`. Three things ended. Nothing records a use as `ignored`,
+  `contradicted` or `corrected`: the Stop hook settles uses by itself, and
+  a wrong memory is corrected or removed. No scope is turned off for a
+  session: `exclude_scopes` leaves one out of a search, and nothing leaves
+  one out of the prompt recall. No tool writes or hands over an episode:
+  a `key:<name>` memory holds where the work stands, one current value and
+  not a history. Two things are weaker. The user's words that join two
+  projects or end a standing rule (`--said`) are kept but not checked
+  against what the prompt hook saw, as a command is another process than
+  the daemon; and a client with no shell,
+  or one whose sandbox keeps the store from its commands, cannot restore,
+  rule on a contradiction or declare a claim for a stored memory.
+  docs/api.md lists every parameter of the four with its place now. The
+  store is unchanged, and so are the rows the four wrote. The native build
+  serves the same five. (`builder.py`, `_handlers.py`,
+  `handlers/update.py`, `handlers/verify.py`, `cli/_curate.py`,
+  `cli/review_cmd.py`, `cli/memory_move_cmd.py`, `cli/project_cmd.py`,
+  `membership_lines.py`, `prompts.py`)
+- **`memory_admin(action="relations")`.** It was a capture's closing call,
+  which labelled the statements related to each captured memory. A capture
+  commits in one call now and leaves nothing to label. The standing roster
+  and the `named` answer went with it. (`handlers/capture_relations.py`)
 - **Eleven `[behavior]` keys are fixed values, not settings.**
   `default_max_results` (5), `recency_boost_half_life_days` (30.0),
   `conversational` (true), `search_mode` (`"hybrid"`),
@@ -278,6 +510,12 @@ default behaviour moves.
 
 #### Upgrading
 
+- An agent, a prompt or a script that calls one of the four removed tools
+  gets an unknown-tool error. docs/api.md, "Where the four tools went", has
+  the replacement for each call. Restart the MCP client after the upgrade
+  so that it reads the new list.
+- Episodes are no longer pruned as new ones are written. An imported
+  journal stays until `bettermemory episodes prune` is run.
 - Coming from 8.x, close every version 8 session before `bettermemory
   migrate v8`: what one writes after the import stays in the 8.x files. The
   report says so, and a later run names what changed there. Run it again if
@@ -321,22 +559,466 @@ default behaviour moves.
 
 #### Fixed
 
-- **No word of a forgotten memory stays in an unused part of the file.**
-  When SQLite moves rows between pages it leaves their old bytes behind,
-  also with `secure_delete`, so in about one of 100 forgets under heavy
-  sync a word could still be found in `memory.sqlite`. The native build now
-  rewrites the file after each forget, once for an exchange with another
-  device. With 1,000 memories a forget takes 0.05 s, with 10,000 0.3 s and
-  with 50,000 1.6 s. Where another process keeps the store busy or the
-  process is stopped first, the next forget, exchange or open does it. The
-  Python build still rewrites it at the first forget only, and the native
-  one clears what that left when it opens the store. (natively
-  `store::forget`, `store::received`, `store::open`)
-- **The search index keeps no word of a forgotten memory.** In a small
-  store the words of a forgotten memory stayed in the index, marked as
-  deleted. No search found them, but they were in the file. The next forget
-  takes out what earlier ones left. (`store_forget`; natively
-  `store::forget`)
+- **The fixes of 8.0.4 are in version 9 too.** `git`, and the
+  `bettermemory` that `init` writes into a client's config, are looked for
+  only in the folders PATH names by an absolute path. The login in a git
+  remote's address (`https://user:token@host/...`) is no longer saved with
+  your memories, shown or exported; a store written by an earlier
+  candidate keeps it in its signed log until the memory is forgotten, so
+  replace such a token. A release is built with the build backend and
+  every package it needs held to one version and its hashes, before
+  anything else is installed on the machine.
+
+- A background process started from a git hook no longer files every project's
+  memories under that hook's repository.
+- A clone with an unanswered "may be project X" question no longer takes in
+  the clones and worktrees made after it: they join the project, or name the
+  same question.
+- The second app begun from one starter kit is asked about when it gets its
+  own remote, instead of sharing the first app's memories.
+- A `key:` scope no longer mixes up two plain folders, or two projects named
+  by `projects:` scopes in one folder, and the reply quotes the value a
+  write replaced.
+- A note under a `key:` scope no longer takes a lasting memory out of force;
+  it files a disagreement, unless the call names the memory in `supersedes`.
+- The user's words replace a rule only when the call says which one, so a
+  new rule never retires an older one about something else unasked. The
+  reply quotes what it took out of force.
+- `bettermemory rollback` puts a `key:` value another client wrote back,
+  instead of leaving the bad one or removing both.
+- `project unjoin` gives a project back what was saved in its folders while
+  it was merged.
+- `migrate v8` no longer brings back episodes that `episodes prune` deleted.
+- A memory a left-open version 8 session wrote no longer takes a correction
+  made in version 9 out of force; `migrate v8` keeps both, marks them as
+  contradicting and names them.
+- Two sessions that edit one memory at nearly the same moment no longer both
+  hear `committed` while one change is gone: the later one gets `stale` and
+  the text as it stands. A removal decided on an old read is answered the
+  same way, so it takes nothing with it that another session added.
+- A session whose folder is deleted, or deleted and cloned again, keeps
+  saving into its project instead of into no project, where every project
+  found it; so does one in a folder with a path over 256 characters.
+- `project new` and `project join` leave alone the memories you moved to
+  `global` or to another project.
+- `project join` in a clone whose remote was changed moves that clone, not
+  the whole project it came from.
+- A `bettermemory.toml` written in a folder above a session counts for its
+  next save, not ten minutes later.
+- `export --mirror` refuses a mirror that version 8 uses as its store, or
+  that holds a file added or changed by anything else, instead of removing
+  what was saved there.
+- A `git init` once made in the home folder and undone no longer hides the
+  memories saved outside repositories after an upgrade.
+- The row that keeps the user's words for a changed rule names the new rule
+  too, so a forget of it takes the words along.
+- Memories imported from another store's mirror keep that store's projects
+  and walls: `migrate v8 --from` a mirror leaves them for `membership
+  import` to give.
+- A new value written to a `key:` scope is in force although the value
+  before it had been put out of force, and other sessions are told of it.
+- `bettermemory project merge` takes a project's name, as `project join`
+  does.
+- Forgetting a memory also clears the start of the prompts and searches
+  that said it, and a refused first try to save it.
+- **A rule for every project stays guarded when one project makes an
+  exception.** Its replacement in one project made it read as replaced
+  everywhere, so in any other project it could be edited or removed
+  without your words, and its `key:` slot counted as empty. It is out of
+  force in that project alone. A refusal to change such a rule quotes it
+  now, where it gave `text: null`, and a memory moved to every project
+  stays there when the checkout it was written in joins another project.
+  (`standing.py`, `_guard.py`; natively `standing::reads`.
+  `tests/test_everywhere.py`.)
+- **Dropping a project's exception no longer hides the rule everywhere.**
+  The rule was held out of force in every project until an agent read it
+  again. It holds in that project again at once, and the reply says so
+  (`holds_again`). And no two memories replace each other any more: a
+  change of the rule from the project with the exception took both out of
+  force there. A project's rule that one of every project replaced no
+  longer prints under `Recent:` or comes up at a prompt.
+  (`standing.py`, `in_force.py`, `handlers/remove.py`,
+  `standing_review.py`, `brief_select.py`, `recall.py`.
+  `tests/test_everywhere.py`.)
+- **Agents that save at the same moment store one copy.** The checks for a
+  duplicate, a slot and a conflict read the store before the write took
+  its lock, so callers that arrived together each found nothing. Six
+  agents sending one memory stored it six times, and a `key:` slot got six
+  holders, on threads of one daemon and across processes on one store. A
+  write now makes sure under the lock that nothing which bears on it changed
+  since it was decided, and is decided again when something did. Writes of
+  one process take turns and the last try holds the lock, so 64 agents that
+  save 64 facts at once all have them saved. Two edits of one memory were
+  safe before: the second is told it is stale. (`handlers/write_settle.py`;
+  `tests/test_write_concurrency.py`)
+- **A fact that moved replaces the old one.** After "The product launch is
+  on March 3", a write that the launch "moved from March 3 to March 17", or
+  "is on March 17 instead of March 3", left both dates standing: the new
+  sentence holds the old value too, so nothing in it seemed to differ. A
+  date, a time, a number, a name or a path that a write gives up by name is
+  now read as given up, "postponed" and other words of change are read as
+  such, and such a write commits in one call. Facts that only look alike are
+  left alone: two hosts and their ports, a limit and the one for partners,
+  run 17 and run 18, or two events with a date each neither replace nor
+  dispute one another. On 240 pairs of notes it had not seen, the rule
+  replaced 62 of 100 changed facts (23 before) and left 98 of 110 pairs of
+  true facts alone (77 before); on 200 more in freer words, 20 of 80 (7
+  before) and 92 of 100 (78 before); on 200 made to look alike, 20 of 60 and
+  128 of 140. It was adjusted after each. In a store of 679 memories, 680
+  saves about other things took one or two true ones out of force. A change
+  told in words that name no value is still missed, and both notes stand.
+  Where a write states another value and does not say that it changed, the
+  pair is filed as before; the reply now names the call that says which one
+  is newer, and that call closes the pair. (`supersession.py`,
+  `change_reading.py`, `handlers/write_settle.py`, `handlers/update.py`;
+  natively `supersession::reading`. `tests/test_supersession.py`,
+  `tests/test_write_settlement.py`)
+- **A change that may be about another thing hides nothing.** "The gateway
+  moved to port 9443 on staging" took the port of the other gateway out of
+  force: a word of change and two values of one shape were enough. A write
+  now replaces a memory by itself only when both say the same but for the
+  value, or when it also names the value it gives up and says no more than
+  who made the change. "The API was upgraded from Node 20 to Node 22" leaves
+  "the staging API runs on Node 20" in force, and "Node 20 and pnpm" too. So
+  does what is extended to something new ("to read Parquet"), but for a date
+  or a number. Any such change leaves both in force: the write extends the
+  older memory, which names the newer one. Of 874 made-up pairs of true
+  memories, 303 of them read only once the rule was written, 62 were replaced
+  before and none is now. The cost: of 591 changed ones 154 are replaced
+  unasked, from 298, and more are marked instead. A value with the one before
+  in a bracket, "9443 (was 8443)", is a change and no longer refused as a
+  repeat. (`supersession.py`,
+  `change_reading.py`, `handlers/write_settle.py`; natively `supersession`.
+  `tests/test_supersession.py`)
+- **A memory that says more than what changed stays in sight.** A write that
+  changed one value took the whole stored memory out of force, with whatever
+  else it said. On 545 notes of four made-up projects the store set 55 such
+  marks, 9 of them fully right. A memory is now replaced by itself only when
+  the change covers all it says. One that says other things too stays in
+  force: the write extends it, the reply says how to bring it up to date, a
+  search hit names the newer memory under `partly_superseded_by`, and the
+  session's start and the prompt recall mark it. Two names in one place with
+  little else in common set nothing. On the same notes no true memory is out
+  of force, 12 are marked, and 11 of those marks are right. On 280 notes of
+  two more projects, kept aside until then, one was replaced that said more
+  (a price beside the one that changed, since fixed), against 8 before. What
+  a change has no word about counts as more: another figure, the weekday
+  where the time moved, or two words such as an owner or a host. The mark
+  stays until the older memory states the new value or no longer the old
+  one; another scope or added words don't clear it, nor do they close a
+  filed dispute, which ends when one side drops its value or takes the
+  other's. A value set back to what it was is saved and is no repeat.
+  `supersedes` and a `key:` scope replace a memory whole, as before.
+  (`write_settle.clear_report`, `in_force.changed_since`;
+  `tests/test_write_settlement.py`, `tests/test_recall_disputed.py`)
+- **A value saved after a web search no longer hides its slot.** A memory
+  written in a session that read outside content waits for the user, and the
+  mark belongs to its id. A write into a `key:` slot kept the id, so one such
+  save took the slot out of every later session start, whatever clean
+  sessions saved there. It is now stored beside the holder, which sessions
+  keep opening with until the user confirms the new one, and the reply says
+  so. An edit of such a value after a web page is refused in favour of that,
+  and a plain change saved then marks the old fact and does not replace it.
+  A clean value replaces what waited, and what waits takes nothing out of a
+  session's start, whatever it says it replaces. Once a clean memory
+  replaces it, what it had replaced ends with it. A write with a key also no longer
+  replaces or disputes a memory that holds another key.
+  (`handlers/write_settle.py`; `tests/test_write_slots.py`)
+- **A slot has one holder at every door.** A restore, a dropped link, a held
+  memory put back, a renamed scope and a move to another project could each
+  give a `key:` slot a second one. Each now refuses and names the holder, or
+  keeps the memory out of force. (`handlers/slots.py`;
+  `tests/test_write_slots.py`)
+- **A rule that says two things is not replaced whole when one changes.**
+  "CI builds with Node 20. Never publish from a laptop." went out of force
+  when a write moved the first half. The write is refused, and the reply
+  says how to change the one sentence. A second denial in a rule ("not even
+  for a hotfix"), or a reason that denies ("nobody is around to fix it"), no
+  longer turns the rule round, and a sentence that denies two things counts
+  as two. (`handlers/write_settle.py`, `opposition.py`)
+- **A process stopped during a save leaves no half of it.** The memory, the
+  pairs it files, its event, the mark that it waits for the user and the
+  user's words for replacing a rule are one transaction.
+  (`handlers/write.py`; `tests/test_write_stop.py`)
+- **A refusal names nothing from behind a boundary.** The gate for scopes
+  suggested names from every project, and a value that is general in one
+  project and replaced in another stays in force where it was. The reply
+  says so. (`handlers/write_gates.py`; `tests/test_write_projects.py`)
+- **A repeat that says something else is no longer counted as one.** A body
+  that shared every word but the value with a stored memory was refused as
+  a duplicate and counted as one more time the old value was said. The
+  reply now says that the stored memory states another value, and counts
+  nothing. (`handlers/write_gates.py`)
+- **An update takes the answers a save does.** `memory_update` refused a
+  `review` with the three scores that `memory_write` asks for, and in a test
+  54 of 57 corrections refused that way were never sent again. It reads them
+  now: `standing` counts as the call's own, and a new text scored as a secret
+  or as unsafe is refused as a save is. (`review.py`, `handlers/update.py`;
+  natively `review::answers`. `tests/test_update_protocol.py`)
+- **An update made from an old read no longer undoes another session's.**
+  `memory_update` takes the whole new text. When two sessions had read one
+  memory and each changed a fact in it, the second one's text won, the
+  first one's change was gone, and both were told `committed`: the check
+  for a stale record compared it with what the same call had just read.
+  The update is now not written when another session changed the text after
+  this one last saw the memory. The reply is `stale` and holds the text as
+  it stands, to put both changes into; sent again, it goes through. A
+  session that never saw the memory, or made the last change itself, is not
+  stopped, and neither is an update that leaves the text alone. A search hit
+  that shows a part of a long text is no sight of a change in the rest of
+  it. A `stale` reply always gives the text now. (`handlers/update.py`,
+  `recall.changed_since_seen`, `store_events.py`;
+  `tests/test_update_after_another_session.py`,
+  `tests/test_events_known_to.py`)
+- **A memory removed for good is said to be, not to be unknown.** Another
+  session that opened or updated one was told `no memory with id ...`, as
+  for a mistyped id, and an agent that took that for a glitch saved again
+  what the user had asked to forget. The reply now says that the memory was
+  removed for good and when, and to save what it said again only if the
+  user asks for it. The store keeps nothing new for this.
+  (`store_records.py`, `log.py`; natively `store::forget`;
+  `tests/test_refusal_text.py`)
+- **"Keep this, but forget that part" now forgets it.** Asked to take one
+  private detail out of a memory and keep the rest, an agent reworded it
+  with `memory_update`, as the skill told it to, and said the detail was
+  gone. The earlier wording stayed in the store's log. An update still
+  keeps it there, which is what the log is for; the skill, the system
+  prompt and the API page now name the exception: when the user wants
+  something forgotten, remove the memory for good and write the rest anew.
+  (`prompts.py`, `docs/system_prompt.md`,
+  `plugin/skills/bettermemory/SKILL.md`; `tests/test_prompts.py`)
+- **A search says when it left matches out.** `memory_search` returns five
+  hits unless asked for more and gave no sign of the rest, so an agent asked
+  to "delete everything about my old job" removed the five it saw of eleven
+  and reported it done. When `max_results` cuts the list, the last hit now
+  carries `more_matches_not_listed` with the number left out; a search that
+  returned everything is unchanged. The skill and the system prompt say how
+  to clear a whole topic. (`search.py`, `handlers/search.py`; natively
+  `search::outer`, `handlers::search_request`;
+  `tests/test_server_search_unlisted.py`)
+- **The session brief says which rules are the agent's own reading.** A
+  memory saved as `inferred` was printed at a session's start with nothing
+  to tell it from the user's own words, even among the rules, so a guess
+  such as "Mika prefers short answers" read as a rule Mika had set. A
+  search hit and a recall pointer name the source. A rule of the brief now
+  ends with the mark a recall pointer has, `[source: inferred]` or
+  `[source: user-correction]`; a rule without one is the user's own
+  statement. The current values and the recent memories, which the brief
+  calls context, carry no mark. (`brief_text.py`; natively
+  `recall_brief::render`;
+  `tests/test_recall_brief.py`)
+- **An agent keeps its rules after a compaction.** The session brief, which
+  prints the rules, was printed when a session began
+  and never again, so once a long session was compacted the agent no longer
+  had them: the prompt recall brings a rule back only when the prompt shares
+  a word with it. After a compaction the hook now prints the
+  rules again. It leaves out the current values and the recent memories,
+  prints nothing where there is no rule, and a resumed session, which keeps
+  its text, still gets nothing. The whole brief was dropped there on November 1 because it did
+  not improve the replies that followed; that test did not ask whether the
+  rules were kept, and this is a decision, not a new measurement
+  ([docs/eval.md](docs/eval.md#rule-rs-v8-no-brief-at-a-resume-the-rules-alone-at-a-compaction)).
+  (`recall.py`, `recall_state.py`; natively `recall_state`;
+  `tests/test_recall_brief.py`, `tests/test_recall_subagent.py`)
+- **A corrected memory no longer reads as contradicted.** A memory that a
+  use had marked `contradicted` and that was then corrected with
+  `memory_update`, or verified, went on showing "A use
+  marked it contradicted" on every search for thirty days, or until a later
+  use applied it. The skill and `bettermemory health` say that an
+  update or a verification clears the mark, and now the search and
+  `memory_show` do as they say: a use that rejected the memory at or before the last
+  update of its text or its last verification objects to nothing. The same goes
+  for `ignored`, and for a mark that came over from an 8.x store. A
+  rejection after the update or the verification counts as before, and so does
+  one followed only by new scopes, a renamed scope, links or another field,
+  which say nothing about the text. The reason names what clears it.
+  (`_response.py`, `events.py`, `handlers/search.py`, `handlers/show.py`;
+  natively `response_rejections`, `response_reason`, `events`,
+  `handlers::show`, `handlers::search_request`;
+  `tests/test_server_negative_outcomes.py`)
+- **A file that is not here is called missing only when it was here.** A
+  search hit said "path missing" for any cited file whose folder exists:
+  a file that is only on another branch, a generated one after a clean,
+  `docs/setup.md` of another project or package, a file still to be
+  written. Nothing was wrong with those memories, and an agent told to
+  check them could only make them worse. A cited file now counts as
+  missing when git knows it was here: the index holds it, or HEAD or one
+  of the 511 commits nearest behind it did. A deleted, renamed or moved
+  file is named as before. What this gives up, without a word on the hit:
+  a file made and deleted without ever being committed, one deleted
+  further back than those commits, and one deleted behind a shallow
+  clone's cut. A path that a verification attested is still named
+  whenever it is gone, and outside git, or where the repository's index
+  or HEAD cannot be read, an existing folder still decides. The first such
+  question after a commit reads the history, a third of a second in this
+  repository; the next ones reuse it.
+  (`verify_anchoring.py`; natively `verify_anchoring::skip`;
+  `tests/test_path_history.py`)
+- **A deleted file at the root is noticed when a memory gives only its
+  name.** A memory that named `motor.py` or `Makefile` read `fresh` after
+  the file was deleted, while `src/alpha.py` was called missing: a name
+  with no folder was never checked, because text names files that way all
+  the time. It is checked now, with git's word for it: the name counts as
+  missing when the checkout once held exactly that file at its root and
+  its index holds no other file of the name, whatever its case. So
+  `setup.py` in a repository that never had one, `Node.js` and a file that
+  moved into a folder say nothing, and neither does any name where git
+  does not answer. Of the files without an extension the check knows
+  `Makefile`, `Dockerfile` and a few more, with a folder before them too.
+  A memory that says such a file was removed is flagged as well, as it was
+  for a path; `claims=["!motor.py"]` settles it. (`verify_anchoring.py`,
+  `verify_candidates.py`; natively `verify_anchoring::skip`,
+  `verify_anchoring::passes`; `tests/test_path_history.py`)
+- **A team's rule is no longer taken for a claim about you.** "We never
+  deploy on Fridays", saved as a fact and marked as said by the user, was
+  refused with the advice to file it as an inference about the user. The
+  check that asks for that label read `we` and `our` like `I` and `my`. In
+  a memory they speak for a team, so they pass now: of 28 rules and setup
+  facts written for the test 17 were refused before and none is now, and
+  all 24 sentences about a person ("I prefer tabs", "The user avoids
+  rebase") are refused as before. What this gives up: "we prefer tea" said
+  by two people is stored without the label. (`handlers/write_gates.py`;
+  natively `user_claims`; `tests/test_server_user_claims.py`)
+- **"Not in the repository" stops a plan written there, and an allowed file
+  goes through.** Before an agent writes a prose file, a hook shows it the
+  stored rules on where plans and documentation go. A rule had to name
+  files, a folder or a store to be one, so "Never write planning documents
+  into the repository" and "Docs only go in docs/, never in the root" never
+  came up. The folder such files only go in, and the repository in a rule
+  that keeps them out of it, count as places now. The file was never
+  compared with the rule either: "Docs only in docs/, except README.md"
+  stopped `docs/import.md`, `README.md`, `requirements.txt` and a test
+  fixture, each once in a session. A file the rule allows goes through now,
+  and a `.txt` that a program reads is no longer taken for prose. Only
+  these two forms are read, "never ... in the repository" and "only ... in
+  docs/": a rule put another way ("docs must live under docs/", "never
+  write plans outside docs/") still stops nothing, as before.
+  (`rule_check.py`, `_rule_targets.py`; `tests/test_rule_check.py`)
+- **A `!path` claim is taken at its word.** "We removed `src/fax.py`"
+  saved with `claims=["!src/fax.py"]` was flagged because the file is
+  gone, and read fresh once somebody brought the file back. The claim now
+  counts as `verified_absent_paths` does: absent is right, and present is
+  flagged, on a memory never verified too. (`attestation_paths.py`,
+  `verdict.py`, `search.py`; natively `attestation_paths`, `verdict`,
+  `search::hit`; `tests/test_path_history.py`)
+- **A memory another session changed comes up again.** The prompt recall
+  points at a memory once in a session, and it went by the memory's id
+  alone: when another session changed the text, an open session that had
+  seen the old one was never told and went on answering with it. A change
+  of the text by another session, after this one last saw the memory, now
+  lets it come up once more. The session's own change does not, and
+  neither does a change of scopes, links or standing alone. The second
+  show has its own row in the log and is settled by itself. An `update`
+  row keeps the names of the fields it set with telemetry off too; a
+  change recorded with telemetry off by an earlier candidate names none
+  and is not noticed. (`recall.py`, `recall_state.py`; natively
+  `recall::choose`, `recall_state`, `events`;
+  `tests/test_harness_session.py`)
+- **A new session no longer starts with what the last one saw.** A
+  session opened in a folder within an hour of another there was taken for
+  that one going on after a `/clear`. The prompt recall then held back
+  every memory the earlier session had searched, opened or saved, though
+  the new agent had seen none of them, until its first tool call; and what
+  one of two sessions side by side saved could count as seen in the other.
+  A server carries the id of the session that started it, and only a
+  `/clear`, a `/resume` or a fork gives a running conversation a new id
+  over the server it has. So only a conversation the log shows starting
+  that way is joined to a server under another id, and what that server did
+  before then stays the older conversation's. The hooks' settlements, the
+  scopes a session turned off, a capture's token and the eval's surfaces
+  section read the same join. A resume and a fork that show no brief now
+  leave a `segment_opened` row that says so, with telemetry off too; a
+  `/resume` made before this version joins again at the next one. What
+  stays: a client whose server names no session is still joined by its
+  checkout. (`sessions.py`, `recall.py`, `recall_counters.py`; natively
+  `sessions`, `recall::choose`, `recall_counters`, `events`;
+  `tests/test_harness_session.py`)
+- **Forgetting a memory no longer brings back what it had replaced.**
+  "Dmitri owns billing" was replaced by "Elena owns billing". Asked to
+  forget who owns billing, an agent removed the second memory, and the
+  next session's brief gave the first as current, with no word about it in
+  the reply. Two testers met this on their own. A removal says that a
+  value is gone, not that the one before it holds again, so the older fact
+  now stays out of force: no brief or prompt recall delivers it, and a
+  search marks it `held`. `memory_remove` lists it under `uncovered` with
+  its text and how to settle it: forget it too, or put it back with
+  `bettermemory tombstones restore ID`. Sending its text again with
+  `memory_update(id, content=..., standing=...)` puts it back as well; a change of its scopes or its
+  standing answer alone does not, and the reply says which it was. A held
+  memory refuses no save as a duplicate, so what should stay of a forgotten
+  memory can be written anew at once.
+  A fact another project sees is not held because of a memory only this
+  one saw: it stays in force, and the reply names it with `in_force`. When
+  the middle of a chain is removed, its newest memory takes over the link to
+  the oldest, which used to stand beside it as current. Restoring the
+  removed memory puts everything back, and a dropped link, `capture undo`
+  and `rollback` still bring the older fact back in force. Nothing new is
+  stored: the store already marked every memory that comes back. A standing
+  memory was held in this place but, when the newer one was forgotten and
+  not kept restorable, not named in the reply; it is now. The reply, the
+  session brief's lead and `memory_show` offered only the call that puts such
+  a rule back; they name the removal too, and say that the rule does not hold.
+  If you used an earlier 9.0 candidate: a fact it put back in force after a
+  removal cannot be told from one that should be held, so it is held from
+  this version on. A search marks it `held`; restore the ones that hold. One it put back because a link
+  was dropped stays in force.
+  (`standing.py`, `in_force.py`, `store_returned.py`,
+  `handlers/uncovered.py`, `handlers/remove.py`; natively
+  `standing::reads`. `tests/test_uncovered_facts.py`.)
+- **A save is refused as a duplicate only by a memory that holds here.**
+  The check compared a new text with every stored memory by its words
+  alone, and several testers lost a save to it in three ways. A choice that
+  went from dark to light and back to dark was refused as a duplicate of
+  the replaced memory; the update the refusal asked for said "committed",
+  and the next session still said light. A convention that holds in two
+  repositories was refused in the second because of a memory no session
+  there is shown, with the first project's text in the reply. And "run 18"
+  was refused as a repeat of "run 17" and counted as proof of it. Now a
+  memory that another one replaced, one held out of force, or one that
+  belongs to another project refuses nothing; one written outside any project still does. A match with
+  another number, date or version is not counted as a repeat, and the reply
+  says to update it if the new text replaces it, or to send the same call
+  with `force=True` if both hold; `30s` and `30 seconds`, `9am` and `9:00`,
+  `10,000` and `10000`, `v3.12` and `3.12` are the same value. A memory the
+  write names in `supersedes` is not one it can repeat, so going back to an
+  earlier choice is not refused. An answer in `review.relation` that the
+  text restates a replaced memory refuses nothing either. A `memory_update` of
+  one says which memory is in force instead and how to put the statement
+  back. (`handlers/write_matches.py`,
+  `handlers/write_gates.py`, `handlers/write.py`, `handlers/update.py`,
+  `handlers/write_settle.py`; `tests/test_write_matches.py`)
+- **`doctor` no longer advises a command that changes nothing.** `init`
+  run from a venv that is not on PATH, by a relative path or with
+  `python -m`, wrote the bare name `bettermemory`, which the client could
+  not start; `doctor` then named the same `init`, which answered "no
+  change". `init` now writes the script beside its interpreter, and where
+  it would still write what the entry already runs, `doctor` says what to
+  change on PATH first. (`init.py`, `doctor.py`)
+- **A project can be given by its name.** `bettermemory project show shop`
+  answered "no project shop" and pointed to the list that shows "shop".
+  `project show`, `project join` and `memory move --project` now take the
+  name when one project has it, and list the ids when several do.
+  (`cli/project_cmd.py`)
+- **No text names a tool that is not there.** The refusal of passing state
+  sent agents to `episode_write`, and the config template and three command
+  texts named other tools 9.0 folded away. Each now gives the call or the
+  command that works, and a test reads every text of the package for the names of former tools and
+  for calls with an argument or action that does not exist.
+  (`tests/test_names_in_text.py`)
+- **A refused claim says what is wrong with it.** A name in a TypeScript,
+  Go or Rust file (`cart.ts::TTL`, `cart.ts::TTL=48`) was refused with
+  "does not parse as Python", and nothing said that names are read in
+  Python files only, so whole saves were lost to it. The refusal now says
+  so and gives the claim that works, the path alone, and `memory_write`'s
+  text shows the name form on a `.py` path. A claim that cannot be checked
+  is still refused and not kept as its path, since a caller told nothing
+  would go on believing that the name is watched. A folder is called a
+  folder, where it was said not to exist; a pattern (`docs/*.md`) or a
+  line (`a.py:12`) is told that a claim names one file; a trailing slash
+  is dropped. A constant claimed as a symbol is told the form that holds,
+  and two refusals no longer advise the symbol form, which a constant
+  never passes. (`claims.py`, and `claims::oracle` and `claims::literal`
+  in the native build. `tests/test_claims.py`)
 - **A forgotten memory's log rows are no events to any reader.** Forgetting
   a memory blanks the log rows about it and leaves them in the log.
   `Store.iter_events` still returned them as events, alone among the event
@@ -351,10 +1033,49 @@ default behaviour moves.
   client that declares roots and never answers waited two seconds on every
   call. The answer is now kept for the connection, and asked for again after
   the client sends `notifications/roots/list_changed`, so a client that moves
-  to another folder and says so is still followed. A client that answers
-  with an error, or after more than two seconds, counts as having no roots
-  until it sends that.
+  to another folder and says so is still followed. A client that does not
+  declare `listChanged` cannot say so and is asked before each tool call, as
+  before. An ask that ends in an error, or takes over two seconds, is the
+  last one until the client sends that: what it answered since it last did,
+  or none, stands.
   (`identity.py`; `tests/test_identity.py`)
+- **An import no longer takes a memory out of its boundary.** An export did
+  not say that a repository in a walled workspace is behind that wall. So
+  `membership import` homed its memories in a new project outside it, where
+  the repository's own clone does not find them and an unscoped search from
+  any other project does. A fork, or a project that `project new` split off,
+  was taken for the one it left where both show the same commits and remote.
+  The export now says both. What is in a boundary there is mapped to a
+  project in the same one here, or made in it. You are asked, instead of the
+  two being taken for one, where two projects there show the same remote, and
+  where a repository or folder is a boundary on one side only. An import also
+  knows a project again that an earlier import made, so you are asked about
+  it once and not after every commit. And a folder's file that comes after an
+  import made its boundary now puts the repositories you used in that folder
+  inside, as it does without an import: they stayed outside, and their own
+  sessions no longer found what was written in them. So does your answer that
+  an imported boundary is a folder of yours, before that file is there. A
+  document whose home names no project was read as shown everywhere, and is
+  refused.
+  (`membership_portable.py`, `membership_resolve.py`,
+  `membership_declare.py`; natively `membership::portable`,
+  `membership::ladder`, `membership_declare`;
+  `tests/test_membership_walls_portable.py`)
+- **No word of a forgotten memory stays in an unused part of the file.**
+  When SQLite moves rows between pages it leaves their old bytes behind,
+  also with `secure_delete`, so in about one of 100 forgets under heavy
+  sync a word could still be found in `memory.sqlite`. The store's file
+  is now rewritten after each forget, once for an exchange with another
+  device. With 1,000 memories a forget takes 0.05 s, with 10,000 0.3 s and
+  with 50,000 1.6 s. Where another process keeps the store busy or the
+  process is stopped first, the next forget, exchange or open does it, and
+  the reply to the forget says so. (`store_forget.py`; natively
+  `store::forget`, `store::received`, `store::open`)
+- **The search index keeps no word of a forgotten memory.** In a small
+  store the words of a forgotten memory stayed in the index, marked as
+  deleted. No search found them, but they were in the file. The next forget
+  takes out what earlier ones left. (`store_forget`; natively
+  `store::forget`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk
@@ -366,7 +1087,9 @@ default behaviour moves.
   been synced, so a run stopped anywhere is finished by running it again.
   An empty or half-made store that an earlier candidate left beside 8.x
   files is refused by every owner's open, named by `bettermemory doctor`
-  and taken over by the migration. (ENG-442 for the 8.x case;
+  and taken over by the migration. Doctor also says when imported memories
+  have no project yet, which a daemon that was already running can't find.
+  (ENG-442 for the 8.x case;
   `migrate_v8_staging.py`, `store_unfinished.py`, `doctor_store.py`,
   natively `doctor_store`; `tests/test_migrate_v8_stops.py`)
 - **One damaged 8.x record no longer stops the import.** A memory 8.x was
@@ -394,7 +1117,8 @@ default behaviour moves.
   others go where the records of a missing root go, each repository's
   apart, and an old repository opened at its new place joins them. Not
   told apart: the records of a repository in whose place one was moved
-  that is older than all of them. Split though they are one: those from
+  that is older than all of them, and those that recorded neither a remote
+  nor a commit. Split though they are one: those from
   before a repository was both renamed and cloned again, where it holds
   none of their commits; `bettermemory project join` joins the two. A
   store an earlier candidate already migrated keeps the homes it has;
@@ -402,24 +1126,113 @@ default behaviour moves.
   `membership_migrate_leaves.py`, natively `membership_migrate::apart`;
   `tests/test_membership_migrate_apart.py`)
 - **What an upgrade cannot follow is said.** 8.x found a memory by its
-  folder and recorded nothing else in a repository with no remote, so one
-  moved before the upgrade lost sight of its memories without a word. The
-  report of `migrate v8` now names each folder that is gone and that no
-  remote or commit leads away from, and `bettermemory doctor` goes on
-  naming it, with the `bettermemory project join` that brings them back.
-  The report also counts the memories 8.x verified against files without
-  keeping the commit, which a search asks to check once more.
-  (`migrate_v8_moved.py`; `tests/test_migrate_v8_moved.py`)
+  folder or its remote. A session here knows a repository that moved by
+  a commit and asks at a remote, so one that moved before the upgrade
+  could lose sight of its memories without a word. The report of
+  `migrate v8` now names each folder that is gone and that no commit,
+  and no repository still in its place with that remote, leads away
+  from; `bettermemory doctor` goes on naming it. Both say what brings
+  them back: `bettermemory project merge`, which merges the old project
+  into the one of the checkout there. A linked worktree whose repository
+  was moved away is named too. The report also counts the memories 8.x
+  verified against files without keeping the commit, which a search asks
+  to check once more, and how many of them are from a folder that is no
+  repository now, which goes on asking. (`migrate_v8_moved.py`;
+  `tests/test_migrate_v8_moved.py`)
+- **A removed worktree's memories go with its repository when its branch
+  is gone.** Squashed on merge and deleted, the branch takes the commit
+  those memories were checked at along, and the membership migration
+  kept them apart for a commit no repository held, where 8.x found them
+  by the remote. A commit nobody holds no longer counts against the
+  remote; one another live repository holds does.
+  (`membership_migrate.py`, natively `membership_migrate::roots`)
+- **A deleted folder's memories go to the repository at the same
+  address, and to no other.** The migration joined them to any
+  repository that named their address among its remotes, so a fork had
+  the original's by its `upstream`, and an app those of the starter it
+  was begun from; 8.x kept them apart. Now the main remote decides
+  alone, as in 8.x, whatever way the address is written, and a
+  repository opened after the upgrade has them by it at once, where it
+  was asked. One that names the address beside its own, or holds their
+  commits under another, now or later, is told how many are kept apart
+  and how to bring them over: at a session's start, or, in a client that
+  runs no hooks, beside its first search, which is where any open
+  question now shows. The folders of one address are one project.
+  (`membership_migrate.py`, `membership_resolve.py`, `location_git.py`,
+  `handlers/search.py`, natively `membership_migrate::roots`,
+  `membership_resolve::tally`; `tests/test_membership_main_address.py`)
 - **Memories left in the 8.x files are named.** An empty store that a
   stopped import of an earlier candidate left was refused only until
   something was written to it, and what a version 8 session wrote after
   the import went unmentioned. Doctor's new `upgrade` check warns of every
   8.x memory beside the store that waits to be imported, and names without
-  a warning the ones the import left out. (`doctor_upgrade.py`)
+  a warning the ones no store can hold and the files nobody can open. A
+  memory that was removed and pruned here is not waiting, and `migrate v8`
+  does not bring it back: earlier candidates pruned one without a trace in
+  any table, and a second import took it for new. (`doctor_upgrade.py`)
 - **A second `migrate v8` names the rest of what 8.x changed:** a memory
   removed and then pruned, one removed again for another reason, an origin
   filled in by 8.x's `migrate origin`, and a conflict it answered. Each was
   "already present". (`migrate_v8_compare.py`)
+- **What `migrate v8` brings in is found when it returns.** The records got
+  their projects when the next process opened the store, and a background
+  process that had it open did that at its start alone, so a second
+  import showed in no search until `bettermemory down`. The command now
+  gives them itself, and its report names each moved folder's project.
+  A mirror of another store is left to `membership import`, which it says.
+  (`cli/migrate.py`; `tests/test_migrate_v8_after.py`)
+- **The upgrade says what a search shows after it.** A memory 8.x scoped
+  `global` belongs to the repository it was written in, as it did there.
+  The report counts those and names the command that moves one to every
+  project, and the installation guide says what a session outside a
+  repository no longer sees by itself. (`migrate_v8.py`)
+- **The upgrade report says three things more:** the settings somebody
+  chose a value for that are no longer used, which only `config check`
+  named; that the store lies in a git repository, as 8.x's `sync` left it,
+  where one `git add` would take up `memory.sqlite`; and a damaged file
+  among the ones it found, where "32 found" of 33 files left it out.
+  Doctor's `upgrade` check names that file as well.
+- **A session before the import is told why it has no memory.** The hooks
+  said it on stderr alone, which nobody is shown when a hook ends with 0.
+  Session start now prints one line that names `bettermemory migrate v8`.
+  (`_daemon_client.py`)
+- **A first start that was stopped is made again.** One that ran out of
+  room on the disk, or was killed at once, could leave a store with no
+  identity, and every later start refused it ("no such table: meta"), with
+  room on the disk again. A file that holds only a store's own empty tables
+  is now kept as `memory.sqlite.half-made` and a new store takes its place,
+  once it has lain still for 1.5 seconds and no process has it open, under a
+  lock that keeps other makers out. One with a row in it stays. Where a store
+  was at that name before, the session brief and doctor say that it is lost.
+  (`Store.open_or_create`, `store_unfinished.set_half_made_aside`;
+  `tests/test_store_open_or_create.py`)
+- **A second `migrate v8` leaves alone what this store let go of:** a
+  journal entry that grew old here, a conflict settled here, and a link
+  8.x made to a memory that was forgotten here, whose note could bring its
+  words back. An event line without its time came in again at every run.
+- **A memory file whose name is not Unicode text is imported,** under a
+  name made from the memory. It was left out, and doctor went on advising
+  an import that would leave it out again. A damaged file with a name from
+  before 2.6.4 is no longer reported as removed as well, and a store
+  nobody ever ran the import for is no longer said to have an unfinished
+  one. (`migrate_v8.py`; `tests/test_migrate_v8.py`)
+- **The upgrade report names more of what it met.** A damaged or cut-off
+  event file, and one that cannot be opened, is listed with the skipped
+  files, where it was passed over without a word. Of two files that hold
+  one memory with one date, such as a sync's conflict copy, the one with
+  8.x's own name is kept, not the first in the folder, and the report says
+  which was left and whether their words differ. The log rows, bytes and
+  seconds count what giving the projects takes. A config.toml that cannot
+  be read, and a folder where the store's file goes, end in one line that
+  says so, and a file name that is no text no longer ends the report in a
+  traceback. (`migrate_v8.py`, `v8.py`, `cli/migrate.py`)
+- **Doctor notices a plugin still on version 8.** It read only whether the
+  plugin is enabled, so one that was never updated, and went on writing
+  the 8.x files, was `ok`. (`doctor.py`)
+- **An imported rule is not doubted.** The check before a planning file is
+  written said of a rule that came over from 8.x that it was "not written
+  on this machine" and not to take it as the owner's words.
+  (`rule_check.py`)
 - **An 8.x folder copied without its hidden files is not taken for an empty
   one.** 8.x spells the id in a memory's file name in lower case and the
   check read upper case alone, so where only the memory files were copied a
@@ -456,12 +1269,13 @@ default behaviour moves.
   ENG-185; `tests/test_plugin.py`)
 - **An upgraded machine is not warned about settings nobody chose.** 8.x
   wrote `config.toml` with every setting at its default, and 9.0 warned
-  about sixteen of those lines on each command. `bettermemory migrate v8`
-  now comments out the lines that still hold the value 8.x wrote, once
-  the import is through, and names them in its report (`config` in
-  `--json`); a line somebody changed stays and keeps its warning.
-  `--dry-run` says what it would do, and `--from` leaves the file alone.
-  (ENG-140; `config_upgrade.py`)
+  about sixteen of those lines on each command, ahead of the message that
+  names the import. A line that holds the value 8.x wrote gets no warning
+  now, `bettermemory migrate v8` comments it out once the import is
+  through, and the report names it (`config` in `--json`); a line
+  somebody changed stays and keeps its warning. `--dry-run` says what it
+  would do, and `--from` leaves the file alone. (ENG-140;
+  `config_upgrade.py`, natively `config`)
 - **The steps from 8.x start with the update.** The README, the plugin's
   README and the installation guide told an 8.x user to run `migrate v8`,
   which 8.x does not have, and the server's refusal told a plugin user
@@ -635,6 +1449,218 @@ default behaviour moves.
   the last verify touch the claims" reads "touched", as its sibling line
   does, and the claim-drift recommendation reads "1 commit ...
   implicates". (`_response.py`, `verify.py`)
+
+**From a last hunt over the whole of version 9**, each with a test:
+
+Fixed:
+
+- `memory_update` with `links` or `scopes` from an old read no longer drops
+  what another session set, and `verified=True`, `standing` or `category`
+  alone no longer vouch for a text another session changed: the reply is
+  `stale`, with the memory's text, scopes and links.
+- Agents working at once in one conversation no longer silently overwrite each
+  other's additions to a memory: an edit that lacks what the conversation just
+  added gets a `stale` reply once.
+- A save under a `key:` scope names every value it takes out of force, with
+  its first words, and is no longer refused where a merge had left the slot
+  more values than one memory can link to.
+- A new value under a `key:` scope is no longer marked as disputed for what
+  the old value said.
+- `memory_write` no longer replaces a memory whose newer text the writer
+  hasn't seen; it asks to read it first.
+- A write with a stored memory's words in another order, such as two exchanged
+  values, no longer counts as a repeat of it.
+- Forgetting one project's exception to a rule no longer switches the rule off
+  in every other project.
+- After "forget who owns shipping", the owner before is no longer given as
+  current because another part of the repository had an answer of its own.
+- A changed rule sent with the user's words and `relation: "update"` is
+  stored, not refused as a duplicate, and the old rule isn't counted as said
+  again.
+- Short memories, and those in Japanese or Chinese, count as used when a reply
+  uses them, so they no longer stop coming up after 90 days (a `key:` value
+  after 14).
+- A memory found in one turn and used in the next, or at the end of a long
+  turn, counts as used.
+- After two projects were merged by mistake, a save under a key both hold no
+  longer overwrites the other project's value, and `project unjoin` gives each
+  its own back.
+- `bettermemory health` no longer calls `key:` scopes typos of each other, no
+  longer advises removing standing rules, and lists no memory as never
+  retrieved that replies have used.
+- A held rule that the user says is no rule comes back as a plain fact.
+- A rule whose text changed no longer shows how often the old one was said.
+- A fact that 9.0.0rc19 put back in force and that was rewritten since stays
+  in force after the upgrade.
+- A search in a repository no longer marks its rule as replaced by an
+  exception of one sub-project.
+- `bettermemory capture undo` keeps what the user has since said themself or
+  made a rule, unless told otherwise.
+- `review conflicts --scan` drops the pairs of removed memories again in a
+  store that holds a hunch.
+- `bettermemory doctor` names the saved copy of a store whose file was
+  deleted, keeps its key, and its steps to restore it no longer overwrite what
+  was saved since.
+- A config.toml that is a link into a folder that is away for a moment is no
+  longer replaced by the default settings.
+- `bettermemory init` run through `uvx` no longer writes a path in uv's cache
+  into a client's config.
+- The `init` command that `doctor` names repairs the entry it means, also
+  under another name.
+- `bettermemory doctor` finds settings and file permissions that keep the
+  daemon from starting, and a config folder that can't be written no longer
+  stops every command.
+- `bettermemory init` leaves accents and other letters in a client's config as
+  they are.
+- A repository opened before its remote was added is asked once whether it is
+  the project it turns out to be a clone of.
+- The question about another project's `bettermemory.toml` goes away with the
+  file.
+- After a repository moves to a new address, one answer settles the question
+  in every clone.
+- A package copied inside its repository, project file and all, is asked about
+  instead of sharing the original's memories.
+- A worktree whose main folder was moved or deleted, a repository with a
+  damaged HEAD, and a folder with merge marks in its `bettermemory.toml` no
+  longer save into no project, where every project found it: the save is kept
+  apart, and the reply says so.
+- Memories can be saved in a folder whose name is not valid UTF-8.
+- `export -o` and `membership export -o` refuse the store's own files.
+- Importing a store's own membership export after a forget no longer gives the
+  store a new id.
+- Memories saved before version 1.5.0 are found in their own repository right
+  after an upgrade.
+- `migrate v8` counts only waiting writes as dropped.
+- One very long removal reason no longer stops `export --mirror`.
+- `export --mirror` writes both of two memories that carry the same old file
+  name.
+- A hunch taken back to version 8 says that it is one.
+- A read-only command that is stopped leaves no copy of the store in the
+  temporary directory.
+- Forgetting or pruning memories no longer keeps other sessions from saving
+  while the log is read through.
+- A session that still quotes a memory another one has forgotten doesn't bring
+  its words back into the log.
+- Running a stopped rollback again also puts back the facts the first run
+  uncovered.
+- `log export` leaves the words out of the file names of memories imported
+  from version 8.
+- `backup restore` takes a bundle whose store once lost its key, and says
+  which old rows can no longer be checked; `backup create` warns when a
+  restore would refuse the bundle.
+- `backup unlock` puts back a store that an interrupted restore had moved
+  aside, instead of leaving an empty one to start.
+- `key rotate`, `key import` and `backup restore` work again after a full disk
+  or a kill left a key file cut short.
+- An interrupted `backup restore` is always seen as unfinished.
+- The session brief says when a store is open for reading only because its
+  keys belong to a copy elsewhere; such a store answers searches, and a write
+  there says why nothing is saved and what settles it.
+- A fresh install's first processes agree on one machine id.
+- `backup verify` says when it has no room to check a bundle.
+- `backup create` after an interrupted `key rotate` writes a signed bundle.
+- On a full or failing disk, searches, shows and the session start go on
+  answering; only what saves fails.
+- `bettermemory status` and `down` in a container or sandbox no longer lose a
+  daemon that runs outside it, and `down` stops one that is still starting.
+- A tool call whose text was cut in the middle of an emoji is answered; the
+  half reads as U+FFFD.
+- A failing disk or a damaged store is named in the tool's answer, with
+  whether the write was kept.
+- A quote of the user's words is found although another window in the same
+  checkout was busy.
+- A server left open through `bettermemory key rotate` trusts what is written
+  after it.
+- A clock that ran ahead for one session no longer empties
+  `since_prior_session` searches.
+- A memory moved to global with `memory move` no longer brings back the older
+  one it had replaced.
+- When the hook at a session's start gets no answer, because the background
+  process is slow or busy, the first prompt brings the rules instead.
+- `memory move` says which sessions are shown the moved memory, and which
+  older one counts again.
+- Two memories that disagreed are no longer marked as disputed once one is
+  corrected, removed or replaced.
+- An update can no longer make two memories replace each other, which left
+  neither in force.
+- A memory saved after a web search or a call to another MCP server waits for
+  your confirmation, and now the reply says so and names the command. Filing a
+  memory under another scope after a search no longer makes it wait.
+- A paste with thousands of `<system-reminder>` lines no longer holds up every
+  open session.
+- On Windows a memory with an arrow, an emoji or an accent no longer keeps the
+  session's opening from being printed.
+- Memories used in a turn started with a slash command count as used.
+- The rule check reads shell commands of more than one line.
+- On a computer with several accounts, repeating a write that the rule check
+  stopped goes through.
+- A question typed below a long paste brings up memories.
+- A question in a sentence finds the memory it names in a store of many short
+  notes; its function words filled the candidates and left the subject out.
+- Every replaced memory a search lists names its replacement, also past the
+  tenth and when `exclude_scopes` keeps the replacement out of the list.
+- A memory whose claim on a name or value has gone false asks for a check on a
+  search and a show, though nobody ever verified it.
+- "Since October", "between November and January" and "last December" are read
+  as said.
+- A memory that claims a whole file now asks for a check after any commit to
+  that file, not only one that touches a word of the claim.
+- A squash merge, an amend, a rebase or a switch of branch no longer hides a
+  change to a cited file, and no longer raises a warning when the cited files
+  are the same as when they were checked.
+- Checking a memory from a linked git worktree now records that worktree's
+  commit and tests the claims against its files.
+- File names with one letter, a leading number, brackets, `@`, `+` or accents
+  are now read as citations, and so are more file types.
+- Paths in a memory written in a subfolder are now read from that subfolder
+  too.
+- A path you may not read is reported as unconfirmed, no longer as missing.
+- Up to 24 cited files are compared with the disk, before only the first
+  eight.
+- A repository that cannot be read for a moment, inside another repository, no
+  longer saves its memories into the outer one's project.
+- A forget also takes the start of a prompt that is cut behind the stem of one
+  of the memory's words.
+- One hunch outside a project no longer empties the opening of a project whose
+  own memories are older than the newest 200.
+- An answer about a memory that another session changed or replaced
+  (`restates`, a `supersedes` link of an update) is refused until the new text
+  is read.
+- A dozen sessions opening at once on a store of 15,000 memories all get their
+  brief. On a busy machine two dozen can still lose a few, and the first
+  prompt then brings the rules.
+- On a full disk, searches, shows and the brief also answer in a folder the
+  store has not recorded.
+- What a session saves after it deleted its scratch folder is still shown
+  everywhere.
+
+Changed:
+
+- A save refused as a duplicate of a guess, or of a fact now stated as a rule,
+  says which call makes the stored memory one.
+- The refusal of a write against a rule says how to note that the code now
+  differs from it.
+- A store folder written as `$HOME/...` in config.toml or `BETTERMEMORY_DIR`
+  is refused with the reason, instead of making a store in every folder;
+  `config check` and `doctor` warn about one that is not a whole path; the
+  refusal says where the memories saved under such a path are.
+- `backup restore` into another directory than the store's asks for
+  `--move-store` while the original is still there, since that one then opens
+  for reading only.
+- Everyday question words (did, made, one, our, shall, should, use) no longer
+  push the memory a question names out of the answers.
+
+Added:
+
+- `bettermemory doctor` says when the Claude Code plugin and a separate entry
+  both register the server.
+- `config show`, `config check` and `doctor` say when the running daemon still
+  uses earlier settings.
+- `backup restore` and `backup verify` take `--key-file FILE`, so a key export
+  brings a backup back on a new machine.
+- `bettermemory doctor` names a `-wal` file that keeps growing.
+- After an upgrade, forgetting a memory says which of version 8's files still
+  hold it.
 
 ### 9.0.0rc19
 
@@ -10105,6 +11131,139 @@ store back out as an 8.x directory at any time. A `config.toml` that
 sets a removed key keeps loading, with a warning naming it. Client
 registrations do not change: the server key, the binary and the
 `instructions` block are served as before.
+
+## 8.0.4 - 2026-12-25
+
+A security release. Update if you use version 8, above all on Windows or if
+a project you work in was cloned with a login in its address.
+
+### Security
+
+- `git`, and the `bettermemory` that `bettermemory init` writes into a
+  client's config, are looked for only in the absolute PATH folders. Before,
+  a program of that name that came with a project could be the one that
+  ran: on Windows in every session opened in the project's folder, on
+  macOS and Linux only where PATH has an empty or relative entry. Git
+  itself gets a PATH of those folders too. On Windows, check that the
+  `command` for bettermemory in your clients' configs is not a file inside
+  a project; `bettermemory init --client <name>` writes it again.
+- `bettermemory doctor` starts no program that a project's own config
+  (`.mcp.json`, `.cursor/mcp.json`) names. It reports the entry and says
+  that its version was not checked.
+- A login in a git remote's address (`https://user:token@host/...`) is no
+  longer kept with what a memory records about where it was written. It
+  was saved in memories, episodes and the event log, shown to the model,
+  exported, and pushed by `bettermemory sync`. Memories saved by an
+  earlier version are read without it, but the files keep it until they
+  are saved again, the event log keeps it, and a sync repository keeps it
+  in its history. If you use such an address, **replace that token or
+  password.** These two find the files that hold one:
+
+      grep -rlE '://[^/ ]*:[^/ ]*@|https?://[^/ ]*@' ~/.claude-memory
+      zgrep -lE '://[^/ ]*:[^/ ]*@|https?://[^/ ]*@' ~/.claude-memory/.events-*.gz
+- The git calls that check a memory against a project's history take that
+  history as stored: they fetch nothing and start no other program,
+  whatever the project's own git settings say. (`ffbec5ae`)
+- A release is built with the build backend and every package it needs
+  held to one version and its hashes, before the development packages are
+  installed on the machine. The files of 8.0.3 on PyPI were built again
+  from its tag and hold the same content.
+
+### Changed
+
+- A relative or empty entry on PATH no longer leads bettermemory to `git`.
+  If yours is found only that way, name its folder by an absolute path.
+
+## 8.0.3 - 2026-12-09
+
+### Fixed
+
+- A write with a change cue ("now", "instead", "switched to") links as
+  superseded only the stored claim it replaces, not every stored claim
+  that loosely resembles it. Two values of the same shape (two version
+  numbers, two port numbers) also need shared surrounding words to count
+  as the same claim. Before, unrelated memories could show
+  `superseded_by` in search results. Links written before this release
+  are unchanged. (`90dddeba`, `f366930c`)
+- `memory_write` responses list at most five similar memories in
+  `related`, `removed_related`, `matches` and `removed_matches`, most
+  similar first, with a `<list>_more` count of the rest. On a large store
+  a response could exceed the client's tool-output limit. The event log
+  still records every id. (`4ef8fe2b`)
+- `bettermemory init` writes the `bettermemory` path found on PATH, not
+  the file a symbolic link there points to. A Homebrew or Nix upgrade
+  replaces the versioned folder that link points into, which left the
+  client unable to start the server. Run `bettermemory init --client`
+  again to rewrite an existing config. (`db9ae6d0`)
+- Path extraction no longer slows down on a memory holding a long
+  hyphenated token (`a-b-c-…`). One such 32 KB body took seconds on every
+  search or session start that read it. (`c16b6a9b`)
+
+## 8.0.2 - 2026-12-03
+
+### Changed
+
+- The README leads with "Memory for your coding agent" and the agents
+  bettermemory works with: Claude Code, Codex, Cursor, Gemini, Copilot
+  and Cline.
+
+### Fixed
+
+- `bettermemory init` now updates a client config that is a symbolic
+  link (for example a dotfiles-managed `~/.claude.json` or
+  `claude_desktop_config.json`) where the link points, instead of
+  replacing the link with a separate file. The file keeps its
+  permissions. A link into a read-only location, or to a folder that
+  doesn't exist, is refused with a clear message and nothing changes.
+- `bettermemory init` and `bettermemory doctor` respect
+  `CLAUDE_CONFIG_DIR`. With it set, init registers the server in
+  `$CLAUDE_CONFIG_DIR/.claude.json`, the file Claude Code reads, and
+  doctor checks hooks, plugins and the registration in that folder.
+
+### Security
+
+- Search queries written to the event log have every credential shape
+  the write gate recognises redacted, not only the five token patterns
+  redacted before.
+- `memory_remove` refuses a removal reason that contains a
+  credential-shaped value with `credential_warning`, as `memory_write`
+  does for bodies; tombstone reasons are stored and synced. Pass
+  `acknowledge_credential=True` to keep a documented example; the event
+  log then records the reason with the value redacted.
+- `bettermemory health` and `bettermemory eval` escape control
+  characters in text from the store or the event log, so a stored value
+  cannot send escape sequences to your terminal. The `eval --report`
+  markdown also escapes the model name inside its table cell. `--json`
+  output is unchanged.
+- The development lockfile moves anyio, certifi, cryptography,
+  opentelemetry-api, pyjwt, python-multipart and starlette past their
+  open security advisories.
+
+## 8.0.1 - 2026-12-02
+
+### Changed
+
+- The README is rewritten for people new to bettermemory: what it is,
+  why to install it, and a one-line install that the agent carries out.
+
+### Fixed
+
+- MCP clients receive the reason a tool refused a request on MCP SDK
+  2.3.0. This restores the instructions a caller needs to correct its input.
+- Claim freshness now accounts for file creation, deletion and renames
+  when a commit also touches other claimed files. Git history checks use
+  literal paths and skip external diff drivers and signature display.
+- The Claude Code plugin requests an 8.x wheel for its server and all
+  three hooks. Hook commands also parse under Windows PowerShell 5.1.
+
+### Security
+
+- Credential scanning handles long inputs with repeated token prefixes
+  without repeatedly scanning the same text. Episode writes check both
+  the body and takeaway for credentials before saving either field.
+- Path verification and worktree checks skip network paths in stored
+  records before probing the filesystem, including mixed separators on
+  Windows.
 
 ## 8.0.0 - 2026-09-24
 

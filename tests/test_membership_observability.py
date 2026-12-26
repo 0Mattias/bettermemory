@@ -172,7 +172,7 @@ def test_e37_x13_why_through_a_question_and_its_answer(
     assert '"by":"declaration:os:tester"' in answered[0]
     g1 = scene.put(RecordHome(GLOBAL, None, "outside_repository"))
     bm(monkeypatch, "project", "why", g1)
-    assert capsys.readouterr().out.startswith(f"{g1}: global (written outside any")
+    assert capsys.readouterr().out.startswith(f"{g1}: every project (it belongs")
 
 
 def test_the_line_of_an_open_question_repeats_until_answered(

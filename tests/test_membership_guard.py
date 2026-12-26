@@ -62,11 +62,12 @@ def _rc3_function(function: str | None) -> bool:
 #: `_SITE_IMPORTS` names the import that carries the site's decision.
 _SITES = (
     "recall.py",
+    "brief_select.py",
     "search.py",
     "handlers/search.py",
     "hook.py",
     "review.py",
-    "handlers/write.py",
+    "handlers/write_settle.py",
     "audit.py",
     "recall_review.py",
     "_response.py",
@@ -82,6 +83,7 @@ _SITES = (
 #: site's evidence.
 _SITE_IMPORTS: dict[str, frozenset[tuple[str, str]]] = {
     "hook.py": frozenset({("recall", "caller_admission")}),
+    "recall.py": frozenset({("recall_admission", "admission_for")}),
 }
 
 
@@ -225,9 +227,14 @@ def _callers(name: str) -> set[str]:
 
 def test_a_global_records_named_projects_are_read_in_one_place() -> None:
     """RS-F7 part 2: which projects a global record's scopes name is
-    `Membership.named`'s answer, read by the homes reader and the
-    request's admission alone."""
-    assert _callers("named") == {"membership.py", "admission.py"}
+    `Membership.named`'s answer, read by the homes reader, the request's
+    admission and whose slot a ``key:`` is (handlers/slots.py), which
+    admits nothing."""
+    assert _callers("named") == {
+        "membership.py",
+        "admission.py",
+        "handlers/slots.py",
+    }
 
 
 def test_what_is_in_force_is_decided_in_one_place() -> None:
@@ -235,8 +242,20 @@ def test_what_is_in_force_is_decided_in_one_place() -> None:
     links is `in_force`'s, and the surfaces that deliver (the brief and
     the prompt recall, in recall.py; the rule lines restated at the tool
     call, in rule_check.py, ENG-430) and the standing set (standing.py,
-    part 1: a superseded record stands no more) call it."""
+    part 1: a superseded record stands no more) call it, as does the
+    settlement of a write, which disputes nothing already replaced, and
+    the write itself, for the records it can repeat
+    (handlers/write_matches.py), and the doors that could give a ``key:``
+    slot a second holder (handlers/slots.py)."""
     assert _callers("inbound_links") == {"in_force.py"}
-    assert _callers("in_force") == {"recall.py", "rule_check.py", "standing.py"}
+    assert _callers("in_force") == {
+        "brief_select.py",
+        "handlers/slots.py",
+        "handlers/write_matches.py",
+        "handlers/write_settle.py",
+        "recall.py",
+        "rule_check.py",
+        "standing.py",
+    }
     assert ("in_force", "in_force") in _imports("recall.py")
     assert ("in_force", "in_force") in _imports("rule_check.py")

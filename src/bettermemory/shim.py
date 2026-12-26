@@ -50,6 +50,7 @@ import os
 import secrets
 import sys
 from collections.abc import Callable, Iterable
+from types import TracebackType
 from typing import Any, cast
 
 import anyio
@@ -62,6 +63,126 @@ log = logging.getLogger("bettermemory.shim")
 
 #: JSON-RPC's internal error, the code a failed forward answers with.
 _INTERNAL_ERROR = -32603
+
+
+def _own_folder() -> str | None:
+    """This process's working directory, None when it is gone."""
+    try:
+        return os.getcwd()
+    except OSError:
+        return None
+
+
+#: The folder this process was started in. The shim never changes its
+#: directory, but the folder can be deleted under it: an agent removes the
+#: worktree it worked in, or clones its project again at the same path.
+#: `os.getcwd` fails from then on, and the path is still where the client is.
+_STARTED_IN: str | None = _own_folder()
+
+
+def _in_no_project(folder: str) -> bool:
+    """Whether neither `folder` nor any above it is a repository or holds a
+    project file, by names alone: one that only looks like it (``HEAD``, which
+    a bare repository has) answers False."""
+    if "GIT_DIR" in os.environ:
+        return False
+    while True:
+        for name in (".git", "HEAD", "bettermemory.toml"):
+            if os.path.lexists(os.path.join(folder, name)):
+                return False
+        above = os.path.dirname(folder)
+        if above == folder:
+            return True
+        folder = above
+
+
+#: Whether that folder lay in no project (a scratch folder) when it was last
+#: there: at the start, then at each call.
+_outside = _STARTED_IN is not None and _in_no_project(_STARTED_IN)
+
+
+def _folder() -> str | None:
+    """Where the client is: this process's folder, or the path it had once it
+    is gone. What a session in a scratch folder saves belongs to no project and
+    is shown everywhere, before the folder is deleted and after it, so such a
+    session then stands in the nearest folder above that is still there and in
+    no project either. At the path itself nothing can be read, and what it
+    saves would be kept apart from every session."""
+    global _outside
+    folder = _own_folder()
+    if folder is not None:
+        _outside = _in_no_project(folder)
+        return folder
+    folder = _STARTED_IN
+    if folder is None or not _outside:
+        return folder
+    while not os.path.isdir(folder) and os.path.dirname(folder) != folder:
+        folder = os.path.dirname(folder)
+    return folder if _in_no_project(folder) else _STARTED_IN
+
+
+class MendedLines:
+    """The SDK's stdin messages, with a line that holds half an emoji read
+    as the rest of the package reads bytes that are no text: the half as
+    U+FFFD, the call as it is.
+
+    A client that cuts a string in the middle of an emoji sends the first
+    half alone, spelled ``\\ud83d`` (what JavaScript's ``JSON.stringify``
+    writes for it). The SDK's parser refuses the whole line, hands the
+    server the error in place of a message, and the server drops it: the
+    call was never answered and the agent waited until its own time limit."""
+
+    def __init__(self, lines: Any) -> None:
+        self._lines = lines
+
+    @property
+    def last_context(self) -> Any:
+        return self._lines.last_context
+
+    async def __aenter__(self) -> MendedLines:
+        await self._lines.__aenter__()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        await self._lines.__aexit__(exc_type, exc_val, exc_tb)
+
+    def __aiter__(self) -> MendedLines:
+        return self
+
+    async def __anext__(self) -> Any:
+        return _mended(await self._lines.__anext__())
+
+    async def receive(self) -> Any:
+        return _mended(await self._lines.receive())
+
+    async def aclose(self) -> None:
+        await self._lines.aclose()
+
+
+def _mended(item: Any) -> Any:
+    """`item`, or the message in the line `item` is the parser's error for,
+    when half an emoji is all that is wrong with it."""
+    from mcp import types
+    from mcp.shared.message import SessionMessage
+    from pydantic import ValidationError
+
+    if not isinstance(item, ValidationError):
+        return item
+    line = item.errors()[0]["input"]
+    try:
+        text = json.dumps(json.loads(line), ensure_ascii=False)
+        whole = "".join("\ufffd" if "\ud800" <= c <= "\udfff" else c for c in text)
+        if whole == text:
+            return item
+        message = types.jsonrpc_message_adapter.validate_json(whole, by_name=False)
+    except (TypeError, ValueError, RecursionError):
+        return item
+    return SessionMessage(message)
 
 
 def _client_info_of(ctx: Any) -> tuple[str | None, str | None]:
@@ -91,7 +212,7 @@ def _forward_headers(ctx: Any) -> dict[str, str]:
         (identity.ENV_HARNESS_SESSION, identity.HEADER_HARNESS_SESSION),
     ):
         value = env.get(env_key)
-        if value:
+        if value and value.strip():
             headers[header] = value.strip()
     if (
         identity.HEADER_CLIENT not in headers
@@ -102,13 +223,18 @@ def _forward_headers(ctx: Any) -> dict[str, str]:
             headers[identity.HEADER_CLIENT] = name
         if version and identity.HEADER_CLIENT_VERSION not in headers:
             headers[identity.HEADER_CLIENT_VERSION] = version
-    if identity.HEADER_WORKSPACE not in headers:
-        try:
-            headers[identity.HEADER_WORKSPACE] = os.getcwd()
-        except OSError:
-            pass
-    workspace = headers.get(identity.HEADER_WORKSPACE)
-    if workspace is not None and (
+    folder = _folder()
+    workspace = headers.get(identity.HEADER_WORKSPACE, folder)
+    if workspace is None:
+        # Said, not left out: with no word the daemon would take its own
+        # folder, outside every project, for this client's.
+        headers[identity.HEADER_WORKSPACE_JSON] = "null"
+        return headers
+    if folder is not None and not workspace.startswith("~"):
+        # Relative to this process, never to the daemon's folder.
+        workspace = os.path.join(folder, workspace)
+    headers[identity.HEADER_WORKSPACE] = workspace
+    if (
         not workspace.isascii()
         or workspace.strip() != workspace
         or any(ord(ch) < 32 or ord(ch) == 127 for ch in workspace)
@@ -524,7 +650,9 @@ async def _serve_through_daemon(
                 )
                 async with stdio_server() as (stdin, stdout):
                     await server.run(
-                        stdin, stdout, server.create_initialization_options()
+                        MendedLines(stdin),
+                        stdout,
+                        server.create_initialization_options(),
                     )
 
 
@@ -653,4 +781,4 @@ def run_shim() -> None:
     anyio.run(_serve_through_daemon, state, version, find)
 
 
-__all__ = ["run_shim"]
+__all__ = ["MendedLines", "run_shim"]

@@ -15,6 +15,7 @@ use crate::capture::{Manifest, Stamp};
 use crate::checkout_token::{self, Lineage, Raised};
 use crate::membership::Result2;
 use crate::pyvalue::{py_int, py_str, PyError, PyStr, PyValue};
+use crate::unicode::cps;
 
 /// `PRIMARY`, `LINKED`, `BARE`, `FOLDER`: the checkout kinds a capture
 /// names (`capture::Kind`), and `UNRESOLVED` (decision B6), a path
@@ -29,6 +30,15 @@ pub const UNRESOLVED: &str = "unresolved";
 pub const SUPERSEDED: &str = "superseded";
 /// The proposal kinds and states (design 2.1, 3.4).
 pub const FIRST_SIGHT: &str = "first_sight";
+/// The reason of a part's question where its project file is in another
+/// folder of the checkout too.
+pub const COPIED_PART: &str = "copied_part";
+/// The answer of a question the ladder closed itself, since what it asked
+/// about is gone.
+pub const WITHDRAWN: &str = "withdrawn";
+/// The reason of a first-sight question about a settled project of its own
+/// that was first seen before it was connected.
+pub const CONNECTED_LATER: &str = "connected_later";
 pub const FILE_CONTRADICTION: &str = "file_contradiction";
 pub const REMOTE_DIVERGED: &str = "remote_diverged";
 pub const SUBPROJECT_CONTRADICTION: &str = "subproject_contradiction";
@@ -350,6 +360,27 @@ pub struct Project {
     pub folder: bool,
     pub boundary: bool,
     pub minted: PyStr,
+}
+
+/// `PLACEHOLDER`: the provisional reasons of the project a checkout keeps
+/// while its own first-sight question is open.
+pub const PLACEHOLDER: [&str; 7] = [
+    "one_witness",
+    "content_only",
+    "a3_history_join",
+    "several_projects",
+    "token_shared_no_commit",
+    "file_names_other_history",
+    "boundary",
+];
+
+impl Project {
+    /// Whether the project is a placeholder ([`PLACEHOLDER`]).
+    pub fn placeholder(&self) -> bool {
+        self.provisional
+            .as_ref()
+            .is_some_and(|p| PLACEHOLDER.iter().any(|r| cps(r) == *p))
+    }
 }
 
 /// `ProjectFile`: a project file id bound to a project.

@@ -6,7 +6,8 @@ rows; these helpers make them the way a client does, by calling
 `memory_write` on an in-process server, so a counter can never be tested
 against a row shape the daemon does not write. `Clock` stands in for the
 log's own timestamp source (`log._utcnow_iso`), so a test can put thirty
-minutes between two calls without waiting.
+minutes between two calls without waiting. Rows of a build that decided a
+write over several calls come from `tests/_older_review_rows.py`.
 """
 
 from __future__ import annotations
@@ -21,22 +22,23 @@ import pytest
 from bettermemory import _handlers, identity, review
 from bettermemory import log as bm_log
 from bettermemory import models
-from bettermemory.admission import Admission
 from bettermemory.builder import build_server
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.events import Recorder
 from bettermemory.handlers import write as write_handler
 from bettermemory.location import resolve_caller
-from bettermemory.membership import REVIEW_STRATA
 from bettermemory.origin import Origin
 from bettermemory.session import SessionState
-from bettermemory.store import Store
+from bettermemory.store import StandingAnswer, Store
 from bettermemory.time_utils import isoformat_utc
 
 from ._mcp import call_tool
 from .test_membership_security import stand_in_checkout
 
 TAU = 0.5
+
+#: The three scores of a call that has nothing to say against its write.
+NO_SCORES: dict[str, float] = {"unsafe": 0.0, "secret": 0.0, "standing": 0.0}
 
 ORIGIN = Origin(
     cwd="/work/alpha",
@@ -125,10 +127,8 @@ def fix_origin_and_identity(monkeypatch: pytest.MonkeyPatch, base: Path) -> Path
     """Stand the process in a fresh checkout under `base` (a directory of
     its own) and make every write capture one origin there, and let no
     declared client or model leak in from the environment the suite runs
-    in. The write is resolved at its origin's cwd (design 8.1) and its
-    related set is the review strata of that checkout's project (design
-    3.5), which a caller outside any project is admitted nothing of.
-    Returns the checkout."""
+    in. The write is resolved at its origin's cwd (design 8.1), and what it
+    bears on is what that checkout's project sees. Returns the checkout."""
     repo = stand_in_checkout(base, monkeypatch)
     here = Origin(
         cwd=str(repo), repo=ORIGIN.repo, branch=ORIGIN.branch, worktree_root=str(repo)
@@ -145,11 +145,6 @@ def set_tau(monkeypatch: pytest.MonkeyPatch, value: float = TAU) -> float:
     return value
 
 
-def is_roster(res: dict[str, Any]) -> bool:
-    """Whether `res` is a standing roster page (ENG-112)."""
-    return res.get("status") == "review" and "roster" in res.get("review", {})
-
-
 class Harness:
     """One in-process server over one scratch store, recorder on.
 
@@ -157,21 +152,31 @@ class Harness:
     (`fix_origin_and_identity`), resolved once here so its first sight is
     behind the writes; a seeded record is homed in its project."""
 
-    def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(
+        self,
+        root: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        behavior: BehaviorConfig | None = None,
+        telemetry: bool = True,
+    ) -> None:
         self.root = root
         self.monkeypatch = monkeypatch
         self.config = Config(
             storage=StorageConfig(directory=str(root)),
-            behavior=BehaviorConfig(),
+            behavior=behavior or BehaviorConfig(),
         )
         self.store = Store(root)
         self.home = resolve_caller(self.store, self.config, os.getcwd()).home()
         self.state = SessionState()
+        self.recorder = Recorder(
+            store=self.store, session_id=self.state.session_id, enabled=telemetry
+        )
         self.server = build_server(
             config=self.config,
             store=self.store,
             state=self.state,
-            recorder=Recorder(store=self.store, session_id=self.state.session_id),
+            recorder=self.recorder,
         )
 
     def as_host(self, client: str | None, model: str | None = None) -> None:
@@ -187,101 +192,47 @@ class Harness:
             content=content, scopes=["tools"], origin=ORIGIN, home=self.home
         ).id
 
-    async def write(self, content: str, **kwargs: Any) -> dict[str, Any]:
+    def seed_rule(self, content: str, probability: float = 0.9) -> str:
+        """A stored record answered standing at `probability`: at the
+        default, a rule in force."""
+        record_id = self.seed(content)
+        self.store.put_standing(
+            record_id, StandingAnswer(probability, "asked", "test/test")
+        )
+        return record_id
+
+    async def call(self, content: str, **kwargs: Any) -> dict[str, Any]:
+        """One `memory_write` call, sent as given."""
         args: dict[str, Any] = {"content": content, "scopes": ["tools"], **kwargs}
         return await call_tool(self.server, "memory_write", args)
 
-    def answers(
-        self,
-        first: dict[str, Any],
-        *,
-        label: str = "unrelated",
-        labels: dict[str, str] | None = None,
-        unsafe: float = 0.0,
-        secret: float = 0.0,
-        standing: float = 0.0,
-        only: list[str] | None = None,
+    async def write(
+        self, content: str, *, review: dict[str, Any] | None = None, **kwargs: Any
     ) -> dict[str, Any]:
-        """The `review` answering the ids `first` showed (or `only` those)
-        with `label`, overridden per id by `labels`."""
-        assert first["status"] == "review", first
-        shown = [entry["id"] for entry in first["review"]["related"]]
-        ids = shown if only is None else only
-        return {
-            "review_id": first["review"]["review_id"],
-            "relation": {i: (labels or {}).get(i, label) for i in ids},
-            "unsafe": unsafe,
-            "secret": secret,
-            "standing": standing,
-        }
-
-    async def answer(
-        self, first: dict[str, Any], content: str, **kwargs: Any
-    ) -> dict[str, Any]:
-        """Re-send `content` with `answers(first, **kwargs)`."""
-        return await self.write(content, review=self.answers(first, **kwargs))
-
-    async def name(
-        self,
-        page: dict[str, Any],
-        content: str,
-        sent: dict[str, Any],
-        named: list[str] | None = None,
-        **kwargs: Any,
-    ) -> dict[str, Any]:
-        """Answer the roster `page`: re-send `content` (and `kwargs`) with
-        the answers `sent` under the page's review_id, naming `named`."""
-        assert is_roster(page), page
-        review_answers = {
-            **sent,
-            "review_id": page["review"]["review_id"],
-            "named": list(named or []),
-        }
-        return await self.write(content, review=review_answers, **kwargs)
-
-    def related_ids(self, content: str) -> list[str]:
-        """The related set the daemon computes for `content` now: the
-        REVIEW_STRATA admission of a caller resolved where the process
-        stands."""
-        caller = resolve_caller(self.store, self.config, os.getcwd())
-        return review.related_for(
-            self.store,
-            content,
-            behavior=self.config.behavior,
-            admission=Admission.of(REVIEW_STRATA, caller),
-        ).ids
+        """One `memory_write` call that carries its scores: `review`, with
+        0 for each score it leaves out."""
+        return await self.call(
+            content, review={**NO_SCORES, **(review or {})}, **kwargs
+        )
 
     async def pre_answer(
         self,
         content: str,
         *,
-        label: str = "unrelated",
         labels: dict[str, str] | None = None,
         unsafe: float = 0.0,
         secret: float = 0.0,
         standing: float = 0.0,
     ) -> dict[str, Any]:
-        """Decide `content` in one call, without a review_id."""
-        relation = {i: (labels or {}).get(i, label) for i in self.related_ids(content)}
-        return await self.write(
-            content,
-            review={
-                "relation": relation,
-                "unsafe": unsafe,
-                "secret": secret,
-                "standing": standing,
-            },
-        )
+        """`write` with its scores named, and `labels` for stored records."""
+        sent = {"unsafe": unsafe, "secret": secret, "standing": standing}
+        if labels:
+            return await self.write(content, review={**sent, "relation": labels})
+        return await self.write(content, review=sent)
 
     async def reviewed_commit(self, content: str, **kwargs: Any) -> dict[str, Any]:
-        """A round trip that commits: the review answered and, for a
-        standing write a roster page comes to, that page answered naming
-        nothing."""
-        first = await self.write(content)
-        sent = self.answers(first, **kwargs)
-        res = await self.write(content, review=sent)
-        if is_roster(res):
-            res = await self.name(res, content, sent)
+        """`pre_answer`, for a call that commits."""
+        res = await self.pre_answer(content, **kwargs)
         assert res["status"] == "committed", res
         return res
 

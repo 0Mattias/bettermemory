@@ -1,5 +1,6 @@
 //! Witness tallying and evidence strength, what a sighting adds, and the
 //! ladder's entry (`resolve`), from the membership resolution ladder.
+pub mod late;
 pub mod observe;
 pub mod resolve;
 pub mod tally;
@@ -37,11 +38,14 @@ pub trait TallyModel {
     fn rows(&mut self, table: &str, query: &Query) -> Result2<Vec<PyValue>, Self::Error>;
     fn canon(&mut self, p: &[u32]) -> Result2<PyStr, Self::Error>;
     fn checkout(&mut self, k: &[u32]) -> Result2<Checkout, Self::Error>;
+    fn left_at(&mut self, keys: &BTreeSet<PyStr>) -> Result2<Vec<PyStr>, Self::Error>;
+    fn left_elsewhere(&mut self, p: &[u32], loc: &Location) -> Result2<bool, Self::Error>;
     fn checkouts_with_token(&mut self, token: &[u32]) -> Result2<Vec<Checkout>, Self::Error>;
     fn file_binding(&mut self, id: &[u32]) -> Result2<Option<PyStr>, Self::Error>;
     fn members(&mut self, p: &[u32]) -> Result2<Vec<PyStr>, Self::Error>;
     fn seen_in(&mut self, p: &[u32], folders: &[PyStr]) -> Result2<bool, Self::Error>;
     fn project_tenant(&mut self, p: &[u32]) -> Result2<Option<PyStr>, Self::Error>;
+    fn placeholder(&mut self, p: &[u32]) -> Result2<bool, Self::Error>;
     fn name(&mut self, p: &[u32]) -> Result2<PyStr, Self::Error>;
     fn has_witnesses(&mut self, p: &[u32]) -> Result2<bool, Self::Error>;
     fn view_state(&mut self, k: &Checkout) -> Result2<PyStr, Self::Error>;
@@ -88,6 +92,12 @@ impl<S: MembershipLog> TallyModel for Membership<S> {
     fn checkout(&mut self, k: &[u32]) -> Result2<Checkout, Self::Error> {
         Membership::checkout(self, k)
     }
+    fn left_at(&mut self, keys: &BTreeSet<PyStr>) -> Result2<Vec<PyStr>, Self::Error> {
+        Membership::left_at(self, keys)
+    }
+    fn left_elsewhere(&mut self, p: &[u32], loc: &Location) -> Result2<bool, Self::Error> {
+        Membership::left_elsewhere(self, p, loc)
+    }
     fn checkouts_with_token(&mut self, token: &[u32]) -> Result2<Vec<Checkout>, Self::Error> {
         self.checkouts(Some(token))
     }
@@ -102,6 +112,9 @@ impl<S: MembershipLog> TallyModel for Membership<S> {
     }
     fn project_tenant(&mut self, p: &[u32]) -> Result2<Option<PyStr>, Self::Error> {
         Ok(self.project(p)?.tenant)
+    }
+    fn placeholder(&mut self, p: &[u32]) -> Result2<bool, Self::Error> {
+        Ok(self.project(p)?.placeholder())
     }
     fn name(&mut self, p: &[u32]) -> Result2<PyStr, Self::Error> {
         Membership::name(self, p)

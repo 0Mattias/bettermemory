@@ -18,11 +18,11 @@ from bettermemory.membership_records import Specific
 
 from ._common import jsonl
 from .gen_membership_core import StubError, _raised, _spelled
-from .gen_membership_rows import enc
+from .gen_membership_rows import _PROPOSAL, enc
 from .gen_membership_shared_heal import _T, _LogStub
 from .gen_membership_views import _History, _k, _loc, _p, _v, _w
 
-_CODES = ("H", "Hf", "Hb", "R", "D", "F", "T", "B", "C", "custom")
+_CODES = ("H", "Hf", "Hb", "R", "D", "F", "T", "B", "C", "custom", "A")
 
 
 class _Objects(_History):
@@ -55,6 +55,34 @@ def _cases() -> list[tuple[dict[str, Any], dict[str, Any]]]:
     for shallow in (False, True):
         cases.append((rows, {"loc": born, "keys": ["up"], "shallow": shallow}))
     cases.append((rows, {"keys": ["up"], "exclude": ["Q", "P"]}))
+    # A: P is a gone folder at one address, Q a gone one and a live one, X
+    # and Y records that name an address and no folder, F another's folder.
+    home = {"kind": "memory", "checkout": None, "decided": "d"}
+    rule = "migration:remote_no_live_checkout"
+    rows = tables | {
+        "checkouts": [
+            _k("K1", "P", legacy=1, remotes_json=["up", "also"]),
+            _k("K2", "Q", legacy=1, remotes_json=["up"]),
+            _k("K3", "Q", remotes_json=["up"]),
+            _k("K4", "F", legacy=1, remotes_json=["other"]),
+        ],
+        "project_remotes": [
+            {"project": p, "remote_key": key}
+            for p, key in (("P", "up"), ("F", "up"), ("X", "up"), ("Y", "up"))
+        ],
+        "homes": [
+            home | {"record_id": "M1", "project": "X", "rule": rule},
+            home | {"record_id": "M2", "project": "Y", "rule": "migration:none"},
+        ],
+    }
+    for more in (
+        {"keys": ["up"]},
+        {"keys": ["up"], "exclude": ["P"]},
+        {"keys": ["also", "up"], "others": ["up"]},
+        {"keys": ["up"], "others": ["up"]},
+        {"keys": ["none"]},
+    ):
+        cases.append((rows, {"loc": born, **more}))
     witnesses = [
         _w("X", "d" * 40, 1),
         _w("P", "A" * 40, 2, "finger"),
@@ -305,7 +333,72 @@ def _cases() -> list[tuple[dict[str, Any], dict[str, Any]]]:
     cases.append(
         (tables | {"project_remotes": rems}, {"keys": ["up"], "fail": ["rows", 2]})
     )
+    cases.extend(_placeholder_cases())
     return cases
+
+
+def _placeholder_cases() -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """A placeholder beside a settled project: dropped, kept as the copied
+    clone (T) where no settled one is strong, kept as the clone that stood
+    here (B), alone, and an imported project under a question, which is no
+    placeholder. The settled one is strong by a remote and its declaration
+    (D): one held commit alone has one order in every process."""
+    born = {"head": "h", "kind": "linked"}
+    copy = {"loc": born | {"token": _T}}
+    copied = {"checkouts": [_k("K", "Asked", token=_T)]}
+    at_path = {
+        "checkouts": [_k("K", "Asked", token=None)],
+        "checkout_views": [_v("K", "/w/r", 1)],
+    }
+
+    def case(
+        reason: str | None, strong: bool, more: dict[str, Any], **kw: Any
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        up = [{"project": p, "remote_key": "up"} for p in ("Real", "Asked")]
+        return {
+            "projects": [_p("Asked", provisional=reason), _p("Real")],
+            "project_remotes": up,
+            "declared_remotes": up[:1],
+            "project_witnesses": [_w("Asked", "b" * 40, 1)],
+        } | more, {
+            "loc": born,
+            "keys": ["up"],
+            "shallow": strong,
+            "history": {"holds": ["b" * 40]},
+        } | kw
+
+    return [
+        case("one_witness", True, {}),
+        case("several_projects", False, {}),
+        case("import", True, {}),
+        case("one_witness", False, copied, **copy),
+        case("one_witness", True, copied, **copy),
+        case(
+            "one_witness",
+            True,
+            at_path,
+            loc={"head": "h"},
+            live=False,
+            expect_rekey=[["Asked", "K"]],
+        ),
+        case("boundary", False, {}, exclude=["Real"]),
+        # Settled, and asked whether it is another project: no candidate beside
+        # one; a copy of it is.
+        case(None, True, copied | {"proposals": [_open("connected_later")]}),
+        case(None, True, copied | {"proposals": [_open("connected_later")]}, **copy),
+        case(None, True, copied | {"proposals": [_open("one_witness")]}),
+    ]
+
+
+def _open(reason: str) -> dict[str, Any]:
+    return dict(
+        _PROPOSAL,
+        id="Q1",
+        checkout="K",
+        kind="first_sight",
+        reason=reason,
+        state="open",
+    )
 
 
 def _seeded() -> list[Any]:
@@ -400,6 +493,7 @@ def generate() -> dict[str, bytes]:
         loc = dataclasses.replace(
             _loc(case.get("loc", {}), history),
             remote_keys=tuple(keys),
+            other_keys=frozenset(case.get("others", [])),
             shallow=case.get("shallow", False),
         )
         result: Any
@@ -475,9 +569,13 @@ def generate() -> dict[str, bytes]:
         )
     for born in (False, True):
         for shallow in (False, True):
-            for has in (False, True):
+            for has, gone in ((False, None), (True, None), (True, 1), (True, 0)):
+                # A gone folder's project, alone or with one seen since.
+                kept = [] if gone is None else [_k("K1", "P", legacy=1)]
+                kept += [_k("K2", "P")] if gone == 0 else []
                 stub = _LogStub(
                     {
+                        "checkouts": kept,
                         "projects": [_p("P")],
                         "project_witnesses": [_w("P", "a" * 40, 1)] if has else [],
                     },

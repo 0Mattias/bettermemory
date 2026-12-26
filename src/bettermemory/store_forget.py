@@ -11,12 +11,15 @@ SQLite freed and did not clear. `forget` takes all of that out of the store:
    verifications, home, standing answer, conflicts and imports), and each
    other record that links to it is put again without that link;
 2. in the same transaction every log row that names it gets the payload
-   `erasure.erased_payload` leaves it, its MAC untouched, and one signed
+   `erasure.erased_payload` leaves it, its MAC untouched, every row that
+   repeats its words and names no memory (the start of the prompt that
+   stated it) loses that text (`erasure_told`), and one signed
    ``erased`` row names each of them (`log`, "Erased rows"), so
    `log verify` still answers for the whole chain;
 3. the index and the digest lose its words, and after the commit the
    file's freed pages and its write-ahead log are cleared
-   (`clear_residue`).
+   (`clear_residue`), and the copies of the store that stopped commands
+   left behind are removed (`scratch`).
 
 What stays in the store: the id, the seq, stamp, session and kind of each
 row, each row's MAC, and the ids, scores and codes of events that named
@@ -41,14 +44,24 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .erasure import erased_payload, without_links
-from .log import ERASED, LogRow, forgotten_ids, is_forgotten, payload_sha256
+from .erasure_told import Told
+from .log import (
+    ERASED,
+    LogRow,
+    erased_rows,
+    forgotten_ids,
+    is_forgotten,
+    payload_sha256,
+)
 from .models import is_valid_ulid
+from .scratch import sweep, sweep_restores
 from .store_rows import _unknown_record_fields, body_sha256
 from .store_schema import NotFoundError, PairedStoreError
 from .store_versions import raise_minimums
@@ -66,6 +79,16 @@ ERASE_REVISION = 7
 #: have been cleared (`clear_residue`).
 RESIDUE_CLEARED_KEY = "freed_pages_cleared"
 
+#: The last ``erased`` row of the log that the file was rewritten after, by
+#: its seq in meta, and the last that the write-ahead log was cut after. The
+#: native build writes and reads the same two.
+RESIDUE_REWRITTEN_KEY = "forgotten_rewritten"
+RESIDUE_CUT_KEY = "forgotten_cut"
+
+#: `clear_residue`'s answer where another connection still reads the pages
+#: as they were, and a forget's inside a batch, where the commit is to come.
+HELD = "held"
+
 #: How many memories one pass over the log looks for (`_naming_rows`).
 FORGET_BATCH = 100
 
@@ -73,14 +96,19 @@ FORGET_BATCH = 100
 @dataclass(frozen=True)
 class Forgotten:
     """What `forget` did: the ids, how many log rows had their payload
-    replaced, the records put again without their links to them, and
-    whether the file holds nothing of theirs any more (`clear_residue`;
-    False inside a batch, where the commit is still to come)."""
+    replaced, the records put again without their links to them, and what
+    kept the file from being cleared of them (`clear_residue`; `HELD`
+    inside a batch, where the commit is still to come)."""
 
     ids: tuple[str, ...]
     rows: int
     unlinked: tuple[str, ...]
-    cleared: bool
+    residue: str = ""
+
+    @property
+    def cleared(self) -> bool:
+        """Does the file hold nothing of theirs any more?"""
+        return not self.residue
 
 
 def forget(
@@ -89,6 +117,8 @@ def forget(
     *,
     session: str | None = None,
     missing_ok: bool = False,
+    clear: bool = True,
+    found: Found | None = None,
 ) -> Forgotten:
     """Forget each of `memory_ids`, active or removed (the module
     docstring): all of them, or none when one cannot be. NotFoundError for
@@ -102,17 +132,25 @@ def forget(
     nothing is written: the log is searched for what is asked here, and a
     shorter text would match rows that name no memory.
 
+    Without `clear` the caller clears the file itself (`clear_residue`),
+    once for several forgets. `found` is what `look` found of these ids (or
+    of more), for a caller that opens the transaction itself.
+
     PairedStoreError in a store paired with the owner's other devices
     (`_refuse_paired`), and nothing is written."""
     ids = tuple(dict.fromkeys(str(i) for i in memory_ids))
     if not ids:
-        return Forgotten((), 0, (), True)
+        return Forgotten((), 0, ())
     if missing_ok:
         for memory_id in ids:
             if not is_valid_ulid(memory_id):
                 raise ValueError(f"not a memory's id: {memory_id}")
     rows = 0
     unlinked: list[str] = []
+    if found is None:
+        found = Found()
+        if not self._tx_depth and len(ids) <= FORGET_BATCH:
+            found = look(self, ids)
     with self._transaction() as tx:
         _refuse_paired(tx)
         if missing_ok:
@@ -124,14 +162,45 @@ def forget(
                 ids[start : start + FORGET_BATCH],
                 session=session,
                 missing_ok=missing_ok,
+                found=found,
             )
             rows += count
             unlinked.extend(relinked)
         if ids:
             raise_minimums(tx, ERASE_REVISION)
             _merge_index(tx)
-    cleared = False if self._tx_depth else clear_residue(self)
-    return Forgotten(ids, rows, tuple(dict.fromkeys(unlinked)), cleared)
+    residue = clear_residue(self) if clear and not self._tx_depth else HELD
+    if ids:
+        sweep()
+        sweep_restores(self._path)
+    return Forgotten(ids, rows, tuple(dict.fromkeys(unlinked)), residue)
+
+
+@dataclass(frozen=True)
+class Found:
+    """What a walk over the log up to the row `upto` found for a forget: the
+    seqs of the rows that name one of the ids, and the rows that repeat one
+    without naming it, each with the payload it keeps. Read before the write
+    transaction opens, because the walk over a long log takes seconds that no
+    other writer should wait for; under the lock these rows are read again
+    and only later ones are walked (`look`)."""
+
+    upto: int = 0
+    naming: tuple[int, ...] = ()
+    telling: tuple[tuple[LogRow, str], ...] = ()
+
+
+def look(self: Store, ids: Sequence[str]) -> Found:
+    """The walk over the log that a forget of `ids` needs, before its
+    transaction. Nothing is looked for where a text is no memory id: a
+    short one would match rows that name none, and `forget` refuses it."""
+    if not all(map(is_valid_ulid, ids)):
+        return Found()
+    conn = self._conn
+    upto = int(conn.execute("SELECT COALESCE(MAX(seq), 0) FROM log").fetchone()[0])
+    named = _naming_rows(conn, tuple(ids))
+    telling = Told(conn, named, frozenset(ids)).rows()
+    return Found(upto, tuple(row.seq for row in named), tuple(telling))
 
 
 def _merge_index(tx: sqlite3.Connection) -> None:
@@ -194,6 +263,7 @@ def _forget(
     *,
     session: str | None,
     missing_ok: bool,
+    found: Found,
 ) -> tuple[int, list[str]]:
     """`forget`'s writes for one batch, inside its transaction: how many
     log rows were replaced, and the records put again without a link."""
@@ -205,7 +275,10 @@ def _forget(
                 raise NotFoundError(memory_id)
         _delete_rows(self, tx, memory_id, frozenset(ids), session=session)
     unlinked = _unlink(self, tx, frozenset(ids), session=session)
-    named = _naming_rows(tx, ids)
+    named = _naming_rows(tx, ids, found)
+    if any(row.seq > found.upto and row.kind == "memory_put" for row in named):
+        # Edited since: the new text has words the walk did not look for.
+        found = Found(0)
     digests = _body_digests(named, frozenset(ids))
     entries: list[list[Any]] = []
     for row in named:
@@ -214,6 +287,23 @@ def _forget(
         left = erased_payload(row.kind, row.payload, frozenset(ids), digests)
         if left is None:
             continue
+        tx.execute("UPDATE log SET payload = ? WHERE seq = ?", (left, row.seq))
+        entries.append([row.seq, row.mac, payload_sha256(left)])
+    # The rows that repeat a forgotten memory and name none.
+    done = {entry[0] for entry in entries}
+    told = Told(tx, named, frozenset(ids))
+    for row, left in (*found.telling, *told.rows(found.upto)):
+        if row.seq in done:
+            continue
+        if row.seq <= found.upto:
+            now = _row_at(tx, row.seq)
+            if now is None:
+                continue
+            if now != row:
+                row, again = now, told.payload(now)
+                if again is None:
+                    continue
+                left = again
         tx.execute("UPDATE log SET payload = ? WHERE seq = ?", (left, row.seq))
         entries.append([row.seq, row.mac, payload_sha256(left)])
     self._append(tx, ERASED, {"ids": list(ids), "rows": entries}, session=session)
@@ -388,27 +478,57 @@ def _unlink(
 _PUT_MARKS = ("corroboration", "relink")
 
 
-def _naming_rows(tx: sqlite3.Connection, ids: tuple[str, ...]) -> list[LogRow]:
+#: Up to how many ids SQLite looks for in each payload, one after another.
+_FEW_IDS = 8
+
+
+def _naming_rows(
+    conn: sqlite3.Connection, ids: tuple[str, ...], found: Found | None = None
+) -> list[LogRow]:
     """Every log row whose payload contains one of `ids`, in order: one
-    walk over the log, however many ids are asked."""
-    return [
-        LogRow(
-            int(raw[0]),
-            str(raw[1]),
-            None if raw[2] is None else str(raw[2]),
-            str(raw[3]),
-            str(raw[4]),
-            str(raw[5]),
-            str(raw[6]),
-        )
-        for raw in tx.execute(
-            "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
-            "WHERE seq > 0 AND ("
-            + " OR ".join(["instr(payload, ?) > 0"] * len(ids))
-            + ") ORDER BY seq",
-            ids,
-        )
-    ]
+    walk over the log, however many ids are asked, or over the rows past
+    what `found` already looked at."""
+    known, after = (found.naming, found.upto) if found is not None else ((), 0)
+    names = re.compile("|".join(map(re.escape, ids))).search
+    if len(ids) <= _FEW_IDS:
+        seqs = [
+            int(row[0])
+            for row in conn.execute(
+                "SELECT seq FROM log WHERE seq > ? AND ("
+                + " OR ".join(["instr(payload, ?) > 0"] * len(ids))
+                + ") ORDER BY seq",
+                (after, *ids),
+            )
+        ]
+    else:
+        # Each payload is read once, not once for each id.
+        seqs = [
+            int(seq)
+            for seq, payload in conn.execute(
+                "SELECT seq, payload FROM log WHERE seq > ? ORDER BY seq", (after,)
+            )
+            if names(payload)
+        ]
+    rows = [_row_at(conn, seq) for seq in (*known, *seqs)]
+    return [row for row in rows if row is not None and names(row.payload)]
+
+
+def _row_at(conn: sqlite3.Connection, seq: int) -> LogRow | None:
+    raw = conn.execute(
+        "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log WHERE seq = ?",
+        (seq,),
+    ).fetchone()
+    if raw is None:
+        return None
+    return LogRow(
+        int(raw[0]),
+        str(raw[1]),
+        None if raw[2] is None else str(raw[2]),
+        str(raw[3]),
+        str(raw[4]),
+        str(raw[5]),
+        str(raw[6]),
+    )
 
 
 def _body_digests(rows: Sequence[LogRow], ids: frozenset[str]) -> frozenset[str]:
@@ -452,6 +572,26 @@ def leftover_ids(conn: sqlite3.Connection) -> list[str]:
     return [i for i in named if i not in held]
 
 
+def erased_places(conn: sqlite3.Connection) -> set[tuple[str, str | None, str]]:
+    """``(ts, session, kind)`` of every row a forget replaced. What an import
+    run again compares with, since the payload no longer says what the
+    event it was read from says."""
+    out: set[tuple[str, str | None, str]] = set()
+    for row in erased_rows(conn):
+        try:
+            seqs = [int(entry[0]) for entry in json.loads(row.payload)["rows"]]
+        except (ValueError, KeyError, TypeError, IndexError, RecursionError):
+            continue
+        for seq in seqs:
+            found = conn.execute(
+                "SELECT ts, session, kind FROM log WHERE seq = ?", (seq,)
+            ).fetchone()
+            if found is not None:
+                ts, where, kind = found
+                out.add((str(ts), None if where is None else str(where), str(kind)))
+    return out
+
+
 def forget_pruned(self: Store, *, session: str | None = None) -> list[str]:
     """Forget what `leftover_ids` finds, a batch to a transaction, and
     return the ids."""
@@ -459,69 +599,172 @@ def forget_pruned(self: Store, *, session: str | None = None) -> list[str]:
     found = leftover_ids(self._conn)
     for start in range(0, len(found), FORGET_BATCH):
         batch = found[start : start + FORGET_BATCH]
-        done.extend(self.forget(batch, session=session).ids)
+        done.extend(self.forget(batch, session=session, clear=False).ids)
+    if not self._tx_depth and has_residue(self):
+        clear_residue(self)
     return done
 
 
-def clear_residue(self: Store) -> bool:
-    """Clear what SQLite still holds of deleted rows in the store's files,
-    and say whether nothing is left. Every connection of this build
-    overwrites what it frees (``PRAGMA secure_delete``, `store._connect`),
-    but pages freed before that, by an earlier build or a tool without it,
-    keep their bytes, so the first time a store forgets anything the file
-    is rewritten without them (``VACUUM``), once (`RESIDUE_CLEARED_KEY`).
-    Then the write-ahead log, which holds the pages as they were, is
-    copied into the file and cut to nothing.
+def has_residue(self: Store) -> bool:
+    """Was something forgotten that the files were not cleared of since?"""
+    return _last_erased(self._conn) > _seq_of(self._conn, RESIDUE_CUT_KEY)
 
-    Another connection reading or writing meanwhile can keep either from
-    finishing. That is logged and answered False, never raised, because the
-    memory is already forgotten: the next `forget` tries again, and SQLite
-    itself drops the write-ahead log when the last connection closes."""
-    conn = self._conn
+
+def clear_residue(self: Store) -> str:
+    """Clear what SQLite still holds of deleted rows in the store's files:
+    "" when nothing is left, `HELD` where another connection kept it from
+    finishing, else what SQLite said.
+
+    Every connection of this build overwrites what it frees (``PRAGMA
+    secure_delete``, `store._connect`). That leaves two things: pages an
+    earlier build or a tool freed without it, and the copies SQLite itself
+    leaves in the unused part of a page when it moves rows between pages.
+    One of those can be older than the forget, and hold every word of the
+    memory. So after each forget the file is rewritten from the rows it
+    holds (``VACUUM``). Then the write-ahead log, which holds the pages as
+    they were, is copied into the file and cut to nothing.
+
+    What keeps it from finishing (a reader of older pages, a full disk) is
+    logged and never raised, because the memory is already forgotten. meta
+    says after which ``erased`` row each half was last done, so the next
+    forget, prune or owner's open (`clear_left_residue`) does what is owed."""
     try:
-        cleared = conn.execute(
-            "SELECT 1 FROM meta WHERE key = ?", (RESIDUE_CLEARED_KEY,)
-        ).fetchone()
-        if cleared is None:
-            # The digest names tombstones by a row number VACUUM may
-            # change, so it is built again after one.
-            conn.execute("DROP TABLE IF EXISTS digest_state")
-            conn.execute("PRAGMA temp_store = MEMORY")
-            try:
-                conn.execute("VACUUM")
-            finally:
-                conn.execute("PRAGMA temp_store = DEFAULT")
-            conn.execute(
-                "INSERT OR REPLACE INTO meta(key, value) VALUES (?, '1')",
-                (RESIDUE_CLEARED_KEY,),
-            )
-            self.digest_mark()
-        busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-    except sqlite3.Error as exc:
+        left = _clear(self)
+    except (sqlite3.Error, MemoryError) as exc:
+        left = str(exc) or type(exc).__name__
         log.warning(
             "store %s: a memory was forgotten, and the store's freed space is "
-            "not cleared yet (%s); the next forget tries again",
+            "not cleared yet (%s); the next forget or start tries again",
             self._path,
-            exc,
+            left,
         )
-        return False
-    if busy is not None and busy[0]:
+        return left
+    if left:
         log.info(
             "store %s: another connection kept the write-ahead log from being "
-            "cleared after a forget; it goes when the last connection closes",
+            "cleared after a forget; the next forget or start tries again",
             self._path,
         )
-        return False
-    return True
+    return left
+
+
+def clear_left_residue(self: Store) -> None:
+    """Clear the files where a stop, a busy store or a full disk kept an
+    earlier forget from it. For the owner's open: it waits for no other
+    connection, and says nothing, since the next one tries again."""
+    try:
+        if not has_residue(self):
+            return
+        waits = self._busy_timeout
+        self.set_busy_timeout(0.0)
+        try:
+            _clear(self)
+        finally:
+            self.set_busy_timeout(waits)
+    except (sqlite3.Error, MemoryError) as exc:
+        log.info("store %s: freed space not cleared yet (%s)", self._path, exc)
+
+
+def _clear(self: Store) -> str:
+    conn = self._conn
+    # Read before the rewrite: what another connection forgets during it is
+    # left for the next.
+    last = _last_erased(conn)
+    if last > _seq_of(conn, RESIDUE_REWRITTEN_KEY) or not _holds(
+        conn, "meta", "key", RESIDUE_CLEARED_KEY
+    ):
+        # The rewrite goes through the write-ahead log, all of the file. A
+        # reader that keeps the log from being cut would keep each rewrite
+        # in it too, and a full disk needs the room.
+        if not _cut_log(conn):
+            return HELD
+        try:
+            _rewrite(self, last)
+        except sqlite3.Error:
+            _cut_log(conn)
+            raise
+    if not _cut_log(conn):
+        return HELD
+    if last > _seq_of(conn, RESIDUE_CUT_KEY):
+        _put_seq(conn, RESIDUE_CUT_KEY, last)
+    return ""
+
+
+def _rewrite(self: Store, last: int) -> None:
+    """Rewrite the file from the rows it holds, for all that was forgotten
+    up to the row `last` of the log."""
+    conn = self._conn
+    rows = "SELECT rowid FROM tombstones ORDER BY rowid"
+    named = conn.execute(rows).fetchall()
+    # In memory: the rows would stand in a temporary file otherwise.
+    conn.execute("PRAGMA temp_store = MEMORY")
+    try:
+        conn.execute("VACUUM")
+    finally:
+        conn.execute("PRAGMA temp_store = DEFAULT")
+    # The digest names tombstones by a row number that SQLite says a VACUUM
+    # may change. No version has been seen to, and building the digest again
+    # takes far longer than all of this in a large store, so it is looked for.
+    moved = conn.execute(rows).fetchall() != named
+    if moved:
+        conn.execute("DROP TABLE IF EXISTS digest_state")
+    conn.execute(
+        "INSERT OR IGNORE INTO meta(key, value) VALUES (?, '1')",
+        (RESIDUE_CLEARED_KEY,),
+    )
+    if moved:
+        self.digest_mark()
+    _put_seq(conn, RESIDUE_REWRITTEN_KEY, last)
+
+
+def _cut_log(conn: sqlite3.Connection) -> bool:
+    """Copy the write-ahead log into the file and cut it to nothing: False
+    where another connection keeps it for longer than this one waits."""
+    busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    return busy is None or not busy[0]
+
+
+def _last_erased(conn: sqlite3.Connection) -> int:
+    row = conn.execute(
+        "SELECT COALESCE(MAX(seq), 0) FROM log WHERE kind = ?", (ERASED,)
+    ).fetchone()
+    return int(row[0])
+
+
+def _seq_of(conn: sqlite3.Connection, key: str) -> int:
+    """What meta says under `key`, 0 where that is no number."""
+    row = conn.execute(
+        "SELECT COALESCE(MAX(CAST(value AS INTEGER)), 0) FROM meta WHERE key = ?",
+        (key,),
+    ).fetchone()
+    return int(row[0])
+
+
+def _put_seq(conn: sqlite3.Connection, key: str, seq: int) -> None:
+    """Say `seq` under `key`, unless another connection said more."""
+    conn.execute(
+        "INSERT INTO meta(key, value) VALUES (?, CAST(? AS TEXT)) ON CONFLICT(key) "
+        "DO UPDATE SET value = excluded.value "
+        "WHERE CAST(excluded.value AS INTEGER) > CAST(value AS INTEGER)",
+        (key, seq),
+    )
 
 
 __all__ = [
     "ERASE_REVISION",
+    "HELD",
     "FORGET_BATCH",
     "RESIDUE_CLEARED_KEY",
+    "RESIDUE_CUT_KEY",
+    "RESIDUE_REWRITTEN_KEY",
     "Forgotten",
+    "Found",
+    "clear_left_residue",
     "clear_residue",
+    "erased_places",
     "forget",
     "forget_pruned",
+    "has_residue",
     "leftover_ids",
+    "look",
 ]

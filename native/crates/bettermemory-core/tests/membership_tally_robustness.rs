@@ -20,7 +20,9 @@ fn large_remote_set_and_exclusion_collection_are_read_once() {
     let result = tally(&mut model, &loc, None, None, &excluded).unwrap();
     assert!(result.cands.is_empty());
     let state = model.store().inner.0.borrow();
-    assert_eq!(state.calls.get("rows"), Some(&1));
+    // The projects with one of the remotes, and what 8.x left at them: its
+    // checkouts and its records with no folder.
+    assert_eq!(state.calls.get("rows"), Some(&3));
     assert_eq!(state.depth, 0);
 }
 #[test]

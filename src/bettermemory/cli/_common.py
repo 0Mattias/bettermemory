@@ -25,6 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 
+from .._paths import PathRefusedError
 from ..config import Config, load_config
 from ..log import KeyUnreadableError
 from ..store import (
@@ -74,7 +75,10 @@ def read_only_store_path(
         config = load_config(create=False)
     except (ValueError, OSError) as exc:
         _refuse(parser, f"the config does not load: {exc}", exit_code)
-    return config.resolved_directory() / STORE_FILENAME
+    try:
+        return config.resolved_directory() / STORE_FILENAME
+    except PathRefusedError as exc:
+        _refuse(parser, str(exc), exit_code)
 
 
 def open_read_only(
@@ -298,13 +302,14 @@ def run_migration_at_open(
     WARNING; the default, INFO, is `recall_admission._open_store`'s."""
     from .. import location
     from ..membership_migrate import ensure_migrated, settle_at_open, unhomed
-    from ..store_returned import ensure_backfilled
+    from ..store_returned import ensure_backfilled, release_rewritten
 
     if not store.has_key:
         return None
     # The records an earlier build brought back into force, marked once
     # after step 2 (ENG-200); it needs the key, not the machine id.
     ensure_backfilled(store)
+    release_rewritten(store)
     try:
         identity = location.process_machine()
     except OSError as exc:

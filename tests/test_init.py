@@ -106,24 +106,26 @@ def test_find_binary_uses_path_when_present(
     # on Windows because absolute() anchors it to the current drive.
     fake = tmp_path / "bettermemory"
     fake.write_text("#!/bin/sh\n", encoding="utf-8")
-    monkeypatch.setattr("bettermemory.init.shutil.which", lambda _name: str(fake))
+    monkeypatch.setattr("bettermemory.init._programs.find", lambda _name: str(fake))
     assert find_binary() == str(fake)
 
 
-def test_find_binary_anchors_a_relative_path_entry(
+def test_find_binary_reads_no_relative_path_entry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A hit through a relative PATH entry comes back absolute, anchored to
-    the working directory: a client spawns the server from its own."""
+    """A `bettermemory` a relative PATH entry leads to lies in the folder
+    `init` is run in, often a checkout: it is not the one written into the
+    client's config, and the next step of the lookup answers."""
     fake = tmp_path / "bin" / "bettermemory"
     fake.parent.mkdir()
     fake.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake.chmod(0o755)
+    beside = tmp_path / "venv" / "bettermemory"
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(
-        "bettermemory.init.shutil.which",
-        lambda _name: os.path.join("bin", "bettermemory"),
-    )
-    assert find_binary() == str(Path.cwd() / "bin" / "bettermemory")
+    monkeypatch.setenv("PATH", "bin")
+    monkeypatch.setattr("bettermemory.init.sys.argv", ["bin/bettermemory"])
+    monkeypatch.setattr("bettermemory.doctor.this_install_binary", lambda: beside)
+    assert find_binary() == str(beside)
 
 
 def test_find_binary_keeps_the_link_on_path(
@@ -143,7 +145,7 @@ def test_find_binary_keeps_the_link_on_path(
     old.write_text("#!/bin/sh\n", encoding="utf-8")
     link = tmp_path / "bin" / "bettermemory"
     _link(link, old)
-    monkeypatch.setattr("bettermemory.init.shutil.which", lambda _name: str(link))
+    monkeypatch.setattr("bettermemory.init._programs.find", lambda _name: str(link))
 
     binary = find_binary()
     assert binary == str(link)
@@ -167,7 +169,7 @@ def test_find_binary_falls_back_to_argv_when_path_misses(
 ) -> None:
     """With nothing on PATH, an absolute argv[0] naming the binary is used
     as given."""
-    monkeypatch.setattr("bettermemory.init.shutil.which", lambda _name: None)
+    monkeypatch.setattr("bettermemory.init._programs.find", lambda _name: None)
     fake = tmp_path / "bettermemory"
     fake.write_text("#!/bin/sh\n", encoding="utf-8")
     monkeypatch.setattr("bettermemory.init.sys.argv", [str(fake)])
@@ -177,9 +179,26 @@ def test_find_binary_falls_back_to_argv_when_path_misses(
 def test_find_binary_last_resort_returns_bare_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("bettermemory.init.shutil.which", lambda _name: None)
+    monkeypatch.setattr("bettermemory.init._programs.find", lambda _name: None)
     monkeypatch.setattr("bettermemory.init.sys.argv", ["bettermemory"])  # not absolute
+    monkeypatch.setattr("bettermemory.doctor.this_install_binary", lambda: None)
     assert find_binary() == "bettermemory"
+
+
+@pytest.mark.parametrize(
+    "argv0", ["bin/bettermemory", "/venv/lib/bettermemory/__main__.py"]
+)
+def test_find_binary_names_the_script_beside_the_interpreter(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv0: str
+) -> None:
+    """A venv that is not on PATH, run by a relative path or with `-m`: the
+    bare name would start nothing in the client."""
+    script = tmp_path / "bettermemory"
+    script.write_text("#!/bin/sh\n", encoding="utf-8")
+    monkeypatch.setattr("bettermemory.init._programs.find", lambda _name: None)
+    monkeypatch.setattr("bettermemory.init.sys.argv", [argv0])
+    monkeypatch.setattr("bettermemory.doctor.this_install_binary", lambda: script)
+    assert find_binary() == str(script)
 
 
 # ---------------------------------------------------------------------------

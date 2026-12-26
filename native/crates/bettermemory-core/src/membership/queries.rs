@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::io;
 
 use super::{column, raise, str_of, Error, Membership, MembershipStore, Query, Result2};
+use crate::events::truthy;
 use crate::membership_lines::{line_import, line_legacy, line_restated, line_unresolved};
 use crate::membership_lines::{ImportCandidate, Named, Raised};
 use crate::membership_records::paths::basename;
@@ -376,13 +377,22 @@ impl<S: MembershipStore> Membership<S> {
         }
         if is(&pr.reason, LEGACY_NO_LIVE_CHECKOUT) {
             let path = str_of(item(ev, "path")?)?;
-            let base = basename(&path);
+            let mut base = basename(&path);
+            if base.is_empty() {
+                base = self
+                    .project(&str_of(item(ev, "unresolved_project")?)?)?
+                    .name;
+            }
             let memories = int(item(ev, "memories")?)?;
             let episodes = int(item(ev, "episodes")?)?;
             let held = int_or_zero(get(ev, "held")?)?;
             let canon = self.canon_or(cand)?;
             let name = self.project(&canon)?.name;
             let recorded = int_or_zero(get(ev, "recorded")?)?;
+            let near = match get(ev, "near")? {
+                Some(v) if truthy(v) => Some(str_of(v)?),
+                _ => None,
+            };
             return Ok(Some(line_legacy(
                 &base,
                 memories,
@@ -392,6 +402,7 @@ impl<S: MembershipStore> Membership<S> {
                 &name,
                 cand,
                 Some(recorded),
+                near.as_deref(),
                 q,
             )));
         }

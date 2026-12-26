@@ -30,13 +30,11 @@ from pydantic import Field
 from pydantic.fields import FieldInfo
 
 from . import handlers as _handlers_pkg
-from .attestation_paths import PathMode
+from .handlers._arguments import NOTES
 from ._response import ResponseBuilder
 from .config import Config
 from .control_tokens import defang_control_tokens, named_tokens
 from .events import Recorder
-from .handlers.admin import AdminAction
-from .handlers.episode import EpisodeAction
 from .handlers._shared import (
     Context,
     _advance_turn,
@@ -46,6 +44,7 @@ from .handlers._shared import (
     _hook_attributed_pending_ids,
     _validate_content_size,
     _validate_write_payload,
+    reading,
 )
 from .origin import capture as capture_origin
 from .session import SessionSource
@@ -57,6 +56,7 @@ from .store import (
     NotFoundError,
     NotTombstonedError,
     Store,
+    StoreKeylessError,
     StoreSource,
     TombstonedError,
     retryable_code,
@@ -68,14 +68,10 @@ log = logging.getLogger("bettermemory._handlers")
 
 # The description constants `builder._register_tools` reaches for, one
 # per served tool, re-exported so the wiring layer has one import path.
-DESC_EPISODE = _handlers_pkg.DESC_EPISODE
-DESC_MEMORY_ADMIN = _handlers_pkg.DESC_MEMORY_ADMIN
-DESC_MEMORY_RECORD_USE = _handlers_pkg.DESC_MEMORY_RECORD_USE
 DESC_MEMORY_REMOVE = _handlers_pkg.DESC_MEMORY_REMOVE
 DESC_MEMORY_SEARCH = _handlers_pkg.DESC_MEMORY_SEARCH
 DESC_MEMORY_SHOW = _handlers_pkg.DESC_MEMORY_SHOW
 DESC_MEMORY_UPDATE = _handlers_pkg.DESC_MEMORY_UPDATE
-DESC_MEMORY_VERIFY = _handlers_pkg.DESC_MEMORY_VERIFY
 DESC_MEMORY_WRITE = _handlers_pkg.DESC_MEMORY_WRITE
 
 
@@ -97,10 +93,46 @@ class RefusedError(ToolError, ValueError):
     """
 
 
+#: The code of a store whose file could not be read or written: an I/O
+#: error (a failing disk, a quota), a damaged page, a file that cannot be
+#: opened. Not the call's doing, and nothing a client can wait out as it
+#: can `STORE_BUSY`.
+STORE_FAILED = "store_failed"
+
+_FAILED_CODES = frozenset(
+    {
+        sqlite3.SQLITE_IOERR,
+        sqlite3.SQLITE_CORRUPT,
+        sqlite3.SQLITE_NOTADB,
+        sqlite3.SQLITE_CANTOPEN,
+        sqlite3.SQLITE_PERM,
+        sqlite3.SQLITE_INTERRUPT,
+    }
+)
+
+
+def _failure_code(exc: BaseException) -> str | None:
+    """The store code `exc` is answered with: `retryable_code`'s,
+    `STORE_FAILED`, or None for an error that is not the store's file."""
+    code = retryable_code(exc)
+    if code is not None:
+        return code
+    primary = getattr(exc, "sqlite_errorcode", None)
+    if (
+        isinstance(exc, sqlite3.DatabaseError)
+        and isinstance(primary, int)
+        and primary & 0xFF in _FAILED_CODES
+    ):
+        return STORE_FAILED
+    return None
+
+
 def _in_the_way(code: str) -> str:
     """What a store code says stood in a call's way."""
     if code == STORE_FULL:
         return "the disk or the database is full, so the store could not take a write"
+    if code == STORE_FAILED:
+        return "the store's file could not be read or written"
     return (
         "another process or worker held the store's write lock longer than "
         "this call waits for it"
@@ -133,8 +165,26 @@ class RetryableRefusal(RefusedError):
         self.code = code
 
 
+class StoreFailedRefusal(RefusedError):
+    """A store whose file could not be read or written (`STORE_FAILED`),
+    met by a call that had kept no write. The SDK would send the client
+    only ``Error executing tool <name>``: the agent could tell the user
+    neither why nothing is saved nor what to run."""
+
+    retryable = False
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(
+            f"{STORE_FAILED}: {_in_the_way(STORE_FAILED)} ({detail}). Nothing "
+            "this call was writing was kept. Tell the user: `bettermemory "
+            "doctor` says what is wrong with the store. If the disk is well "
+            "again, the call can be sent again."
+        )
+        self.code = STORE_FAILED
+
+
 class KeptWriteRefusal(RefusedError):
-    """A store that was busy, locked or full, met by a call after it had
+    """A store that was busy, locked, full or failing, met by a call after it had
     already committed a write (`_kept_or_retryable`): a later step of the
     call (a filing, a prune, a second record) could not run, and what the
     call committed stays. Not retryable: the same call made again would
@@ -154,14 +204,18 @@ class KeptWriteRefusal(RefusedError):
         self.code = code
 
 
-def store_refusal(exc: BaseException) -> RetryableRefusal | None:
-    """The retryable refusal a store error is answered with at the tool
-    boundary, or None for an error that is not the store being busy,
-    locked or full (`store.retryable_code`). For an error met outside a
-    tool body (`ToolHandlers._run`), where no write was made."""
-    code = retryable_code(exc)
+def store_refusal(
+    exc: BaseException,
+) -> RetryableRefusal | StoreFailedRefusal | None:
+    """The refusal a store error is answered with at the tool boundary
+    when no write was kept, or None for an error that is not the store
+    being busy, locked or full (`store.retryable_code`) or its file
+    failing (`_failure_code`)."""
+    code = _failure_code(exc)
     if code is None:
         return None
+    if code == STORE_FAILED:
+        return StoreFailedRefusal(str(exc))
     return RetryableRefusal(code, str(exc))
 
 
@@ -194,23 +248,23 @@ async def _kept_or_retryable(
     make: Callable[[ToolHandlers], Coroutine[Any, Any, _R]], deps: ToolHandlers
 ) -> _R:
     """Run the tool body `make` builds over `deps`, answering a store that
-    was busy, locked or full by what the body had kept. The body runs to
+    was busy, locked, full or failing by what the body had kept. The body runs to
     its end on `deps.store`'s connection with nothing else on it (a
     worker's job, or inline, where the bodies await nothing that yields),
     so the record commits that connection counts (`Store.commits`) moved
     by this call's alone. Unmoved, nothing the call wrote was kept and the
-    same call can succeed (`RetryableRefusal`); moved, its write was kept
+    same call can succeed (`store_refusal`); moved, its write was kept
     and a later step met the store (`KeptWriteRefusal`), which a retry
     would turn into a second write."""
     before = deps.store.commits
     try:
         return await make(deps)
-    except sqlite3.OperationalError as exc:
-        code = retryable_code(exc)
-        if code is None:
+    except sqlite3.DatabaseError as exc:
+        refusal, code = store_refusal(exc), _failure_code(exc)
+        if refusal is None or code is None:
             raise
         if deps.store.commits == before:
-            raise RetryableRefusal(code, str(exc)) from exc
+            raise refusal from exc
         raise KeptWriteRefusal(code, str(exc)) from exc
 
 
@@ -221,9 +275,11 @@ def _refusals_as_tool_errors(
     the same text, and the store's answer that the record is not there as
     the call needs it (`_ABSENT`) as one with its words, where the SDK
     would otherwise send the client only ``Error executing tool <name>``.
-    A store that was busy, locked or full is answered inside the body's
-    run (`_kept_or_retryable`), by what the call kept; one met outside it
-    is a ``RetryableRefusal``. ``functools.wraps`` keeps the signature the
+    A store that was busy, locked, full or failing is answered inside the
+    body's run (`_kept_or_retryable`), by what the call kept; one met
+    outside it kept nothing (`store_refusal`). A store open without its key
+    (`StoreKeylessError`: one copied beside its original) is answered with
+    why, and with the command that settles it. ``functools.wraps`` keeps the signature the
     SDK introspects for the served schema, and ``str(exc)`` is the text
     the SDK forwarded before 2.1, so the wire form does not change.
 
@@ -251,7 +307,12 @@ def _refusals_as_tool_errors(
             raise RefusedError(defang_control_tokens(str(exc))) from exc
         except _ABSENT as exc:
             raise RefusedError(defang_control_tokens(absent_text(exc))) from exc
-        except sqlite3.OperationalError as exc:
+        except StoreKeylessError as exc:
+            raise RefusedError(
+                "this call wrote nothing, and no other will until it is settled; "
+                f"tell the user: {defang_control_tokens(str(exc))}"
+            ) from exc
+        except sqlite3.DatabaseError as exc:
             refusal = store_refusal(exc)
             if refusal is not None:
                 raise refusal from exc
@@ -268,7 +329,7 @@ def _refusals_as_tool_errors(
     return wrapper
 
 
-def _read_only(exc: sqlite3.OperationalError) -> bool:
+def _read_only(exc: sqlite3.DatabaseError) -> bool:
     """Whether `exc` is SQLite's refusal to write a database it opened for
     reading only (``SQLITE_READONLY`` and its extended codes)."""
     code = getattr(exc, "sqlite_errorcode", None)
@@ -389,27 +450,33 @@ class ToolHandlers:
         ctx: Context | None = None,
     ) -> list[dict[str, Any]]:
         deps = self.for_request(ctx)
+        told = NOTES.get()
         return await deps._run(
-            lambda d: _handlers_pkg.memory_search(
-                d,
-                query,
-                scopes=scopes,
-                exclude_scopes=exclude_scopes,
-                max_results=max_results,
-                expand_top=expand_top,
-                auto_scope=auto_scope,
-                since_prior_session=since_prior_session,
-                mode=mode,
-                client=client,
-                model=model,
-                ctx=ctx,
+            lambda d: reading(
+                _handlers_pkg.memory_search(
+                    d,
+                    query,
+                    scopes=scopes,
+                    exclude_scopes=exclude_scopes,
+                    max_results=max_results,
+                    expand_top=expand_top,
+                    auto_scope=auto_scope,
+                    since_prior_session=since_prior_session,
+                    mode=mode,
+                    client=client,
+                    model=model,
+                    ctx=ctx,
+                    tell=told,
+                )
             )
         )
 
     @_refusals_as_tool_errors
     async def memory_show(self, id: str, ctx: Context | None = None) -> dict[str, Any]:
         deps = self.for_request(ctx)
-        return await deps._run(lambda d: _handlers_pkg.memory_show(d, id, ctx=ctx))
+        return await deps._run(
+            lambda d: reading(_handlers_pkg.memory_show(d, id, ctx=ctx))
+        )
 
     @_refusals_as_tool_errors
     async def memory_write(
@@ -426,10 +493,12 @@ class ToolHandlers:
         category: str = "fact",
         claims: list[str] | None = None,
         supersedes: list[str] | None = None,
-        # The write review's answers. An object defaulting to an empty
-        # dict, so it is served with no null branch; the answer format is
-        # in the review response's hint, not here.
+        # The three scores, and what else a write may answer (`relation`,
+        # `said`). An object defaulting to an empty dict, so it is served
+        # with no null branch; the description names the scores.
         review: dict[str, Any] = Field(default_factory=dict),
+        # The memory holds in every project (`handlers.everywhere`).
+        everywhere: bool = False,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
@@ -453,6 +522,7 @@ class ToolHandlers:
                 claims=claims,
                 supersedes=supersedes,
                 review=review,
+                everywhere=everywhere,
                 ctx=ctx,
             )
         )
@@ -472,10 +542,13 @@ class ToolHandlers:
         acknowledge_truncation: bool = False,
         standing: float | None = None,
         said: str | None = None,
-        # The answers to an update's standing roster (ENG-112), served as
-        # memory_write's `review` is: an object with no null branch, its
-        # format in the roster page's hint.
+        # The memory still holds as it stands (`handlers.verify.memory_confirm`).
+        verified: bool = False,
+        # What the call says of a rule a refusal quoted (`relation`), served
+        # as memory_write's `review` is.
         review: dict[str, Any] = Field(default_factory=dict),
+        # True moves the memory to every project, False back into this one.
+        everywhere: bool | None = None,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
@@ -498,7 +571,9 @@ class ToolHandlers:
                 acknowledge_truncation=acknowledge_truncation,
                 standing=standing,
                 said=said,
+                verified=verified,
                 review=review,
+                everywhere=everywhere,
                 ctx=ctx,
             )
         )
@@ -526,155 +601,13 @@ class ToolHandlers:
             )
         )
 
-    @_refusals_as_tool_errors
-    async def memory_verify(
-        self,
-        id: str,
-        note: str | None = None,
-        verified_paths: list[str] | None = None,
-        verified_commits: list[str] | None = None,
-        verified_versions: list[str] | None = None,
-        verified_absent_paths: list[str] | None = None,
-        claims: list[str] | None = None,
-        ctx: Context | None = None,
-        path_mode: PathMode = "auto",
-    ) -> dict[str, Any]:
-        deps = self.for_request(ctx)
-        return await deps._run(
-            lambda d: _handlers_pkg.memory_verify(
-                d,
-                id,
-                note=note,
-                verified_paths=verified_paths,
-                verified_commits=verified_commits,
-                verified_versions=verified_versions,
-                verified_absent_paths=verified_absent_paths,
-                claims=claims,
-                path_mode=path_mode,
-                ctx=ctx,
-            )
-        )
-
-    @_refusals_as_tool_errors
-    async def memory_record_use(
-        self,
-        memory_ids: list[str],
-        outcome: str,
-        note: str | None = None,
-        claim_excerpts: list[str | None] | None = None,
-        ctx: Context | None = None,
-    ) -> dict[str, Any]:
-        deps = self.for_request(ctx)
-        return await deps._run(
-            lambda d: _handlers_pkg.memory_record_use(
-                d,
-                memory_ids,
-                outcome,
-                note=note,
-                claim_excerpts=claim_excerpts,
-                ctx=ctx,
-            )
-        )
-
-    @_refusals_as_tool_errors
-    async def episode(
-        self,
-        action: EpisodeAction,
-        body: str | None = None,
-        takeaway: str | None = None,
-        scopes: list[str] | None = None,
-        swarm_id: str | None = None,
-        prior_session_id: str | None = None,
-        max_episodes: int | None = None,
-        include_bodies: bool = False,
-        ctx: Context | None = None,
-    ) -> dict[str, Any]:
-        deps = self.for_request(ctx)
-        return await deps._run(
-            lambda d: _handlers_pkg.episode(
-                d,
-                action,
-                body=body,
-                takeaway=takeaway,
-                scopes=scopes,
-                swarm_id=swarm_id,
-                prior_session_id=prior_session_id,
-                max_episodes=max_episodes,
-                include_bodies=include_bodies,
-                ctx=ctx,
-            )
-        )
-
-    @_refusals_as_tool_errors
-    async def memory_admin(
-        self,
-        action: AdminAction,
-        id: str | None = None,
-        scope: str | None = None,
-        scopes: list[str] | None = None,
-        old_scope: str | None = None,
-        new_scope: str | None = None,
-        scan: bool = False,
-        verdict: str | None = None,
-        note: str | None = None,
-        reason: str | None = None,
-        before: str | None = None,
-        # The capture's closing call: member id -> {related id: label}.
-        # Served as a plain object, as `review` is.
-        relations: dict[str, Any] = Field(default_factory=dict),
-        # The membership declarations (`handlers/questions.py`).
-        answer: str | None = None,
-        target: str | None = None,
-        said: str | None = None,
-        # answer_standing: record id -> probability. Served as `relations` is.
-        standing: dict[str, Any] = Field(default_factory=dict),
-        # health: one section in full instead of the summary.
-        section: str | None = None,
-        # tombstones: the rows whose id or summary holds this text.
-        query: str | None = None,
-        ctx: Context | None = None,
-    ) -> dict[str, Any]:
-        deps = self.for_request(ctx)
-        if isinstance(relations, FieldInfo):
-            relations = {}
-        if isinstance(standing, FieldInfo):
-            standing = {}
-        return await deps._run(
-            lambda d: _handlers_pkg.memory_admin(
-                d,
-                action,
-                id=id,
-                scope=scope,
-                scopes=scopes,
-                old_scope=old_scope,
-                new_scope=new_scope,
-                scan=scan,
-                verdict=verdict,
-                note=note,
-                reason=reason,
-                before=before,
-                relations=relations,
-                answer=answer,
-                target=target,
-                said=said,
-                standing=standing,
-                section=section,
-                query=query,
-                ctx=ctx,
-            )
-        )
-
 
 __all__ = [
     "Context",
-    "DESC_EPISODE",
-    "DESC_MEMORY_ADMIN",
-    "DESC_MEMORY_RECORD_USE",
     "DESC_MEMORY_REMOVE",
     "DESC_MEMORY_SEARCH",
     "DESC_MEMORY_SHOW",
     "DESC_MEMORY_UPDATE",
-    "DESC_MEMORY_VERIFY",
     "DESC_MEMORY_WRITE",
     "ToolHandlers",
     "_advance_turn",

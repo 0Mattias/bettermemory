@@ -66,6 +66,7 @@ from .search_lexicon import (
     tokenizer_fingerprint,
 )
 from .log import is_erased
+from .native_text import encoded_json, has_surrogates
 from .store_rows import _dt, _load_json, body_sha256
 
 if TYPE_CHECKING:
@@ -343,7 +344,15 @@ def _put_entry(
 
 
 def _cwd_of(record: Memory | TombstonedMemory) -> str:
-    return (record.origin.cwd or "") if record.origin is not None else ""
+    """The record's working directory as the ``cwd`` column holds it: one
+    whose name is not UTF-8, which a TEXT cannot, as an ASCII JSON string
+    (`_cwd_from` reads it back). No absolute path starts with a quote."""
+    cwd = (record.origin.cwd or "") if record.origin is not None else ""
+    return encoded_json(cwd) if has_surrogates(cwd) else cwd
+
+
+def _cwd_from(column: str) -> str:
+    return str(json.loads(column)) if column.startswith('"') else column
 
 
 def _index_record(conn: sqlite3.Connection, removed: bool, record_id: str) -> None:
@@ -544,13 +553,21 @@ def keeps_digest(open_: Callable[_P, Store]) -> Callable[_P, Store]:
     records, 65 s at 150,000: bench/scale), as its schema steps are, so
     no search or hook waits for it. A reader's open leaves the digest as
     it is, and a store that cannot be written opens as it stands
-    (`digest_mark` answers None and says why once)."""
+    (`digest_mark` answers None and says why once). After it the file is
+    cleared of what a forget had to leave (`store_forget.clear_left_residue`),
+    and the copies of the store that stopped commands left are removed
+    (`scratch`)."""
+    from .scratch import sweep, sweep_restores
+    from .store_forget import clear_left_residue
 
     @functools.wraps(open_)
     def opened(*args: _P.args, **kwargs: _P.kwargs) -> Store:
         store = open_(*args, **kwargs)
         if kwargs.get("allow_rekey") and _may_write(store):
             store.digest_mark()
+            clear_left_residue(store)
+            sweep()
+            sweep_restores(store.path)
         return store
 
     return opened
@@ -793,7 +810,10 @@ def digest_scope_groups(self: Store) -> list[tuple[list[str], str, int]] | None:
     except sqlite3.Error as exc:
         log.warning("store %s: the digest could not be read (%s)", self._path, exc)
         return None
-    return [(list(_load_json(row[0], [])), str(row[1]), int(row[2])) for row in rows]
+    return [
+        (list(_load_json(row[0], [])), _cwd_from(str(row[1])), int(row[2]))
+        for row in rows
+    ]
 
 
 def digest_admission_rows(
@@ -857,6 +877,25 @@ def digest_unanswered_ids(self: Store) -> list[str] | None:
                 "AND (s.record_id IS NULL OR s.body_sha256 != d.sha)"
             )
         ]
+    except sqlite3.Error:
+        return None
+
+
+def digest_unanswered_shas(self: Store) -> dict[str, str] | None:
+    """The records of `digest_unanswered_ids`, each with the sha256 of its
+    body; None where that answers None."""
+    if self.digest_mark(build=False) is None:
+        return None
+    try:
+        return {
+            str(r[0]): str(r[1])
+            for r in self._conn.execute(
+                "SELECT d.id, d.sha FROM digest_records d "
+                "LEFT JOIN standing s ON s.record_id = d.id "
+                "WHERE d.removed = 0 "
+                "AND (s.record_id IS NULL OR s.body_sha256 != d.sha)"
+            )
+        }
     except sqlite3.Error:
         return None
 

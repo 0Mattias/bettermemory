@@ -45,10 +45,10 @@ from unittest import mock
 
 from bettermemory import _git, git_read_budget as grb
 
-from ._common import captured_by, jsonl
+from ._common import ONE_PATH, captured_by, git_answered_by, jsonl
 
 ENVIRON = {
-    "PATH": "/usr/bin:/bin",
+    "PATH": ONE_PATH,
     "GIT_DIR": "/elsewhere/.git",
     "LANG": "C.UTF-8",
     "GIT_OPTIONAL_LOCKS": "1",
@@ -127,7 +127,7 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
     try:
         with (
             captured_by(_git.log, capture, logging.DEBUG),
-            mock.patch("subprocess.run", run),
+            git_answered_by(run),
             mock.patch("os.path.isdir", is_dir),
             mock.patch("os.environ", dict(ENVIRON)),
             mock.patch.object(grb, "_clock", tick),
@@ -229,7 +229,7 @@ def _cases() -> list[dict[str, Any]]:
             ["A", "2"],
             ["GIT_OPTIONAL_LOCKS", "1"],
             ["GIT_ALLOW_PROTOCOL", "ssh"],
-            ["PATH", "/opt"],
+            ["PATH", "//opt/bin"],
             ["GIT_DIFF_OPTS", "-u9"],
         ],
         unset=["HOME", "B", "PATH", "GIT_NO_LAZY_FETCH"],

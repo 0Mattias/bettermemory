@@ -1,4 +1,9 @@
-"""memory_verify MCP tool — bump `last_verified_at` after spot-checking.
+"""Stamp a memory as checked: bump `last_verified_at` after a spot-check.
+
+Two callers. `memory_confirm` is `memory_update(id, verified=True)`: the
+agent looked and the memory holds, and the evidence the stamp names is
+read off the record itself. `memory_verify` takes the evidence from its
+caller, `bettermemory memory verify`.
 
 A verify reads the record's claims where design 3.6 reads them: at its
 home checkout's live view, translated across its recorded views, or in a
@@ -13,13 +18,23 @@ the caller's project, in the transaction that writes the stamp (design
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..attestation_paths import PathMode, LiteralPaths, compile_targets, record_paths
+from ..attestation_paths import (
+    LiteralPaths,
+    PathMode,
+    compile_targets,
+    interpret_path,
+    joined_path,
+    path_mode,
+    record_paths,
+)
 from .._response import isoformat, isoformat_optional
 from ..claims import check_claim, claim_reason_is_indeterminate, load_claims
 from ..control_tokens import refuse_control_tokens
+from ..githead import locate
 from ..models import Memory
 from ..origin import head_sha
 from ..store import ConcurrentUpdateError
@@ -33,6 +48,7 @@ from ..verify import (
     unverifiable_attestations,
 )
 from ._shared import (
+    from_the_top,
     Context,
     _NOTE_MAX_LEN,
     _advance_turn,
@@ -41,6 +57,9 @@ from ._shared import (
     has_home,
     request_cwd,
 )
+
+from ..verify_anchoring import _is_absolute_attestation
+from ..verify_candidates import _claim_key
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -113,8 +132,8 @@ def _refuse_stale_stored_claims(
             f"cannot verify: {len(contradicted)} stored claim(s) no longer "
             f"hold — {detail}. A verify stamps the whole record fresh, "
             "and its claims are part of the record. memory_update the "
-            "body first (body edits clear claims), or re-declare "
-            "corrected claims by passing claims=[...] on this call."
+            "body (a new body drops its old claims), or re-declare "
+            "corrected claims with `bettermemory memory verify --claim`."
         )
     if unchecked:
         detail = "; ".join(f"{rendered}: {reason}" for rendered, reason in unchecked)
@@ -123,7 +142,7 @@ def _refuse_stale_stored_claims(
             f"checked here — {detail}. A verify stamps the whole record "
             "fresh, and an unchecked claim is not a checked one. Verify from "
             "a machine that can read the tree, or re-declare corrected "
-            "claims by passing claims=[...] on this call."
+            "claims with `bettermemory memory verify --claim`."
         )
 
 
@@ -190,11 +209,10 @@ def _refuse_unverifiable_stored_attestations(
     if unseen:
         raise ValueError(
             f"cannot attest {len(unseen)} stored path(s) that do not exist "
-            f"on this machine: {', '.join(unseen)}. verified_paths=None "
-            "preserves the stored attestation list, and stamping "
-            "last_verified_at asserts it still holds. Pass a corrected "
-            "verified_paths list (the lists REPLACE, not append), or move "
-            "intentionally-absent entries to verified_absent_paths."
+            f"on this machine: {', '.join(unseen)}. The stamp would say they "
+            "still do. Name the paths that hold with --path (the list replaces "
+            "the stored one) and those missing on purpose with --absent, or let "
+            "memory_update(id, verified=True) record each as it is found."
         )
 
 
@@ -278,9 +296,8 @@ def _refuse_evidence_free_stamp(
         f"cannot verify: memory {memory_id} cites {len(resolved)} path(s) that "
         f"resolve here and this call attests none of them: {shown}. A stamp "
         "that names nothing it checked asserts nothing the read side can use. "
-        "Pass verified_paths with the ones you looked at, verified_absent_paths "
-        "for any that should be absent, or claims for what the body asserts "
-        "about them."
+        "Name the ones you looked at with --path, any that should be absent "
+        "with --absent, or what the body asserts about them with --claim."
     )
 
 
@@ -469,6 +486,7 @@ def _verify_read_site(
         anchoring.for_record(
             memory_id,
             origin_root=snapshot.origin.worktree_root if snapshot.origin else None,
+            origin_cwd=snapshot.origin.cwd if snapshot.origin else None,
         )
         if anchoring is not None
         else None
@@ -539,9 +557,10 @@ def _refuse_unseen_attestations(
         if unseen:
             raise ValueError(
                 f"cannot attest {len(unseen)} path(s) that do not exist on this "
-                f"machine: {', '.join(unseen)}. Attest only paths you actually "
-                "checked here; if a path is intentionally absent, pass it as "
-                "verified_absent_paths instead."
+                f"machine: {', '.join(unseen)}. "
+                f"{from_the_top(live_root, unseen)}Attest only paths you actually "
+                "checked here; if a path is missing on purpose, name it with "
+                "--absent instead."
             )
     elif verified_paths is None and record_paths(snapshot):
         # A PRESERVING re-verify (`None` carries the stored list forward)
@@ -585,7 +604,7 @@ def _verify_claims(
                 worktree_root=(
                     anchor.declared_root if anchor is not None else origin_root
                 ),
-                surface="memory_verify",
+                surface="bettermemory memory verify",
                 anchor_rule=anchor.rule if anchor is not None else None,
             )
             if claims
@@ -594,6 +613,33 @@ def _verify_claims(
     elif snapshot.claims:
         _refuse_stale_stored_claims(snapshot.claims, origin_root, anchor=anchor)
     return normalized_claims
+
+
+def _linked_worktree(snapshot: Memory, anchor: ClaimAnchor | None) -> str | None:
+    """The root of the caller's checkout where it is another working tree of
+    the home checkout's repository (``git worktree add``), or None.
+
+    That is the tree the caller looked at, and the one the commit leg counts
+    in for a caller who stands there (`commit_legs.counted_at_caller`, which
+    asks for a remote, as here). Checked and stamped at the home checkout, the
+    count ran from the home's HEAD to the caller's and held the branch's own
+    commit after every check, and the home read fresh on the word of a caller
+    who had looked at another version."""
+    if (
+        anchor is None
+        or not anchor.convicting
+        or anchor.root is None
+        or anchor.caller_root is None
+        or anchor.caller_root == anchor.root
+        or snapshot.origin is None
+        or snapshot.origin.repo is None
+    ):
+        return None
+    home = locate(Path(anchor.root), walk=False)
+    here = locate(Path(anchor.caller_root), walk=False)
+    if home is None or here is None or home.commondir != here.commondir:
+        return None
+    return anchor.caller_root
 
 
 def _verified_head(
@@ -772,14 +818,6 @@ def _verify_response(
     return response
 
 
-DESC_MEMORY_VERIFY = (
-    "Attest checks you ran; resets last_verified_at. verified_paths anchor "
-    "drift; verified_absent_paths assert absence; claims replaces bindings. "
-    "path_mode: read paths as typed (literal) or as code refs (reference). "
-    "Evidence required."
-)
-
-
 async def memory_verify(
     deps: ToolHandlers,
     id: str,
@@ -791,13 +829,17 @@ async def memory_verify(
     claims: list[str] | None = None,
     ctx: Context | None = None,
     path_mode: PathMode = "auto",
+    *,
+    _found: Memory | None = None,
 ) -> dict[str, Any]:
+    # `_found` is `memory_confirm`'s: the snapshot its lists were read
+    # from, so they are not read again and an edit in between is stale.
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
     _check_verify_args(
         note, verified_paths, verified_commits, verified_versions, verified_absent_paths
     )
-    snapshot = _load_verify_snapshot(deps, id)
+    snapshot = _found if _found is not None else _load_verify_snapshot(deps, id)
     origin_root, anchoring, caller, anchor, live_root = _verify_read_site(
         deps, id, snapshot
     )
@@ -821,8 +863,15 @@ async def memory_verify(
         if path_targets is not None
         else None
     )
-    _refuse_unseen_attestations(checked_paths, snapshot, origin_root, anchor, live_root)
-    normalized_claims = _verify_claims(claims, snapshot, origin_root, anchor)
+    if _found is None:
+        _refuse_unseen_attestations(
+            checked_paths, snapshot, origin_root, anchor, live_root
+        )
+    # The claims and the commit are the caller's where it stands in another
+    # working tree of the home's repository; the paths stay the home's.
+    linked = _linked_worktree(snapshot, anchor)
+    seen = replace(anchor, root=linked) if anchor and linked else anchor
+    normalized_claims = _verify_claims(claims, snapshot, origin_root, seen)
 
     # The stamp has to name something it checked when there is something
     # to check. Evidence is what this call attests or what a `None`
@@ -862,7 +911,7 @@ async def memory_verify(
     symbol_drift = check_symbol_citations(
         snapshot.body, worktree_root=origin_root, anchor=anchor
     )
-    verified_head = _verified_head(snapshot, anchoring, anchor, origin_root)
+    verified_head = _verified_head(snapshot, anchoring, seen, origin_root)
     outcome = _stamp_or_stale(
         deps,
         id,
@@ -885,4 +934,150 @@ async def memory_verify(
     return _verify_response(deps, outcome[0], note, symbol_drift)
 
 
-__all__ = ["DESC_MEMORY_VERIFY", "memory_verify"]
+async def memory_confirm(
+    deps: ToolHandlers,
+    id: str,
+    ctx: Context | None = None,
+    note: str | None = None,
+    _found: Memory | None = None,
+) -> dict[str, Any]:
+    """`memory_update(id, verified=True)`: the memory holds as it stands.
+
+    The stamp still names what it rests on, read here instead of asked for:
+    each path the body cites or the record attests is attested as it is
+    found, present or absent, whichever it was before. A cited path that is
+    gone and a memory that holds all the same means the absence is part of
+    what holds (another host's path, a file the memory says was removed). A
+    stored claim the tree contradicts still refuses the stamp
+    (`_refuse_stale_stored_claims`): the store can check that one, and the
+    caller's word does not outrank it. A path that could not be read where
+    the record is read stays on the list it was on.
+
+    `_found` is the record as the caller read it, which the stamp is then
+    compared with."""
+    snapshot = _found if _found is not None else _load_verify_snapshot(deps, id)
+    _origin_root, _anchoring, _caller, anchor, live_root = _verify_read_site(
+        deps, id, snapshot
+    )
+    present, away = _as_found(snapshot, anchor, live_root)
+    return await memory_verify(
+        deps,
+        id,
+        note=note,
+        verified_paths=present,
+        verified_absent_paths=away,
+        ctx=ctx,
+        _found=snapshot,
+    )
+
+
+def _spelled_in_tree(target: str, root: str | None) -> str:
+    """`_relative_to_root`, with the separator every platform reads: the
+    record may be read on another one."""
+    spelled = _relative_to_root(target, root)
+    return spelled if os.path.isabs(spelled) else spelled.replace(os.sep, "/")
+
+
+def _stands(target: str) -> bool:
+    """Whether an absolute path is on this machine now."""
+    return os.path.isabs(target) and os.path.lexists(target)
+
+
+def _unread(target: str) -> bool:
+    """Whether this process may not ask if an absolute path is there."""
+    if not os.path.isabs(target):
+        return False
+    try:
+        os.stat(target)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except (OSError, ValueError):
+        return True
+    return False
+
+
+def _as_found(
+    snapshot: Memory, anchor: ClaimAnchor | None, live_root: str | None
+) -> tuple[list[str] | None, list[str] | None]:
+    """The paths the record attests and its body cites, as they are now:
+    the present and the absent, or None for a list that stays as it is."""
+    root = anchor.root if anchor is not None else live_root
+    held, held_absent = record_paths(snapshot), record_paths(snapshot, absent=True)
+    # One read of everything the record says, as every display reads it.
+    report = (
+        detect_path_drift(
+            snapshot.body, verified_paths=held, absent_paths=held_absent, anchor=anchor
+        )
+        if anchor is not None
+        else detect_path_drift(
+            snapshot.body,
+            verified_paths=held,
+            absent_paths=held_absent,
+            worktree_root=live_root,
+        )
+    )
+    gone = {_claim_key(p) for p in (*report.missing, *report.expected_absent)}
+    there = {_claim_key(p) for p in report.checked} - gone
+    # An absolute attestation the body does not cite is not in the report.
+    gone |= {
+        _claim_key(p)
+        for p in (
+            unverifiable_attestations(held, anchor=anchor, stored=True)
+            if anchor is not None
+            else unverifiable_attestations(held, worktree_root=live_root)
+        )
+    }
+
+    def read_at(path: str, mode: PathMode) -> str:
+        if not _is_absolute_attestation(path):
+            at = None if root is None else joined_path(root, path, mode=mode)
+        else:
+            at = interpret_path(path, mode=mode)
+            if at is not None and anchor is not None:
+                at = anchor.absolute(at)[0]
+        return path if at is None else at
+
+    present: dict[str, str] = {}
+    away: dict[str, str] = {}
+    for paths, was_absent in ((held, False), (held_absent, True)):
+        for path in paths:
+            target = read_at(path, path_mode(paths))
+            key = _claim_key(target)
+            if key in present or key in away:
+                continue
+            absent = was_absent
+            if key in there:
+                absent = False
+            elif _unread(target):
+                pass
+            elif key in gone:
+                absent = True
+            elif was_absent:
+                # No report asks an absolute path the body does not cite.
+                absent = not _stands(target)
+            # A name read at another place than it spells is kept as read.
+            moved = target != path and target != read_at(path, "literal")
+            moved = moved or (_is_absolute_attestation(path) and target != path)
+            spelled = _spelled_in_tree(target, root) if moved else path
+            (away if absent else present)[key] = spelled
+    attested = max(len(present), len(away))
+    if attested > _MAX_VERIFIED_ENTRIES:
+        raise ValueError(
+            f"{attested} of the paths this memory attests are on one side now, and a "
+            f"record keeps {_MAX_VERIFIED_ENTRIES}. Name the ones that matter with "
+            "`bettermemory memory verify` and --path or --absent."
+        )
+    for path in report.checked:
+        key = _claim_key(path)
+        if key not in present and key not in away and not _unread(path):
+            (away if key in gone else present)[key] = _spelled_in_tree(path, root)
+
+    def kept(now: dict[str, str], before: tuple[str, ...]) -> list[str] | None:
+        # The cap drops the newest finds, never what the record attested.
+        listed = list(now.values())[:_MAX_VERIFIED_ENTRIES]
+        return None if listed == list(before) else listed
+
+    return kept(present, held), kept(away, held_absent)
+
+
+__all__ = ["memory_confirm", "memory_verify"]

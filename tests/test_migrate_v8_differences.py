@@ -39,7 +39,13 @@ from bettermemory.mirror_format import (
     memory_filename,
     tombstone_filename,
 )
-from bettermemory.models import Memory, TombstonedMemory
+from bettermemory.models import (
+    LinkType,
+    Memory,
+    MemoryLink,
+    TombstonedMemory,
+    generate_ulid,
+)
 from bettermemory.origin import Origin
 from bettermemory.store import STORE_FILENAME, Store
 from bettermemory.v8 import parse_memory_file
@@ -305,7 +311,7 @@ def test_a_damaged_sidecar_is_named_and_the_rest_comes_over(
         with (v8 / other).open("ab") as handle:
             handle.write(damage + b"\n")
     report = _dry_and_real(v8)
-    assert [s.file for s in report.skipped] == [name]
+    assert [s.file for s in report.skipped] == [name, ".events.jsonl"]
     assert _ids(v8) == whole
 
 
@@ -486,7 +492,9 @@ def test_a_memory_8x_removed_and_pruned_is_named(v8: Path) -> None:
     # there: it is named as skipped.
     assert _changes(report) == {PLAIN["id"]: (GONE, False)}
     assert f"{PLAIN['id']} gone: was {PLAIN['filename']}" in report.render_text()
-    assert report.memories["present"] == report.memories["found"]
+    # The damaged one is among the found.
+    assert report.memories["unparseable"] == 1
+    assert report.memories["present"] == report.memories["found"] - 1
 
 
 def test_a_memory_from_another_directory_is_not_called_pruned(
@@ -576,6 +584,37 @@ def test_an_origin_8x_filled_in_is_named(v8: Path) -> None:
     report = _dry_and_real(v8)
     assert _changes(report) == {PLAIN["id"]: (EDITED, False)}
     assert f"{PLAIN['id']} edited (origin)" in report.render_text()
+    # A check made here answers nothing 8.x says.
+    with Store.open(store_file) as store:
+        store.mark_verified(PLAIN["id"])
+    assert _changes(_dry_and_real(v8)) == {PLAIN["id"]: (EDITED, True)}
+
+
+def test_a_filled_in_origin_is_named_after_what_8x_changed_in_words(
+    v8: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`migrate origin` fills in one for every old memory at once, and the
+    text report names so many and no more."""
+    store_file = v8 / STORE_FILENAME
+    other = MANIFEST["memories"]["verified"]
+    paths = [v8 / PLAIN["filename"], v8 / other["filename"]]
+    for path in paths:
+        bare = parse_memory_file(path).model_copy(update={"origin": None})
+        path.write_bytes(render_memory(bare))
+    migrate(v8, store_file)
+    filled = Origin(cwd="/work/app", repo="https://example.invalid/acme/app.git")
+    first, second = sorted(paths, key=lambda path: parse_memory_file(path).id)
+    for path, update in (
+        (first, {"origin": filled}),
+        (second, {"body": "Edited in version 8.\n"}),
+    ):
+        said = parse_memory_file(path)
+        path.write_bytes(render_memory(said.model_copy(update=update)))
+    monkeypatch.setattr("bettermemory.migrate_v8._NAMED", 1)
+    report = _dry_and_real(v8)
+    assert len(report.changed) == 2
+    text = report.render_text()
+    assert second.name in text and first.name not in text
 
 
 def test_a_conflict_8x_answered_is_named_until_it_is_answered_here(v8: Path) -> None:
@@ -663,6 +702,63 @@ def test_a_forgotten_memory_is_never_brought_back_or_named(v8: Path) -> None:
     assert PLAIN["id"] not in _ids(v8)["memories"]
 
 
+def test_the_start_of_a_prompt_a_forget_cleared_stays_out(v8: Path) -> None:
+    """The prompt that stated the memory: its event names no memory, and its
+    row here lost the text with the memory."""
+    store_file = v8 / STORE_FILENAME
+    migrate(v8, store_file)
+    prompt = " ".join(_body(v8, PLAIN["id"]).split()[:3])
+    store_file.unlink()
+    rows = [
+        {"ts": "2026-12-01T00:00:00Z", "kind": "turn_audited", "probe_query": prompt},
+        {"ts": "2026-12-02T00:00:00Z", "kind": "turn_audited", "probe_query": "hello"},
+    ]
+    with (v8 / ".events.jsonl").open("a", encoding="utf-8") as handle:
+        handle.writelines(json.dumps(row) + "\n" for row in rows)
+    before = migrate(v8, store_file)
+
+    def previews() -> list[str | None]:
+        with Store.open(store_file) as store:
+            rows = [e for e in store.iter_events() if e["kind"] == "turn_audited"]
+            return [row["probe_query"].get("preview") for row in rows][-2:]
+
+    assert previews() == [prompt[:32], "hello"]
+    with Store.open(store_file) as store:
+        store.forget([PLAIN["id"]])
+    assert previews() == [None, "hello"]
+    report = _dry_and_real(v8)
+    assert report.events["imported"] == 0
+    assert report.events["present"] == before.events["imported"]
+    assert previews() == [None, "hello"]
+
+
+def test_a_memory_an_earlier_candidate_pruned_is_not_brought_back(v8: Path) -> None:
+    """Before pruning erased anything it left the record on the log and in no
+    table, so nothing but the log says the store ever held it."""
+    store_file = v8 / STORE_FILENAME
+    before = migrate(v8, store_file)
+    with Store.open(store_file) as store:
+        store.tombstone(PLAIN["id"], reason="wrong")
+        store.delete_tombstone(PLAIN["id"])
+        assert store.log_verify()["status"] == "ok"
+    report = _dry_and_real(v8)
+    assert PLAIN["id"] not in _ids(v8)["memories"]
+    assert not report.changed
+    assert report.memories["imported"] == 0
+    assert report.memories["present"] == before.memories["imported"]
+    # Its events are on the log as they came, and are present by their rows.
+    assert report.events["imported"] == 0
+    # One 8.x wrote since is as new as any other: only an erased record's
+    # rows no longer read as 8.x's do.
+    with (v8 / ".events.jsonl").open("a", encoding="utf-8") as handle:
+        row = {"ts": "2026-12-01T00:00:00Z", "kind": "show", "id": PLAIN["id"]}
+        handle.write(json.dumps(row) + "\n")
+    _edit_in_v8(v8, PLAIN, body="Edited in version 8.")
+    report = _dry_and_real(v8)
+    assert not report.changed
+    assert report.events["imported"] == 1
+
+
 # ---------------------------------------------------------------------------
 # A version 8 session still open
 # ---------------------------------------------------------------------------
@@ -708,3 +804,97 @@ def test_a_session_that_keeps_writing_is_named_and_does_not_hold_the_run(
 def test_every_run_says_to_restart_version_8_sessions(v8: Path) -> None:
     text = migrate(v8, v8 / STORE_FILENAME).render_text()
     assert "Restart every session that still runs version 8" in text
+
+
+def _replace_in_v8(root: Path, record: dict[str, str], body: str) -> Memory:
+    """What a version 8 session writes when a memory replaces another."""
+    old = parse_memory_file(root / record["filename"])
+    new = old.model_copy(
+        update={
+            "id": generate_ulid(),
+            "body": body,
+            "links": [
+                MemoryLink(type=LinkType.SUPERSEDES, target_id=old.id, note="cue"),
+                MemoryLink(type=LinkType.EXTENDS, target_id=FULL["id"]),
+            ],
+        }
+    )
+    (root / memory_filename(new)).write_bytes(render_memory(new))
+    return new
+
+
+def _links(root: Path, memory_id: str) -> list[tuple[str, str]]:
+    with Store.open(root / STORE_FILENAME) as store:
+        links = store.get_memory(memory_id).links
+        return [(link.type.value, link.target_id) for link in links]
+
+
+def test_a_late_8x_replacement_retires_no_memory_corrected_here(v8: Path) -> None:
+    """A version 8 session left open replaces an imported memory, which is
+    corrected here before the next run: the correction stays in force, the
+    two are marked as contradicting each other, and the pair is named, once."""
+    migrate(v8, v8 / STORE_FILENAME)
+    new = _replace_in_v8(v8, PLAIN, "The port is now 4200.\n")
+    with Store.open(v8 / STORE_FILENAME) as store:
+        _edit_here(store, "The port is 4300.\n")
+    report = _dry_and_real(v8)
+    assert [(b.id, b.replaced, b.other) for b in report.beside] == [
+        (new.id, PLAIN["id"], PLAIN["id"])
+    ]
+    assert f"{new.id} and {PLAIN['id']}: " in report.render_text()
+    assert report.memories["imported"] == 1 and report.changed == []
+    assert _links(v8, new.id) == [
+        ("contradicts", PLAIN["id"]),
+        ("extends", FULL["id"]),
+    ]
+    again = _dry_and_real(v8)
+    assert again.beside == [] and again.changed == [] and again.log_rows == 0
+    # Settled here by the user: still nothing 8.x changed.
+    with Store.open(v8 / STORE_FILENAME) as store:
+        store.update(store.get_memory(new.id).model_copy(update={"links": []}))
+    assert migrate(v8, v8 / STORE_FILENAME).changed == []
+    # And what 8.x changes about it later is.
+    path = v8 / memory_filename(new)
+    late = {"updated": new.updated + timedelta(days=3), "body": "It is 4201.\n"}
+    path.write_bytes(render_memory(new.model_copy(update=late)))
+    assert _changes(migrate(v8, v8 / STORE_FILENAME)) == {new.id: (EDITED, True)}
+
+
+def test_a_late_8x_replacement_disputes_the_memory_that_replaced_it_here(
+    v8: Path,
+) -> None:
+    migrate(v8, v8 / STORE_FILENAME)
+    new = _replace_in_v8(v8, PLAIN, "The port is now 4200.\n")
+    with Store.open(v8 / STORE_FILENAME) as store:
+        here = store.write(
+            content="The port is 4300.",
+            scopes=["tools"],
+            links=[MemoryLink(type=LinkType.SUPERSEDES, target_id=PLAIN["id"])],
+        )
+    report = _dry_and_real(v8)
+    assert [(b.id, b.replaced, b.other) for b in report.beside] == [
+        (new.id, PLAIN["id"], here.id)
+    ]
+    assert _links(v8, new.id) == [
+        ("supersedes", PLAIN["id"]),
+        ("contradicts", here.id),
+        ("extends", FULL["id"]),
+    ]
+    assert _dry_and_real(v8).changed == []
+
+
+@pytest.mark.parametrize("change", ["none", "a scope", "the same edit"])
+def test_a_late_8x_replacement_of_a_memory_not_corrected_here_replaces_it(
+    v8: Path, change: str
+) -> None:
+    migrate(v8, v8 / STORE_FILENAME)
+    new = _replace_in_v8(v8, PLAIN, "The port is now 4200.\n")
+    with Store.open(v8 / STORE_FILENAME) as store:
+        if change == "a scope":
+            was = store.get_memory(PLAIN["id"])
+            store.update(was.model_copy(update={"scopes": [*was.scopes, "more"]}))
+        elif change == "the same edit":
+            _edit_in_v8(v8, PLAIN, body="The port is 4300.\n")
+            _edit_here(store, "The port is 4300.\n")
+    assert migrate(v8, v8 / STORE_FILENAME).beside == []
+    assert _links(v8, new.id)[0] == ("supersedes", PLAIN["id"])

@@ -1,7 +1,8 @@
-"""The agent's declarations (design 8.8; the owner's ruling of
-2026-10-21: nothing in the product waits on a human at a terminal).
+"""The declarations a session's question asks for (design 8.8; the owner's
+ruling of 2026-10-21: nothing in the product waits on a human at a terminal).
 
-Three ``memory_admin`` actions. ``answer_question`` answers an open
+`bettermemory project answer`, `project unjoin` and the merge behind them,
+which an agent runs in its shell as a person does. ``answer_question`` answers an open
 membership question, the one named by ``id`` or the caller's checkout's
 first: ``separate`` on the agent's own judgement (it keeps every record
 where it is), ``join`` only on the user's words, quoted in ``said``.
@@ -30,6 +31,7 @@ from ..declare import declaring_model
 from ..membership import (
     FILE_CONTRADICTION,
     FIRST_SIGHT,
+    LEGACY,
     GLOBAL,
     OPEN,
     SUBPROJECT_CONTRADICTION,
@@ -37,6 +39,7 @@ from ..membership import (
     Membership,
     Proposal,
 )
+from ..membership_records import WITHDRAWN
 from ..recall import WORDS
 from ._shared import Context, _advance_turn, request_cwd
 
@@ -84,6 +87,10 @@ def _question(model: Membership, qid: str | None, checkout: str | None) -> Propo
             pr = model.proposal(qid)
         except KeyError:
             raise ValueError(f"no question {qid}") from None
+        if pr.answer == WITHDRAWN:
+            raise ValueError(
+                f"question {qid} is closed: what it asked about is no longer there"
+            )
         if pr.state != OPEN:
             raise ValueError(f"question {qid} is already answered ({pr.answer})")
         return pr
@@ -147,9 +154,7 @@ def _reversal(done_rows: tuple[int, ...], deps: ToolHandlers) -> str | None:
         if row.seq in done_rows:
             payload = json.loads(row.payload)
             if isinstance(payload, dict) and payload.get("project"):
-                return (
-                    f'memory_admin(action="unjoin_project", id="{payload["project"]}")'
-                )
+                return f"bettermemory project unjoin {payload['project']}"
     return None
 
 
@@ -161,15 +166,22 @@ async def answer_question(
     target: str | None,
     said: str | None,
     ctx: Context | None,
+    principal: str | None = None,
 ) -> dict[str, Any]:
+    """Answer an open question. `principal` names who the declaration is
+    logged as: the OS user of a command (``os:<name>``), else the request's
+    agent. A person at a terminal joins on their own word, as
+    `bettermemory project join` does; words quoted in `said` are checked
+    whoever passes them."""
     _advance_turn(deps.sessions.for_request(ctx), deps.recorder)
     if answer not in ANSWERS:
-        raise ValueError('action="answer_question" takes `answer` "separate" or "join"')
+        raise ValueError('a question takes the answer "separate" or "join"')
     model, mine = _caller(deps)
     pr = _question(model, id, mine)
     if pr.checkout is None:
         raise ValueError(f"question {pr.id} is on no checkout")
-    principal = _principal()
+    by_owner = principal is not None
+    principal = principal or _principal()
     if answer == "separate":
         where = membership_lines.run_in(None, pr.id)
         if pr.kind == SUBPROJECT_CONTRADICTION:
@@ -196,14 +208,15 @@ async def answer_question(
             Declaration("new", principal, checkout=pr.checkout, proposal=pr.id)
         )
         location.forget()
+        which = f"checkout {pr.checkout} is project {_named(model, done.project)}"
+        if pr.kind == LEGACY:
+            # About records kept elsewhere: the checkout's project stands.
+            which = f"{_named(model, done.project)} is a project of its own"
         return {
             "question": pr.id,
             "answer": "separate",
             "project": done.project,
-            "line": (
-                f"question {pr.id} answered: separate; checkout {pr.checkout} is "
-                f"project {_named(model, done.project)}; nothing moved"
-            ),
+            "line": f"question {pr.id} answered: separate; {which}; nothing moved",
             "tethered": None,
         }
     named = {model.canonical(c) or c for c in pr.candidates}
@@ -214,7 +227,8 @@ async def answer_question(
     if chosen is None:
         if len(named) != 1:
             raise ValueError(
-                f"question {pr.id} names {len(named)} projects; pass `target`"
+                f"question {pr.id} names {len(named)} projects; name the one "
+                "to join: " + ", ".join(_named(model, c) for c in sorted(named))
             )
         chosen = next(iter(named))
     elif chosen not in named:
@@ -222,13 +236,18 @@ async def answer_question(
             f"question {pr.id} does not offer {_named(model, chosen)}; it names "
             + ", ".join(_named(model, c) for c in sorted(named))
         )
-    quote, tethered = _tether(
-        deps,
-        model,
-        [k for k in (pr.checkout, mine) if k],
-        said,
-        f"question {pr.id}'s join",
-    )
+    quote: str | None
+    tethered: bool | None
+    if by_owner and said is None:
+        quote, tethered = None, None
+    else:
+        quote, tethered = _tether(
+            deps,
+            model,
+            [k for k in (pr.checkout, mine) if k],
+            said,
+            f"question {pr.id}'s join",
+        )
     done = model.declare(
         Declaration(
             "join",
@@ -260,10 +279,11 @@ async def join_project(
     id: str | None,
     said: str | None,
     ctx: Context | None,
+    principal: str | None = None,
 ) -> dict[str, Any]:
     _advance_turn(deps.sessions.for_request(ctx), deps.recorder)
     if id is None or not id.strip():
-        raise ValueError('action="join_project" needs `id`, the project to merge')
+        raise ValueError("name the project to merge")
     model, mine = _caller(deps)
     if mine is None:
         raise ValueError("the caller stands in no checkout; nothing to merge into")
@@ -283,9 +303,20 @@ async def join_project(
     # Named before the merge: once it is merged, `src` resolves to `into`
     # and the line would name the same project twice.
     merged_name = _named(model, src)
-    quote, tethered = _tether(deps, model, [mine], said, f"joining {merged_name}")
+    quote: str | None
+    tethered: bool | None
+    if principal is not None and said is None:
+        quote, tethered = None, None
+    else:
+        quote, tethered = _tether(deps, model, [mine], said, f"joining {merged_name}")
     model.declare(
-        Declaration("absorb", _principal(), checkout=mine, target=src, said=quote)
+        Declaration(
+            "absorb",
+            principal or _principal(),
+            checkout=mine,
+            target=src,
+            said=quote,
+        )
     )
     location.forget()
     return {
@@ -297,16 +328,20 @@ async def join_project(
         ),
         "said": quote,
         "tethered": tethered,
-        "reversal": f'memory_admin(action="unjoin_project", id="{src}")',
+        "reversal": f"bettermemory project unjoin {src}",
     }
 
 
 async def unjoin_project(
-    deps: ToolHandlers, *, id: str | None, ctx: Context | None
+    deps: ToolHandlers,
+    *,
+    id: str | None,
+    ctx: Context | None,
+    principal: str | None = None,
 ) -> dict[str, Any]:
     _advance_turn(deps.sessions.for_request(ctx), deps.recorder)
     if id is None or not id.strip():
-        raise ValueError('action="unjoin_project" needs `id`, the merged project')
+        raise ValueError("name the merged project to undo")
     model, _mine = _caller(deps)
     try:
         p = model.project(id)
@@ -315,7 +350,7 @@ async def unjoin_project(
     was = p.merged_into
     if was is None:
         raise ValueError(f"{_named(model, p.id)} is not merged into another project")
-    model.declare(Declaration("unjoin", _principal(), target=p.id))
+    model.declare(Declaration("unjoin", principal or _principal(), target=p.id))
     location.forget()
     return {
         "project": p.id,

@@ -416,7 +416,7 @@ def render_threshold_sweep_text(report: ThresholdSweepReport) -> str:
             "No replayable misses in window. The sweep needs `search_miss` "
             "events with `top_hits` (2.6.4+) to produce a comparison; "
             "run with `--since all` if your recent window is empty, or "
-            "wait until `memory_audit_turn` has fired a few times."
+            "wait until the Stop hook has fired a few times."
         )
         return _text(lines)
     lines.append("")
@@ -467,7 +467,7 @@ def render_widening_preview_text(report: WideningPreviewReport) -> str:
         lines.append(
             f"  (skipped {report.cutoff_retracted} audits retracted by a "
             "silent_miss_cutoff marker — miss telemetry acknowledged in bulk by "
-            '`memory_admin(action="acknowledge_miss", before=...)`, or in 8.x by '
+            "`bettermemory review misses --before <ts>`, or in 8.x by "
             "`consolidate --acknowledge-misses-before`)"
         )
     if report.audits_with_features == 0:

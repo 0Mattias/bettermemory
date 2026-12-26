@@ -3264,7 +3264,7 @@ def test_report_for_store_carries_the_provenance_bucket(
     )
     review = [r for r in report.recommendations if r.kind == "review_unaccounted"]
     assert [(r.count, r.memory_ids) for r in review] == [(1, [planted.id])]
-    assert 'memory_admin(action="restore"' in review[0].action
+    assert "`bettermemory tombstones restore <id>`" in review[0].action
     assert report.to_dict()["provenance"]["unaccounted"][0]["id"] == planted.id
 
     assert report_for_store(_keyless(store, tmp_path)).provenance is None

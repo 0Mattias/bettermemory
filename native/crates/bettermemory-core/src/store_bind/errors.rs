@@ -210,7 +210,7 @@ pub fn returned(e: RecordWriteError) -> BindError {
     }
 }
 
-/// What `standing.held_ids` raised: NotFoundError, UnicodeEncodeError,
+/// What `standing.out_of_force` raised: NotFoundError, UnicodeEncodeError,
 /// the membership model's class or the date's; a naive `updated` and a
 /// model read not ported are refusals.
 pub fn standing(e: StandingError) -> BindError {

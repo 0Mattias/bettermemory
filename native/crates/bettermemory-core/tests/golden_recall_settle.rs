@@ -73,6 +73,7 @@ fn recall_settle_every_case() {
                     &dt(r["since"].as_str().unwrap()),
                     &cps(r["hs"].as_str().unwrap()),
                     &sessions,
+                    r["auto"].as_bool().unwrap(),
                 );
                 let got: Vec<PyStr> = got.into_iter().collect();
                 assert!(strs(&got) == plain(&r["o"]), "used {r}");

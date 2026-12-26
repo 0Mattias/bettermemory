@@ -60,6 +60,7 @@ _MIRROR_TAKES = frozenset(
         "episode_metadata",
         "memory_filename",
         "memory_metadata",
+        "mirror_body",
         "tombstone_filename",
     }
 )
@@ -275,7 +276,7 @@ def test_the_scan_reads_each_spelling_of_an_import(
         ("bench.parity", False),
         ("bench.daemon.latency", True),
         ("bench.daemon.latency_extra", False),
-        ("bench.capture.one_call", False),
+        ("bench.capture.undo", False),
         ("bettermemory.cli.migrate", True),
         ("bettermemory.migrate_v8", True),
         ("bettermemory.mirror", False),

@@ -2,23 +2,36 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import standing as _standing
+from .._response import isoformat
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
+from ..mirror_format import TOMBSTONE_DIR, tombstone_filename
+from ..store_forget import HELD, clear_residue, look
+from ..store_unfinished import imported_directories
 from . import _guard
+from . import everywhere as _everywhere
 from . import standing_review as _standing_review
-from ._shared import Context, _advance_turn
+from . import uncovered as _uncovered
+from . import write_settle as _settle
+from ._shared import Context, _advance_turn, caller_anchoring
+from .sight import note_overtaken
+from .update import _changed_elsewhere
+from .write_settle import log_end
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
+    from ..models import Memory
+    from ..store import Store
 
 
 DESC_MEMORY_REMOVE = (
-    "Forget a memory for good: its text goes from the store and its log, and "
-    "nothing restores it. restorable=True keeps a tombstone instead, with the "
-    "reason it needs, for memory_admin restore."
+    "Forget a memory for good, its copies in the log too. restorable=True, "
+    "with a reason, keeps a tombstone for `bettermemory tombstones restore`. "
+    "`said`: the user's words, for a standing rule."
 )
 
 
@@ -68,17 +81,28 @@ async def memory_remove(
                 "regardless."
             ),
         }
+    changed = _changed_reply(deps, id)
+    if changed is not None:
+        return changed
     # A standing memory is removed only on the user's words (unit RS-F7
     # part 5): the guard reads which of the ids are standing.
-    refusal = _guard.guard(deps, "memory_remove", [id], said)
+    refusal = _refused(deps, id, said)
     if refusal is not None:
         deps.recorder.record("remove", id=id, status="refused_standing")
         return refusal
+    removal = _uncovered.before_removal(deps, id)
+    excepted = _everywhere.before_removal(deps.store, id)
     # An id already removed (TombstonedError) or one the store does not
     # hold (NotFoundError) goes to the tool boundary as the store raised
     # it, which refuses with its words (`_refusals_as_tool_errors`).
     try:
-        deps.store.tombstone(id, reason, session=state.session_id)
+        with deps.store.batch():
+            # Asked again under the write lock, where no change can come in
+            # between the answer and the removal.
+            changed = _changed_reply(deps, id)
+            if changed is not None:
+                return changed
+            deps.store.tombstone(id, reason, session=state.session_id)
     except OSError as exc:
         # A disk-level failure under the store's write (ENOSPC, EIO,
         # EACCES). Surface as ValueError so the MCP tool boundary returns
@@ -114,9 +138,8 @@ async def memory_remove(
             f"cannot tombstone memory {id}: even trimmed removal metadata does "
             f"not fit — the record sits within the removal-metadata headroom of "
             f"the frontmatter-YAML cap or the absolute file cap. Shrink it "
-            f"first — memory_verify with empty verified_* lists to shrink the "
-            f"frontmatter, or memory_update with a shorter body — then retry the "
-            f"removal. ({exc})"
+            f"first — memory_update with a new body, which drops the attestation "
+            f"lists too — then retry the removal. ({exc})"
         ) from exc
     if credential_hits:
         # Acknowledged: the tombstone keeps the reason as given; the event
@@ -132,12 +155,18 @@ async def memory_remove(
         )
     else:
         deps.recorder.record("remove", id=id, reason=reason)
-    # A standing memory this one replaced comes back into force, held
-    # until it is read against the standing roster (ENG-200).
-    held = _standing.held_by_removal(deps.store, [id])
-    return _standing_review.with_held(
-        {"removed": id}, _standing_review.held_reply(deps, held)
-    )
+    return _with_brought_back(deps, removal, excepted, {"removed": id})
+
+
+def _refused(deps: ToolHandlers, id: str, said: str | None) -> dict[str, Any] | None:
+    """The refusal of a rule's removal without the user's words, which names
+    the rule that the caller's project keeps in its place; else None."""
+    refusal = _guard.guard(deps, "memory_remove", [id], said)
+    if refusal is None:
+        return None
+    _, caller = caller_anchoring(deps.store, deps.config)
+    hint = _settle.exception_hint(deps.store, deps.store.load_one(id), caller)
+    return _everywhere.with_hint(refusal, hint)
 
 
 def _forget(
@@ -146,38 +175,155 @@ def _forget(
     """Forget the memory `id`, active or already removed (`Store.forget`).
     One the store holds nothing of goes to the tool boundary as the store
     raised it."""
-    refusal = _guard.guard(deps, "memory_remove", [id], said)
+    changed = _changed_reply(deps, id)
+    if changed is not None:
+        return changed
+    refusal = _refused(deps, id, said)
     if refusal is not None:
         deps.recorder.record("remove", id=id, status="refused_standing")
         return refusal
+    removal = _uncovered.before_removal(deps, id)
+    old_files = _version_8_files(deps.store, id)
+    excepted = _everywhere.before_removal(deps.store, id)
     try:
-        done = deps.store.forget([id], session=session)
+        found = look(deps.store, [id])
+        with deps.store.batch():
+            # As in `memory_remove`: under the lock nothing can change it.
+            changed = _changed_reply(deps, id)
+            if changed is not None:
+                return changed
+            done = deps.store.forget([id], session=session, found=found)
+        # A forget inside another transaction leaves this to its caller.
+        residue = done.residue and clear_residue(deps.store)
     except OSError as exc:
         raise ValueError(f"failed to forget memory {id}: {exc}") from exc
     deps.recorder.record("remove", id=id, forgotten=True)
     reply: dict[str, Any] = {"removed": id, "forgotten": True, "note": FOR_GOOD}
-    if not done.cleared:
+    if residue == HELD:
         reply["pending"] = PENDING_CLEAR
-    held = _standing.held_by_removal(deps.store, [id])
-    return _standing_review.with_held(reply, _standing_review.held_reply(deps, held))
+    elif residue:
+        reply["pending"] = PENDING_FAILED.format(why=residue)
+    if left := [str(path) for path in old_files if path.is_file()]:
+        reply["left_in_files"] = left
+        reply["hint"] = LEFT_IN_FILES
+    return _with_brought_back(deps, removal, excepted, reply)
 
+
+def _changed_reply(deps: ToolHandlers, id: str) -> dict[str, Any] | None:
+    """The ``stale`` reply for a memory whose text another session changed
+    after this one last saw it, with the text as it stands, or None. What was
+    to go is what this session read, and a forget takes the rest with it for
+    good. The reply is a sight of the text (its ``show`` row), so the same
+    call sent again goes through. A memory already removed has no text a
+    change could be lost from."""
+    if not deps.store.has_memory(id):
+        return None
+    read_at = log_end(deps.store)
+    existing: Memory = deps.store.load_one(id)
+    if not _changed_elsewhere(deps, existing):
+        return None
+    deps.recorder.record("remove", id=id, status="stale")
+    deps.recorder.record("show", id=id)
+    note_overtaken(deps, [id], read_at)
+    return {
+        "status": "stale",
+        "memory_id": id,
+        "current_updated": isoformat(existing.updated),
+        "body": existing.body,
+        "hint": _STALE_HINT,
+    }
+
+
+def _version_8_files(store: Store, id: str) -> list[Path]:
+    """Where version 8 kept the memory `id`, when it was imported: by its file
+    name, in each directory an import read and beside the store. Asked before
+    the forget, which takes the name with the rest."""
+    row = store.conn.execute(
+        "SELECT filename FROM memories WHERE id = ? UNION ALL "
+        "SELECT filename FROM tombstones WHERE id = ?",
+        (id, id),
+    ).fetchone()
+    if row is None or not row[0]:
+        return []
+    name = Path(str(row[0])).name
+    beside = store.path.parent
+    others = {Path(d) for d in imported_directories(store.conn)} - {beside}
+    return [
+        path
+        for root in (beside, *sorted(others))
+        for path in (root / name, root / TOMBSTONE_DIR / tombstone_filename(name, id))
+    ]
+
+
+def _with_brought_back(
+    deps: ToolHandlers,
+    removal: _uncovered.Removal,
+    excepted: _everywhere.Excepted,
+    reply: dict[str, Any],
+) -> dict[str, Any]:
+    """`reply` with the memories the removed one had replaced:
+    ``holds_again``, the rules of every project it was one project's
+    exception to, in force there again (`everywhere.put_back`); ``held``, the
+    other standing ones, until each is read against the rules in force
+    (ENG-200); and ``uncovered``, the plain facts, held until the user says
+    one holds again, and whatever is in force where the removed one did not
+    cover it (`uncovered.after_removal`)."""
+    out = _everywhere.put_back(deps, excepted, reply)
+    rules = _standing.guarded_anywhere(deps.store, excepted.rules)
+    back = _uncovered.settle_marks(deps, removal, rules)
+    # A rule held before the removed memory replaced it has an older mark.
+    held = _standing_review.held_reply(deps, [*back, *excepted.rules])
+    out = _standing_review.with_held(out, held)
+    return _uncovered.after_removal(deps, removal, back, out)
+
+
+#: The reply to a removal that would take another session's change with it.
+_STALE_HINT = (
+    "Not removed: another session changed this memory after you last saw it. "
+    "`body` is its text now. If all of it is to go, send the same call again; "
+    "to keep a part, send memory_update the text without the rest."
+)
 
 #: What every reply to a forget says: the call that sets a memory aside
 #: instead is one argument away, and the reply is where a model that did not
 #: mean this one learns of it before it tells the user the memory was removed.
 FOR_GOOD = (
     "Permanent: its text is gone from the store and its log, and nothing "
-    "restores it. A removal memory_admin can restore takes restorable=True "
-    "and a reason."
+    "restores it. A removal `bettermemory tombstones restore` can undo takes "
+    "restorable=True and a reason."
 )
 
+
+#: What a reply says when version 8's own file of the memory is still there.
+LEFT_IN_FILES = (
+    "Version 8's files under `left_in_files` still say it, in the text and in the "
+    "file name. They are the user's old store, which bettermemory never changes. "
+    "Tell the user, and delete them only when the user says so."
+)
 
 #: What a reply says when the memory is gone and the store's freed space
 #: could not be cleared yet (`store_forget.clear_residue`).
 PENDING_CLEAR = (
     "Forgotten: nothing reads it any more. Another connection kept the store "
-    "from clearing the freed space on disk; the next memory_remove does it."
+    "from clearing the freed space on disk, where words of it can still stand; "
+    "the next memory_remove does it, or the next start of bettermemory."
+)
+
+#: The same where the disk or the file would not let it (a full disk).
+PENDING_FAILED = (
+    "Forgotten: nothing reads it any more. The store's file could not be "
+    "rewritten to clear the freed space ({why}), so words of it can still "
+    "stand there. The next memory_remove, `bettermemory tombstones prune` or "
+    "start of bettermemory tries again; it needs free disk space for about "
+    "the size of the store."
 )
 
 
-__all__ = ["DESC_MEMORY_REMOVE", "FOR_GOOD", "PENDING_CLEAR", "memory_remove"]
+__all__ = [
+    "DESC_MEMORY_REMOVE",
+    "FOR_GOOD",
+    "LEFT_IN_FILES",
+    "PENDING_CLEAR",
+    "PENDING_FAILED",
+    "memory_remove",
+]

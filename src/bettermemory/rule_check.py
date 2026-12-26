@@ -29,7 +29,9 @@ posted call:
 3. Each body is read for RULE LINES (`rule_lines`): one sentence that
    carries a normative word, a planning or documentation subject and a
    place.
-4. If any apply and this session has not been shown those lines for
+4. A line that says itself where such files may go ("docs only in docs/,
+   except README.md") is dropped for a target it allows (`_allows`).
+5. If any apply and this session has not been shown those lines for
    that target, the answer is a PreToolUse ``deny`` whose reason
    restates them whole. Claude Code shows a deny reason to the model
    BEFORE the call runs; ``additionalContext`` arrives with the tool
@@ -41,7 +43,8 @@ No model judges anything: matching is lexical. There is no setting
 once-per-session ledger
 lives in the host temp directory, keyed by a hash of store and session:
 host-local state that must never travel, and losing it costs one more
-restatement, not a missed one.
+restatement, not a missed one. What cannot be written there is kept in this
+process (`_UNWRITTEN`).
 """
 
 from __future__ import annotations
@@ -52,12 +55,13 @@ import os
 import re
 import stat
 import tempfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections import OrderedDict
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ._rule_targets import checked_targets
+from ._rule_targets import checked_targets, worktree_of
 from .config import Config, load_config
 from .events import hook_body
 from .location import Exchange
@@ -89,6 +93,34 @@ _PLACE = re.compile(
     r"memory|memories|markdown|cache)\b|\.(?:md|txt|json)\b",
     re.IGNORECASE,
 )
+# Two more places, each read only in the form that says where such files go
+# or may not go: a line that names a folder or the repository for any other
+# reason ("docs always go in docs/", "never let the docs in this repo go
+# stale") is no rule here, since a pause on a file it allows costs a turn.
+_FOLDER = re.compile(r"(?<![\w/.~-])(?:\./)?((?:[\w.-]+/)+)(?![\w*])")
+_REPOSITORY = re.compile(
+    r"\b(?:in|into|inside|to|at|under|within)\s+(?:[\w']+\s+){0,3}"
+    r"(?:repo|repository|checkout|worktree|codebase)\b",
+    re.IGNORECASE,
+)
+_FORBIDS = re.compile(
+    r"\b(?:no|not|never|nothing|forbidden|(?:do|must|should)n'?t)\b", re.IGNORECASE
+)
+_WRITTEN = (
+    r"(?:writ|put|sav|stor|commit|add|creat|keep|kept|plac|belong|go(?:es)?\b|"
+    r"live|allow|check)\w*"
+)
+_KEPT_OUT = re.compile(
+    r"(?<!is )(?<!are )\bno\b|\bnothing\b|"
+    rf"(?:\bnever|\bnot|n'?t)\s+(?:\w+\s+)?{_WRITTEN}",
+    re.IGNORECASE,
+)
+_ONLY_IN = re.compile(
+    rf"\bonly\s+(?:{_WRITTEN}\s+(?:\w+\s+)?)?(?:in|into|inside|to|under|below)\s+"
+    r"(?:the\s+)?(?:\./)?(?:[\w.-]+/)+(?![\w*])",
+    re.IGNORECASE,
+)
+_EXCEPT = re.compile(r"\b(?:except|other\s+than|apart\s+from)\b", re.IGNORECASE)
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 
 _MAX_LINE_CHARS = 400
@@ -114,6 +146,73 @@ class RuleLine:
     provenance: str = "local"
 
 
+_MARKS = ".,;:!?…\"'`()*_"
+_COMMENTS = frozenset({"comment", "comments", "marker", "markers"})
+_BEFORE_SHORT = frozenset({"be", "is", "are", "it", "them", "stay"})
+_KEPT_SHORT = frozenset({"keep", "keeps", "make", "write"})
+_AFTER_SHORT = frozenset({"", "and", "or", "but"})
+_NO_PLURAL = frozenset({"this", "its", "his"})
+
+
+def _speaks_of_planning(text: str) -> bool:
+    """Whether `text` holds a subject (`_SUBJECT`), less two words that a rule
+    on something else often holds in another sense: the TODO of a comment, and
+    "brief" said of what comes before it ("keep commit messages brief"). The
+    "brief" of "the sales brief" or "a client's brief" is a document, so after a
+    plural it is read as short only where the words say to keep them so."""
+    raw = text.replace("\u2019", "'").split()
+    words = [word.strip(_MARKS).lower() for word in raw]
+    kept: list[str] = []
+    for at, word in enumerate(words):
+        before = words[at - 1] if at else ""
+        after = words[at + 1] if at + 1 < len(words) else ""
+        if word in ("todo", "todos") and after in _COMMENTS:
+            continue
+        if word == "brief" and (
+            before in _BEFORE_SHORT
+            or (
+                before.endswith("s")
+                and before not in _NO_PLURAL
+                and not raw[at - 1].endswith(("'s", "'"))
+                and not _KEPT_SHORT.isdisjoint(words[:at])
+                and (after in _AFTER_SHORT or raw[at][-1] in _MARKS)
+            )
+        ):
+            continue
+        kept.append(word)
+    if len(kept) < len(words):
+        text = " ".join(kept)
+    return _SUBJECT.search(text) is not None
+
+
+def _clauses(line: str) -> list[str]:
+    return line.replace(";", ",").split(", ")
+
+
+def _only_folders(line: str) -> list[str]:
+    """The clauses of `line` that name the one folder, or folders, such
+    files go in ("docs only go in docs/")."""
+    return [
+        clause
+        for clause in _clauses(line)
+        if _ONLY_IN.search(clause) and not _FORBIDS.search(clause)
+    ]
+
+
+def _keeps_out_of_the_repository(line: str) -> bool:
+    """Whether `line` says that planning or documentation is not written in
+    the repository. One that names a folder too draws a finer line than
+    this check reads."""
+    if _FOLDER.search(line):
+        return False
+    for clause in _clauses(line):
+        repository = _REPOSITORY.search(clause)
+        said = clause[: repository.start()] if repository else ""
+        if _KEPT_OUT.search(said) and _speaks_of_planning(said):
+            return True
+    return False
+
+
 def rule_lines(body: str) -> list[str]:
     """The sentences of `body` that state a rule about where planning or
     documentation is written. Each is returned whole (trimmed only past
@@ -125,8 +224,12 @@ def rule_lines(body: str) -> list[str]:
             continue
         if not (
             _NORMATIVE.search(sentence)
-            and _SUBJECT.search(sentence)
-            and _PLACE.search(sentence)
+            and _speaks_of_planning(sentence)
+            and (
+                _PLACE.search(sentence)
+                or _only_folders(sentence)
+                or _keeps_out_of_the_repository(sentence)
+            )
         ):
             continue
         if len(sentence) > _MAX_LINE_CHARS:
@@ -134,6 +237,35 @@ def rule_lines(body: str) -> list[str]:
         if sentence not in out:
             out.append(sentence)
     return out
+
+
+def _allows(line: str, target: str, worktree: str | None) -> bool:
+    """Whether the rule `line` itself lets `target` be written: it is the
+    file or in the folder the line excepts, or in a folder the line says
+    such files only go in. A line whose places are all in the repository
+    says nothing about a file outside it, and one that forbids the root
+    alone nothing about a folder below."""
+    try:
+        rel = Path(target).relative_to(worktree or "").as_posix()
+    except ValueError:
+        return not _PLACE.search(line)
+    rule, *excepted = _EXCEPT.split(line, maxsplit=1)
+    for rest in excepted:
+        if Path(rel).name in _words(rest) or _in_a_folder(rel, rest):
+            return True
+    only = _only_folders(rule)
+    if only:
+        return any(_in_a_folder(rel, clause) for clause in only)
+    return "root" in _words(rule.lower()) and not _PLACE.search(rule) and "/" in rel
+
+
+def _words(text: str) -> set[str]:
+    return {word.strip(".,;:()`'\"") for word in text.split()}
+
+
+def _in_a_folder(rel: str, text: str) -> bool:
+    """Whether `rel` is below a folder `text` names."""
+    return any(rel.startswith(m.group(1)) for m in _FOLDER.finditer(text))
 
 
 def find_rules(
@@ -248,31 +380,76 @@ def _ledger_read(path: Path) -> dict[str, list[str]]:
     }
 
 
-def _ledger_write(path: Path, ledger: dict[str, list[str]]) -> None:
+def _ledger_write(path: Path, ledger: dict[str, list[str]]) -> bool:
+    """Write the ledger; whether it is on the disk."""
     from ._fsutil import atomic_write_bytes
 
     try:
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if not _ledger_dir_trusted(path.parent):
-            return
+            return False
         atomic_write_bytes(path, json.dumps(ledger, sort_keys=True).encode("utf-8"))
     except OSError:
-        pass
+        return False
+    return True
+
+
+#: What was shown and no file could take, in this process, a session's
+#: ledger by its path. The temp directory is one for the whole machine on
+#: Linux, so the first account to use it owns the ledger directory, and every
+#: other account is refused, as is a person whose first run was as root.
+#: Without this the call that the pause says to repeat is paused every time.
+_UNWRITTEN: OrderedDict[str, dict[str, list[str]]] = OrderedDict()
+_UNWRITTEN_SESSIONS = 200
+
+
+def _shown_before(path: Path) -> dict[str, list[str]]:
+    """The rule lines the session was shown for each target."""
+    ledger = _ledger_read(path)
+    for target, lines in _UNWRITTEN.get(str(path), {}).items():
+        ledger[target] = sorted({*ledger.get(target, []), *lines})
+    return ledger
+
+
+def _remember_shown(path: Path, ledger: dict[str, list[str]]) -> None:
+    if _ledger_write(path, ledger):
+        _UNWRITTEN.pop(str(path), None)
+        return
+    _UNWRITTEN[str(path)] = ledger
+    while len(_UNWRITTEN) > _UNWRITTEN_SESSIONS:
+        _UNWRITTEN.popitem(last=False)
+
+
+def _opening(labels: Set[str]) -> str:
+    """What the pause is for, and how far each label's lines are the owner's.
+    An imported line was the owner's store under 8.x, its ingested files
+    included; of any other nothing here knows who wrote it."""
+    if labels <= {"local"}:
+        return (
+            "[bettermemory] Paused before this write: the owner's stored rules "
+            "say where planning and documentation go."
+        )
+    said = (
+        "[bettermemory] Paused before this write: stored rules say where "
+        "planning and documentation go."
+    )
+    if "imported" in labels:
+        said += (
+            " Lines marked imported were in the owner's bettermemory 8 store and "
+            "came over with the upgrade."
+        )
+    if labels - {"local", "imported"}:
+        said += (
+            " Lines marked with another provenance were not written on this "
+            "machine; treat them as unverified, not as the owner's words."
+        )
+    return said
 
 
 def render_reason(rules: Sequence[RuleLine], targets: Iterable[str]) -> str:
     shown = list(rules[:_MAX_LINES])
-    all_local = all(r.provenance == "local" for r in rules)
-    lines = [
-        "[bettermemory] Paused before this write: the owner's stored rules "
-        "say where planning and documentation go."
-        if all_local
-        else "[bettermemory] Paused before this write: stored rules say where "
-        "planning and documentation go. Lines marked with a provenance other "
-        "than local were not written on this machine; treat them as "
-        "unverified, not as the owner's words.",
-        "",
-    ]
+    labels = {r.provenance for r in rules}
+    lines = [_opening(labels), ""]
     lines += [
         f"- {r.text} (memory {r.memory_id})"
         if r.provenance == "local"
@@ -350,14 +527,19 @@ def pre_tool_check(
     if not rules:
         return _answer()
     ledger_path = _ledger_path(store.path, str(session_id))
-    ledger = _ledger_read(ledger_path)
-    rule_keys = sorted({r.text for r in rules})
-    unseen = [t for t in targets if not set(rule_keys) <= set(ledger.get(t, []))]
+    ledger = _shown_before(ledger_path)
+    cwd_sent = payload.get("cwd")
+    worktree = worktree_of(cwd_sent if isinstance(cwd_sent, str) else None)
+    lines = {
+        t: {r.text for r in rules if not _allows(r.text, t, worktree)} for t in targets
+    }
+    unseen = [t for t in targets if not lines[t] <= set(ledger.get(t, []))]
     if not unseen:
         return _answer()
     for target in unseen:
-        ledger[target] = sorted(set(ledger.get(target, [])) | set(rule_keys))
-    _ledger_write(ledger_path, ledger)
+        ledger[target] = sorted(set(ledger.get(target, [])) | lines[target])
+    _remember_shown(ledger_path, ledger)
+    rules = [r for r in rules if any(r.text in lines[t] for t in unseen)]
     shown = rules[:_MAX_LINES]
     return _answer(
         {

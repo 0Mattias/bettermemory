@@ -17,7 +17,7 @@ One JSON object per line, keys sorted, ASCII. The first line is the header
 - ``mem``: the memories, each ``id``, ``body``, ``lva`` (ISO text or null),
   ``wr`` (the origin's worktree root, or null with no origin, or the
   absent key with an origin whose root is None), ``vp``/``vap`` (legacy
-  path lists) and ``vt``/``vat`` (target maps, or null);
+  path lists), ``vt``/``vat`` (target maps, or null) and ``cl`` (claims);
 - ``legs``: ``{"active": bool, "look": {id: [answered, resolved]}}``,
   ``resolved`` null, ``{"d": [count, checked, drifted, basis]}``,
   ``{"u": unread value}`` or ``{"c": [why, rule]}``;
@@ -57,11 +57,11 @@ NOW = "2026-03-01T00:00:00+00:00"
 
 def _memory(m: dict[str, Any]) -> Any:
     if "wr" not in m:
-        origin: Any = SimpleNamespace(worktree_root=None)
+        origin: Any = SimpleNamespace(worktree_root=None, cwd=None)
     elif m["wr"] is None:
         origin = None
     else:
-        origin = SimpleNamespace(worktree_root=m["wr"])
+        origin = SimpleNamespace(worktree_root=m["wr"], cwd=None)
     lva = m.get("lva")
     return SimpleNamespace(
         id=m["id"],
@@ -72,6 +72,7 @@ def _memory(m: dict[str, Any]) -> Any:
         verified_absent_paths=m.get("vap", []),
         verified_path_targets=m.get("vt"),
         verified_absent_path_targets=m.get("vat"),
+        claims=m.get("cl", []),
     )
 
 
@@ -120,7 +121,9 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         def prime(self, ids: list[str]) -> None:
             log.append(["prime_anch", list(ids)])
 
-        def for_record(self, rid: str, *, origin_root: Any) -> Any:
+        def for_record(
+            self, rid: str, *, origin_root: Any, origin_cwd: Any = None
+        ) -> Any:
             log.append(["for_record", rid, origin_root])
             return case["anch"][rid]
 
@@ -256,6 +259,7 @@ def _cases() -> list[dict[str, Any]]:
             _m("t", vp=["p1"], vap=["q1"]),
             _m("l", vt={"a": "A", "b": None}, vat={}),
             _m("k", vp=["p"], vt={"z": None}, vap=["q"], vat={"y": "Y"}),
+            _m("g", vap=["q2"], cl=["!src/gone.py", "src/here.py"]),
         ],
     )
     # Anchoring without legs: primed, anchors found and not.

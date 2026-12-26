@@ -514,6 +514,43 @@ where
     pub cache: &'a Mutex<Cache>,
 }
 
+/// `_files_moved(cwd)` over the host's caches. False where nothing there
+/// is read or no stamp is ported (the Windows flavour), as nothing is kept.
+fn files_moved<F: Fs + ?Sized>(
+    ctx: &Ctx<'_, F>,
+    cache: &Mutex<Cache>,
+    above: &crate::location::capture::AboveCache<crate::project_file::Above>,
+    cwd: &[u8],
+) -> bool {
+    let kept = {
+        let held = lock(cache);
+        [(true, true), (true, false), (false, true), (false, false)]
+            .iter()
+            .find_map(|&(w, m)| held.get(&(cwd.to_vec(), w, m)))
+            .and_then(|e| fsencode(&e.capture.cwd))
+    };
+    let real =
+        kept.or_else(|| crate::fsdata::realpath::realpath(ctx.fs, ctx.flavour, cwd, ctx.cwd).ok());
+    let Some(mut folder) = real else {
+        return false;
+    };
+    let mut now = crate::location::capture::FileStamps::new();
+    while !now.contains_key(&folder) {
+        let file = crate::gitfile_rule::hostpath::join(
+            ctx.flavour,
+            &folder,
+            crate::location_git::PROJECT_FILE,
+        );
+        let Ok(stamp) = lc::stamp(ctx, &file) else {
+            return false;
+        };
+        let parent = crate::gitfile_rule::hostpath::dirname(ctx.flavour, &folder);
+        now.insert(folder, stamp);
+        folder = parent;
+    }
+    above.files_moved(now)
+}
+
 /// `capture(cwd, write_token=..., budget=..., manifest=..., use_cache=...,
 /// record_tree=...)` over `host`: [`capture_in`] with the uncached
 /// capture run by the live steps ([`uncached_live`]).
@@ -527,6 +564,10 @@ where
     A: Answers + ?Sized,
 {
     let ctx = host.ctx;
+    if files_moved(ctx, host.cache, host.above, cwd) {
+        lock(host.cache).clear();
+        host.above.clear();
+    }
     let env = host.env;
     let pin_token = host.pin_token;
     let own = Ctx {

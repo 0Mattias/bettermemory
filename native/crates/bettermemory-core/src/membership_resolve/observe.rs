@@ -12,17 +12,17 @@
 
 use std::collections::BTreeSet;
 
-use crate::capture::location::Location;
+use crate::capture::location::{Location, ProjectFileRef};
 use crate::capture::Kind;
 use crate::location_witness::py_eq;
 use crate::membership::proposals::{Line, Opening};
 use crate::membership::shared_heal::MembershipLog;
 use crate::membership::sight::SightReads;
-use crate::membership::vocab::F;
+use crate::membership::vocab::{F, H, HISTORY, R};
 use crate::membership::{Error, Membership, Result2};
 use crate::membership_lines::{line_file_contradiction, line_joined, line_remote_diverged};
 use crate::membership_records::records::{
-    Checkout, Proposal, FILE_CONTRADICTION, FIRST_SIGHT, REMOTE_DIVERGED, SUPERSEDED,
+    Checkout, Proposal, FILE_CONTRADICTION, FIRST_SIGHT, REMOTE_DIVERGED, SUPERSEDED, WITHDRAWN,
 };
 use crate::membership_resolve::tally::{strength, tally_in_order};
 use crate::membership_rows::{root_file, signature};
@@ -45,7 +45,7 @@ fn truthy(v: Option<&PyStr>) -> bool {
 }
 
 /// `loc.root or loc.cwd`.
-fn root_or_cwd(loc: &Location) -> &PyStr {
+pub(super) fn root_or_cwd(loc: &Location) -> &PyStr {
     match &loc.root {
         Some(r) if !r.is_empty() => r,
         _ => &loc.cwd,
@@ -64,7 +64,7 @@ fn with(head: &str, tail: &[u32]) -> PyStr {
 }
 
 /// The items of `_signature(loc)`'s tuple.
-fn signature_items(loc: &Location) -> Vec<PyValue> {
+pub(super) fn signature_items(loc: &Location) -> Vec<PyValue> {
     match &signature(loc) {
         PyValue::Tuple(items) => items.clone(),
         other => vec![other.clone()],
@@ -128,19 +128,24 @@ impl<S: MembershipLog> Membership<S> {
             && remotes.is_disjoint(&last)
             && remotes.is_disjoint(&self.remotes_of(&pid)?)
         {
-            let others = self.checkouts_of(&pid)?.into_iter().any(|o| {
-                o.id != k.id
-                    && o.common_object_key != k.common_object_key
-                    && o.remotes.iter().any(|r| last.contains(r))
-            });
+            // Any other repository of the project that has an address, the
+            // old one or another.
+            let others: BTreeSet<PyStr> = self
+                .checkouts_of(&pid)?
+                .into_iter()
+                .filter(|o| o.id != k.id && o.common_object_key != k.common_object_key)
+                .flat_map(|o| o.remotes)
+                .collect();
             let filed = match rf {
                 Some(f) => self.file_binding_read(&f.id)?.as_deref() == Some(pid.as_slice()),
                 None => false,
             };
-            if others && !filed && self.open_proposals(Some(&k.id))?.is_empty() {
+            if !others.is_empty() && !filed && self.open_proposals(Some(&k.id))?.is_empty() {
                 let old_all: Vec<PyStr> = last.iter().cloned().collect();
                 let new_all: Vec<PyStr> = remotes.iter().cloned().collect();
-                let (old, new) = (old_all[0].clone(), new_all[0].clone());
+                let kept = others.intersection(&last).next();
+                let old = kept.or_else(|| others.first()).expect("a remote").clone();
+                let new = new_all[0].clone();
                 let list =
                     |v: &[PyStr]| PyValue::List(v.iter().cloned().map(PyValue::Str).collect());
                 let at = root_or_cwd(loc);
@@ -160,10 +165,22 @@ impl<S: MembershipLog> Membership<S> {
                 self.open_proposal_with(&o, Some(signature_items(loc)))?;
             }
         }
-        let diverged = self
-            .open_proposals(Some(&k.id))?
+        let asked = self.open_proposals(Some(&k.id))?;
+        let mut diverged: Vec<&Proposal> = asked
             .iter()
-            .any(|x| x.kind == cps(REMOTE_DIVERGED));
+            .filter(|x| x.kind == cps(REMOTE_DIVERGED))
+            .collect();
+        if !diverged.is_empty()
+            && !first
+            && !remotes.is_empty()
+            && !remotes.is_disjoint(&self.remotes_of(&pid)?)
+        {
+            // Changed back, or the project got the new address since.
+            for x in diverged.drain(..) {
+                self.close(x, &cps("join"), &cps("evidence:R"), None)?;
+            }
+        }
+        let diverged = !diverged.is_empty();
         if !remotes.is_empty() && !diverged {
             let sorted: Vec<PyStr> = remotes.iter().cloned().collect();
             self.add_remotes(&pid, &sorted)?;
@@ -176,6 +193,9 @@ impl<S: MembershipLog> Membership<S> {
             updated.branch = loc.branch.clone();
         }
         let provisional = truthy(p.provisional.as_ref());
+        if !first {
+            self.withdraw_file_question(&asked, &pid, rf)?;
+        }
         if let Some(f) = rf {
             match self.file_binding_read(&f.id)? {
                 None => {
@@ -190,8 +210,17 @@ impl<S: MembershipLog> Membership<S> {
                     }
                 }
                 Some(bound) if bound != pid && !provisional => {
-                    let open = self.open_proposals(Some(&k.id))?;
-                    if !open.iter().any(|x| x.kind == cps(FILE_CONTRADICTION)) {
+                    if self.held_by_placeholder(&bound, &pid)? {
+                        let mut evidence = with("checkout ", &k.id);
+                        evidence.extend(cps(" at "));
+                        evidence.extend(root_text(loc));
+                        evidence.extend(cps(", first seen at a clone still asked about"));
+                        self.bind_file(&f.id, &pid, &evidence, f.boundary, None, Some(&f.dir))?;
+                    } else if !self
+                        .open_proposals(Some(&k.id))?
+                        .iter()
+                        .any(|x| x.kind == cps(FILE_CONTRADICTION))
+                    {
                         self.observed_contradiction(&k, loc, &p.name, &pid, &bound, &f.id)?;
                     }
                 }
@@ -221,18 +250,33 @@ impl<S: MembershipLog> Membership<S> {
                 let same = pr.signature.as_ref().is_some_and(|had| {
                     had.len() == sig.len() && had.iter().zip(&sig).all(|(a, b)| py_eq(a, b))
                 });
-                if pr.kind != cps(FIRST_SIGHT) || (same && !collapsed) {
+                if pr.kind != cps(FIRST_SIGHT) {
+                    continue;
+                }
+                if named.contains(&pid) {
+                    self.close(&pr, &with("join:", &pid), &cps("rule:merged"), None)?;
+                    continue;
+                }
+                if !provisional {
+                    continue; // `asked_late`: only an answer moves it
+                }
+                let learned = self.learned(&pr, &named, loc)?;
+                if same && !collapsed && learned.is_none() {
                     continue;
                 }
                 self.put_proposal(&Proposal {
                     signature: Some(sig),
                     candidates: named,
+                    evidence: learned.unwrap_or_else(|| pr.evidence.clone()),
                     ..pr.clone()
                 })?;
                 if let Some(line) = self.observed_answer(&pr, loc, &pid, tenant, strict, reads)? {
                     lines.push(line);
                 }
             }
+        }
+        if !first {
+            self.asked_late(&k, loc, tenant, &p, reads)?;
         }
         if !first && !strict {
             lines.extend(rejoin(self, &k, loc, tenant)?);
@@ -247,11 +291,125 @@ impl<S: MembershipLog> Membership<S> {
         if updated != k {
             updated = self.put_checkout(updated)?;
         }
+        if !first && updated.remotes != k.remotes {
+            self.tell_left(&updated, loc)?;
+        }
         if remint {
             self.give_token(&updated)?;
             updated = self.checkout(&k.id)?;
         }
         Ok((updated, lines))
+    }
+
+    /// `_learned(pr, named, loc)`: the question's evidence with what the
+    /// projects it names hold of the checkout by now (its HEAD, a remote of
+    /// its, its project file); None where that adds nothing.
+    fn learned(
+        &mut self,
+        pr: &Proposal,
+        named: &[PyStr],
+        loc: &Location,
+    ) -> Result2<Option<PyValue>, S::Error> {
+        let mut had: Vec<(PyStr, BTreeSet<PyStr>)> =
+            named.iter().map(|q| (q.clone(), BTreeSet::new())).collect();
+        if let PyValue::Dict(pairs) = &pr.evidence {
+            for (c, codes) in pairs {
+                let (PyValue::Str(c), PyValue::List(codes)) = (c, codes) else {
+                    continue;
+                };
+                let q = self.canon(c)?;
+                let i = had.iter().position(|(p, _)| *p == q).unwrap_or_else(|| {
+                    had.push((q, BTreeSet::new()));
+                    had.len() - 1
+                });
+                had[i].1.extend(codes.iter().filter_map(|x| match x {
+                    PyValue::Str(code) => Some(code.clone()),
+                    _ => None,
+                }));
+            }
+        }
+        let bound = match root_file(loc) {
+            Some(f) => self.file_binding_read(&f.id)?,
+            None => None,
+        };
+        let mut learned = false;
+        for (i, q) in named.iter().enumerate() {
+            let mut now = Vec::new();
+            let held = |code: &str| had[i].1.contains(&cps(code));
+            let (r, f, h) = (held(R), held(F), HISTORY.iter().any(|c| held(c)));
+            if !r && !loc.remote_keys.is_disjoint(&self.remotes_of(q)?) {
+                now.push(cps(R));
+            }
+            if let Some(head) = loc.head.as_ref().filter(|x| !x.is_empty() && !h) {
+                if self.has_witness(q, head)? {
+                    now.push(cps(H));
+                }
+            }
+            if !f && bound.as_ref() == Some(q) {
+                now.push(cps(F));
+            }
+            learned = learned || !now.is_empty();
+            had[i].1.extend(now);
+        }
+        let list =
+            |codes: BTreeSet<PyStr>| PyValue::List(codes.into_iter().map(PyValue::Str).collect());
+        Ok(learned.then(|| {
+            let pairs = had.into_iter().map(|(q, c)| (PyValue::Str(q), list(c)));
+            PyValue::Dict(pairs.collect())
+        }))
+    }
+
+    /// `_withdraw_file_question(asked, pid, rf)`: the question about a
+    /// checkout's project file (L3), closed once the file is gone, names the
+    /// checkout's own project or names another than the one asked about.
+    fn withdraw_file_question(
+        &mut self,
+        asked: &[Proposal],
+        pid: &[u32],
+        rf: Option<&ProjectFileRef>,
+    ) -> Result2<(), S::Error> {
+        for pr in asked {
+            if pr.kind != cps(FILE_CONTRADICTION) {
+                continue;
+            }
+            let bound = match rf {
+                Some(f) => self.file_binding_read(&f.id)?,
+                None => None,
+            };
+            let mut named = BTreeSet::new();
+            for c in &pr.candidates {
+                named.insert(self.canon(c)?);
+            }
+            if bound.is_none_or(|b| b == pid || !named.contains(&b)) {
+                self.close(pr, &cps(WITHDRAWN), &cps("evidence:project_file"), None)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// `_held_by_placeholder(bound, pid)`: whether `bound` is a placeholder
+    /// with a first-sight question open that offers to join it to `pid`.
+    fn held_by_placeholder(&mut self, bound: &[u32], pid: &[u32]) -> Result2<bool, S::Error> {
+        if !self.project(bound)?.placeholder() {
+            return Ok(false);
+        }
+        let ids: BTreeSet<PyStr> = self
+            .checkouts_of(bound)?
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        for pr in self.open_proposals(None)? {
+            if pr.kind != cps(FIRST_SIGHT) || !pr.checkout.as_ref().is_some_and(|c| ids.contains(c))
+            {
+                continue;
+            }
+            for c in &pr.candidates {
+                if self.canon(c)? == pid {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// The file-contradiction question (L3), as `_open_proposal` opens it

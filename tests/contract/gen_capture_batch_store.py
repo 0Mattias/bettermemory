@@ -354,6 +354,11 @@ class _Store:
         self.written.append(row)
         return row
 
+    def session_events_of_kinds(self, session: str, kinds: Any) -> list[Any]:
+        # `sessions.join_window` asks for the session's own /clear or
+        # /resume; the native build's trait answers the joined window.
+        return []
+
     def events_since(self, since: datetime) -> Iterator[dict[str, Any]]:
         self.since.append(since.isoformat())
         return iter(self.events)

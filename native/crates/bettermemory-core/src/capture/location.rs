@@ -104,6 +104,8 @@ pub struct Location {
     pub ref_tips: Vec<PyStr>,
     pub remote_keys: BTreeSet<PyStr>,
     pub alias_keys: BTreeSet<PyStr>,
+    /// `other_keys`: the keys of the remotes beside the main one.
+    pub other_keys: BTreeSet<PyStr>,
     pub shallow: bool,
     pub token: Option<PyStr>,
     pub token_written: Option<PyStr>,
@@ -123,6 +125,14 @@ impl Location {
     /// `Location.born`.
     pub fn born(&self) -> bool {
         self.head.is_some() || !self.ref_tips.is_empty()
+    }
+
+    /// `Location.main_keys`: the keys of the repository's main remote.
+    pub fn main_keys(&self) -> BTreeSet<PyStr> {
+        self.remote_keys
+            .difference(&self.other_keys)
+            .cloned()
+            .collect()
     }
 }
 
@@ -146,6 +156,7 @@ pub fn to_location(cap: &Capture, machine: &[u32], session: Option<&[u32]>) -> L
         ref_tips: cap.ref_tips.clone(),
         remote_keys: cap.remote_keys.iter().cloned().collect(),
         alias_keys: cap.alias_keys.iter().cloned().collect(),
+        other_keys: cap.other_keys.iter().cloned().collect(),
         shallow: cap.shallow,
         token: cap.token.clone(),
         token_written: cap.token_written.clone(),

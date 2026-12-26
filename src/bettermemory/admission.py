@@ -40,6 +40,7 @@ from .membership import (
     admitted,
     relation,
 )
+from .membership_records import PROJECT_SCOPE
 
 if TYPE_CHECKING:
     from .location import Caller
@@ -53,6 +54,7 @@ __all__ = [
     "EveryRecord",
     "RecordView",
     "admitted_nothing",
+    "covers",
     "recorded_caller",
 ]
 
@@ -309,16 +311,51 @@ class Admission:
         `recorded` is admitted: `admits_project`, except that a record
         written outside any project is decided with the projects its
         scopes name (`membership_records.relation`'s ``global_named``)."""
-        if recorded != GLOBAL or self.model is None:
+        named = self._names(scopes) if recorded == GLOBAL else frozenset()
+        if not named:
             return self.admits_project(recorded)
+        return self.admits(dataclasses.replace(self.project_home(GLOBAL), named=named))
+
+    def _names(self, scopes: Sequence[str]) -> frozenset[str]:
+        """The projects `scopes` name (`Membership.named`), read once."""
+        if self.model is None:
+            return frozenset()
         key = tuple(scopes)
         named = self._named.get(key)
         if named is None:
             named = self.model.named(scopes)
             self._named[key] = named
-        if not named:
-            return self.admits_project(recorded)
-        return self.admits(dataclasses.replace(self.project_home(GLOBAL), named=named))
+        return named
+
+    def row_home(self, scopes: Sequence[str], recorded: str) -> Home:
+        """The home of a record with `scopes` whose ``homes`` row names
+        `recorded`, active or not, as `Membership.homes` reads an active one."""
+        home = self.project_home(recorded)
+        if recorded != GLOBAL:
+            return home
+        return dataclasses.replace(home, named=self._names(scopes))
+
+    def names_another(self, record_id: str, scopes: Sequence[str]) -> bool:
+        """Whether a ``projects:<name>`` scope of the record names a project
+        that is not the one it belongs to."""
+        home, model = self.home(record_id), self.model
+        return (
+            home is not None
+            and model is not None
+            and any(
+                scope.startswith(PROJECT_SCOPE)
+                and home.project not in model.named([scope])
+                for scope in scopes
+            )
+        )
+
+    def row_relation(self, scopes: Sequence[str], recorded: str) -> str:
+        """`relation` for a record with `scopes` whose ``homes`` row names
+        `recorded`, read as `admits_row` reads it."""
+        home = self.project_home(recorded)
+        if recorded == GLOBAL:
+            home = dataclasses.replace(home, named=self._names(scopes))
+        return self.relation(home)
 
     def admits_id(self, record_id: str) -> bool:
         """Whether the record is admitted, read from its home row (a global
@@ -383,3 +420,26 @@ class Admission:
     def admits_global(self) -> bool:
         """Whether records written outside any project are admitted."""
         return self.admits_project(GLOBAL)
+
+
+def covers(admission: Admission, newer: Home | None, older: Home | None) -> bool:
+    """Whether a memory of the home `newer` replaces one of `older` in
+    every session that is shown the older one on its own, by the rule the
+    delivery reads links with (`brief_select._live`): a project's memory
+    counts in it and below it, one written outside any project in the
+    projects its scopes name, or everywhere when they name none. False when
+    either home is not known."""
+    if newer is None or older is None:
+        return False
+    places = older.named if older.project == GLOBAL else {older.project}
+    if not places:
+        return newer.project == GLOBAL
+    for place in places:
+        at = admission.project_home(place)
+        chain = {at.project, *at.chain}
+        if newer.project == GLOBAL:
+            if newer.named and newer.named.isdisjoint(chain):
+                return False
+        elif newer.project not in chain or newer.tenant != at.tenant:
+            return False
+    return True

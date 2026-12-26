@@ -202,10 +202,10 @@ def _answer(case: Tree, root: Path, spell: bool = False) -> dict[str, Any]:
 
     seen: dict[str, Any] = {}
 
-    def spellings(reads: Any, legacy: Any, *_a: Any) -> list[Any]:
+    def spellings(reads: Any, legacy: Any, *_a: Any) -> tuple[list[Any], ...]:
         seen["reads"] = reads
         seen["legacy"] = legacy
-        return []
+        return [], []
 
     def at_least(want: tuple[int, int]) -> bool | None:
         return None if release is None else tuple(release) >= want
@@ -257,6 +257,7 @@ def _answer(case: Tree, root: Path, spell: bool = False) -> dict[str, Any]:
         ]
         out["ky"] = [text(k) for k in keyed.keys]
         out["al"] = [text(k) for k in keyed.aliases]
+        out["ot"] = [text(k) for k in keyed.others]
         out["dc"] = None if keyed.declined is None else label(keyed.declined)
         return out
     if found.declined is not None:

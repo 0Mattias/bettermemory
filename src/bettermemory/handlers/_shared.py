@@ -24,10 +24,15 @@ anchor. Nothing here compares a recorded worktree with the caller's directory.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import logging
 import os
+import sqlite3
 import time
-from typing import TYPE_CHECKING, Any, TypeAlias
+from collections.abc import Awaitable, Iterator
+from contextvars import ContextVar
+from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar
 
 from mcp.server.mcpserver import Context as _SDKContext
 
@@ -39,8 +44,9 @@ from ..claims import (
     parse_claim,
     parse_claims,
 )
+from ..commit_anchors import relative_under
 from ..control_tokens import refuse_control_tokens
-from ..events import Recorder
+from ..events import Recorder, disk_refused
 from ..models import Category, Confidence, Source, validate_scope
 from ..session import PendingUseToken, SessionState
 from ..time_utils import parse_event_ts
@@ -50,6 +56,10 @@ if TYPE_CHECKING:
     from ..config import Config
     from ..location import Caller
     from ..store import Store
+
+log = logging.getLogger("bettermemory.handlers")
+
+_Read = TypeVar("_Read")
 
 
 # Local alias filling the SDK Context's two generic params with Any —
@@ -307,6 +317,24 @@ _CLAIM_REMEDY = (
 )
 
 
+def from_the_top(root: str | None, paths: list[str]) -> str:
+    """A sentence for a refusal of relative `paths` that name nothing at the
+    checkout's `root` and do name files below the folder the caller stands in:
+    where paths count from, and the spelling that is right. Else ""."""
+    here = request_cwd()
+    folder = relative_under(os.path.realpath(here), root) if here and root else None
+    if not folder or folder == "." or root is None:
+        return ""
+    meant = [
+        f"`{folder}/{path}`"
+        for path in paths
+        if not os.path.isabs(path)
+        and not os.path.lexists(os.path.join(root, path))
+        and os.path.lexists(os.path.join(root, folder, path))
+    ]
+    return f"Paths count from {root}: say {', '.join(meant)}. " if meant else ""
+
+
 def _validate_declared_claims(
     claims: list[str],
     *,
@@ -409,9 +437,13 @@ def _validate_declared_claims(
     unchecked = [pair for pair in failures if claim_reason_is_indeterminate(pair[1])]
     if contradicted:
         detail = "; ".join(f"{rendered}: {reason}" for rendered, reason in contradicted)
+        hint = from_the_top(
+            worktree_root,
+            [claim.rel_path for claim in parsed if claim.kind != "absent"],
+        )
         raise ValueError(
             f"{len(contradicted)} claim(s) do not hold against the worktree — "
-            f"{detail}. Claims are declared true-right-now; fix the claim "
+            f"{detail}. {hint}Claims are declared true-right-now; fix the claim "
             "(or the tree) before declaring it."
         )
     if unchecked:
@@ -457,11 +489,32 @@ def caller_anchoring(store: Store, config: Config) -> tuple[Anchoring, Caller]:
     in a transaction that is rolled back (`store_versions.writes_rolled_back`),
     with the checkout token's write off, so a read answers as on a store
     this build may write and leaves the store and the checkout as they
-    were."""
+    were. So it does for a read (`reading`) on a disk too full to keep what
+    the resolution writes: a new folder's rows, or the day's sighting of a
+    known one.
+
+    Inside `caller_held` it is the caller read there."""
+    held = _CALLER_HELD.get()
+    if held is not None:
+        return held
+    try:
+        return _resolved_caller(store, config)
+    except sqlite3.OperationalError as exc:
+        if not (_READING.get() and disk_refused(exc)):
+            raise
+        log.warning("the caller's folder is not recorded: %s", exc)
+    return _resolved_caller(store, config, keep=False)
+
+
+def _resolved_caller(
+    store: Store, config: Config, *, keep: bool = True
+) -> tuple[Anchoring, Caller]:
+    """`caller_anchoring`'s answer, resolved anew; without `keep`, in a
+    transaction that is rolled back."""
     from .. import location
     from ..store_schema import writes_rolled_back
 
-    with writes_rolled_back(store) as rolled_back:
+    with writes_rolled_back(store, always=not keep) as rolled_back:
         if rolled_back:
             config = dataclasses.replace(
                 config,
@@ -471,6 +524,40 @@ def caller_anchoring(store: Store, config: Config) -> tuple[Anchoring, Caller]:
             store, config, request_cwd(), session=identity.current_harness_session()
         )
     return Anchoring(caller.model, caller.resolution), caller
+
+
+#: Whether the call that runs is one that only reads (`reading`).
+_READING: ContextVar[bool] = ContextVar("bettermemory_reading", default=False)
+
+
+async def reading(body: Awaitable[_Read]) -> _Read:
+    """The reply of `body`, a call that keeps nothing it is asked to keep: a
+    disk that takes no row fails neither the rows of its reading
+    (`events.SIGHT_KINDS`) nor its caller's (`caller_anchoring`)."""
+    token = _READING.set(True)
+    try:
+        return await body
+    finally:
+        _READING.reset(token)
+
+
+#: The caller read ahead of a write transaction that a whole call runs in.
+_CALLER_HELD: ContextVar[tuple[Anchoring, Caller] | None] = ContextVar(
+    "bettermemory_caller_held", default=None
+)
+
+
+@contextlib.contextmanager
+def caller_held(store: Store, config: Config) -> Iterator[None]:
+    """`caller_anchoring` read now, and its answer to every ask inside the
+    block: a caller resolved inside a write transaction would hold the
+    store's lock while git and the folders are read, and is asked less of
+    (`membership_resolve.resolve`)."""
+    token = _CALLER_HELD.set(caller_anchoring(store, config))
+    try:
+        yield
+    finally:
+        _CALLER_HELD.reset(token)
 
 
 def _drain_expired_use_tokens(

@@ -300,11 +300,11 @@ def _drift_recommendation(count: int) -> str:
     plural = "" if count == 1 else "s"
     return (
         f"{count} commit{plural} touching this memory's cited or attested "
-        "paths landed since the last memory_verify — calendar verification "
+        "paths landed since the last check — calendar verification "
         "looks fresh but the claims' ground truth has moved. Spot-check at "
         "least one verifiable claim against the current HEAD; call "
-        "memory_verify(id, note=...) if it still holds, or memory_update "
-        "first if it has drifted."
+        "memory_update(id, verified=True) if it still holds, or "
+        "memory_update its content if it has drifted."
     )
 
 
@@ -314,11 +314,11 @@ def _claim_drift_recommendation(count: int, drifted: Sequence[str]) -> str:
     head = ", ".join(drifted[:3]) + ("…" if len(drifted) > 3 else "")
     verb = "implicates" if count == 1 else "implicate"
     return (
-        f"{count} commit{plural} since the last memory_verify {verb} "
+        f"{count} commit{plural} since the last check {verb} "
         f"{len(drifted)} declared claim{cplural} ({head}) — the claimed "
         "binding itself was touched, not merely its file. Spot-check "
-        "those claims at HEAD; memory_verify if they hold, memory_update "
-        "(body and claims together) if not."
+        "those claims at HEAD; memory_update(id, verified=True) if they "
+        "hold, memory_update its content if not."
     )
 
 
@@ -717,7 +717,11 @@ def _claim_legs(
     (`resolve_repo_pathspecs`), and the claimed paths a claim the detector
     cannot address takes out of the governed leg (a container literal),
     which fall back to any-touch on their own path, the floor a claim is
-    never worse than. Claimed paths are toplevel-relative by construction
+    never worse than. A file claimed by its path alone is in both: the
+    `weak` tier names the claim when the file goes, and any commit that
+    touches the file counts as for a cited one, since such a claim names no
+    binding to narrow to (the claim the refusal of a name outside Python
+    advises, `claims._names_unread`). Claimed paths are toplevel-relative by construction
     (the declare-time oracle resolved them against the origin worktree
     root), so they are pathspecs as they stand.
 
@@ -727,7 +731,8 @@ def _claim_legs(
     neither leg: a claims-only memory read not-applicable on the
     reachable basis and the repo-wide count on the author-date one."""
     governed = governed_claim_paths(list(claims)) if claims else []
-    governed_set = {path_key(path) for path in governed}
+    bound = {path_key(claim.rel_path) for claim in claims if claim.kind != "path"}
+    narrowed = {path_key(path) for path in governed} & bound
     specs: list[str] = []
     if anchors:
         resolved = resolve_repo_pathspecs(cwd, list(anchors), toplevel=toplevel)
@@ -738,7 +743,7 @@ def _claim_legs(
     ungoverned = [
         spec
         for spec in dict.fromkeys((*specs, *claimed))
-        if path_key(spec) not in governed_set
+        if path_key(spec) not in narrowed
     ]
     return ungoverned, governed
 
@@ -1308,7 +1313,7 @@ def compute_commit_drift(
     # governed: the declaration is the anchor.
     anchors = commit_drift_anchor_paths(body, verified_paths)
     parsed_claims = load_claims(list(claims)) if claims else []
-    projected = project_commit_anchors(anchors, anchor)
+    projected = project_commit_anchors(anchors, anchor, attested=tuple(verified_paths))
     if projected.unmapped:
         return None
     anchors = projected.paths

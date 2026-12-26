@@ -19,11 +19,12 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .admission import Admission
 from .audit import (
     ATTRIBUTION_LOOKBACK_SECONDS,
+    DEFAULT_CREATION_SHIELD_SECONDS,
     REAUDIT_DEDUP_WINDOW_SECONDS,
     MissReport,
     probe_for_miss,
@@ -31,6 +32,7 @@ from .audit import (
 )
 from .config import Config
 from .events import Recorder
+from .lifetimes import lapsed_ids
 from .models import utcnow
 from .recall_state import (
     DEFAULT_HARNESS,
@@ -39,10 +41,56 @@ from .recall_state import (
     RecallState,
     _str_ids,
 )
-from .sessions import event_joined, joined_sessions
+from .sessions import event_joined, join_window, joined_sessions
 from .store import Store
 from .time_utils import parse_event_ts
 from .transcript import interrupted_turns
+
+if TYPE_CHECKING:
+    from .handlers.search import SearchPool
+
+
+#: The rows of the wider pool `_live_pool` draws once when lapsed records
+#: filled the first.
+_WIDE_POOL = 800
+
+
+def _live_pool(
+    store: Store,
+    query: str,
+    *,
+    excluded_scopes: set[str],
+    admission: Admission,
+    now: datetime,
+) -> SearchPool:
+    """Production's pool for `query` (`handlers.search.resolve_search_pool`)
+    without the memories whose lifetime has run out by `now`
+    (`lifetimes.lapsed_ids`). They leave before the ranking, so none takes
+    a hit's place.
+
+    A pool the lapsed ones filled can hold too few live ones while the
+    query matches more further down. When fewer than a search's widest
+    result are left, the pool is drawn once more, `_WIDE_POOL` rows wide,
+    and no wider: a hook does not read a whole store of old records for
+    each prompt."""
+    from .handlers.search import MAX_SEARCH_RESULTS, POOL_SIZE, resolve_search_pool
+
+    for size in (POOL_SIZE, _WIDE_POOL):
+        pool = resolve_search_pool(
+            store,
+            query,
+            excluded_scopes=excluded_scopes,
+            admission=admission,
+            size=size,
+            other_words=True,
+        )
+        lapsed = lapsed_ids(store, pool.memories, now=now)
+        if not lapsed:
+            return pool
+        pool = pool._replace(memories=[m for m in pool.memories if m.id not in lapsed])
+        if not pool.more or len(pool.memories) >= MAX_SEARCH_RESULTS:
+            break
+    return pool
 
 
 def _probe_message(
@@ -59,8 +107,13 @@ def _probe_message(
     now: datetime,
     floor: bool = True,
 ) -> MissReport:
-    """The one probe both hooks run: production pool, production
-    ranking inputs, `probe_for_miss`, nothing else.
+    """The one probe both hooks run: production pool less the lapsed
+    memories (`_live_pool`), production ranking inputs, `probe_for_miss`,
+    nothing else.
+
+    A lapsed memory stopped coming up by itself, so the recall delivers
+    none and the audit counts none as missed; a search the model makes
+    still finds it.
 
     `admission` is the caller's admission for the pool, built once by the
     hook from the caller's resolution: the pool, the ranked set, the
@@ -87,11 +140,10 @@ def _probe_message(
 
     `floor` is `probe_for_miss`'s: the prompt recall passes False and
     probes a message too thin for the audit (ENG-115), which ranks it over
-    the same pool the same way; the Stop and the settlement keep the
-    floor.
+    the same pool the same way, with the memories saved in the last minute
+    in it; the Stop and the settlement keep the floor and the creation
+    shield.
     """
-    from .handlers.search import resolve_search_pool
-
     # Candidate pool: production's, not every record of the store.
     # `resolve_search_pool` is the same helper `memory_search` builds its
     # pool with: the records the full-text index ranks best among those
@@ -106,12 +158,12 @@ def _probe_message(
     #
     # `probe_pool` is deliberately NOT named `memories`: it is a capped,
     # query-biased SEARCH pool, not the store.
-    probe_pool = resolve_search_pool(
+    probe_pool = _live_pool(
         store,
         user_message,
         excluded_scopes=excluded_scopes,
         admission=admission,
-        other_words=True,
+        now=now,
     )
     # The ranker knobs production `memory_search` threads (the recency
     # half-life and the Lane L conversational repairs) are read straight
@@ -140,6 +192,11 @@ def _probe_message(
         # reads the hits, not this verdict: its anti-spam bound is its
         # own per-session cooldown (`RecallState`).
         lookback_seconds=ATTRIBUTION_LOOKBACK_SECONDS,
+        # What is younger than a turn cannot have been missed in it, which is
+        # the audit's question. The prompt recall asks before the turn, and
+        # what another window saved a moment ago is news to this one; its own
+        # session's saves are held as seen in the segment.
+        creation_shield_seconds=DEFAULT_CREATION_SHIELD_SECONDS if floor else 0,
         admission=admission,
         worktree_root=worktree_root,
         excluded_scopes=excluded_scopes,
@@ -165,15 +222,17 @@ def _used_in_segment(
     since: datetime,
     harness_session: str,
     sessions: Collection[str],
+    auto: bool,
 ) -> set[str]:
     """The ids any `use` event of this conversation names at or after
-    `since` (the segment's start): an explicit `memory_record_use`, the
-    in-process fallback, or a Stop's attribution of a real retrieval.
+    `since` (the segment's start): an explicit `memory_record_use`, a
+    Stop's attribution of a real retrieval or, with `auto`, a retrieval the
+    server settled by itself, which no reply is known to have used.
     Joined by harness stamp first, else by session (the joined in-process
     sessions and the hook's own id)."""
     used: set[str] = set()
     for event in events:
-        if event.get("kind") != "use":
+        if event.get("kind") != "use" or (event.get("auto") is True and not auto):
             continue
         stamp = parse_event_ts(event.get("ts"))
         if stamp is None or stamp < since:
@@ -212,10 +271,11 @@ def settle_shown(
     applies to it.
 
     Left out: ids in `exclude` (the real retrievals this Stop settled
-    through `hook._emit_hook_attributions`), and ids any `use` of this
+    through `hook._emit_hook_attributions`), and ids a `use` of this
     conversation already named in the segment, joined by harness stamp
     first and by `sessions` otherwise (`_used_in_segment`), so one reply
-    never credits a memory twice. The `use` rows are product state,
+    never credits a memory twice; an ``auto`` one, which says that no reply
+    quoted the memory yet, leaves it to the reply that does. The `use` rows are product state,
     recorded with telemetry off as well (`events.STATE_KINDS`)."""
     from .attribution import attribute_uses
     from .store import MemoryNotFoundError, TombstonedError
@@ -232,6 +292,7 @@ def settle_shown(
         since=view.started_at,
         harness_session=key[1],
         sessions=set(sessions) | {key[1]},
+        auto=False,
     )
     bodies: dict[str, str] = {}
     for memory_id in sorted(pending):
@@ -299,8 +360,8 @@ def settle_unused(
     ]
     if not pending:
         return []
-    recent = list(
-        store.events_since(now - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS))
+    recent = join_window(
+        store, key[1], since=now - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS)
     )
     sessions = {key[1]} | joined_sessions(
         recent, harness_session=key[1], worktree_root=worktree_root
@@ -318,7 +379,11 @@ def settle_unused(
             if isinstance(memory_id, str):
                 opened.add(memory_id)
     attested = _used_in_segment(
-        events, since=closed.started_at, harness_session=key[1], sessions=sessions
+        events,
+        since=closed.started_at,
+        harness_session=key[1],
+        sessions=sessions,
+        auto=True,
     )
     recorder = Recorder(
         store=store,

@@ -2,11 +2,11 @@
 
 8.x created config.toml with every setting spelled out at its default, so
 every user of it has some eighteen lines for settings that left in 9.0.0,
-none of them a choice, and the loader warns about each on every command
-(`config._warn_removed_key`). `bettermemory migrate v8` comments them out
-once it has imported the store, and only them: a line whose value is not
-the default 8.x wrote is somebody's choice, stays, and keeps its warning,
-which says what became of the setting.
+none of them a choice (`config.WRITTEN_BY_8X`). The loader passes over them;
+`bettermemory config check` and doctor name them. `bettermemory migrate v8`
+comments them out once it has imported the store, and only them: a line
+whose value is not the default 8.x wrote is somebody's choice, stays, and
+keeps the loader's warning, which says what became of the setting.
 
 The file is edited as text, a line at a time, so the user's comments, order
 and spacing stay. The edit is used only when the edited text parses to the
@@ -26,29 +26,7 @@ from typing import Any
 from . import config
 from ._fsutil import atomic_write_bytes
 
-__all__ = ["ConfigUpgrade", "plan"]
-
-#: Every setting 9.0 removed that an 8.x default config spelled out, with
-#: the value it was written at. No release wrote any of them at another.
-WRITTEN_BY_8X: dict[tuple[str, str], object] = {
-    ("behavior", "corroboration_boost"): False,
-    ("behavior", "require_write_confirmation"): False,
-    ("behavior", "rescue_expansion"): False,
-    ("behavior", "endorsement_boost"): False,
-    ("behavior", "outcome_demotion"): False,
-    ("behavior", "standing_tier"): False,
-    ("behavior", "full_tool_surface"): False,
-    ("behavior", "curation_hint_threshold"): 5,
-    ("behavior", "curation_hint_enabled"): True,
-    ("behavior", "recall_in_project"): True,
-    ("telemetry", "log_queries_verbatim"): False,
-    ("telemetry", "max_bytes"): 10_000_000,
-    ("consolidate", "auto_apply"): False,
-    ("consolidate", "auto_apply_interval_hours"): 24.0,
-    ("consolidate", "auto_apply_max_memories"): 500,
-    ("proposals", "auto_propose"): False,
-    ("proposals", "max_pending"): 20,
-}
+__all__ = ["ConfigUpgrade", "plan", "unused"]
 
 #: What a retired line starts with: it stays readable, and says why.
 _RETIRED = "# not read since bettermemory 9.0.0: "
@@ -67,16 +45,6 @@ class ConfigUpgrade:
     written: bool = False
     #: Why the file was left as it was, when a run tried to write it.
     problem: str | None = None
-
-    def quiet(self) -> None:
-        """Take the retired settings as told: this process's loader names
-        none of them again, since the caller's report does."""
-        resolved = config._resolved_for_guard(self.path)
-        for setting in self.settings:
-            section, key = setting.removeprefix("[").split("] ", 1)
-            config._DEPRECATED_KEY_WARNED_PATHS.add(
-                config._removed_guard(resolved, section, key)
-            )
 
     def write(self) -> None:
         """Write the edited file in the old one's place, its mode kept and
@@ -125,11 +93,6 @@ def _table(line: str) -> str | None:
     return header[1:-1].strip()
 
 
-def _same(value: object, default: object) -> bool:
-    """Equal and of one type: ``1`` is not the ``true`` 8.x wrote."""
-    return type(value) is type(default) and value == default
-
-
 def _without(
     data: dict[str, Any], retired: set[tuple[str, str]], emptied: set[str]
 ) -> dict[str, Any]:
@@ -159,9 +122,9 @@ def plan(path: Path) -> ConfigUpgrade | None:
         return None
     retired = {
         (section, key)
-        for (section, key), default in WRITTEN_BY_8X.items()
+        for (section, key), default in config.WRITTEN_BY_8X.items()
         if isinstance(data.get(section), dict)
-        and _same(data[section].get(key), default)
+        and config.same_value(data[section].get(key), default)
     }
     if not retired:
         return None
@@ -192,3 +155,35 @@ def plan(path: Path) -> ConfigUpgrade | None:
     if read != _without(data, retired, emptied) or len(settings) != len(retired):
         return None
     return ConfigUpgrade(path, settings, before, mark + after.encode("utf-8"))
+
+
+def unused(path: Path) -> list[str]:
+    """The settings of `path`, as ``[section] key``, whose value somebody
+    chose and 9.0 does not use: one that left, at another value than 8.x
+    wrote it at, and one whose value is fixed now, at another than that."""
+    try:
+        data = tomllib.loads(path.read_bytes().removeprefix(_BOM).decode("utf-8"))
+    except (OSError, ValueError):
+        return []
+    out: list[str] = []
+    for section, table in data.items():
+        if not isinstance(table, dict):
+            if section in config._REMOVED_SECTIONS:
+                out.append(section)
+            continue
+        gone = {
+            "behavior": config._REMOVED_BEHAVIOR_KEYS,
+            "telemetry": config._REMOVED_TELEMETRY_KEYS,
+            "capture": config._REMOVED_CAPTURE_KEYS,
+        }.get(section, {})
+        for key, value in table.items():
+            at = (section, key)
+            if config.written_by_8x(section, key, value):
+                continue
+            if at in config.FIXED_SETTINGS:
+                chosen = not config.fixed_line_restates(section, key, value)
+            else:
+                chosen = section in config._REMOVED_SECTIONS or key in gone
+            if chosen:
+                out.append(f"[{section}] {key}")
+    return out

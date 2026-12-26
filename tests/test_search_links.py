@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from bettermemory.config import Config, StorageConfig
+from bettermemory.membership import GLOBAL, RecordHome
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
@@ -77,6 +78,74 @@ async def test_superseded_by_surfaces_on_search_hit(server: Any) -> None:
     hit_a = _hit(hits, a["id"])
     assert "superseded_by" in hit_a
     assert hit_a["superseded_by"] == [b["id"]]
+
+
+def _replaced(
+    memory_dir: Path, body: str, by: str, scopes: list[str]
+) -> tuple[str, str]:
+    """A record and the one that supersedes it, tagged `scopes`; their ids."""
+    store = Store(memory_dir)
+    home = RecordHome(GLOBAL, None, "outside_repository")
+    old = store.write(content=body, scopes=["tools"], home=home).id
+    new = store.write(
+        content=by,
+        scopes=scopes,
+        home=home,
+        links=[{"type": "supersedes", "target_id": old}],
+    ).id
+    return old, new
+
+
+async def test_every_replaced_hit_names_its_replacement(
+    server: Any, memory_dir: Path
+) -> None:
+    """A wide search lists many replaced records. The annotation pass stops
+    at ten entries in all, and the replaced record past the tenth came back
+    as current."""
+    pairs = dict(
+        _replaced(
+            memory_dir,
+            f"The billing limit for tenant {i} is {i + 3} seats.",
+            f"The billing limit for tenant {i} is {i + 90} seats.",
+            ["tools"],
+        )
+        for i in range(14)
+    )
+    found = await _call(
+        server,
+        "memory_search",
+        query="billing limit tenant",
+        max_results=50,
+        auto_scope=False,
+    )
+    hits = found.get("result", found) if isinstance(found, dict) else found
+    assert len(hits) == 28
+    assert {h["id"]: h["superseded_by"] for h in hits if "superseded_by" in h} == {
+        old: [new] for old, new in pairs.items()
+    }
+
+
+async def test_exclude_scopes_does_not_hide_a_replacement(
+    server: Any, memory_dir: Path
+) -> None:
+    """`exclude_scopes` narrows what a search lists. A listed record that a
+    record of an excluded scope replaced still says so."""
+    old, new = _replaced(
+        memory_dir,
+        "The staging host is atlas-01.",
+        "The staging host is borealis-02 now.",
+        ["tools", "old-job"],
+    )
+    found = await _call(
+        server,
+        "memory_search",
+        query="staging host",
+        exclude_scopes=["old-job"],
+        auto_scope=False,
+    )
+    (hit,) = found.get("result", found) if isinstance(found, dict) else found
+    assert hit["id"] == old
+    assert hit["superseded_by"] == [new]
 
 
 async def test_contradicts_surfaces_both_directions(server: Any) -> None:

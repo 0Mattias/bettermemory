@@ -36,7 +36,7 @@ def _storage_config(
 ) -> StorageConfig:
     """Coerce the [storage] table; takes it and the file it came from and returns the section's settings."""
     return _config.StorageConfig(
-        directory=_config._coerce_optional_str(
+        directory=_config._coerce_store_directory(
             storage_raw.get("directory"),
             label="[storage] directory",
             config_path=config_path,

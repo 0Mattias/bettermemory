@@ -191,7 +191,7 @@ def test_the_brief_of_a_fresh_store_leads_with_the_notice(
         assert shown.chars == len(shown.stdout)
         assert shown.ids == ()
         # Short: the paths aside, two sentences.
-        assert len(shown.stdout) - len(orphan.name) - 2 * len(str(store.path)) < 330
+        assert len(shown.stdout) - len(orphan.name) - 2 * len(str(store.path)) < 380
         orphan.unlink()
         again = session_brief(
             session_id="sess-2",
@@ -248,7 +248,7 @@ def test_the_notice_shortens_its_path(
         f"-of-some-length{os.sep}memory.sqlite"
     )
     # the command names the directory whole, so only the rest is bounded
-    assert len(notice) - len(str(deep.resolve())) < 600
+    assert len(notice) - len(str(deep.resolve())) < 650
 
 
 @pytest.mark.parametrize("follows_the_steps", [True, False])
@@ -256,8 +256,9 @@ def test_the_notice_steps_restore_the_saved_store(
     store_dir: Path, tmp_path: Path, follows_the_steps: bool
 ) -> None:
     """The restore the notice gives, step by step, over a WAL the fresh
-    store left behind: the store reads back as the saved one. Skipping
-    the deletion is the control: the copied file then reads through the
+    store left behind: the store reads back as the saved one, and what was
+    saved since the loss is still in the files moved aside. Skipping
+    the move is the control: the copied file then reads through the
     stale WAL as the fresh store."""
     keys = tmp_path / "keys"
     orphan = _orphan(store_dir, "20261012T053900Z", keys)
@@ -277,12 +278,16 @@ def test_the_notice_steps_restore_the_saved_store(
     for sibling, data in kept.items():
         sibling.write_bytes(data)
     assert wal.stat().st_size > 0
-    # 3. Delete the WAL and shared-memory files beside the store.
-    assert f"delete {wal.name} and {shm.name}" in notice
+    # 3. Move the fresh store aside, its WAL and shared-memory files with it.
+    assert f"move {path.name}, {wal.name} and {shm.name} there aside" in notice
     if follows_the_steps:
-        wal.unlink()
-        shm.unlink()
-    # 4. Copy the saved file over the store.
+        aside = tmp_path / "aside"
+        aside.mkdir()
+        for file in (path, wal, shm):
+            shutil.move(file, aside / file.name)
+        with Store.open(aside, keys_dir=keys, read_only=True) as moved:
+            assert (moved.store_id, moved.count_memories()) == (fresh_id, 2)
+    # 4. Copy the saved file to the store's path.
     assert f"saved beside it as {orphan.name}" in notice
     assert notice.index("bettermemory down") < notice.index(wal.name)
     shutil.copyfile(orphan, path)
@@ -315,7 +320,7 @@ def test_the_notice_leads_a_brief_that_shows_memories(
     assert first == orphan_notice(world.store)
     assert orphan.name in first
     assert len(shown.ids) == 1
-    assert shown.ids[0] in rest
+    assert "- the deploy runs from the release branch" in rest
     world.store.close()
 
 

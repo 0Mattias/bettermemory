@@ -27,8 +27,10 @@ call with said=<the user's words as they typed them>; otherwise leave those link
 pub fn unseen(name: &[u32]) -> PyStr {
     let mut m = name.to_vec();
     m.extend(cps(
-        " is not in any prompt the hook saw in this checkout (the last twenty, word for word, \
-whitespace and case folded, eight characters or more): quote the user's words as they typed them.",
+        " is not in any prompt the hook saw in this checkout (each session's last twenty since \
+the daemon started, word for word, whitespace and case folded, eight characters or more): quote \
+the user's words as they typed them, or, when they are from before that, ask the user to say it \
+again.",
     ));
     m
 }
@@ -46,7 +48,7 @@ pub trait GuardDeps {
     /// `caller_anchoring(store, config)`'s caller, with its
     /// `resolution.checkout`.
     fn caller(&mut self) -> Result<(Option<PyStr>, Self::Caller), Self::Error>;
-    /// `standing.refusal_rows(store, ids, Admission.of(REVIEW_STRATA, caller))`.
+    /// `standing.refusal_rows(store, ids, Admission.of(SEARCH_AUTO_SCOPE, caller))`.
     fn refusal_rows(&mut self, ids: &[PyStr], caller: &Self::Caller) -> PyValue;
     /// `caller.model.same_repository(checkout)`
     /// ([`crate::membership::Membership::same_repository`]): `checkout`
@@ -122,19 +124,29 @@ pub fn read_words<D: GuardDeps + ?Sized>(
 }
 
 /// `record(deps, door, records, words)`: the `standing_guard` row.
-pub fn record<D: GuardDeps + ?Sized>(deps: &mut D, door: &[u32], records: &[PyStr], words: &Words) {
-    deps.record_row(
-        "standing_guard",
-        vec![
-            ("door", PyValue::Str(door.to_vec())),
-            (
-                "standing",
-                PyValue::List(records.iter().cloned().map(PyValue::Str).collect()),
-            ),
-            ("said", PyValue::Str(words.quote.clone())),
-            ("said_checked", PyValue::Bool(words.checked)),
-        ],
-    );
+///
+/// `by` is the memory the change comes from, named when it is none of
+/// `records`, so that forgetting it takes the words out of the row.
+pub fn record<D: GuardDeps + ?Sized>(
+    deps: &mut D,
+    door: &[u32],
+    records: &[PyStr],
+    words: &Words,
+    by: Option<&[u32]>,
+) {
+    let mut fields = vec![
+        ("door", PyValue::Str(door.to_vec())),
+        (
+            "standing",
+            PyValue::List(records.iter().cloned().map(PyValue::Str).collect()),
+        ),
+        ("said", PyValue::Str(words.quote.clone())),
+        ("said_checked", PyValue::Bool(words.checked)),
+    ];
+    if let Some(by) = by.filter(|by| !records.iter().any(|r| r.as_slice() == *by)) {
+        fields.push(("by", PyValue::Str(by.to_vec())));
+    }
+    deps.record_row("standing_guard", fields);
 }
 
 /// `Held`: a change let through on the user's words, its row written once
@@ -148,8 +160,8 @@ pub struct Held {
 
 impl Held {
     /// `Held.write`.
-    pub fn write<D: GuardDeps + ?Sized>(&self, deps: &mut D) {
-        record(deps, &self.door, &self.records, &self.words);
+    pub fn write<D: GuardDeps + ?Sized>(&self, deps: &mut D, by: Option<&[u32]>) {
+        record(deps, &self.door, &self.records, &self.words, by);
     }
 }
 
@@ -221,7 +233,7 @@ pub fn guard<D: GuardDeps + ?Sized>(
 ) -> Result<Option<PyValue>, GuardError<D::Error>> {
     let (refusal, held) = check(deps, door, records, said, None)?;
     if let Some(held) = held {
-        held.write(deps);
+        held.write(deps, None);
     }
     Ok(refusal)
 }

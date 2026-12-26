@@ -7,8 +7,7 @@ pins `_relative_attestation_keys`, `_attestation_read`,
 `_read_attestations`, `_read_citations`, `_check_anchored_attestations`,
 `_is_checkable_citation` and `_check_anchored_citations` over the scripted
 host of `gen_attestation_paths` (``nt`` the row's; `Path` is
-``PurePosixPath`` or ``PureWindowsPath`` to match, and `os.path` of this
-module is that flavour's `dirname` with the scripted `expanduser`).
+``PurePosixPath`` or ``PureWindowsPath`` to match).
 
 The module's effects are replaced by rules the native test repeats, each
 call logged (``c``: its initial and argument):
@@ -17,17 +16,17 @@ call logged (``c``: its initial and argument):
   ASCII capitals lowered;
 - `_path_exists` (``e``): ``ok`` occurs in the path;
 - `_absent_by_sparsity` (``s``): ``sp`` occurs in the path;
-- `_once_tracked` (``h``): ``trk`` occurs in the path;
+- `_once_here` (``h``): ``trk`` occurs in the path, or ``nod`` does not;
+- `_name_once_here` (``n``): ``trk`` occurs in the path;
 - `_resolves_under(p, root)` (``r``, the path): ``p`` starts with
-  ``str(root)``;
-- `os.path.isdir` (``d``): ``nod`` does not occur in the path.
+  ``str(root)``.
 
 The stub anchor (``a``: root, rule, convicting) answers ``absolute(p)``:
 ``(None, "unanchored")`` where ``un`` occurs, ``("/H" + p,
 "home_checkout")`` where ``hq`` occurs, ``(p, "absolute")`` where ``ab``
 occurs, else ``(p, "standin")``.
 
-`_RELATIVE_CITATION_RE` is not ported yet: each citation row records the
+`_CITED_FILE_RE` is not the pass's own: each citation row records the
 spans of group 1 of its matches over the bounded body (``m``), which the
 native test hands to the pass. Bodies are ASCII: the pattern's word class
 follows the Unicode release.
@@ -46,8 +45,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import ntpath
-import posixpath
 import types
 from collections.abc import Iterator
 from pathlib import PurePosixPath, PureWindowsPath
@@ -56,10 +53,10 @@ from unittest import mock
 
 from bettermemory import verify_anchoring as va
 from bettermemory.attestation_paths import path_mode
-from bettermemory.verify_candidates import _RELATIVE_CITATION_RE, _bounded_scan_text
+from bettermemory.verify_candidates import _CITED_FILE_RE, _bounded_scan_text
 
 from ._common import jsonl
-from .gen_attestation_paths import _expanduser, _paths, call, scripted
+from .gen_attestation_paths import _paths, call, scripted
 
 VP = (
     "src/ok.py", "src/gone.py", "SRC/OK.py", "/r/ok/a.py", "/r/gone/b.py",
@@ -96,12 +93,15 @@ BODIES = (
     "x/a.py docs/sp.md nod/q.rs pkg.v2/x.py .hidden/a.toml",
     BUDGET_BODY,
     "nod/trk.py was moved with nod/sp-trk.py, nod/gone.py and trk/ok.py",
+    "trk.py, ok.py, gone.py, Makefile, d/Makefile, trk.lock, sptrk.md, Node.js, "
+    "Makefile.am, trk.py/ and v1.2.3 beside x/gone.py",
 )
 CITATIONS = (
     "a.py", "a/b.py", "a/b.PY", "a/b.pyc", ".github/x.yml", "a.b/c.py",
     "x/.a.py", "a/b.", "a/b", "path/to/x.py", "path/x.py", "/a/b.py",
     "a/b.unknownext", "foo/bar.md", "etc/bar.py", "a/b.tar.gz", "a/.py",
     "www.x.com/a/b.md", "a/b.Md", "./a/b.py", "a/b.py.txt", "",
+    "Makefile", "a/Dockerfile", "a.b/Makefile", "Buildfile", "py", "pypi.org",
 )  # fmt: skip
 SWEEP = (("a/b.", "s"), ("a", "/b.py"))
 
@@ -127,32 +127,26 @@ class _Reads:
 
     def tracked(self, p: str) -> bool:
         self.log.append("h" + p)
+        return "trk" in p or "nod" not in p
+
+    def named(self, p: str) -> bool:
+        self.log.append("n" + p)
         return "trk" in p
 
     def under(self, p: str, root: Any) -> bool:
         self.log.append("r" + p)
         return p.startswith(str(root))
 
-    def isdir(self, p: str) -> bool:
-        self.log.append("d" + p)
-        return "nod" not in p
-
 
 @contextlib.contextmanager
 def _world(nt: bool, reads: _Reads) -> Iterator[None]:
-    flavour = ntpath if nt else posixpath
-    fake_os = types.SimpleNamespace(
-        path=types.SimpleNamespace(
-            dirname=flavour.dirname, expanduser=_expanduser(nt), isdir=reads.isdir
-        )
-    )
     with (
         scripted(nt),
         mock.patch.object(va, "Path", PureWindowsPath if nt else PurePosixPath),
-        mock.patch.object(va, "os", fake_os),
         mock.patch.object(va, "_path_exists", reads.exists),
         mock.patch.object(va, "_absent_by_sparsity", reads.sparse),
-        mock.patch.object(va, "_once_tracked", reads.tracked),
+        mock.patch.object(va, "_once_here", reads.tracked),
+        mock.patch.object(va, "_name_once_here", reads.named),
         mock.patch.object(va, "_resolves_under", reads.under),
     ):
         yield
@@ -171,7 +165,12 @@ def _anchor(spec: tuple[str | None, str, bool]) -> Any:
         return p, "standin"
 
     return types.SimpleNamespace(
-        root=root, rule=rule, convicting=convicting, absolute=absolute
+        root=root,
+        rule=rule,
+        convicting=convicting,
+        absolute=absolute,
+        # A record written at the root: its folder has no native twin yet.
+        placed=lambda cited: cited,
     )
 
 
@@ -198,7 +197,7 @@ def _buckets(out: Any) -> dict[str, list[str]]:
 
 def _spans(body: str) -> list[list[int]]:
     text = _bounded_scan_text(body)
-    return [list(m.span(1)) for m in _RELATIVE_CITATION_RE.finditer(text)]
+    return [list(m.span(1)) for m in _CITED_FILE_RE.finditer(text)]
 
 
 def _rows() -> list[dict[str, Any]]:

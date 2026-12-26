@@ -23,12 +23,12 @@ use crate::json;
 use crate::membership::shared_heal::{log_each, MembershipLog};
 use crate::membership::vocab::GLOBAL;
 use crate::membership::{
-    column, key_error, str_of, Error, Membership, MembershipStore, Query, Result2,
+    column, key_error, raise, str_of, Error, Membership, MembershipStore, Query, Result2,
 };
 use crate::membership_lines::Raised;
-use crate::membership_records::records::{Checkout, Project};
+use crate::membership_records::records::{Checkout, Project, UNRESOLVED};
 use crate::pyvalue::{PyStr, PyValue};
-use crate::unicode::cps;
+use crate::unicode::{cps, to_string};
 
 /// One part `parts_in` answers: the project, its file id and its folder.
 pub type Part = (Project, PyStr, Option<PyStr>);
@@ -72,7 +72,8 @@ impl<S: MembershipStore> Membership<S> {
     /// `_rehome_checkout(k, target, by, *, parts)` (517-529): the
     /// checkout row and its records' homes name the target, each home's
     /// rule extended with `|by`; a home whose project (merges followed)
-    /// is one of `parts` stays.
+    /// is one of `parts`, or that left the checkout's project
+    /// (`_moved_away`), stays.
     pub fn rehome_checkout(
         &mut self,
         k: &Checkout,
@@ -80,6 +81,7 @@ impl<S: MembershipStore> Membership<S> {
         by: &[u32],
         parts: &BTreeSet<PyStr>,
     ) -> Result2<(), S::Error> {
+        let mine = self.canon(&k.project)?;
         self.put_checkout(Checkout {
             project: target.to_vec(),
             ..k.clone()
@@ -93,13 +95,27 @@ impl<S: MembershipStore> Membership<S> {
         )?;
         for row in homes {
             let pid = str_of(column(&row, "project")?)?;
-            if parts.contains(&self.canon(&pid)?) {
+            let home = self.canon(&pid)?;
+            if parts.contains(&home) || self.moved_away(&row, &home, &mine)? {
                 continue;
             }
             let rule = rule(&row, by)?;
             self.put("home", &rehomed(&row, target, rule))?;
         }
         Ok(())
+    }
+
+    /// `_moved_away(row, home, mine)`: whether the record of the home
+    /// row has left project `mine`, whose checkout it was written in, for
+    /// no project, another one, or (by a move) a part.
+    fn moved_away(&mut self, row: &PyValue, home: &[u32], mine: &PyStr) -> Result2<bool, S::Error> {
+        if home == mine.as_slice() {
+            return Ok(false);
+        }
+        if home == cps(GLOBAL).as_slice() || !self.chain_of(Some(home))?.contains(mine) {
+            return Ok(true);
+        }
+        Ok(str_of(column(row, "rule")?)?.ends_with(&lit(":move")))
     }
 
     /// `_reparent_parts(k, parts, new, by, command)` (638-663): each part
@@ -223,6 +239,117 @@ impl<S: MembershipLog> Membership<S> {
             Ok(ControlFlow::Continue(()))
         })?;
         Ok(out)
+    }
+
+    /// `_unmerge(target, by)`: the merge of project `target` undone, and
+    /// what was written meanwhile in its own checkouts its own again;
+    /// ValueError for a project not merged into another.
+    pub fn unmerge(&mut self, target: &[u32], by: &[u32]) -> Result2<PyStr, S::Error> {
+        let p = self.project(target)?;
+        let Some(was) = p.merged_into.clone() else {
+            let name = to_string(target).unwrap_or_default();
+            return raise(
+                "ValueError",
+                format!("project {name} is not merged into another"),
+            );
+        };
+        let id = p.id.clone();
+        let meanwhile = self.written_meanwhile(&p)?;
+        self.put_project(Project {
+            merged_into: None,
+            ..p
+        })?;
+        self.event(
+            "project_unmerged",
+            vec![
+                ("project", s(&id)),
+                ("was_into", s(&was)),
+                ("evidence", s(by)),
+            ],
+        )?;
+        for (k, parts, homes) in meanwhile {
+            for row in homes {
+                let rule = rule(&row, &joined(&[by, &lit(":unjoin")]))?;
+                self.put("home", &rehomed(&row, &id, rule))?;
+            }
+            self.reparent_parts(&k, &parts, &id, by, "project unjoin")?;
+        }
+        Ok(id)
+    }
+
+    /// `_written_meanwhile(p)`: what a declared merge of `p` filed under
+    /// the project it went into, by the checkouts of `p` it was written in.
+    #[allow(clippy::type_complexity)]
+    fn written_meanwhile(
+        &mut self,
+        p: &Project,
+    ) -> Result2<Vec<(Checkout, Vec<Part>, Vec<PyValue>)>, S::Error> {
+        let mut evidence: Option<PyStr> = None;
+        let store = Rc::clone(&self.store);
+        log_each(&*store, Some(&["project_merged"]), None, |row| {
+            let payload = json::loads_detailed(&cps(&row.payload)).map_err(|e| {
+                Error::Raised(Raised {
+                    class: e.name(),
+                    message: String::new(),
+                })
+            })?;
+            if matches!(payload.get("project"), Some(PyValue::Str(x)) if *x == p.id) {
+                evidence = Some(match payload.get("evidence") {
+                    Some(v) => str_of(v)?,
+                    None => PyStr::new(),
+                });
+            }
+            Ok(ControlFlow::Continue(()))
+        })?;
+        if !evidence.is_some_and(|e| e.starts_with(&lit("declaration:"))) {
+            return Ok(Vec::new());
+        }
+        let mut over: Vec<PyStr> = Vec::new();
+        let mut into = p.merged_into.clone();
+        while let Some(at) = into.filter(|at| !over.contains(at)) {
+            into = self.project(&at)?.merged_into;
+            over.push(at);
+        }
+        let mut out = Vec::new();
+        for k in self.checkouts(None)? {
+            if k.kind == cps(UNRESOLVED) || !self.on_before_merges(&k.project, &p.id)? {
+                continue;
+            }
+            let mut parts = self.parts_in(&k.id)?;
+            parts.retain(|(part, _, _)| part.parent.as_ref().is_some_and(|x| over.contains(x)));
+            let rows = self.read(
+                "homes",
+                &Query {
+                    where_: Some(vec![(cps("checkout"), s(&k.id))]),
+                    ..Query::default()
+                },
+            )?;
+            let mut homes = Vec::new();
+            for row in rows {
+                if over.contains(&str_of(column(&row, "project")?)?)
+                    && !str_of(column(&row, "rule")?)?.ends_with(&lit(":move"))
+                {
+                    homes.push(row);
+                }
+            }
+            if !parts.is_empty() || !homes.is_empty() {
+                out.push((k, parts, homes));
+            }
+        }
+        Ok(out)
+    }
+
+    /// `_on_before_merges(project, pid)`: whether `project` is `pid`, or
+    /// was merged into it.
+    fn on_before_merges(&mut self, project: &[u32], pid: &PyStr) -> Result2<bool, S::Error> {
+        let mut at = Some(project.to_vec());
+        while let Some(x) = at.filter(|x| x != pid) {
+            at = self.project(&x)?.merged_into;
+            if at.is_none() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// `_move_checkout(k, target, by)` (531-538): the checkout moved to

@@ -119,6 +119,7 @@ from .audit import (
     turn_audited_fields,
 )
 from .config import Config, load_config
+from .erasure_told import last_prompt_was_told, without_preview
 from .events import (
     HARNESS_STAMPED_KINDS,
     Recorder,
@@ -151,6 +152,7 @@ from .sessions import (
     event_joined as event_joined,
     harness_joined_sessions as harness_joined_sessions,
     hook_spans as hook_spans,
+    join_window as join_window,
     joined_sessions as joined_sessions,
     live_harness_sessions as live_harness_sessions,
     runs_beside as runs_beside,
@@ -313,6 +315,7 @@ def audit_transcript(
         transcript_path=str(transcript_path),
         state=state,
         posted=posted,
+        by_command=turn.command,
     )
 
 
@@ -333,6 +336,7 @@ def run_audit(
     transcript_path: str | None = None,
     state: RecallState | None = None,
     posted: Mapping[str, Any] | None = None,
+    by_command: bool = False,
 ) -> dict[str, Any]:
     """Pure-function entry point: given a user message and session
     id, run the probe and emit events. Returns a small dict suitable
@@ -345,7 +349,10 @@ def run_audit(
     verdict ``no_signal`` and reason ``no_owner_prompt``
     (`audit.no_owner_prompt_report`), nothing is probed, no `search_miss`
     is recorded and nothing is settled; the unanswered reviews are still
-    counted, since the next turn's window opens at this row.
+    counted, since the next turn's window opens at this row. With
+    `by_command` the owner began that turn with a slash command, whose text in
+    the transcript is the harness's: nothing is probed, but the reply is one
+    the owner asked for, and what it used is settled.
 
     `client_model` is the transcript-derived model id (the turn's
     newest assistant row, `transcript.stop_turn`); stamped as
@@ -429,6 +436,7 @@ def run_audit(
                 transcript_path=transcript_path,
                 state=None,
                 posted=posted,
+                by_command=by_command,
             )
     return _audit_turn(
         user_message=user_message,
@@ -444,6 +452,7 @@ def run_audit(
         transcript_path=transcript_path,
         state=state,
         posted=posted,
+        by_command=by_command,
     )
 
 
@@ -462,6 +471,7 @@ def _audit_turn(
     transcript_path: str | None,
     state: RecallState | None,
     posted: Mapping[str, Any] | None,
+    by_command: bool,
 ) -> dict[str, Any]:
     """Take `run_audit`'s arguments past its dry-run switch; return its report dict.
 
@@ -477,7 +487,7 @@ def _audit_turn(
     if store is None:
         root = cfg.resolved_directory()
         store = Store.open_or_create(root / STORE_FILENAME)
-    recent = _stop_window(store)
+    recent = _stop_window(store, session_id)
     # The hook reads a transcript, not the wire: publish its caller so
     # the events below carry `actor` (client, transcript-derived model,
     # transcript id as the session — every value declared, the principal
@@ -536,7 +546,8 @@ def _audit_turn(
         recorder=recorder,
         recent=recent,
         session_id=session_id,
-        user_message=user_message,
+        # A command has no words here; a turn of the owner's all the same.
+        user_message="" if by_command and user_message is None else user_message,
         assistant_response=assistant_response,
         worktree_root=caller_origin.worktree_root,
         client_model=client_model,
@@ -585,7 +596,7 @@ def _audit_turn(
     return report.to_dict()
 
 
-def _stop_window(store: Store) -> list[dict[str, Any]]:
+def _stop_window(store: Store, session_id: str) -> list[dict[str, Any]]:
     """Take the store; return its events over the widest window the Stop reads."""
     # One read of the log rows stamped within the WIDEST window any
     # consumer of `recent` in the Stop needs (the retrieval shield, the
@@ -595,8 +606,12 @@ def _stop_window(store: Store) -> list[dict[str, Any]]:
     # time-scoped consumer applies its own narrower cutoff to the rows.
     # (8.x read a log that rotation archived whole, so its reader
     # prepended the newest rotated segment; the store keeps every row.)
-    return list(
-        store.events_since(_utcnow() - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS))
+    # The row of the session's own /clear or /resume leads when it is
+    # older: the join reads it (`sessions.join_window`).
+    return join_window(
+        store,
+        session_id,
+        since=_utcnow() - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS),
     )
 
 
@@ -770,7 +785,8 @@ def _settle_stop_turn(
         recent, harness_session=session_id, worktree_root=worktree_root
     )
     # A turn with no owner prompt settles nothing: its reply answered rows
-    # the harness composed.
+    # the harness composed. A slash command is the owner's, with no words
+    # ("", `_audit_turn`).
     settled_count = 0
     if user_message is not None and assistant_response:
         settled = _emit_hook_attributions(
@@ -831,31 +847,42 @@ def _record_stop_rows(
     # Nothing between the two reads it: the settlements read `recent` and
     # the live segment, and `_audit_turn` read the unanswered-review window
     # before them.
+    # A prompt that asked for a forget may say what is forgotten now: its two
+    # rows keep the hash and the length alone.
+    kept = (
+        without_preview
+        if last_prompt_was_told(recorder.store, session_id)
+        else dict[str, Any]
+    )
     recorder.record(
         "turn_audited",
-        **turn_audited_fields(
-            report,
-            session_id=session_id,
-            probe_mode=probe_mode,
-            assistant_present=assistant_present,
-            triggered_from="stop_hook",
-            repeat=repeat,
-            client_model=client_model,
-            prompt_id=prompt_id,
-            reply_source=reply_source,
-            rule=RULE,
-            settled_count=settled_count,
+        **kept(
+            turn_audited_fields(
+                report,
+                session_id=session_id,
+                probe_mode=probe_mode,
+                assistant_present=assistant_present,
+                triggered_from="stop_hook",
+                repeat=repeat,
+                client_model=client_model,
+                prompt_id=prompt_id,
+                reply_source=reply_source,
+                rule=RULE,
+                settled_count=settled_count,
+            )
         ),
     )
     if report.is_miss and not repeat:
         recorder.record(
             "search_miss",
-            **search_miss_fields(
-                report,
-                session_id=session_id,
-                triggered_from="stop_hook",
-                client_model=client_model,
-                rule=RULE,
+            **kept(
+                search_miss_fields(
+                    report,
+                    session_id=session_id,
+                    triggered_from="stop_hook",
+                    client_model=client_model,
+                    rule=RULE,
+                )
             ),
         )
 
@@ -1082,14 +1109,14 @@ def _emit_hook_attributions(
     already resolved it (`bridged_session`: the harness join first); None
     resolves it here through the worktree bridge, as before.
 
-    `pending` is the set of memory_ids retrieved (via `search`, `show`,
-    or `list`/`list_active`) within the lookback window, MINUS ids that
-    already have any
-    `use` event in the same window — those have either been explicitly
-    recorded by the model or auto-committed already, and re-attributing
-    would double-count. The matcher's heuristics (≥6-token, ≥30-char,
-    stopword-filtered candidate sentences) cap false positives; the
-    "no-already-used" filter caps double-counting.
+    `pending` holds the memory_ids retrieved (via `search`, `show`,
+    or `list`/`list_active`) in the Stop's window, MINUS ids a `use`
+    event settles that a model recorded or a reply showed: re-attributing
+    those would double-count. One the server settled by itself
+    (``auto``) stays, since a fact found in one turn is used in the next,
+    and only gets no second ``auto`` row. The matcher's heuristics
+    (`attribution`) cap false positives; the "no-already-used" filter caps
+    double-counting.
 
     Session-id bridge (load-bearing): `session_id` is the Claude Code
     transcript id, but the in-process MCP server wrote its `search`/`show`/
@@ -1114,7 +1141,7 @@ def _emit_hook_attributions(
         recent_events,
         retrieval_session_id=retrieval_session,
         used_session_ids={retrieval_session, session_id},
-        lookback_seconds=_ATTRIBUTION_LOOKBACK_SECONDS,
+        lookback_seconds=REAUDIT_DEDUP_WINDOW_SECONDS,
     )
     if not pending:
         return set()
@@ -1155,7 +1182,7 @@ def _emit_hook_attributions(
     # auto/explicit split, health's endorsement ratio, the
     # `_already_recorded_pending_ids` purge) reads it identically.
     matched_ids = {m.memory_id for m in matches}
-    unmatched = [mid for mid in bodies if mid not in matched_ids]
+    unmatched = [mid for mid in bodies if mid not in matched_ids and not pending[mid]]
     if unmatched:
         auto_fields: dict[str, Any] = {
             "ids": unmatched,
@@ -1167,7 +1194,7 @@ def _emit_hook_attributions(
         if client_model is not None:
             auto_fields["client_model"] = client_model
         recorder.record("use", **auto_fields)
-    return set(bodies)
+    return matched_ids.union(unmatched)
 
 
 def _pending_retrievals(
@@ -1176,17 +1203,23 @@ def _pending_retrievals(
     retrieval_session_id: str,
     used_session_ids: set[str],
     lookback_seconds: int,
-) -> set[str]:
-    """Memory_ids retrieved within the lookback window that have NOT yet
-    been recorded via `record_use`.
+) -> dict[str, bool]:
+    """The memory_ids retrieved in `events` that no reply is known to have
+    used since, each with whether the server has settled that retrieval by
+    itself already (an ``auto`` row).
+
+    Rows older than `lookback_seconds` are left out. The Stop passes its
+    whole window (`_stop_window`, an hour): a turn of edits and tests
+    outlives ten minutes, and what one turn found is often used in the next.
 
     A retrieval is the `search`/`list`/`list_active` event's `returned`
     list or the `show` event's `id` — a `list` row, 8.x's `memory_list`,
     surfaced ids the same way a search does, so listed ids are eligible
-    for attribution too. A `use` event for the same id within the window counts
-    as already-recorded and removes the id from the pending set. This
-    approximates the in-process SessionState's `pending_use_tokens` from
-    the event log alone, which is what the hook has access to.
+    for attribution too. A `use` event for the same id settles it when it
+    came after the retrieval, or within the last
+    ``ATTRIBUTION_LOOKBACK_SECONDS``. A use a model recorded or a reply showed removes the id from the
+    pending ones. An ``auto`` row says only that the reply of that turn did
+    not quote it, so the id stays: a later reply can use it.
 
     The session filter is SPLIT by event kind to bridge the two id
     spaces (see `_emit_hook_attributions`): `search`/`show`/`list`
@@ -1196,13 +1229,23 @@ def _pending_retrievals(
     transcript id, since prior-turn hook attributions live under the
     latter).
     """
-    cutoff_ts = utcnow().timestamp() - lookback_seconds
-    retrieved: set[str] = set()
-    used: set[str] = set()
+    now = utcnow().timestamp()
+    cutoff_ts = now - lookback_seconds
+    recent = now - ATTRIBUTION_LOOKBACK_SECONDS
+    retrieved: dict[str, float] = {}
+    used: dict[str, float] = {}
+    auto: dict[str, float] = {}
+
+    def note(into: dict[str, float], ids: Any, at: float) -> None:
+        for mid in ids if isinstance(ids, list) else ():
+            if isinstance(mid, str):
+                into[mid] = max(at, into.get(mid, at))
+
     for event in events:
         ts = parse_event_ts(event.get("ts"))
         if ts is None or ts.timestamp() < cutoff_ts:
             continue
+        at = ts.timestamp()
         # Canonical-first session lookup with legacy fallback — same
         # discipline 70e41a4 established for llm.py.
         session = event.get("session") or event.get("session_id")
@@ -1226,26 +1269,22 @@ def _pending_retrievals(
                 or event.get("hit_ids")
                 or []
             )
-            if isinstance(returned, list):
-                for mid in returned:
-                    if isinstance(mid, str):
-                        retrieved.add(mid)
+            note(retrieved, returned, at)
         elif kind == "show":
             if session != retrieval_session_id:
                 continue
-            mid = event.get("id")
-            if isinstance(mid, str):
-                retrieved.add(mid)
+            note(retrieved, [event.get("id")], at)
         elif kind == "use":
             if session not in used_session_ids:
                 continue
             # Legacy fallback for `memory_ids` — same class as above.
             ids = event.get("ids") or event.get("memory_ids") or []
-            if isinstance(ids, list):
-                for mid in ids:
-                    if isinstance(mid, str):
-                        used.add(mid)
-    return retrieved - used
+            note(auto if event.get("auto") is True else used, ids, at)
+
+    def settled(by: dict[str, float], mid: str) -> bool:
+        return mid in by and by[mid] >= min(retrieved[mid], recent)
+
+    return {mid: settled(auto, mid) for mid in retrieved if not settled(used, mid)}
 
 
 def main(argv: list[str] | None = None) -> int:

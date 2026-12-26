@@ -1195,9 +1195,9 @@ def test_a_second_checkout_holding_records_is_asked_about_not_healed(
     assert (asked.kind, asked.candidates) == (DUPLICATE_CHECKOUT, (first, project))
     shown = [x for x in res.lines if res.proposal in x]
     calls = [
-        f'answer="join", target="{first}"',
-        f'answer="join", target="{project}"',
-        'answer="separate"',
+        f" join {first} ",
+        f" join {project} ",
+        " separate",
     ]
     at = [shown[0].find(call) for call in calls] if len(shown) == 1 else []
     assert -1 not in at and at == sorted(at) and len(at) == 3, shown
@@ -1653,7 +1653,7 @@ def test_a_moved_questions_answer_joins_the_project_its_line_names(
     offered: str,
 ) -> None:
     """The same question after the settlement, answered where it is now:
-    with the join its line offers (``answer="join", target=<project>``)
+    with the join its line offers (``join <project>``)
     or a bare join, whose target is its checkout's project. Either joins
     the imported project, or the records written where the folder could
     not be read, to the one project its line names, which is its
@@ -1666,7 +1666,7 @@ def test_a_moved_questions_answer_joins_the_project_its_line_names(
     model = lab.model()
     pr = model.proposal(qid)
     named = pr.candidates[0]
-    assert f'answer="join", target="{named}"' in model.restated(pr).line
+    assert f"answer {qid} join {named} " in model.restated(pr).line
     x = str(pr.evidence[membership_shared._SUBJECT[kind]])
     at = model.checkout(str(pr.checkout))
     declaring = lab._declaring(box.identity if at.id == kid else None)
@@ -2357,8 +2357,8 @@ def test_a_question_on_a_second_checkout_keeps_it_where_it_asks_its_project(
         and (kind == REMOTE_DIVERGED)
     ):
         assert (res.checkout, res.rule) == (dup, "object+token")
-        assert res.outcome == (ASK if answer == "open" else SILENT)
-        assert DUPLICATE_CHECKOUT not in asked
+        # An open one about a project file is withdrawn: there is no such file.
+        assert res.outcome == SILENT and asked == []
     elif records == "none":
         assert (res.checkout, res.outcome, res.rule) == (hid, SILENT, "object+remint")
         assert admitted == ["h1"] and DUPLICATE_CHECKOUT not in asked

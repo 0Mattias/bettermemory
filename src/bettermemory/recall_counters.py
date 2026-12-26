@@ -55,7 +55,7 @@ from typing import Any
 
 from .events import HARNESS_SESSION_FIELD, HARNESS_STAMPED_KINDS
 from .recall import SURFACE_BRIEF, SURFACE_RECALL, agent_of, is_settlement
-from .sessions import hook_spans, runs_beside
+from .sessions import hook_spans, renames, runs_beside
 from .time_utils import parse_event_ts
 
 #: The event kind `bettermemory recall grade` writes.
@@ -271,7 +271,7 @@ def _conversation_rows(
         harness = _str(row.get(HARNESS_SESSION_FIELD))
         if harness is not None:
             stamped.add(harness)
-    spans = hook_spans(bounded)
+    spans, renamed = hook_spans(bounded), renames(bounded)
     latest: dict[str, str] = {}
     out: dict[str, list[_After]] = {}
     for row in bounded:
@@ -297,7 +297,7 @@ def _conversation_rows(
             if (
                 bridged is not None
                 and conversation != bridged
-                and not runs_beside(spans, conversation, bridged)
+                and not runs_beside(spans, conversation, bridged, renamed)
             ):
                 conversation = bridged
         elif session in conversations:
@@ -411,7 +411,14 @@ def compute_surface_report(
         and _in_window(parse_event_ts(row.get("ts")), start, end)
     ]
     settlements = [row for row in in_window if is_settlement(row)]
-    opened_rows = [row for row in in_window if row.get("kind") == "segment_opened"]
+    # A resume's or a fork's row names the segment it was in, for the join
+    # alone (`sessions.renames`): it opened none and showed nothing.
+    opened_rows = [
+        row
+        for row in in_window
+        if row.get("kind") == "segment_opened"
+        and row.get("source") not in ("fork", "resume")
+    ]
     unanswered = [row for row in in_window if row.get("kind") == "review_unanswered"]
     grades = [row for row in in_window if row.get("kind") == RECALL_GRADE]
     if not (shows or settlements or opened_rows or unanswered or grades):

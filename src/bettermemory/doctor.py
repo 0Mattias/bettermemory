@@ -74,7 +74,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import _install_hints, claude_paths
+from . import _install_hints, _programs, claude_paths
 
 # The checks' model lives in `doctor_model` and the store and key checks
 # in `doctor_store`; neither imports anything from here. The model's
@@ -195,6 +195,10 @@ CLAUDE_HOOK_EVENTS: dict[str, str] = {
 PLUGIN_NAME = "bettermemory"
 
 _PLUGIN_INSTALL = "/plugin install bettermemory@bettermemory"
+_PLUGIN_UPDATE = (
+    "claude plugin marketplace update bettermemory && claude plugin update "
+    "bettermemory@bettermemory"
+)
 _BUG_REMEDY = (
     "this is a bug in doctor; report it with this output at "
     "https://github.com/0Mattias/bettermemory/issues"
@@ -302,7 +306,7 @@ def check_install() -> Check:
         Path(sys.prefix), Path(sys.base_prefix), direct_url, installed=installed
     )
     python = ".".join(str(part) for part in sys.version_info[:3])
-    on_path = shutil.which("bettermemory")
+    on_path = _programs.find("bettermemory")
     mine = this_install_binary()
     details: dict[str, Any] = {
         "version": __version__,
@@ -476,6 +480,33 @@ def removed_keys(data: Mapping[str, Any]) -> list[str]:
     return found
 
 
+#: What `config check` finds that another line of doctor's report says.
+_SAID_ELSEWHERE = frozenset({"removed", "relative_directory", "system_directory"})
+
+
+def _config_check_findings(said: Sequence[str]) -> list[Finding]:
+    """The errors and warnings of `bettermemory config check` in words of
+    this report: a line that loads can still stop the daemon (a port no
+    socket binds) or not do what it says (``enabled = 0``). A setting one of
+    the loader's own notices in ``said`` names is left to that notice."""
+    from .cli.config_cmd import ERROR, WARNING, check_report
+
+    findings: list[Finding] = []
+    for found in check_report()["findings"]:
+        status = {ERROR: FAIL, WARNING: WARN}.get(found["level"])
+        label = f"[{found['section']}] {found['key']}"
+        if (
+            status is None
+            or found["code"] in _SAID_ELSEWHERE
+            or any(label in notice for notice in said)
+        ):
+            continue
+        fix = found["suggestion"] or "correct the line"
+        remedy = f"{fix}; `bettermemory config check` names the file"
+        findings.append(Finding(status, found["message"], remedy))
+    return findings
+
+
 def check_config(ctx: _Context) -> Check:
     """The config file: where it is, whether it exists (never created
     here), whether it parses and loads, and the keys a release removed."""
@@ -483,7 +514,7 @@ def check_config(ctx: _Context) -> Check:
 
     path = _config.default_config_path()
     details: dict[str, Any] = {"path": str(path), "exists": path.is_file()}
-    if not path.exists():
+    if not path.exists() and not path.is_symlink():
         # The defaults, with the organisation-managed file over them, as
         # the daemon loads them: a freshly provisioned account has a
         # managed file and no config.toml yet, and its store is the one
@@ -499,18 +530,26 @@ def check_config(ctx: _Context) -> Check:
                 "fix the file the error names: no daemon starts until it loads",
                 details,
             )
-        return Check(
+        return _from_findings(
             "config",
-            OK,
-            f"no config file at {path}; the defaults apply (the first daemon "
-            "start writes one)",
-            None,
-            details,
+            _config_check_findings(()),
+            ok_summary=f"no config file at {path}; the defaults apply (the first "
+            "daemon start writes one)",
+            details=details,
         )
     try:
         raw = path.read_bytes()
     except OSError as exc:
         ctx.config_failed = True
+        if isinstance(exc, FileNotFoundError) and path.is_symlink():
+            return Check(
+                "config",
+                FAIL,
+                f"{path} is a symlink to a file that does not exist",
+                f"restore the file {path} points to, or remove the link: no "
+                "daemon starts until it loads",
+                details,
+            )
         return Check(
             "config",
             FAIL,
@@ -562,6 +601,7 @@ def check_config(ctx: _Context) -> Check:
         )
     for message in others:
         findings.append(Finding(WARN, message, f"correct the value in {path}"))
+    findings += _config_check_findings(others)
     return _from_findings(
         "config", findings, ok_summary=f"{path} loads", details=details
     )
@@ -604,7 +644,8 @@ def check_store_location(ctx: _Context) -> Check:
     cwd's `.claude-memory` is a warning whatever else is true: any
     repository can ship that directory, and every session started in the
     checkout then reads and writes the repository's store."""
-    from .config import ENV_DIR_OVERRIDE, PROJECT_DIR_NAME, Config
+    from ._daemon_client import STATE_DIR_ENV
+    from .config import ENV_DIR_OVERRIDE, KEYS_DIR_ENV, PROJECT_DIR_NAME, Config
 
     env_value = os.environ.get(ENV_DIR_OVERRIDE) or None
     if ctx.config is None and env_value is None:
@@ -614,8 +655,28 @@ def check_store_location(ctx: _Context) -> Check:
             "fix the config first",
         )
     config = ctx.config if ctx.config is not None else Config()
+    named = env_value or config.storage.directory
+    source = ENV_DIR_OVERRIDE if env_value else "[storage] directory"
     with _config_notices() as notices:
-        directory = config.resolved_directory(ctx.cwd)
+        try:
+            directory = config.resolved_directory(ctx.cwd)
+        except ValueError as exc:
+            # The variable's value (`_paths.refuse_a_variable`): the config
+            # file's own does not load.
+            return Check(
+                "store_location",
+                FAIL,
+                str(exc),
+                f"set {ENV_DIR_OVERRIDE} to the whole path where the client's "
+                "config sets it: no store opens until then",
+            )
+        except RuntimeError:
+            return Check(
+                "store_location",
+                FAIL,
+                f"{source} is {named}, and there is no such home folder",
+                "write the whole path, or ~ alone for your own home folder",
+            )
     ctx.directory = directory
     rule = _store_rule(config, directory, ctx.cwd, env_value)
     details: dict[str, Any] = {
@@ -632,6 +693,22 @@ def check_store_location(ctx: _Context) -> Check:
     else:
         summary = f"the store's directory resolves to {directory}"
     findings: list[Finding] = []
+    for setting, value in (
+        (source, named),
+        (KEYS_DIR_ENV, os.environ.get(KEYS_DIR_ENV)),
+        (STATE_DIR_ENV, os.environ.get(STATE_DIR_ENV)),
+    ):
+        if value and not Path(value).expanduser().is_absolute():
+            what = "a store" if setting == source else "files"
+            findings.append(
+                Finding(
+                    WARN,
+                    f"{setting} is {value}, which is not a whole path: it counts "
+                    f"from the folder a session runs in, so every folder gets {what} "
+                    "of its own",
+                    "write the whole path, or one that begins with ~",
+                )
+            )
     if directory.exists() and not directory.is_dir():
         # The checks after this one would read a regular file here as "no
         # store yet", the first-run state; it is the state no store can
@@ -794,11 +871,16 @@ def check_daemon(ctx: _Context) -> Check:
     # daemon, however it reads, and `status --check` calls it not ours.
     answer, proven = _dc.identify(state, timeout=DAEMON_PROBE_TIMEOUT_SECONDS)
     if answer is None:
-        if _dc.pid_alive(pid) and _lock_held(lock_path):
+        if _lock_held(lock_path):
+            seen = _dc.pid_alive(pid)
             return Check(
                 "daemon",
                 WARN,
-                f"state present, daemon not answering (pid {pid} holds the lock)",
+                f"state present, daemon not answering (pid {pid} holds the lock)"
+                if seen
+                else "a process holds the store's lock and does not answer, and "
+                f"pid {pid} is not seen from here: the daemon runs outside this "
+                "container or sandbox, or another is starting",
                 "it may be starting or busy; if this persists, `bettermemory down` "
                 "and then `bettermemory up`",
                 details,
@@ -829,6 +911,18 @@ def check_daemon(ctx: _Context) -> Check:
     details["daemon_version"] = theirs
     details["cli_version"] = mine
     if theirs == mine:
+        from .cli.config_cmd import changed_since
+
+        written = changed_since(state.get("started"))
+        if written is not None:
+            return Check(
+                "daemon",
+                WARN,
+                f"running: pid {pid}, port {port}, version {theirs}, started before "
+                f"{written} was last written, so it uses the earlier settings",
+                "`bettermemory down`; the next session starts a daemon that reads it",
+                details,
+            )
         return Check(
             "daemon",
             OK,
@@ -912,14 +1006,28 @@ def launcher_problem(command: str, *, what: str, remedy: str) -> Finding | None:
     `uvx`) PATH does not find. An MCP entry that starts nothing shows at
     most a failed server, and a hook of an older plugin, which ended in
     `; exit 0`, nothing at all. An absolute `bettermemory` of
-    another install is a warning: it runs, at that install's version."""
+    another install is a warning: it runs, at that install's version. So is
+    one in a package manager's cache (`init.cached_copy`), which a clean-up
+    deletes; a doctor that runs from there itself (`uvx bettermemory
+    doctor`) is no install to compare with."""
+    from .init import cached_copy
+
     path = Path(command)
     if path.is_absolute():
         if not path.exists():
             return Finding(FAIL, f"{what} runs {command}, which does not exist", remedy)
+        if cached_copy(path):
+            return Finding(
+                WARN,
+                f"{what} runs {command}, in a package manager's cache that a "
+                "clean-up deletes",
+                "install bettermemory to stay (`uv tool install bettermemory` or "
+                f"`pipx install bettermemory`), then: {remedy}",
+            )
         mine = this_install_binary()
         if (
             mine is not None
+            and not cached_copy(mine)
             and path.stem.lower() == "bettermemory"
             and not _same_binary(path, mine)
         ):
@@ -932,6 +1040,24 @@ def launcher_problem(command: str, *, what: str, remedy: str) -> Finding | None:
     if shutil.which(command) is None:
         return Finding(FAIL, f"{what} runs `{command}`, which is not on PATH", remedy)
     return None
+
+
+def _entry_remedy(command: str, binary: str, init_command: str) -> str:
+    """The remedy for a client's entry that runs `command`, where `init`
+    would write `binary` (`init.find_binary`). `init` leaves an entry that
+    already runs `binary` as it is, so naming it alone would change
+    nothing there."""
+    if not Path(binary).is_absolute():
+        return (
+            "put the folder that holds `bettermemory` on PATH, then "
+            f"{init_command} writes its full path"
+        )
+    if command == binary:
+        return (
+            "nothing to fix if that is the install you mean, the one PATH finds; "
+            f"else put this one first on PATH, then {init_command} rewrites it"
+        )
+    return f"{init_command} rewrites it"
 
 
 def _hooks_copy() -> str:
@@ -1037,6 +1163,38 @@ def _claude_registrations(cwd: Path | None, binary: str) -> list[str]:
     return found
 
 
+def _plugin_switch(settings: Mapping[str, Any]) -> bool | None:
+    """Whether a Claude Code settings file turns the plugin on or off;
+    None where it says neither."""
+    enabled = settings.get("enabledPlugins")
+    switch: bool | None = None
+    if isinstance(enabled, Mapping):
+        for key, value in enabled.items():
+            if (
+                isinstance(key, str)
+                and key.split("@", 1)[0] == PLUGIN_NAME
+                and isinstance(value, bool)
+            ):
+                switch = value
+    return switch
+
+
+def plugin_enabled_in(cwd: Path | None) -> Path | None:
+    """The settings file that has the plugin on for Claude Code started in
+    ``cwd``, or None. A file that cannot be read says nothing here; the
+    `claude_code` check names it."""
+    paths = [claude_paths.user_settings_path()]
+    if cwd is not None:
+        paths += list(claude_paths.project_settings_paths(cwd))
+    source: Path | None = None
+    for path in paths:
+        with contextlib.suppress(OSError, ValueError):
+            switch = _plugin_switch(_read_json_object(path))
+            if switch is not None:
+                source = path if switch else None
+    return source
+
+
 def check_claude_code(ctx: _Context) -> Check:
     """Claude Code's wiring: the plugin enabled, or the hooks in a
     settings file, each running a bettermemory this machine has, and an
@@ -1083,17 +1241,11 @@ def check_claude_code(ctx: _Context) -> Check:
                 )
             )
             continue
-        enabled = data.get("enabledPlugins")
-        if isinstance(enabled, Mapping):
-            # Later files override earlier ones, user < project < local,
-            # as Claude Code layers them.
-            for key, value in enabled.items():
-                if (
-                    isinstance(key, str)
-                    and key.split("@", 1)[0] == PLUGIN_NAME
-                    and isinstance(value, bool)
-                ):
-                    plugin, plugin_source = value, str(path)
+        # Later files override earlier ones, user < project < local, as
+        # Claude Code layers them.
+        switch = _plugin_switch(data)
+        if switch is not None:
+            plugin, plugin_source = switch, str(path)
         for event, command in _hook_commands(data.get("hooks")):
             hooks.setdefault(event, []).append(command)
             if str(path) not in hook_sources:
@@ -1109,13 +1261,25 @@ def check_claude_code(ctx: _Context) -> Check:
         "hook_sources": hook_sources,
         "mcp_registrations": registrations,
     }
-    if plugin and shutil.which("uvx") is None:
+    if plugin and _programs.find("uvx") is None:
         findings.append(
             Finding(
                 FAIL,
                 "the plugin's hooks and MCP server run `uvx bettermemory`, and "
                 "`uvx` is not on PATH",
                 "install uv (https://docs.astral.sh/uv/) so `uvx` is on PATH",
+            )
+        )
+    behind = _plugins_behind(claude_dir, ctx.cwd) if plugin else []
+    details["plugins_behind"] = behind
+    if behind:
+        findings.append(
+            Finding(
+                WARN,
+                f"the plugin is version {', '.join(behind)}: its hooks and MCP "
+                "server run that release, which reads and writes the bettermemory "
+                f"{behind[0].split('.', 1)[0]} files and not this store",
+                f"run `{_PLUGIN_UPDATE}` and restart Claude Code",
             )
         )
     for event, commands in hooks.items():
@@ -1174,6 +1338,16 @@ def check_claude_code(ctx: _Context) -> Check:
                 "`bettermemory init --client claude-code`",
             )
         )
+    if plugin and registrations:
+        findings.append(
+            Finding(
+                WARN,
+                f"the plugin brings its own MCP server, and {registrations[0]} "
+                "registers another: Claude Code shows every memory tool twice",
+                f"delete the bettermemory entry from {registrations[0]} (`claude mcp "
+                "remove bettermemory`), unless it serves another store on purpose",
+            )
+        )
     if plugin:
         ok_summary = f"the plugin is enabled ({plugin_source})"
     else:
@@ -1184,6 +1358,44 @@ def check_claude_code(ctx: _Context) -> Check:
     return _from_findings(
         "claude_code", findings, ok_summary=ok_summary, details=details
     )
+
+
+def _plugins_behind(claude_dir: Path, cwd: Path | None) -> list[str]:
+    """The versions of the plugin installed for this user or this project,
+    as Claude Code records them, that are of an earlier major release than
+    this build. A file of another shape says nothing."""
+    try:
+        data = _read_json_object(claude_dir / "plugins" / "installed_plugins.json")
+    except (OSError, ValueError, RecursionError):
+        return []
+    plugins = data.get("plugins")
+    if not isinstance(plugins, Mapping):
+        return []
+    from . import __version__
+    from .history import printable
+
+    here = set()
+    if cwd is not None:
+        for at in (cwd, *cwd.parents):
+            here |= {str(at), os.path.realpath(at)}
+    out: set[str] = set()
+    for key, records in plugins.items():
+        if not isinstance(key, str) or key.split("@", 1)[0] != PLUGIN_NAME:
+            continue
+        for record in records if isinstance(records, list) else [records]:
+            if not isinstance(record, Mapping):
+                continue
+            project = record.get("projectPath")
+            version = record.get("version")
+            major = version.split(".", 1)[0] if isinstance(version, str) else ""
+            if (
+                (project is None or str(project).rstrip("/\\") in here)
+                and major.isdecimal()
+                and len(major) < 7
+                and int(major) < int(__version__.split(".", 1)[0])
+            ):
+                out.add(printable(str(version)))
+    return sorted(out)
 
 
 def check_clients(ctx: _Context) -> Check:
@@ -1198,6 +1410,7 @@ def check_clients(ctx: _Context) -> Check:
         LEGACY_SERVER_NAME,
         find_binary,
         read_server_entries,
+        takes_over_legacy,
     )
 
     binary = find_binary()
@@ -1214,9 +1427,10 @@ def check_clients(ctx: _Context) -> Check:
             # regular file is named as unreadable (`read_server_entries`).
             if not path.exists():
                 continue
-            init_command = f"`bettermemory init --client {name}" + (
-                "`" if index == 0 else f" --config-path {path}`"
+            init_words = f"bettermemory init --client {name}" + (
+                "" if index == 0 else f" --config-path {shlex.quote(str(path))}"
             )
+            init_command = f"`{init_words}`"
             # A project-scoped path (`init.ClientPaths.project_paths`) is in
             # the working directory, a repository's file: read through the
             # bounded reader the claude_code check uses.
@@ -1251,10 +1465,19 @@ def check_clients(ctx: _Context) -> Check:
             files.append({"client": name, "path": str(path), "entries": ours})
             registered += len(ours)
             for key, command in commands.items():
+                # `init` writes its own name; an entry under another is
+                # rewritten where it stands only when the command names it.
+                in_place = key == DEFAULT_SERVER_NAME or (
+                    key == LEGACY_SERVER_NAME
+                    and takes_over_legacy(servers[key], binary)
+                )
+                words = init_words + (
+                    "" if in_place else f" --name {shlex.quote(str(key))}"
+                )
                 problem = launcher_problem(
                     command,
                     what=f"{name}'s `{key}` entry in {path}",
-                    remedy=f"{init_command} rewrites it",
+                    remedy=_entry_remedy(command, binary, f"`{words}`"),
                 )
                 if problem is not None:
                     findings.append(problem)
@@ -1451,6 +1674,39 @@ def _safe_cwd() -> Path | None:
         return None
 
 
+def _check_writable(ctx: _Context, checks: list[Check]) -> list[Check]:
+    """`check_store`'s checks, the store's a failure where this account may
+    not write the file or its folder: one command run with ``sudo`` leaves
+    a file of root's, on which no daemon starts, while the read-only open
+    above finds nothing wrong."""
+    from .store import STORE_FILENAME
+
+    if ctx.directory is None:
+        return checks
+    path = ctx.directory / STORE_FILENAME
+    closed = [
+        str(place)
+        for place in (path, path.with_name(f"{path.name}-wal"), ctx.directory)
+        if os.path.exists(place) and not os.access(place, os.W_OK)
+    ]
+    if not closed:
+        return checks
+    return [
+        Check(
+            "store",
+            FAIL,
+            f"{' and '.join(closed)} cannot be written by this account: no daemon "
+            "starts, and nothing is saved",
+            "give the folder and its files back to this account, as with `sudo "
+            f"chown -R USER {shlex.quote(str(ctx.directory))}`",
+            check.details,
+        )
+        if check.id == "store" and check.status != FAIL
+        else check
+        for check in checks
+    ]
+
+
 def run_checks(
     *, cwd: Path | None = None, clear_orphan_keys: bool = False, yes: bool = False
 ) -> list[Check]:
@@ -1469,7 +1725,7 @@ def run_checks(
     checks += _guarded(("config",), lambda: [check_config(ctx)])
     checks += _guarded(("store_location",), lambda: [check_store_location(ctx)])
     checks += _guarded(("restore",), lambda: [check_restore(ctx)])
-    checks += _guarded(("store", "key"), lambda: check_store(ctx))
+    checks += _guarded(("store", "key"), lambda: _check_writable(ctx, check_store(ctx)))
     checks += _guarded(("index",), lambda: [check_index(ctx)])
     checks += _guarded(("upgrade",), lambda: [check_upgrade(ctx)])
     checks += _guarded(("daemon",), lambda: [check_daemon(ctx)])

@@ -24,10 +24,18 @@ Each memory comes up once for a body, and again when a commit after it
 looks like it could have changed what it says.
 
 **What is never done here.** Nothing is removed. A rule of the user's, a
-standing or ambient memory (`_rules`), keeps its text and its
-place, and so does what it replaces and a rule somebody replaced before: an
-answer that would change one is kept as a note for the user (`look`). An answer for a memory that changed since its page was made is
+standing or ambient memory or one whose words read as a rule (`_rules`),
+keeps its text and its place, and so does what it replaces and a rule
+somebody replaced before: an answer that would change one is kept as a note
+for the user (`look`), and no other memory becomes a rule by a new text. The
+value a ``key:`` slot holds is replaced by the next write to the key and
+nothing else, so none is offered as replaced. What waits for the user, as
+text from outside and everything a remote connection saved does, is not
+read. An answer for a memory that changed since its page was made is
 left out and the memory comes up again.
+
+**What is no use.** A change made here renews no lifetime: `last_touched`
+gives `lifetimes` the date the memory counts by.
 
 **Seen and undone.** Every change is a ``care_change`` row that holds what
 stood before, under the ``run`` it belongs to. `undo` puts a run back,
@@ -48,8 +56,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from . import other_words, standing
+from . import other_words, rules as _rule_words, standing
 from ._git import run_git
+from .lifetimes import key_of
 from .models import Category, LinkType, Memory, MemoryLink, is_valid_ulid
 from .search_lexicon import tokenize
 from .store_rows import body_sha256
@@ -65,6 +74,7 @@ __all__ = [
     "SEEN_KIND",
     "Applied",
     "apply",
+    "last_touched",
     "log",
     "new_run",
     "page",
@@ -147,7 +157,9 @@ def _refuse_paired(store: Store) -> None:
 def _readable(store: Store) -> list[Memory]:
     """The memories care may read. A hunch claims nothing, and one written
     after outside content waits for the user (`outside_input`): a sentence
-    a page planted is not to put another memory right."""
+    a page planted is not to put another memory right. So does all that a
+    remote connection saved, the user's quoted words in it too: nothing here
+    saw the user say them."""
     held = store.load_all()
     outside = store.outside_withheld([memory.id for memory in held])
     return [m for m in held if m.category != Category.HUNCH and m.id not in outside]
@@ -155,15 +167,23 @@ def _readable(store: Store) -> list[Memory]:
 
 def _rules(store: Store, ids: Iterable[str]) -> set[str]:
     """The memories of `ids` that are the user's rules: standing or ambient
-    ones, in force or replaced. One that was replaced counts, because taking
-    the mark off puts it back in force (`standing.guarded_ids` reads only
-    those in force)."""
+    ones, and the ones nobody answered for that a session is shown as rules
+    for their words (`rules.rule_ids`), in this project or every one, in
+    force or replaced. One that was replaced counts, because taking the mark
+    off puts it back in force (`standing.guarded_ids` reads only those in
+    force)."""
     wanted = sorted(set(ids))
+    if not wanted:
+        return set()
     answers = standing.answers(store, wanted)
     return {
-        row["id"]
-        for row in (store.standing_rows(wanted) if wanted else ())
-        if standing.is_standing(row["category"], answers.get(row["id"]))
+        record_id
+        for record_id, category, source, body in store.texts_of(wanted)
+        if standing.is_standing(category, answers.get(record_id))
+        or (
+            answers.get(record_id) is None
+            and _rule_words.text_reads_as_rule(body, category, source)
+        )
     }
 
 
@@ -189,6 +209,30 @@ def _dates(store: Store) -> _Dates:
                 datetime.fromisoformat(str(row["written"])),
             )
     return _Dates(held)
+
+
+def last_touched(store: Store, ids: Sequence[str]) -> dict[str, datetime]:
+    """The date each memory of `ids` that care changed last counts by for its
+    lifetime: the last change somebody else made, or the last check the
+    change here cleared. Nobody used the memory by it, and undoing it is no
+    use either."""
+    if not store.newest_seq(CHANGE_KIND):
+        return {}
+    dates: dict[str, tuple[str, datetime]] = {}
+    checked: dict[str, datetime] = {}
+    for row in store.events_of_kinds((CHANGE_KIND,), since=_EPOCH, naming=ids):
+        memory_id, before = str(row.get("id")), row.get("before")
+        if row.get("left") and row.get("written"):
+            written = datetime.fromisoformat(str(row["written"]))
+            dates[memory_id] = (str(row["left"]), written)
+        if isinstance(before, Mapping) and before.get("last_verified_at"):
+            checked[memory_id] = datetime.fromisoformat(str(before["last_verified_at"]))
+    held = _Dates(dates)
+    return {
+        memory.id: max(date, checked.get(memory.id, date))
+        for memory in store.load_many([i for i in ids if i in dates])
+        if (date := held.of(memory)) != memory.updated
+    }
 
 
 def _tries(store: Store) -> Counter[tuple[object, object]]:
@@ -278,7 +322,8 @@ class _Reader:
         self, query: str, project: str, *, before: datetime, limit: int, skip: str = ""
     ) -> list[Memory]:
         """The project's memories, or those of no project, written before
-        `before` that rank best for `query`."""
+        `before` that rank best for `query`. A slot's value is none of them:
+        it lives by the writes to its key."""
         from .handlers.search import resolve_search_pool
         from .search import rank
 
@@ -288,6 +333,7 @@ class _Reader:
             for memory in pool.memories
             if memory.id != skip
             and memory.id in self.readable
+            and key_of(memory.scopes) is None
             and self.dates.of(memory) < before
             and self.project(memory.id) in (project, "global")
         }
@@ -407,11 +453,14 @@ def page(
     shown: dict[str, Memory] = {memory.id: memory for memory in taken}
     older: dict[str, list[Memory]] = {}
     marked: dict[str, list[str]] = {}
+    slots = {memory.id for memory in readable if key_of(memory.scopes) is not None}
     for memory in taken:
         marked[memory.id] = [
             link.target_id
             for link in memory.links
-            if link.type == LinkType.SUPERSEDES and link.target_id in readable_ids
+            if link.type == LinkType.SUPERSEDES
+            and link.target_id in readable_ids
+            and link.target_id not in slots
         ]
         near = reader.related(
             memory.body,
@@ -719,6 +768,8 @@ def _apply_one(
     if text is not None and _kept(memory.body, text) < _KEPT:
         _ask(recorder, out, memory.id, f"most of it may be out of date. {seen}".strip())
         text = None
+    if text is not None and _becomes_rule(store, memory, text):
+        raise ValueError("the new text reads as a rule, and only the user gives one")
 
     changed = None
     if text is not None or drop or add:
@@ -739,6 +790,14 @@ def _apply_one(
         other_words.keep(recorder, changed or memory, words, run=out.run)
         out.words += 1
     return changed
+
+
+def _becomes_rule(store: Store, memory: Memory, text: str) -> bool:
+    """Whether sessions would be shown `memory` as a rule with `text`: its
+    words are read while nobody answered for it, and an answer moves along."""
+    if standing.answers(store, [memory.id]).get(memory.id) is not None:
+        return False
+    return _rule_words.reads_as_rule(memory.model_copy(update={"body": text}))
 
 
 def _put(store: Store, memory: Memory, changes: Mapping[str, Any]) -> Memory:
@@ -846,7 +905,9 @@ def log(store: Store, run: str | None = None) -> list[dict[str, Any]]:
     has to look at."""
     rows = _rows(store, run)
     wanted = {str(row["id"]) for row in rows if row.get("id")}
-    held = {memory.id: memory for memory in store.load_many(sorted(wanted))}
+    # A text that waits for the user is no text care left.
+    waits = store.outside_withheld(sorted(wanted))
+    held = {m.id: m for m in store.load_many(sorted(wanted - set(waits)))}
     runs: dict[str, dict[str, Any]] = {}
     for row in rows:
         if row.get("action") == "refused":

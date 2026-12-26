@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from .erasure import without_forgotten
 from .events import _redact_event_fields, named_event_fields
 from .identity import Actor
 from .log import (
@@ -126,7 +127,8 @@ def record_event(
 ) -> LogRow | None:
     """One telemetry row. ``query`` and ``probe_query`` are redacted to
     a hash, a short preview and a length before the row is signed, as
-    the v8 recorder redacted them. With ``best_effort`` a storage
+    the v8 recorder redacted them. One that names a memory the store has
+    forgotten keeps no free text (`erasure.without_forgotten`). With ``best_effort`` a storage
     failure is logged and swallowed, so a measurement never fails the
     tool call it describes; without it the failure is raised. A write
     another writer's lock refused (`_busy`) is tried up to ``attempts``
@@ -157,7 +159,8 @@ def record_event(
     for attempt in range(1, tries + 1):
         try:
             with _waiting_until(self, deadline), self._transaction() as tx:
-                return self._append(tx, kind, payload, session=session)
+                kept = without_forgotten(tx, payload, self._forgotten_ids)
+                return self._append(tx, kind, kept, session=session)
         except (sqlite3.Error, OSError, RuntimeError) as exc:
             if attempt < tries and _busy(exc) and _time_left(deadline):
                 log.info(
@@ -329,6 +332,10 @@ def capture_rows(
 #: The most strings `events_of_kinds` narrows by (`naming`): one
 #: ``instr`` term each. A longer list reads every row of the kinds.
 NAMING_BOUND = 200
+#: The start of a window no row is stamped before. It is the whole log and
+#: its floor is not looked up: that is a walk over every stamp, 25 ms on
+#: 400,000 rows, which a session start made two or three times.
+_WHOLE_LOG = "1970-01-01T00:00:00"
 
 
 def newest_seq(self: Store, kind: str) -> int:
@@ -376,7 +383,7 @@ def events_of_kinds(
         if len(needles) > NAMING_BOUND:
             needles = []
     cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
-    floor = self._window_floor(cut)
+    floor = 0 if cut <= _WHOLE_LOG else self._window_floor(cut)
     if floor is None:
         return
     placeholders = ",".join("?" * len(names))
@@ -420,6 +427,123 @@ def session_events_of_kinds(
             hinted.replace(" INDEXED BY log_by_session", ""), (session, *names)
         )
     for raw in rows:
+        event = self._event_from_raw(raw)
+        if event is not None:
+            yield event
+
+
+#: The sessions a row of which carries a harness session's stamp, by the
+#: first row of each that can carry one: a server's stamp is fixed when it
+#: starts. The recursion steps from one session to the next in
+#: `log_by_session` and so reads one row a session, not every row.
+_STAMPED_SESSIONS_SQL = (
+    "WITH RECURSIVE every(name) AS ("
+    "SELECT MIN(session) FROM log INDEXED BY log_by_session UNION ALL "
+    "SELECT (SELECT MIN(session) FROM log INDEXED BY log_by_session "
+    "WHERE session > every.name) FROM every WHERE every.name IS NOT NULL) "
+    "SELECT name FROM every WHERE name IS NOT NULL AND instr((SELECT payload "
+    "FROM log INDEXED BY log_by_session WHERE session = every.name AND kind IN "
+    "('search', 'show', 'update', 'write') ORDER BY seq LIMIT 1), ?) > 0"
+)
+
+
+def events_known_to(
+    self: Store,
+    kinds: Collection[str],
+    *,
+    naming: str,
+    since: datetime,
+    session: str,
+    harness_session: str | None = None,
+    numbered: bool = False,
+) -> Iterator[dict[str, Any]]:
+    """The telemetry rows of `kinds` that hold `naming` and tell what one
+    session knew of it and who wrote it, in log order: its own rows, those
+    a hook recorded under `harness_session`, those another server of that
+    conversation stamped with it, and every ``write`` and ``update`` row
+    since `since`, whosever it is.
+
+    `events_of_kinds` reads the same rows and every other session's
+    searches, which are most of a log: over a second where 122,000 rows
+    named one memory. Here a session's rows come through `log_by_session`
+    and the writes through `log_by_kind`. A store without one of the
+    indexes refuses the hint and is read by `events_of_kinds`. `numbered`
+    adds each row's ``seq``, which that second read does not have."""
+    names = sorted(set(kinds))
+    cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
+    floor = self._window_floor(cut)
+    if floor is None or not names:
+        return
+    sessions = {session}
+    try:
+        if harness_session:
+            stamp = json.dumps(harness_session, ensure_ascii=False)[1:-1]
+            sessions.add(harness_session)
+            sessions.update(
+                str(row[0])
+                for row in self._conn.execute(_STAMPED_SESSIONS_SQL, (stamp,))
+            )
+        rows = self._conn.execute(
+            "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
+            "WHERE seq IN (SELECT seq FROM log INDEXED BY log_by_session WHERE "
+            f"session IN ({','.join('?' * len(sessions))}) UNION "
+            "SELECT seq FROM log INDEXED BY log_by_kind "
+            "WHERE kind IN ('update', 'write') AND seq >= ?) "
+            f"AND kind IN ({','.join('?' * len(names))}) "
+            "AND instr(payload, ?) > 0 ORDER BY seq",
+            (
+                *sorted(sessions),
+                floor,
+                *names,
+                json.dumps(naming, ensure_ascii=False)[1:-1],
+            ),
+        )
+    except sqlite3.OperationalError:
+        yield from self.events_of_kinds(names, since=since, naming=[naming])
+        return
+    for raw in rows:
+        event = self._event_from_raw(raw)
+        if event is not None:
+            if numbered:
+                event["seq"] = int(raw["seq"])
+            yield event
+
+
+def body_at(self: Store, memory_id: str, seq: int, *, since: datetime) -> str | None:
+    """The memory's text as it stood at the log row `seq`, off the last
+    ``memory_put`` of it up to there, or None where the log has none from
+    `since` on or a forget erased it."""
+    cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
+    floor = self._window_floor(cut)
+    if floor is None:
+        return None
+    for raw in self._conn.execute(
+        "SELECT payload FROM log WHERE kind = 'memory_put' AND seq BETWEEN ? AND ? "
+        "AND instr(payload, ?) > 0 ORDER BY seq DESC",
+        (floor, seq, memory_id),
+    ):
+        memory = json.loads(raw["payload"]).get("memory")
+        # A memory that links to this one names it too.
+        if isinstance(memory, dict) and memory.get("id") == memory_id:
+            body = memory.get("body")
+            return body if isinstance(body, str) else None
+    return None
+
+
+def events_after(
+    self: Store, seq: int, kinds: Collection[str]
+) -> Iterator[dict[str, Any]]:
+    """The telemetry rows of `kinds` past the log row `seq`, in log order:
+    what was recorded while a call ran. By the row number and not a stamp,
+    which two processes take in one order and commit in another."""
+    names = sorted(set(kinds))
+    if not names:
+        return
+    for raw in self._conn.execute(
+        "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
+        f"WHERE seq > ? AND kind IN ({','.join('?' * len(names))}) ORDER BY seq",
+        (seq, *names),
+    ):
         event = self._event_from_raw(raw)
         if event is not None:
             yield event

@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use bettermemory_core::audit::report::{MissHit, MissReport, Verdict};
 use bettermemory_core::datetime::DateTime;
-use bettermemory_core::in_force::{Inbound, LinkReader, RecordView};
+use bettermemory_core::in_force::{in_force, InForce, Inbound, LinkReader, RecordView};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall::choose::{
     choose_hits, deliver_recall, ChoiceMemory, ChooseError, ChooseStore, ClaimState, Held,
@@ -195,6 +195,21 @@ impl ChooseStore for Store {
             .collect()
     }
 
+    fn lapsed_ids(&mut self, asked: &[PyStr], now: &DateTime) -> HashSet<PyStr> {
+        if !asked.is_empty() {
+            push(
+                &self.log,
+                vec![PyValue::str("lapsed"), ids(asked), PyValue::DateTime(*now)],
+            );
+        }
+        let lapsed = strs(&self.case["lapsed"]);
+        asked
+            .iter()
+            .filter(|i| lapsed.contains(&text(i)))
+            .cloned()
+            .collect()
+    }
+
     fn pending_conflict_pairs(&mut self) -> Vec<(PyStr, PyStr, PyStr)> {
         push(&self.log, vec![PyValue::str("pairs")]);
         self.case["pairs"]
@@ -241,6 +256,9 @@ impl PromptTurnView for Turn {
     type View = View;
     fn parts(&mut self) -> (&mut Store, &mut View) {
         (&mut self.store, &mut self.view)
+    }
+    fn in_force(&mut self, asked: &[String]) -> Vec<InForce> {
+        in_force(&mut self.store, asked, &mut self.view)
     }
     fn surface(&self) -> &[u32] {
         &[112, 114, 111, 109, 112, 116, 95, 114, 101, 99, 97, 108, 108]

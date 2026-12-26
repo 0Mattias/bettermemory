@@ -74,6 +74,10 @@ pub fn run_case(row: &Value) -> Vec<String> {
         std::fs::write(&target, before.as_bytes()).unwrap();
     }
     #[cfg(unix)]
+    if let Some(link) = row["link"].as_str() {
+        std::os::unix::fs::symlink(link, &target).unwrap();
+    }
+    #[cfg(unix)]
     if let Some(mode) = row["parent_mode"].as_str() {
         use std::os::unix::fs::PermissionsExt;
         let bits = u32::from_str_radix(mode.trim_start_matches("0o"), 8).unwrap();
@@ -84,14 +88,20 @@ pub fn run_case(row: &Value) -> Vec<String> {
         .unwrap();
         // An account that searches the folder anyway (root) is not the
         // account the row was made by: the generator refuses to run as root.
-        let probe = std::fs::metadata(target.parent().unwrap().join("probe"));
+        // The same for a folder it may search and not write.
+        let probe = target.parent().unwrap().join("probe");
+        let probe = if bits & 0o100 == 0 {
+            std::fs::metadata(probe).map(drop)
+        } else {
+            std::fs::write(probe, b"")
+        };
         if !matches!(&probe, Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied) {
             let _ = std::fs::set_permissions(
                 target.parent().unwrap(),
                 std::fs::Permissions::from_mode(0o700),
             );
             eprintln!(
-                "{}: skipped, this account searches a mode {mode} folder",
+                "{}: skipped, this account is not held to a mode {mode} folder",
                 row["case"]
             );
             return Vec::new();
@@ -156,6 +166,9 @@ pub fn run_case(row: &Value) -> Vec<String> {
             }
         }
     }
+    if row["link"].is_string() {
+        got.insert("still_a_link".into(), Value::from(target.is_symlink()));
+    }
     if target.is_file() {
         got.insert(
             "file_sha256".into(),
@@ -176,6 +189,7 @@ pub fn run_case(row: &Value) -> Vec<String> {
         "message",
         "file_sha256",
         "mode",
+        "still_a_link",
     ] {
         let want = row.get(key).cloned().unwrap_or(Value::Null);
         let have = got.get(key).cloned().unwrap_or(Value::Null);

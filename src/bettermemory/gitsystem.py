@@ -105,14 +105,17 @@ import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 from . import _caches
 from . import _git as _git_runner
+from . import _programs
 from . import gitversion
 from ._fsutil import atomic_write_bytes, ensure_owner_only_dir
 from .gitconfig import _UNSTATED, Stamp, file_stamp
+
+#: Whether a path names one file wherever it is read from.
+_absolute = _programs.absolute
 
 #: The format the record carries in its ``format`` field: 2 adds how git
 #: reads a remote (`Sources.legacy`, `Sources.resets`), 3 how it expands
@@ -489,25 +492,12 @@ def _where() -> tuple[str, dict[str, str]] | None:
     return real, {"GIT_CEILING_DIRECTORIES": os.path.dirname(real)}
 
 
-def _absolute(path: str, flavour: ModuleType = os.path) -> bool:
-    """Whether `path` names one file wherever it is read from: absolute,
-    and on Windows with its drive (``C:/x``, ``\\\\server\\share\\x``). A
-    path rooted with no drive (``/x``) names a file on the drive the
-    reader stands on; Python before 3.13 took it for absolute on Windows
-    and 3.13 does not, so the rule is spelled here, not left to
-    ``isabs``. Git for Windows names its files with their drive."""
-    if flavour.sep == "\\":
-        drive, rest = flavour.splitdrive(path)
-        return bool(drive) and rest[:1] in ("\\", "/")
-    return bool(flavour.isabs(path))
-
-
 def _ask(key: str, now: float) -> _Answer:
     """git's answer for the PATH `key` names, the questions within
     `ASK_SECONDS` together; the fallback, not ok, where git is not on
     PATH, cannot run or does not answer in time."""
     failed = _Answer(key, None, None, now, False, Sources((), _FALLBACK))
-    git = shutil.which("git")
+    git = _programs.find(_git_runner.PROGRAM)
     stamp = None if git is None else file_stamp(git)
     if git is None or stamp is None or stamp == _UNSTATED:
         return failed

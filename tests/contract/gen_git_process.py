@@ -368,9 +368,9 @@ def _posix_cases() -> list[dict[str, Any]]:
     )
     c.append(
         _case(
-            "an empty PATH entry passes the bare name",
-            dirs={"repo": [["git", "x", SH + "printf '%s' \"$0\"\n"]]},
-            path=[""],
+            "an empty PATH entry, then a git",
+            dirs={"repo": [["git", "x", NO_FORMAT]], "bin": [["git", "x", GOOD]]},
+            path=["", "bin"],
         )
     )
     c.append(_case("missing cwd", cwd="missing"))

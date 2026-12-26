@@ -30,23 +30,17 @@ from mcp.shared.exceptions import MCPError
 from bettermemory import __version__
 from bettermemory._daemon_client import health, health_proof, read_state, write_state
 from bettermemory.builder import INSTRUCTIONS
-from bettermemory.config import Config, StorageConfig
-from bettermemory.location import resolve_caller
 from bettermemory.store import Store
 
 from .conftest import child_tau_env
 from .test_daemon_lifecycle import _cli, _env, _state_path, _store_path, _wait_running
 
-NINE = {
+TOOLS = {
     "memory_search",
     "memory_show",
     "memory_write",
     "memory_update",
     "memory_remove",
-    "memory_verify",
-    "memory_record_use",
-    "episode",
-    "memory_admin",
 }
 
 
@@ -76,7 +70,7 @@ async def test_shim_serves_the_daemons_surface(
             assert init.server_info.name == "bettermemory"
             assert init.server_info.version == __version__
             listed = await session.list_tools()
-            assert {tool.name for tool in listed.tools} == NINE
+            assert {tool.name for tool in listed.tools} == TOOLS
             written = await session.call_tool(
                 "memory_write",
                 {
@@ -110,7 +104,7 @@ async def test_shim_starts_a_daemon_when_none_answers(
             # process that started it is test_daemon_lifecycle's to check.
             state = _wait_running(tmp_path)
             assert health(state["port"]) is not None
-    assert {tool.name for tool in listed.tools} == NINE
+    assert {tool.name for tool in listed.tools} == TOOLS
     # U5-P5: the cold path answers its first tools/list within 1.5 s;
     # MISSED-if over 3 s. The assertion holds the MISSED-if bound on a
     # developer machine, where bench/daemon/latency.py records the number
@@ -121,48 +115,37 @@ async def test_shim_starts_a_daemon_when_none_answers(
     assert first_answer < bound
 
 
-async def test_two_shims_share_the_store_and_keep_separate_session_state(
+async def test_two_shims_share_the_store_and_stay_two_sessions(
     tmp_path: Path, daemon_env: dict[str, str]
 ) -> None:
     assert _cli(["up", "--port", "0"], daemon_env).returncode == 0
     _wait_running(tmp_path)
-    with Store(tmp_path / "store") as store:
-        # Homed as the write handler homes it, by the caller resolved where
-        # the shims stand (design 8.1): a record with no home row reaches
-        # no caller (design 3.5).
-        config = Config(storage=StorageConfig(directory=str(tmp_path / "store")))
-        caller = resolve_caller(store, config, Path.cwd())
-        store.write(
-            content="a fact filed under tools", scopes=["tools"], home=caller.home()
+
+    async def write(session: ClientSession, content: str) -> None:
+        written = await session.call_tool(
+            "memory_write", {"content": content, "scopes": ["tools"]}
         )
+        assert not written.is_error, _text(written)
+
     async with stdio_client(_shim_params(daemon_env)) as (ra, wa):
         async with ClientSession(ra, wa) as a:
             await a.initialize()
-            assert not (
-                await a.call_tool(
-                    "memory_admin", {"action": "disable_scope", "scope": "tools"}
-                )
-            ).is_error
-            hidden = await a.call_tool("memory_search", {"query": "fact filed tools"})
-            assert "a fact filed under tools" not in _text(hidden)
+            await write(a, "written by the first shim")
             async with stdio_client(_shim_params(daemon_env)) as (rb, wb):
                 async with ClientSession(rb, wb) as b:
                     await b.initialize()
-                    visible = await b.call_tool(
-                        "memory_search", {"query": "fact filed tools"}
+                    seen = await b.call_tool(
+                        "memory_search", {"query": "written first shim"}
                     )
-                    assert "a fact filed under tools" in _text(visible)
-                    written = await b.call_tool(
-                        "memory_write",
-                        {"content": "written by the second shim", "scopes": ["tools"]},
-                    )
-                    assert not written.is_error
-            found = await a.call_tool(
-                "memory_admin", {"action": "enable_scope", "scope": "tools"}
-            )
-            assert not found.is_error
-            seen = await a.call_tool("memory_search", {"query": "written second shim"})
-            assert "written by the second shim" in _text(seen)
+                    assert "written by the first shim" in _text(seen)
+                    await write(b, "the second shim wrote this other line")
+            seen = await a.call_tool("memory_search", {"query": "second shim other"})
+            assert "the second shim wrote this other line" in _text(seen)
+    with Store(tmp_path / "store") as store:
+        actors = [memory.actor for memory in store.iter_active()]
+    sessions = [actor and actor.session for actor in actors]
+    assert len(sessions) == 2 and None not in sessions
+    assert len(set(sessions)) == 2
 
 
 def _text(result: Any) -> str:
@@ -234,7 +217,7 @@ async def test_shim_starts_its_own_daemon_beside_a_pre_rc12_one(
                 init = await session.initialize()
                 assert init.server_info.version == __version__
                 listed = await session.list_tools()
-                assert {tool.name for tool in listed.tools} == NINE
+                assert {tool.name for tool in listed.tools} == TOOLS
                 # While the shim serves, for the reason given in
                 # test_shim_starts_a_daemon_when_none_answers.
                 assert fake.shutdown_calls == 0 and fake.posts == 0
@@ -263,7 +246,7 @@ async def test_shim_falls_back_in_process_when_no_daemon_can_start(
                 init = await session.initialize()
                 assert init.server_info.version == __version__
                 listed = await session.list_tools()
-                assert {tool.name for tool in listed.tools} == NINE
+                assert {tool.name for tool in listed.tools} == TOOLS
                 written = await session.call_tool(
                     "memory_write",
                     {"content": "served in-process by the shim", "scopes": ["tools"]},
@@ -337,7 +320,7 @@ async def test_shim_survives_a_restart_on_the_same_port(
             assert not (await _search(session)).is_error
             first_call = time.monotonic() - started
             listed = await session.list_tools()
-            assert {tool.name for tool in listed.tools} == NINE
+            assert {tool.name for tool in listed.tools} == TOOLS
     # S-FIX S2: one 401, one state read, one resend; MISSED-if over 2 s.
     assert first_call < (30.0 if os.environ.get("CI") else 2.0)
 
@@ -637,3 +620,89 @@ def test_an_unmigrated_v8_directory_is_refused_in_one_line(
     assert "bettermemory migrate v8" in lines[0]
     assert not _store_path(tmp_path).exists()
     assert not _state_path(tmp_path).exists()
+
+
+# ---------------------------------------------------------------------------
+# Half an emoji
+# ---------------------------------------------------------------------------
+
+
+def _half(text: str) -> str:
+    """`text` as JavaScript's ``JSON.stringify`` writes it."""
+    return text.replace("HALF", "\\ud83d")
+
+
+@pytest.mark.parametrize("args", [[], ["serve"]])
+def test_a_call_with_half_an_emoji_is_answered(
+    daemon_env: dict[str, str], tmp_path: Path, args: list[str]
+) -> None:
+    """The line was dropped by the SDK's reader and the call never answered:
+    the agent waited out its own time limit, and nothing was saved."""
+    lines: list[dict[str, Any]] = [
+        {
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "raw", "version": "1"},
+            },
+        },
+        {"method": "notifications/initialized"},
+        {
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "memory_search",
+                "arguments": {"query": "party HALF hat"},
+            },
+        },
+    ]
+    child = subprocess.Popen(
+        [sys.executable, "-m", "bettermemory", *args],
+        env=daemon_env,
+        cwd=tmp_path,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    assert child.stdin is not None and child.stdout is not None
+    killer = threading.Timer(90, child.kill)
+    killer.start()
+    try:
+        for line in lines:
+            child.stdin.write(_half(json.dumps({"jsonrpc": "2.0", **line})) + "\n")
+        child.stdin.flush()
+        answered = [json.loads(child.stdout.readline())["id"] for _ in range(2)]
+    finally:
+        killer.cancel()
+        child.kill()
+        child.communicate()
+    assert answered == [1, 2]
+
+
+def test_only_half_an_emoji_is_mended() -> None:
+    from mcp import types
+    from mcp.shared.message import SessionMessage
+
+    from bettermemory.shim import _mended
+
+    def read(line: str) -> Any:
+        try:
+            return types.jsonrpc_message_adapter.validate_json(line, by_name=False)
+        except ValueError as exc:
+            return exc
+
+    call = '{"jsonrpc":"2.0","id":7,"method":"m","params":{"a":"x HALF","n":1.5}}'
+    mended = _mended(read(_half(call)))
+    assert isinstance(mended, SessionMessage)
+    assert mended.message.model_dump(exclude_unset=True) == {
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "m",
+        "params": {"a": "x \ufffd", "n": 1.5},
+    }
+    for line in ("no json", _half('{"id":7,"a":"HALF"}'), '{"jsonrpc":"2.0","id":7}'):
+        broken = read(line)
+        assert _mended(broken) is broken

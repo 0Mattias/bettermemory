@@ -125,6 +125,11 @@ fn held_items(held: &OrderedMap<PyStr, i64>) -> Vec<Value> {
     held.iter().map(|(k, n)| json!([out(k), n])).collect()
 }
 
+fn near_items(near: &OrderedMap<PyStr, Vec<PyStr>>) -> Vec<Value> {
+    assert!(near.is_empty(), "no shape or instance names an address");
+    Vec::new()
+}
+
 /// `["value", neutral]` of a `held` dict.
 fn held_value(held: &OrderedMap<PyStr, i64>) -> Value {
     let pairs: Vec<Value> = held
@@ -168,6 +173,8 @@ fn shapes() -> Value {
     let live: Live<()> = Live {
         checkout: cps("K"),
         path: cps("p"),
+        main: Default::default(),
+        remotes: Default::default(),
         history: None,
     };
     let probe = Probe::new(cps("s"));
@@ -196,6 +203,8 @@ fn shapes() -> Value {
                 recorded => ["value", neutral_int(*recorded)],
                 held => ["dict", (held_items(held))],
                 asks => ["value", {"t": "bool", "v": asks}],
+                near => ["dict", (near_items(near))],
+                apart => ["value", {"t": "bool", "v": apart}],
             })
         ],
         [
@@ -204,6 +213,8 @@ fn shapes() -> Value {
                 checkout => null,
                 path => null,
                 history => null,
+                main => ["set", set_out(main)],
+                remotes => ["set", set_out(remotes)],
             })
         ],
         [
@@ -281,6 +292,8 @@ fn instances(row: &Value) -> Value {
                         recorded => ["value", neutral_int(*recorded)],
                         held => (held_value(held)),
                         asks => ["value", {"t": "bool", "v": asks}],
+                        near => ["value", {"t": "dict", "v": (near_items(near))}],
+                        apart => ["value", {"t": "bool", "v": apart}],
                     })
                 }
                 "_Live" => {
@@ -288,12 +301,16 @@ fn instances(row: &Value) -> Value {
                     let live: Live<()> = Live {
                         checkout: arg_text(&a[0]),
                         path: arg_text(&a[1]),
+                        main: Default::default(),
+                        remotes: Default::default(),
                         history: None,
                     };
                     fields!(&live, Live {
                         checkout => (value_of(checkout)),
                         path => (value_of(path)),
                         history => (null_or(history.is_none(), "a reader")),
+                        main => ["set", set_out(main)],
+                        remotes => ["set", set_out(remotes)],
                     })
                 }
                 "_Probe" => {

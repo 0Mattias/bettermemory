@@ -128,6 +128,7 @@ from typing import Any, Protocol, TypeVar
 
 
 from .store_keys import prepare_store_dir
+from .erasure import ForgottenIds
 from .identity import Actor
 from .config import STORE_FILENAME
 from .log import (
@@ -218,6 +219,7 @@ from .store_rows import (
 from .store_keys import (
     KEY_PRESENT as KEY_PRESENT,
     KeyState as KeyState,
+    StoreKeylessError as StoreKeylessError,
     _claim_key_ring,
     key_state as key_state,
     _signing_key,
@@ -344,6 +346,10 @@ _T = TypeVar("_T")
 class _CreatedElsewhere(Exception):
     """Another owner created the store while this one waited to
     (`Store._create_alone`)."""
+
+
+class _NotReplaced(Exception):
+    """A half-made store stays, where no lock keeps its maker out."""
 
 
 # Whether a connection found inside a transaction nothing owned has been
@@ -512,6 +518,10 @@ class Store:
     # this machine holds it and whether it is foreign: read off the rekey
     # rows once per connection, on the first pointer that needs it.
     _segments: list[Segment] | None
+    # A seq up to which no rekey row lies outside `_segments`.
+    _segments_end: int
+    # What this store has forgotten, for the events this connection writes.
+    _forgotten_ids: ForgottenIds
     # The check of the origin anchor the segment map was read under
     # (`log.chain_trust`); None while `_segments` is.
     _origin: OriginCheck | None
@@ -575,6 +585,8 @@ class Store:
         self._unaccounted_memory_ids = set()
         self._pointer_cache = {}
         self._segments = None
+        self._segments_end = 0
+        self._forgotten_ids = ForgottenIds()
         self._origin = None
         self._strict_provenance = strict_provenance
 
@@ -808,9 +820,13 @@ class Store:
         server pointed at such a directory would otherwise serve an empty
         store and say nothing, and `bettermemory migrate v8` is the
         answer. A store file there that a stopped import left, half made or
-        empty, is refused the same way (`store_unfinished`). `create` itself
-        is unchanged. ``strict_provenance`` is
+        empty, is refused the same way (`store_unfinished`). A half-made file
+        anywhere else is what a first start left that ran out of room or was
+        stopped: it holds nothing, so a new store takes its place once it has
+        lain still. `create` itself is unchanged. ``strict_provenance`` is
         `open`'s."""
+        from .store_unfinished import half_made
+
         path = store_path(path)
         # Two owners of a fresh directory (a daemon still starting and the
         # shim's in-process fallback, two hooks) race here. The store is
@@ -823,16 +839,29 @@ class Store:
         # one may stay that an opener still waited on
         # (`RestoreLock.release`).
         deadline = time.monotonic() + CREATE_WAIT_SECONDS
+        final = False
         while True:
             try:
                 if path.is_file():
-                    return cls._open_imported(
-                        path, keys_dir=keys_dir, strict_provenance=strict_provenance
-                    )
+                    try:
+                        return cls._open_imported(
+                            path, keys_dir=keys_dir, strict_provenance=strict_provenance
+                        )
+                    except (ValueError, sqlite3.DatabaseError):
+                        # Until the deadline: another opener's look at the
+                        # file, or one that makes it, is over by then. A file
+                        # that is whole now may have been finished since.
+                        if final or time.monotonic() >= deadline:
+                            raise
+                        if not half_made(path):
+                            final = True
+                            continue
                 refuse_unmigrated_v8(path)
                 return cls._create_alone(
                     path, keys_dir=keys_dir, strict_provenance=strict_provenance
                 )
+            except _NotReplaced:
+                final = True
             except _CreatedElsewhere:
                 pass
             except _restore_lock.RestoreLockedError as exc:
@@ -889,7 +918,11 @@ class Store:
         `restore_lock.RestoreLockedError` when the lock is held elsewhere or
         a restore that did not finish left its marker. A directory where the
         lock cannot be opened gets no lock, and `create` meets the reason
-        itself."""
+        itself. A half-made store there is set aside first, only under a lock
+        that keeps others out (`store_unfinished.set_half_made_aside`); raises
+        `_NotReplaced` where there is none."""
+        from . import store_unfinished
+
         if not path.exists():
             prepare_store_dir(path, keys_dir)
         held = None
@@ -906,7 +939,15 @@ class Store:
                 )
         try:
             if path.is_file():
-                raise _CreatedElsewhere
+                # Under the lock no other owner is making it: what is there
+                # is whole by now, or was left half made.
+                if held is None or not held.shuts_out_older_builds:
+                    raise _NotReplaced
+                if not store_unfinished.set_half_made_aside(
+                    path,
+                    resolve_keys_dir() if keys_dir is None else Path(keys_dir),
+                ):
+                    raise _CreatedElsewhere
             return cls.create(
                 path, keys_dir=keys_dir, strict_provenance=strict_provenance
             )
@@ -1035,6 +1076,7 @@ class Store:
         read under, so the next pointer check reads both again: after a
         repair appended a ``rekey`` row, or an anchor was written."""
         self._segments = None
+        self._segments_end = 0
         self._origin = None
 
     def _record_origin(self, row: LogRow, key: bytes) -> None:
@@ -1490,8 +1532,15 @@ class Store:
         ts: str | None = None,
     ) -> LogRow:
         if self._key is None:
-            # In the words the open read the key's state in (`key_state`).
-            raise RuntimeError(self.key_state.refusal(self._path))
+            if not self._version_readback:
+                # In the words the open read the key's state in (`key_state`).
+                raise StoreKeylessError(self.key_state.refusal(self._path))
+            # A read that records as it goes, in a transaction that is
+            # rolled back at its end (`store_versions.writes_rolled_back`):
+            # no row it appends is ever kept, so it is signed with none.
+            return append_row(
+                conn, key=b"", kind=kind, payload=payload, session=session, ts=ts
+            )
         # Meta read again under the write lock: a rekey another connection
         # committed since this one opened names the key to sign with.
         key = _signing_key(conn, self._keyring, self._path, self._key)
@@ -1555,9 +1604,38 @@ class Store:
         for deletion, session in deletes:
             self._mutate(conn, "returned_delete", deletion, session=session)
 
+    def mark_returned(
+        self, record_id: str, *, via: str, session: str | None = None
+    ) -> bool:
+        """Mark the active record as come back into force through `via`
+        where `_flush_returns` did not: an active record supersedes it
+        still, but one its own project's sessions are not shown. Returns
+        whether a mark was put."""
+        with self._transaction() as tx:
+            if not self.has_memory(record_id) or _returned.returned_rows(
+                self, [record_id]
+            ):
+                return False
+            mark = {
+                "record_id": record_id,
+                "via": via,
+                "returned": isoformat_utc(datetime.now(timezone.utc)),
+            }
+            self._mutate(tx, "returned_put", {"returned": mark}, session=session)
+        return True
+
+    def settle_returns(self) -> None:
+        """Write the ``returned`` rows of the open transaction now, for a
+        caller inside it that reads or drops one of the change it made
+        (`handlers.write_settle.decided`, whose last try is one transaction).
+        Outside one each commit has written its own."""
+        if self._tx_depth:
+            with self._transaction() as tx:
+                self._flush_returns(tx)
+
     def release_returned(self, record_id: str, *, session: str | None = None) -> bool:
         """Drop the record's ``returned`` mark (`store_returned`): a
-        standing roster read it. Joins the caller's transaction, so the
+        memory_update read it against the rules. Joins the caller's transaction, so the
         release commits with the change that read it. Returns whether a
         mark was there."""
         with self._transaction() as tx:
@@ -1649,6 +1727,8 @@ class Store:
     load_many = _records.load_many
     light_many = _records.light_many
     light_by_ids = _records.light_by_ids
+    texts_of = _records.texts_of
+    ids_scoped = _records.ids_scoped
     records_linking_to = _records.records_linking_to
     standing_candidate_ids = _records.standing_candidate_ids
     load_all = _records.load_all
@@ -1677,6 +1757,7 @@ class Store:
     digest_admission_rows = _digest.digest_admission_rows
     digest_ambient_ids = _digest.digest_ambient_ids
     digest_unanswered_ids = _digest.digest_unanswered_ids
+    digest_unanswered_shas = _digest.digest_unanswered_shas
     light_records = _digest.light_records
     bodies_of = _digest.bodies_of
 
@@ -1760,6 +1841,9 @@ class Store:
     # `ids` whose ``outside_input`` row has no confirmation after it.
     outside_withheld = _outside.withheld
     session_events_of_kinds = _events.session_events_of_kinds
+    events_known_to = _events.events_known_to
+    events_after = _events.events_after
+    body_at = _events.body_at
     events_since = _events.events_since
     _window_floor = _events._window_floor
     iter_events_backward = _events.iter_events_backward
@@ -1783,7 +1867,9 @@ class Store:
     _keep_doc_freqs = staticmethod(_index._keep_doc_freqs)
     declared_scopes = _index.declared_scopes
     pending_conflict_pairs = _index.pending_conflict_pairs
+    open_conflict_pairs = _index.open_conflict_pairs
     contradicted_at = _index.contradicted_at
+    renewed_at = _index.renewed_at
     negative_uses = _index.negative_uses
 
     # Provenance and trust (store_provenance.py).

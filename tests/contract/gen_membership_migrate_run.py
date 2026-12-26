@@ -1093,6 +1093,7 @@ class _Fakes:
             common_dir=spec.get("common"),
             head=spec.get("head"),
             remote_keys=tuple(spec.get("remotes", ())),
+            other_keys=tuple(spec.get("others", ())),
             object_key=tuple(spec["key"]) if "key" in spec else None,
             common_object_key=tuple(spec["ckey"]) if "ckey" in spec else None,
             stamps=tuple(tuple(stamp) for stamp in spec.get("stamps", ())),
@@ -1748,7 +1749,7 @@ def generate_probe() -> dict[str, bytes]:
 #   (``_Record("R<i>", "memory", "memories", {"repo": repo} or None,
 #   first, last)`` with its commit sets), answered by the decision it set
 #   as ``[path, state, project, checkout, rule, recorded, held items,
-#   asks]``;
+#   asks, near items, apart]``;
 # - ``split_live``: `_split_live(root, recs, run._probe(root,
 #   at_root=True))`, answered by the ids it keeps and the ids it tells
 #   apart;
@@ -1790,6 +1791,8 @@ def _decision(d: _Decision) -> list[Any]:
         d.recorded,
         [list(i) for i in d.held.items()],
         d.asks,
+        [[k, list(keys)] for k, keys in d.near.items()],
+        d.apart,
     ]
 
 
@@ -1861,9 +1864,11 @@ def _world(
     projects: list[tuple[str, str, str | None]],
     extra: list[tuple[str, list[Any]]],
     steps: list[dict[str, Any]],
+    named: dict[str, tuple[list[str], list[str]]] | None = None,
 ) -> dict[str, Any]:
     """A case whose live checkouts are ``(kid, project, path, holds)``,
-    ``holds`` None for a folder (no history)."""
+    ``holds`` None for a folder (no history); `named` gives, by path, the
+    keys of a repository's main remote and those of its others."""
     capture: dict[str, Any] = {}
     histories: dict[str, Any] = {}
     statements: list[tuple[str, list[Any]]] = [
@@ -1875,7 +1880,11 @@ def _world(
         if holds is None:
             capture[path] = {"s": "outside", "kind": "folder", "root": path}
         else:
-            capture[path] = _repo_cap(path)
+            main, others = (named or {}).get(path, ([], []))
+            keys = {"remotes": main + others} if main or others else {}
+            if others:
+                keys["others"] = others
+            capture[path] = _repo_cap(path, **keys)
             histories[path + "/.git"] = {"holds": holds}
     return {
         "name": name,
@@ -2274,10 +2283,11 @@ def roots_cases() -> list[dict[str, Any]]:
                 gone("/filter", rec([FULL], [], gh + "one")),
                 gone("/cited", rec([THIRD], [OTHER])),
             ],
+            {"/a": (["github.com/acme/one"], []), "/d": (["github.com/acme/four"], [])},
         ),
         _world(
             "remote",
-            [("K1", "P1", "/a", []), ("K2", "P2", "/b", None)],
+            [("K1", "P1", "/a", []), ("K2", "P2", "/b", [])],
             [("P1", "one", None), ("P2", "two", None), ("P3", "three", None)],
             [
                 remote("P1", "github.com/acme/b"),
@@ -2294,6 +2304,121 @@ def roots_cases() -> list[dict[str, Any]]:
                 gone("/r5", rec([], ["beef"], gh + "c")),
                 gone("/r6", rec(repo=gh + "c"), rec(first="f0"), rec(repo="  ")),
             ],
+            {
+                "/a": (["github.com/acme/b"], []),
+                "/b": (["github.com/acme/b"], ["github.com/acme/c"]),
+            },
+        ),
+        _world(
+            "main",
+            [
+                ("K1", "P1", "/app", [FULL]),
+                ("K2", "P2", "/fork", [OTHER]),
+                ("K3", "P3", "/clone", []),
+                ("K4", "P4", "/twin", []),
+                ("K5", "P4", "/twin2", []),
+                ("K6", "P5", "/folder", None),
+            ],
+            [
+                ("P1", "app", None),
+                ("P2", "fork", None),
+                ("P3", "clone", None),
+                ("P4", "twin", None),
+                ("P5", "folder", None),
+                ("P6", "left", None),
+                ("P7", "partly", "P4"),
+            ],
+            [
+                remote("P1", "github.com/acme/app"),
+                remote("P1", "github.com/acme/starter"),
+                remote("P2", "github.com/acme/fork"),
+                remote("P2", "github.com/acme/starter"),
+                remote("P3", "github.com/acme/clone"),
+                remote("P4", "github.com/acme/twin"),
+                remote("P5", "github.com/acme/none"),
+                remote("P6", "github.com/acme/left"),
+                _checkout_sql("K7", "P6", legacy=1),
+                view("K7", MACHINE, "/was", 3),
+            ],
+            [
+                # The address two name beside their own: apart from both.
+                gone("/s1", rec(repo=gh + "starter")),
+                # A second folder of that address: with the first.
+                gone("/s2", rec(repo=gh + "starter")),
+                # With a commit one of them holds, verified and cited.
+                gone("/s3", rec([FULL], [], gh + "starter")),
+                gone("/s4", rec([], [OTHER], gh + "starter")),
+                # A main address, written other ways.
+                gone("/c1", rec(repo=gh + "clone")),
+                gone("/c2", rec(repo="git@GitHub.com:acme/clone.git")),
+                gone("/c3", rec(repo="https://me:x@github.com/acme/clone.git/")),
+                # Two checkouts of one project at it.
+                gone("/t", rec(repo=gh + "twin")),
+                # A folder is at no address, whatever its project's rows say.
+                gone("/n", rec(repo=gh + "none")),
+                # The project another import left there.
+                gone("/l", rec(repo=gh + "left")),
+                gone("/l2", rec([THIRD], [], gh + "left")),
+                # No address, and a verified commit one holds.
+                gone("/v", rec([OTHER])),
+                gone("/v2", rec([OTHER], [], gh + "elsewhere")),
+                gone("/e", rec()),
+            ],
+            {
+                "/app": (["github.com/acme/app"], ["github.com/acme/starter"]),
+                "/fork": (["github.com/acme/fork"], ["github.com/acme/starter"]),
+                "/clone": (["github.com/acme/clone"], ["github.com/acme/app"]),
+                "/twin": (["github.com/acme/twin"], []),
+                "/twin2": (["github.com/acme/twin"], ["github.com/acme/starter"]),
+            },
+        ),
+        _world(
+            "away",
+            [("K1", "P1", "/renamed", []), ("K2", "P2", "/live", [])],
+            [
+                ("P1", "renamed", None),
+                ("P2", "live", None),
+                ("P3", "original", None),
+                ("P4", "fork", None),
+                ("P5", "twin", None),
+                ("P6", "twin2", None),
+            ],
+            [
+                # Named before, by a repository that has another address now.
+                remote("P1", "github.com/acme/old"),
+                remote("P2", "github.com/acme/live"),
+                # Seen by 9, their folders away.
+                *(
+                    _checkout_sql(
+                        k, p, remotes_json=[f"github.com/acme/{n}" for n in ns]
+                    )
+                    for k, p, ns in (
+                        ("K3", "P3", ["original"]),
+                        ("K4", "P4", ["fork", "original"]),
+                        ("K5", "P4", ["fork"]),
+                        ("K6", "P5", ["twins"]),
+                        ("K7", "P6", ["twins"]),
+                        ("K8", "P6", ["live"]),
+                        ("K9", "P6", ["kit", "live"]),
+                    )
+                ),
+            ],
+            [
+                gone("/o1", rec(repo=gh + "old")),
+                gone("/a1", rec(repo=gh + "original")),
+                gone("/a2", rec([FULL], [], gh + "original")),
+                gone("/f1", rec(repo=gh + "fork")),
+                gone("/t1", rec(repo=gh + "twins")),
+                gone("/t2", rec(repo=gh + "twins")),
+                gone("/l1", rec(repo=gh + "live")),
+                gone("/k1", rec(repo=gh + "kit")),
+                gone("/k2", rec(repo=gh + "kit"), rec(repo=gh + "live")),
+                gone("/n1", rec()),
+            ],
+            {
+                "/renamed": (["github.com/acme/new"], []),
+                "/live": (["github.com/acme/live"], []),
+            },
         ),
         _world(
             "carrier",
@@ -2309,6 +2434,7 @@ def roots_cases() -> list[dict[str, Any]]:
                     rec(repo="../sibling"),
                 ),
             ],
+            {"/a": (["github.com/acme/b", "local:/bm-absent/repo"], [])},
         ),
         _world(
             "asks",

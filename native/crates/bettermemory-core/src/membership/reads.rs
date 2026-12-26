@@ -5,9 +5,15 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::legacy::{FOLDERLESS_RULE, LEGACY_FOUND};
+use super::queries::LEGACY_NO_LIVE_CHECKOUT;
+use super::vocab::A;
 use super::{column, key_error, str_of, Error, Membership, MembershipStore, Query, Result2};
-use crate::membership_records::records::{Checkout, View, UNRESOLVED};
-use crate::membership_rows::{checkout_from, checkout_row, view_from};
+use crate::capture::location::Location;
+use crate::membership_records::records::{
+    Checkout, Proposal, View, FIRST_SIGHT, LEGACY, UNRESOLVED,
+};
+use crate::membership_rows::{checkout_from, checkout_row, proposal_from, view_from};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::unicode::{cps, lower};
 
@@ -108,6 +114,26 @@ impl<S: MembershipStore> Membership<S> {
 
     /// The same, and not what that project was merged into since.
     pub fn file_bound_to(&self, file_id: &[u32]) -> Result2<Option<PyStr>, S::Error> {
+        self.file_row(file_id)?
+            .map(|r| str_of(column(&r, "project")?))
+            .transpose()
+    }
+
+    /// `_bound_by(file_id)`: the project, and whether an import bound the
+    /// file, which nobody saw here since.
+    pub fn bound_by(&mut self, file_id: &[u32]) -> Result2<Option<(PyStr, bool)>, S::Error> {
+        let Some(row) = self.file_row(file_id)? else {
+            return Ok(None);
+        };
+        let imported = match row.get("evidence") {
+            Some(PyValue::Str(said)) => said.starts_with(&cps("import from ")),
+            _ => false,
+        };
+        let pid = self.canonical(Some(&str_of(column(&row, "project")?)?))?;
+        Ok(pid.map(|pid| (pid, imported)))
+    }
+
+    fn file_row(&self, file_id: &[u32]) -> Result2<Option<PyValue>, S::Error> {
         let rows = self.read(
             "project_files",
             &Query {
@@ -115,9 +141,7 @@ impl<S: MembershipStore> Membership<S> {
                 ..Query::default()
             },
         )?;
-        rows.first()
-            .map(|r| str_of(column(r, "project")?))
-            .transpose()
+        Ok(rows.into_iter().next())
     }
 
     /// `_checkouts(where=..., column_in=...)` (843-860): the rows with
@@ -185,6 +209,203 @@ impl<S: MembershipStore> Membership<S> {
             .collect();
         let all = self.checkouts_where(None, Some((cps("project"), members)))?;
         Ok(all.into_iter().filter(|k| !is_unresolved(k)).collect())
+    }
+
+    /// `left_at(keys)`: the projects 8.x left at one of `keys`.
+    pub fn left_at(&mut self, keys: &BTreeSet<PyStr>) -> Result2<Vec<PyStr>, S::Error> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(self.left_addresses(Some(keys))?.into_keys().collect())
+    }
+
+    /// `left_addresses(keys)`: the projects 8.x left, each with the addresses
+    /// its records name, those at one of `keys` where given: every checkout
+    /// of one is a folder a migration found gone, or it has none, its records
+    /// naming no folder.
+    pub fn left_addresses(
+        &mut self,
+        keys: Option<&BTreeSet<PyStr>>,
+    ) -> Result2<BTreeMap<PyStr, BTreeSet<PyStr>>, S::Error> {
+        let gone = Some(vec![(cps("legacy"), PyValue::int(1))]);
+        let mut named: BTreeMap<PyStr, BTreeSet<PyStr>> = BTreeMap::new();
+        for k in self.checkouts_where(gone, None)? {
+            if keys.is_none_or(|keys| k.remotes.iter().any(|r| keys.contains(r))) {
+                let pid = self.canon(&k.project)?;
+                named.entry(pid).or_default().extend(k.remotes);
+            }
+        }
+        let mut found = BTreeMap::new();
+        for (p, keys) in &named {
+            if self.left(p)? {
+                found.insert(p.clone(), keys.clone());
+            }
+        }
+        let query = Query {
+            column_in: keys.map(|keys| {
+                let keys = keys.iter().cloned().map(PyValue::Str).collect();
+                (cps("remote_key"), keys)
+            }),
+            ..Query::default()
+        };
+        let mut folderless: BTreeMap<PyStr, BTreeSet<PyStr>> = BTreeMap::new();
+        for r in self.read("project_remotes", &query)? {
+            let pid = self.canon(&str_of(column(&r, "project")?)?)?;
+            let key = str_of(column(&r, "remote_key")?)?;
+            folderless.entry(pid).or_default().insert(key);
+        }
+        folderless.retain(|p, _| !named.contains_key(p));
+        for (p, keys) in folderless {
+            if self.left_folderless(&p)? {
+                found.insert(p, keys);
+            }
+        }
+        Ok(found)
+    }
+
+    /// `_left(project_id)`: whether every checkout of it is a folder a
+    /// migration found gone.
+    pub fn left(&mut self, project_id: &[u32]) -> Result2<bool, S::Error> {
+        let found = self.checkouts_of(project_id)?;
+        Ok(!found.is_empty() && found.iter().all(|k| k.legacy))
+    }
+
+    /// `_left_elsewhere(project_id, loc)`: whether it holds what 8.x left at
+    /// an address that isn't the caller's main one, and no live checkout of it
+    /// shows that the two are one repository.
+    pub fn left_elsewhere(
+        &mut self,
+        project_id: &[u32],
+        loc: &Location,
+    ) -> Result2<bool, S::Error> {
+        let found = self.checkouts_of(project_id)?;
+        let keys = loc.main_keys();
+        let one = |k: &Checkout| {
+            if k.legacy {
+                return k.remotes.iter().any(|r| keys.contains(r));
+            }
+            let had: BTreeSet<PyStr> = k.remotes.iter().cloned().collect();
+            had == keys || had == loc.remote_keys
+        };
+        let named = || found.iter().filter(|k| !k.remotes.is_empty());
+        Ok(named().any(|k| k.legacy) && !named().any(one))
+    }
+
+    /// `at_address(project_id, keys)`: whether one of the project's
+    /// own checkouts, as last read, names one of `keys` and no other remote. A
+    /// folder a migration found gone is none of them.
+    pub fn at_address(
+        &mut self,
+        project_id: &[u32],
+        keys: &BTreeSet<PyStr>,
+    ) -> Result2<bool, S::Error> {
+        let found = self.checkouts_of(project_id)?;
+        Ok(found.iter().any(|k| {
+            !k.legacy && !k.remotes.is_empty() && k.remotes.iter().all(|r| keys.contains(r))
+        }))
+    }
+
+    /// `_away_from(project_id, keys)`: whether its checkouts name remotes, and
+    /// none of `keys`.
+    pub fn away_from(
+        &mut self,
+        project_id: &[u32],
+        keys: &BTreeSet<PyStr>,
+    ) -> Result2<bool, S::Error> {
+        let found = self.checkouts_of(project_id)?;
+        let mut named = found.iter().flat_map(|k| &k.remotes).peekable();
+        Ok(named.peek().is_some() && !named.any(|r| keys.contains(r)))
+    }
+
+    /// `_asked_between(project_id, left)`: the questions, open or answered,
+    /// between a project and one 8.x left, but those the rules closed when
+    /// the records had a live project.
+    pub fn asked_between(
+        &mut self,
+        project_id: &[u32],
+        left: &[u32],
+    ) -> Result2<Vec<Proposal>, S::Error> {
+        let mut found = Vec::new();
+        for row in self.read("proposals", &Query::default())? {
+            let pr = proposal_from(&row).map_err(Error::Raised)?;
+            let (about, theirs) =
+                if pr.kind == cps(LEGACY) && pr.reason == cps(LEGACY_NO_LIVE_CHECKOUT) {
+                    if pr.answered_by.as_deref() == Some(cps(LEGACY_FOUND).as_slice()) {
+                        continue;
+                    }
+                    let about = match &pr.evidence {
+                        PyValue::Dict(_) => pr.evidence.get("unresolved_project"),
+                        _ => None,
+                    };
+                    let about = match about {
+                        Some(PyValue::Str(t)) => vec![t.clone()],
+                        _ => Vec::new(),
+                    };
+                    (about, pr.candidates.clone())
+                } else if let (true, Some(k)) = (pr.kind == cps(FIRST_SIGHT), &pr.checkout) {
+                    (pr.candidates.clone(), vec![self.checkout(k)?.project])
+                } else {
+                    continue;
+                };
+            let mut is_left = false;
+            for a in &about {
+                is_left = is_left || self.canon(a)? == left;
+            }
+            let mut is_theirs = false;
+            for c in &theirs {
+                is_theirs = is_theirs || self.canon(c)? == project_id;
+            }
+            if is_left && is_theirs {
+                found.push(pr);
+            }
+        }
+        Ok(found)
+    }
+
+    /// `_told_apart_from(project_id, left)`: whether a question between a
+    /// project and one 8.x left was asked of a repository read at another
+    /// address than that one's.
+    pub fn told_apart_from(&mut self, project_id: &[u32], left: &[u32]) -> Result2<bool, S::Error> {
+        for pr in self.asked_between(project_id, left)? {
+            let PyValue::Dict(evidence) = &pr.evidence else {
+                continue;
+            };
+            if pr.kind == cps(LEGACY) {
+                if pr.evidence.get("beside") == Some(&PyValue::Bool(true)) {
+                    return Ok(true);
+                }
+                continue;
+            }
+            let (mut seen, mut at) = (false, false);
+            for (p, codes) in evidence {
+                if let (PyValue::Str(p), PyValue::List(codes)) = (p, codes) {
+                    if self.canon(p)? == left {
+                        seen = true;
+                        at = at || codes.contains(&PyValue::str(A));
+                    }
+                }
+            }
+            if seen && !at {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// `_left_folderless(project_id)`: whether a migration minted it for
+    /// records that name a repository and no folder, still with no checkout.
+    fn left_folderless(&mut self, project_id: &[u32]) -> Result2<bool, S::Error> {
+        if !self.checkouts_of(project_id)?.is_empty() {
+            return Ok(false);
+        }
+        let query = Query {
+            where_: Some(vec![
+                (cps("project"), s(project_id)),
+                (cps("rule"), PyValue::str(FOLDERLESS_RULE)),
+            ]),
+            ..Query::default()
+        };
+        Ok(!self.read("homes", &query)?.is_empty())
     }
 
     /// `_checkouts_by_project(project_ids, machine=...)` (518-534): one

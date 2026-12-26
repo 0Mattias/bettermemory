@@ -2,7 +2,7 @@
 
 The FTS candidate query (`query_candidates`), the link reads
 (`links_for_many`, `inbound_links`), the declared scopes, the pending
-conflict pairs and `contradicted_at`, and the memo behind
+conflict pairs, `contradicted_at` and `renewed_at`, and the memo behind
 `Store.document_frequencies(..., memoised=True)`: `_DOC_FREQS`, keyed on
 the log's last memory or home row (`_memory_head`), kept and bounded by
 `_memoised_document_frequencies` and `_keep_doc_freqs` and registered with
@@ -872,6 +872,28 @@ def pending_conflict_pairs(self: Store) -> list[tuple[str, str, str]]:
     ]
 
 
+def open_conflict_pairs(self: Store) -> list[tuple[str, str, str]]:
+    """The rows of `pending_conflict_pairs` that still ask something: both
+    memories are active and neither replaces the other. A side that was
+    removed, forgotten or replaced leaves nothing to choose between, and its
+    row stays pending until a scan drops it (`conflicts.upsert_scan`)."""
+    pairs = pending_conflict_pairs(self)
+    if not pairs:
+        return []
+    closed = {
+        str(row["id"])
+        for row in self._conn.execute(
+            "SELECT id FROM conflicts AS c WHERE status = 'pending' AND ("
+            "NOT EXISTS (SELECT 1 FROM memories WHERE id = c.a_id) "
+            "OR NOT EXISTS (SELECT 1 FROM memories WHERE id = c.b_id) "
+            "OR EXISTS (SELECT 1 FROM memory_links WHERE type = 'supersedes' "
+            "AND ((source_id = c.a_id AND target_id = c.b_id) "
+            "OR (source_id = c.b_id AND target_id = c.a_id))))"
+        )
+    }
+    return [pair for pair in pairs if pair[2] not in closed]
+
+
 def contradicted_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
     """The newest ``use`` event with outcome ``contradicted`` naming
     each of `memory_ids`, by id; ids never contradicted are absent.
@@ -893,13 +915,61 @@ def contradicted_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetim
 
 def _contradictions(self: Store) -> dict[str, datetime]:
     """Every contradicted id with its newest stamp, read from the ``use``
-    rows through the log's kind index. The store object keeps the answer
-    with the sequence number and MAC of the last row it covers. A call
-    reads the rows after that one; a log whose row at that number no
-    longer carries that MAC (a rollback, a replaced history) is read
-    again from its start. The outcome is filtered in SQL, so the rows of
-    every other outcome (nearly all of them) are never parsed here."""
-    held = self.__dict__.get("_contradicted_held")
+    rows through the log's kind index (`_newest_stamps`). The outcome is
+    filtered in SQL, so the rows of every other outcome (nearly all of
+    them) are never parsed here."""
+    return _newest_stamps(
+        self,
+        "_contradicted_held",
+        "kind = 'use'",
+        "json_extract(payload, '$.outcome') = 'contradicted'",
+        lambda fields: (
+            fields.get("ids") or fields.get("memory_ids")
+            if fields.get("outcome") == "contradicted"
+            else None
+        ),
+    )
+
+
+def renewed_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
+    """The last time each of `memory_ids` was opened (a ``show`` row) or
+    used by a reply (a ``use`` row whose outcome is ``applied`` or
+    ``corrected`` and which the server did not write by itself, ``auto``),
+    by id; ids never opened or used are absent. What `lifetimes` reads on
+    a prompt, kept like `contradicted_at`'s answer."""
+    wanted = set(memory_ids)
+    if not wanted:
+        return {}
+    newest = _newest_stamps(
+        self,
+        "_renewed_held",
+        "kind IN ('show', 'use')",
+        "(kind = 'show' OR (json_extract(payload, '$.outcome') "
+        "IN ('applied', 'corrected') "
+        "AND json_type(payload, '$.auto') IS NOT 'true'))",
+        lambda fields: (
+            (fields.get("ids") or fields.get("memory_ids"))
+            if "outcome" in fields
+            else [fields.get("id")]
+        ),
+    )
+    return {memory_id: newest[memory_id] for memory_id in wanted if memory_id in newest}
+
+
+def _newest_stamps(
+    self: Store,
+    memo: str,
+    kinds: str,
+    where: str,
+    read_ids: Callable[[dict[str, Any]], Any],
+) -> dict[str, datetime]:
+    """Every id `read_ids` reads off the payload of a log row that is of
+    `kinds` and passes `where`, with the newest stamp of such a row. The
+    store object keeps the answer under `memo` with the sequence number and
+    MAC of the last row it covers. A call reads the rows after that one; a
+    log whose row at that number no longer carries that MAC (a rollback, a
+    replaced history) is read again from its start."""
+    held = self.__dict__.get(memo)
     conn = self._conn
     head = conn.execute("SELECT seq, mac FROM log ORDER BY seq DESC LIMIT 1").fetchone()
     if head is None:
@@ -916,18 +986,15 @@ def _contradictions(self: Store) -> dict[str, datetime]:
                 return dict(held["newest"])
             after, newest = int(held["seq"]), dict(held["newest"])
     for row in conn.execute(
-        "SELECT ts, payload FROM log WHERE kind = 'use' AND seq > ? AND seq <= ? "
-        "AND json_valid(payload) "
-        "AND json_extract(payload, '$.outcome') = 'contradicted' ORDER BY seq",
+        f"SELECT ts, payload FROM log WHERE {kinds} AND seq > ? AND seq <= ? "
+        f"AND json_valid(payload) AND {where} ORDER BY seq",
         (after, head_seq),
     ):
         try:
             fields = json.loads(row["payload"])
         except ValueError:
             continue
-        if not isinstance(fields, dict) or fields.get("outcome") != "contradicted":
-            continue
-        ids = fields.get("ids") or fields.get("memory_ids")
+        ids = read_ids(fields) if isinstance(fields, dict) else None
         if not isinstance(ids, list):
             continue
         try:
@@ -939,7 +1006,7 @@ def _contradictions(self: Store) -> dict[str, datetime]:
                 previous = newest.get(memory_id)
                 if previous is None or stamp > previous:
                     newest[memory_id] = stamp
-    self.__dict__["_contradicted_held"] = {
+    self.__dict__[memo] = {
         "seq": head_seq,
         "mac": head_mac,
         "newest": newest,

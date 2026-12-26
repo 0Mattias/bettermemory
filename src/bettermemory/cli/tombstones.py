@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import sys
+from functools import partial
 from typing import Any
 
 from ..models import utcnow, validate_scope
@@ -45,8 +46,7 @@ def add_subparser(
 
     trestore_help = (
         "Bring a tombstoned memory back to the active set by id. Strips "
-        "removal metadata and preserves original timestamps. The CLI "
-        "counterpart of memory_admin's restore action."
+        "removal metadata and preserves original timestamps."
     )
     trestore_parser = tombstones_sub.add_parser(
         "restore", help=trestore_help, description=trestore_help
@@ -219,13 +219,24 @@ def _cli_tombstones_restore(
     from ..store_schema import absent_text
 
     from .. import standing as _standing
-    from ..handlers.restore import restore_with_trust_check
+    from ..handlers.restore import TrustStrip, restore_with_trust_check
+    from ..handlers.slots import check_restore
+    from .project_cmd import read_model
 
     ctx = cli_context()
     store = ctx.store
+    check = partial(check_restore, store, read_model(ctx))
     try:
-        # The same trust re-check the `memory_restore` MCP tool runs.
-        memory, strip = restore_with_trust_check(store, memory_id)
+        if _standing.uncovered_ids(store, [memory_id]):
+            # Active, and held because its replacement was removed: nothing
+            # to restore but its place in force (`handlers.uncovered`).
+            with store.batch():
+                memory, strip = store.load_one(memory_id), TrustStrip()
+                check(memory)
+                _standing.bring_back(store, [memory_id])
+        else:
+            # The same trust re-check the `memory_restore` MCP tool runs.
+            memory, strip = restore_with_trust_check(store, memory_id, check=check)
     except (MemoryNotFoundError, NotTombstonedError) as exc:
         # A KeyError's str() is its message quoted, as a key is printed.
         if parser is not None:
@@ -260,8 +271,8 @@ def _cli_tombstones_restore(
     sys.stdout.write(f"Restored {memory.id} [{','.join(memory.scopes)}]\n")
     if held:
         sys.stdout.write(
-            "  held out of force until an agent reads it against the standing "
-            f'roster: memory_update(id="{memory.id}", standing=<0 to 1>)\n'
+            "  held out of force until an agent reads it against the rules in "
+            f'force: memory_update(id="{memory.id}", standing=<0 to 1>)\n'
         )
     if strip.any:
         sys.stdout.write(
@@ -282,7 +293,7 @@ def _cli_tombstones_prune(
     import json as _json
     from datetime import timedelta
 
-    from ..store_forget import leftover_ids
+    from ..store_forget import has_residue, leftover_ids
     from ..store_schema import PairedStoreError
 
     ctx = cli_context()
@@ -293,6 +304,11 @@ def _cli_tombstones_prune(
     )
     if days is None or days <= 0:
         # Hard refusal — pruning everything by accident would be a foot-gun.
+        if older_than_days is not None:
+            parser.error(
+                f"--older-than {older_than_days}: 1 day is the least, so that no "
+                "call forgets every removed memory at once."
+            )
         parser.error(
             "--older-than is required (no default configured). Pass an "
             "explicit cutoff in days, or set "
@@ -346,6 +362,7 @@ def _cli_tombstones_prune(
     try:
         pruned_ids = store.prune_tombstones(cutoff)
         swept = store.forget_pruned()
+        owed = has_residue(store)
     except PairedStoreError as exc:
         sys.stderr.write(f"bettermemory tombstones prune: {exc}\n")
         raise SystemExit(1) from exc
@@ -362,6 +379,7 @@ def _cli_tombstones_prune(
                 {
                     "deleted": pruned_ids,
                     "erased_from_log": swept,
+                    "freed_space_cleared": not owed,
                     "cutoff_days": days,
                 },
                 indent=2,
@@ -369,6 +387,13 @@ def _cli_tombstones_prune(
             + "\n"
         )
         return
+    if owed:
+        sys.stdout.write(
+            "The store's file is not cleared yet of what was forgotten: another "
+            "program held it, or its disk has less free space than the store "
+            "needs for a copy of itself. Words of it can still stand in unused "
+            "parts of the file. Run this again to clear it.\n"
+        )
     if swept:
         sys.stdout.write(
             f"Erased what the log still held of {len(swept)} record(s) pruned "

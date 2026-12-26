@@ -43,11 +43,11 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Callable, Literal, NamedTuple
 
-from .attestation_paths import record_paths
+from .attestation_paths import absent_paths, record_paths
 from . import _caches
 from . import search_lexicon as _lexicon
 from .expansion import expansion_terms as _expansion_terms_impl
-from .models import Memory, MemoryHit, hunch_faded, snippet_for, snippet_window
+from .models import Memory, MemoryHit, snippet_for, snippet_window
 from .identity import Actor, actor_matches
 from .search_bm25 import (
     _EXPANSION_TABLES as _EXPANSION_TABLES,
@@ -1108,7 +1108,7 @@ def _build_hit(
         detect_path_drift(
             memory.body,
             verified_paths=record_paths(memory),
-            absent_paths=record_paths(memory, absent=True),
+            absent_paths=absent_paths(memory),
             worktree_root=(
                 memory.origin.worktree_root
                 if anchor is None and memory.origin is not None
@@ -1800,6 +1800,7 @@ def search(
     anchoring: Anchoring | None = None,
     path_drift: bool = True,
     hydrate: Callable[[Sequence[Memory]], list[Memory]] | None = None,
+    unlisted_out: list[int] | None = None,
 ) -> list[MemoryHit]:
     """Rank `memories` against `query` and return up to `max_results` hits.
 
@@ -1886,6 +1887,9 @@ def search(
       `handlers.search.resolve_search_pool`) passes the loader of the
       whole record here, so only the returned hits are read in full.
       None builds each hit from the record it was ranked as.
+    - `unlisted_out`: optional list the function appends one count to: how
+      many memories it would have returned besides these under a larger
+      `max_results`. None (the default) counts nothing.
 
     Score semantics vary by mode: keyword/BM25 scores live on
     different scales and are not comparable across modes. Hybrid scores
@@ -1899,7 +1903,9 @@ def search(
     _check_mode(mode)
 
     now = now or datetime.now(timezone.utc)
-    query_tokens, stopword_fallback = _query_tokens(query, allow_empty_query)
+    query_tokens, stopword_fallback = _query_tokens(
+        query, allow_empty_query, keep_filler=rescue_expansion
+    )
     if not query_tokens and not allow_empty_query:
         return []
     candidates = _filter_candidates(
@@ -1910,10 +1916,9 @@ def search(
         client_filter=client_filter,
         model_filter=model_filter,
     )
-    # A hunch past its horizon is not ranked, so it takes no place a
-    # returned hit would have had (`models.hunch_faded`).
-    candidates = [m for m in candidates if not hunch_faded(m.category, m.updated, now)]
     if not query_tokens:
+        if unlisted_out is not None:
+            unlisted_out.append(max(0, len(candidates) - max_results))
         return _browse_hits(candidates, max_results, anchoring, path_drift, hydrate)
     if not candidates:
         return []
@@ -1935,6 +1940,8 @@ def search(
         track_legs=matched_leg_out is not None,
     )
     trimmed = scored[:max_results]
+    if unlisted_out is not None:
+        unlisted_out.append(len(scored) - len(trimmed))
     if matched_leg_out is not None:
         _record_matched_legs(trimmed, lexical_ids, expansion_ids, matched_leg_out)
     if hydrate is not None and trimmed:
@@ -2011,6 +2018,7 @@ def _claim_anchors(
         anchoring.for_record(
             memory.id,
             origin_root=memory.origin.worktree_root if memory.origin else None,
+            origin_cwd=memory.origin.cwd if memory.origin else None,
         )
         for memory in memories
     ]

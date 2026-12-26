@@ -222,7 +222,7 @@ async def test_served_schemas_are_the_pydantic_schemas_minus_titles(
 
 async def test_properties_and_required_survive_the_scrub(tmp_path: Path) -> None:
     """The membership other tests pin by name (`acknowledge_credential` on
-    `memory_write` and `memory_update`, `include_bodies` on `episode`)
+    `memory_write` and `memory_update`, `restorable` on `memory_remove`)
     has to be membership the scrub cannot touch. Checked structurally
     for every tool rather than for the handful that happen to be named
     elsewhere."""
@@ -257,10 +257,10 @@ async def test_optional_parameters_are_served_as_type_arrays(tmp_path: Path) -> 
     is not optional is untouched."""
     mcp = _server(tmp_path)
     served = {t.name: t for t in await mcp.list_tools()}
-    admin = _input_schema(served["memory_admin"])["properties"]
-    assert admin["id"] == {"type": ["string", "null"]}
-    assert admin["scopes"] == {"items": {"type": "string"}, "type": ["array", "null"]}
-    assert admin["scan"] == {"default": False, "type": "boolean"}
+    update = _input_schema(served["memory_update"])["properties"]
+    assert update["content"] == {"type": ["string", "null"]}
+    assert update["scopes"] == {"items": {"type": "string"}, "type": ["array", "null"]}
+    assert update["verified"] == {"default": False, "type": "boolean"}
     blob = json.dumps([_input_schema(t) for t in served.values()])
     assert '{"type": "null"}' not in blob
     assert "anyOf" not in blob
@@ -346,9 +346,9 @@ async def test_the_scrub_is_not_a_silent_no_op(tmp_path: Path) -> None:
             unstripped += len(_blob(_output_schema(reference)))
 
     saving = unstripped - scrubbed
-    assert saving > 2_000, (
+    assert saving > 1_000, (
         f"the title scrub saved {saving} chars across the served surface, "
-        f"which is far below the ~4.2k it measured when it landed. Either it "
+        f"which is far below the ~1.8k the five tools measured. Either it "
         f"is no longer reaching the registry (a SILENT no-op — the served "
         f"schemas are still correct, just fat), or the SDK changed shape. "
         f"`_strip_schema_titles` feature-detects `_tool_manager._tools` and "
@@ -375,7 +375,7 @@ def test_the_scrub_reaches_the_attributes_it_feature_detects() -> None:
     assert isinstance(registry, dict) and registry, (
         "The SDK's tool registry is no longer at `_tool_manager._tools`. "
         "`builder._strip_schema_titles` feature-detects this and returns "
-        "quietly, so the only symptom would be schemas growing ~4.2k chars "
+        "quietly, so the only symptom would be schemas growing ~1.8k chars "
         "with no diff in this repo."
     )
     (tool,) = registry.values()
@@ -515,7 +515,7 @@ async def test_the_served_schema_is_not_on_the_call_path(tmp_path: Path) -> None
             },
         ),
         ("memory_search", {"query": "uv build"}),
-        ("memory_admin", {"action": "tombstones"}),
+        ("memory_search", {"query": "nothing here says this", "max_results": 1}),
     ]
 
     async def transcript(mcp: Any) -> list[Any]:
@@ -546,11 +546,11 @@ async def test_the_served_schema_is_not_on_the_call_path(tmp_path: Path) -> None
         "user_claim_warning",
     ], f"the battery stopped covering the commit and reject paths: {statuses}"
     # The two reads are shaped like reads, not like a repeated error.
-    assert "result" in rows[4] and "tombstones_total" in rows[5]
+    assert "result" in rows[4] and "result" in rows[5]
 
     with pytest.raises(Exception) as excinfo:
-        await control.call_tool("memory_record_use", {"outcome": "applied"})
-    assert "memory_ids" in str(excinfo.value), (
+        await control.call_tool("memory_remove", {"reason": "none"})
+    assert "id" in str(excinfo.value), (
         "a missing required argument was accepted, so the comparison above "
         "proves nothing: validation would be off rather than reading a "
         "different source than the served schema."
@@ -647,7 +647,7 @@ def test_a_parameter_named_title_survives_the_scrub() -> None:
 def test_nested_schema_titles_are_reached() -> None:
     """The other direction: titles that hide inside `anyOf` / `items`.
 
-    `memory_record_use.claim_excerpts` is `list[str | None] | None`, which
+    A `list[str | None] | None` parameter is what
     pydantic emits as nested `anyOf`/`items`. A shallow scrub would leave
     those, and they are the ones a reader is least likely to spot."""
     schema: dict[str, Any] = {

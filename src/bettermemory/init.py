@@ -38,7 +38,6 @@ import hashlib
 import json
 import os
 import platform
-import shutil
 import stat
 import sys
 import time
@@ -49,7 +48,7 @@ from typing import Any, Callable
 
 import yaml
 
-from . import _fsutil, claude_paths
+from . import _fsutil, _programs, claude_paths
 from .identity import ENV_CLIENT
 from .prompts import SYSTEM_PROMPT_ADDENDUM
 
@@ -223,6 +222,16 @@ KNOWN_CLIENTS: dict[str, Callable[[], ClientPaths]] = {
 # ---------------------------------------------------------------------------
 
 
+def cached_copy(binary: Path) -> bool:
+    """Whether a `bettermemory` script lies in an environment a package
+    manager keeps in its cache for one run (`uvx`, `pipx run`) and deletes
+    on a clean-up (`service_units.ephemeral_interpreter`): the environment
+    is the folder above the script's ``bin`` or ``Scripts``."""
+    from .service_units import ephemeral_interpreter
+
+    return ephemeral_interpreter(str(binary.parent.parent), os.environ)
+
+
 def find_binary() -> str:
     """The absolute path to the `bettermemory` binary as a fresh shell
     would see it. The result is what we'd write into the MCP client's
@@ -239,17 +248,32 @@ def find_binary() -> str:
     that repoints the link is not visible there.
 
     Lookup order:
-    1. `shutil.which("bettermemory")` on the user's PATH.
+    1. The first `bettermemory` in the absolute folders of the user's PATH
+       (`_programs.find`: never the one in the folder `init` is run in)
+       that is no cached copy (`cached_copy`): `uvx bettermemory` puts the
+       environment it keeps in uv's cache first there, ahead of an install
+       that stays. With nothing but such a copy, that one, which `cli_init`
+       does not write.
     2. `sys.argv[0]` if it's already absolute and exists (covers
        `python -m bettermemory init` invocations from a venv).
-    3. Bare `"bettermemory"` as a last-resort fallback — assumes the
+    3. The script beside this interpreter (`doctor.this_install_binary`):
+       a venv that is not on PATH, run as `bin/bettermemory` or
+       `bin/python -m bettermemory`.
+    4. Bare `"bettermemory"` as a last-resort fallback — assumes the
        user can fix PATH themselves.
     """
-    binary = shutil.which("bettermemory")
+    from .doctor import this_install_binary
+
+    binary = _programs.find("bettermemory")
     if binary:
-        # `absolute()`, not `resolve()`: a relative PATH entry is anchored
-        # to the working directory, and a link is not followed.
-        return str(Path(binary).absolute())
+        # Not `resolve()`: a link is not followed.
+        first = Path(binary)
+        if cached_copy(first):
+            for folder in _programs.folders(os.environ.get("PATH", "")):
+                found = _programs.find("bettermemory", folder)
+                if found and not cached_copy(Path(found)):
+                    return str(Path(found))
+        return str(first)
 
     candidate = Path(sys.argv[0])
     # Require the argv0 basename to actually be the bettermemory binary.
@@ -263,6 +287,10 @@ def find_binary() -> str:
         and "bettermemory" in candidate.name
     ):
         return str(candidate)
+
+    beside = this_install_binary()
+    if beside is not None:
+        return str(beside.absolute())
 
     return "bettermemory"
 
@@ -321,7 +349,8 @@ CLAUDE_CODE_HOOKS_NOTE = (
     "prompt recall, the turn-end settlement and the rule check) and the "
     "skill come with the plugin: /plugin marketplace add "
     "0Mattias/bettermemory, then /plugin install bettermemory@bettermemory. "
-    "The plugin brings its own server entry, so use it in place of this one."
+    "The plugin brings its own server entry, so take this one out again then "
+    "(`claude mcp remove bettermemory`)."
 )
 
 #: The client's own last word, by client.
@@ -568,6 +597,25 @@ def _read_config(path: Path) -> tuple[str, str] | None:
         return None
     text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     return text, _config_signature(raw)
+
+
+def _load_json(text: str) -> Any:
+    """A client's JSON file parsed, an empty one as no settings. The byte
+    order mark some Windows editors put first is dropped, as the clients
+    that read the file drop it."""
+    text = text.removeprefix("\ufeff")
+    return json.loads(text) if text.strip() else {}
+
+
+def _json_bytes(data: Mapping[str, Any]) -> bytes:
+    """A client's JSON file as it is written back: the letters of folder and
+    server names as they stand, not as ``\\uXXXX``, unless one is half of a
+    pair, which no UTF-8 file can hold."""
+    try:
+        text = json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        text = json.dumps(data, indent=2).encode("utf-8")
+    return text + b"\n"
 
 
 def _heal_stale_sidecar_lockfile(target_path: Path) -> Path | None:
@@ -822,7 +870,7 @@ def _read_existing_config(
         # the read moves the pre-write re-check and aborts loudly.
         text, baseline_sig = read
         try:
-            existing = json.loads(text) if text.strip() else {}
+            existing = _load_json(text)
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"existing config at {target_path} is not valid JSON: {exc.msg} "
@@ -839,6 +887,26 @@ def _read_existing_config(
     return existing, baseline_sig
 
 
+def takes_over_legacy(entry: object, binary: str) -> bool:
+    """Whether `init` under the default name takes over an entry under the
+    1.0 name `memory`: one that runs our server
+    (`command_launches_bettermemory`), or ran it from a `bettermemory` that
+    is no longer there. Such an entry left standing beside a new one is
+    dead, and the store its `env` names is lost from sight. One that runs
+    another install that is there stays put."""
+    if not isinstance(entry, Mapping):
+        return False
+    command = entry.get("command")
+    if command_launches_bettermemory(command, entry.get("args"), binary):
+        return True
+    return (
+        isinstance(command, str)
+        and Path(command).stem.lower() == "bettermemory"
+        and Path(command).is_absolute()
+        and not Path(command).exists()
+    )
+
+
 def _merged_server_entry(
     mcp_servers: dict[str, Any], name: str, binary: str, client: str | None
 ) -> tuple[dict[str, Any], bool]:
@@ -850,14 +918,13 @@ def _merged_server_entry(
     # `command == binary`) so the blessed shapes this project's own docs
     # ship — bare `command: bettermemory`, the `uvx`+args plugin shape, a
     # `~/.local/bin` symlink — are migrated instead of silently no-op'd.
-    # A legacy entry pointing at a different binary stays put.
+    # A legacy entry pointing at a different binary that is there stays put
+    # (`takes_over_legacy`).
     legacy_raw = mcp_servers.get(LEGACY_SERVER_NAME)
     legacy_present = (
         name == DEFAULT_SERVER_NAME
         and isinstance(legacy_raw, dict)
-        and command_launches_bettermemory(
-            legacy_raw.get("command"), legacy_raw.get("args"), binary
-        )
+        and takes_over_legacy(legacy_raw, binary)
     )
 
     # Build the new-name entry as a UNION that preserves legacy-only keys
@@ -951,7 +1018,7 @@ def _write_patched_config(
     # and fsyncs the parent directory; `_write_config` keeps the mode.
     _write_config(
         real_path,
-        (json.dumps(existing, indent=2) + "\n").encode("utf-8"),
+        _json_bytes(existing),
         named=target_path,
     )
 
@@ -1173,7 +1240,7 @@ def remove_claude_code_deny_rules(settings_path: Path) -> dict[str, Any]:
             return {"action": "noop", "path": str(settings_path), "removed": []}
         text, baseline_sig = read
         try:
-            existing = json.loads(text) if text.strip() else {}
+            existing = _load_json(text)
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"existing settings at {settings_path} are not valid JSON: "
@@ -1202,7 +1269,7 @@ def remove_claude_code_deny_rules(settings_path: Path) -> dict[str, Any]:
         _refuse_if_moved(real_path, baseline_sig)
         _write_config(
             real_path,
-            (json.dumps(existing, indent=2) + "\n").encode("utf-8"),
+            _json_bytes(existing),
             named=settings_path,
         )
         return {"action": "removed", "path": str(settings_path), "removed": removed}
@@ -1543,7 +1610,7 @@ def read_server_entries(
         key = HERMES_SERVERS_KEY
     else:
         try:
-            data = json.loads(text) if text.strip() else {}
+            data = _load_json(text)
         except json.JSONDecodeError as exc:
             raise ValueError(
                 f"not valid JSON: {exc.msg} (line {exc.lineno}, col {exc.colno})"
@@ -1686,12 +1753,24 @@ def cli_init(
     so when it did."""
     if name is None:
         name = DEFAULT_SERVER_NAME
+    if not name.strip():
+        raise ValueError("--name is empty; leave it out for the default")
+    if config_path is not None:
+        # A shell expands `~` only where it is not quoted.
+        config_path = config_path.expanduser()
     if client is not None and client not in KNOWN_CLIENTS:
         # argparse choices= should catch this, but stay defensive.
         raise ValueError(
             f"unknown client {client!r}; choose from {sorted(KNOWN_CLIENTS.keys())}"
         )
     binary = find_binary()
+    if cached_copy(Path(binary)):
+        raise ValueError(
+            f"this bettermemory runs from a package manager's cache ({binary}), "
+            "and a client's entry that names it stops working when the cache is "
+            "cleaned. Install it to stay (`uv tool install bettermemory` or `pipx "
+            "install bettermemory`), then run `bettermemory init` again."
+        )
     snippet = server_snippet(name=name, binary=binary, client=client)
     client_paths = KNOWN_CLIENTS[client]() if client is not None else None
     yaml_text: str | None = None
@@ -1708,6 +1787,17 @@ def cli_init(
     # docs/clients.md.
     if client == "continue":
         sys.stderr.write(f"bettermemory init: {CONTINUE_LEGACY_WARNING}\n")
+
+    if client == "claude-code" and not print_only:
+        from .doctor import plugin_enabled_in
+
+        plugin = plugin_enabled_in(Path.cwd())
+        if plugin is not None:
+            sys.stderr.write(
+                f"bettermemory init: warning: the bettermemory plugin is on ({plugin}) "
+                "and brings its own server; with this entry beside it Claude Code "
+                "shows every memory tool twice. Keep one of the two.\n"
+            )
 
     if json_out:
         out: dict[str, Any] = {

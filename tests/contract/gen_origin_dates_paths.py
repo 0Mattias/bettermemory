@@ -56,7 +56,7 @@ from bettermemory import (
     origin_history,
 )
 
-from ._common import captured_by, jsonl
+from ._common import captured_by, git_answered_by, jsonl
 from .gen_origin_git import _counts, _Lines, _totals
 
 _FILE = "origin_dates_paths.jsonl"
@@ -179,7 +179,7 @@ class _Script:
                 _counts(),
                 captured_by(_git.log, _Lines(), logging.DEBUG),
                 captured_by(origin.log, _Lines(), logging.DEBUG),
-                mock.patch("subprocess.run", self.run),
+                git_answered_by(self.run),
                 mock.patch("os.path.isdir", return_value=True),
                 mock.patch.object(gitfile_rule, "discovery_refusal", return_value=None),
                 mock.patch.object(gitfile_rule, "toplevel_agrees", return_value=True),
