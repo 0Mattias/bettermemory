@@ -13,6 +13,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -24,9 +25,10 @@ import pytest
 from bettermemory.config import Config
 from bettermemory.models import Confidence, Source
 from bettermemory.outside_input import serve_connections, withheld
-from bettermemory.remote.access import DAY, ERASED_AFTER, GRACE, Access
+from bettermemory.remote.access import DAY, GRACE, Access
 from bettermemory.remote.door import Door, _checked
 from bettermemory.remote.service import Service
+from bettermemory.remote.tools import ERASED_AFTER
 from bettermemory.remote.wire import CALLBACKS, allowed_redirect, ask
 from bettermemory.store import RecordHome, Store
 from bettermemory.store_schema import NotFoundError
@@ -49,7 +51,8 @@ CHALLENGE = (
 
 
 class Clock:
-    now = 1_800_000_000.0
+    def __init__(self) -> None:
+        self.now = time.time()
 
     def __call__(self) -> float:
         return self.now
@@ -390,7 +393,7 @@ def test_a_removal_hides_at_once_and_erases_later(tmp_path: Path, clock: Clock) 
         # A mistake is undone at home within the time.
         remote.store.restore(kept)
         assert await remote.service.sweep() == []
-        clock.now += ERASED_AFTER + 1
+        clock.now += ERASED_AFTER.total_seconds() + 1
         assert await remote.service.sweep() == [gone]
         with pytest.raises(NotFoundError):
             remote.store.get_tombstone(gone)

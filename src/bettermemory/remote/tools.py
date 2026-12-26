@@ -21,7 +21,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextvars import ContextVar
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -53,7 +53,14 @@ if TYPE_CHECKING:
     from ..config import Config
     from ..store import Store
 
-__all__ = ["INSTRUCTIONS", "LOCAL", "RemoteTools", "build"]
+__all__ = [
+    "ERASED_AFTER",
+    "INSTRUCTIONS",
+    "LOCAL",
+    "REMOVED",
+    "RemoteTools",
+    "build",
+]
 
 #: The connection of a call that no service made (a test's, in process).
 LOCAL = "local"
@@ -150,6 +157,10 @@ SAYS_REMOVE = (
 
 #: The tool name kept of a text the caller marked `from_outside`.
 _MARKED = "marked from_outside"
+#: How the reason of a removal through a connection begins, and how long such
+#: a memory can be brought back before its text is erased (`Service.sweep`).
+REMOVED = "removed through "
+ERASED_AFTER = timedelta(days=3)
 #: How long a connection is quiet before its next call counts as another
 #: session. A request names none, and "said again" is counted once for each.
 IDLE_SECONDS = 3600.0
@@ -282,12 +293,9 @@ class RemoteTools:
         self,
         handlers: ToolHandlers,
         places: Places,
-        leave: Callable[[str], str] | None = None,
     ) -> None:
         self.handlers = handlers
         self.places = places
-        #: Told of a memory that was taken out; returns when it is erased.
-        self.leave = leave
 
     @property
     def store(self) -> Store:
@@ -639,16 +647,17 @@ class RemoteTools:
         with self._at(None):
             reply = await self.handlers.memory_remove(
                 id,
-                reason=f"removed through {current().name}",
+                reason=f"{REMOVED}{current().name}",
                 said=said,
                 restorable=True,
                 ctx=ctx,
             )
         out = self._told(reply)
         if "removed" in out:
-            when = self.leave(id) if self.leave is not None else None
-            out["note"] = "No session sees it any more." + (
-                f" Its text is erased on {when}." if when else ""
+            due = datetime.now() + ERASED_AFTER
+            out["note"] = (
+                "No session sees it any more. Its text is erased on "
+                f"{due:%b} {due.day}."
             )
         return out
 
@@ -712,7 +721,6 @@ def build(
     places: Places,
     offload: Offload | None = None,
     sessions: SessionRegistry | None = None,
-    leave: Callable[[str], str] | None = None,
 ) -> tuple[_Served, RemoteTools]:
     """The server of the remote tools, called in process by the service."""
     from .. import __version__
@@ -740,7 +748,6 @@ def build(
             offload=offload,
         ),
         places,
-        leave,
     )
     mcp = _Served("bettermemory", version=__version__, instructions=INSTRUCTIONS)
     reads = ToolAnnotations(read_only_hint=True, open_world_hint=False)

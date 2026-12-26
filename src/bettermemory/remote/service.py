@@ -12,13 +12,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import datetime
 import functools
 import logging
 import os
 import socket
 import stat
 import time
+from datetime import UTC, datetime
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,11 +30,10 @@ from .._fsutil import ensure_owner_only_dir
 from ..daemon import TOOL_WORKERS, _Workers
 from ..outside_input import serve_connections
 from ..store import TOOL_BUSY_TIMEOUT_SECONDS
-from ..store_schema import NotFoundError
 from .access import ACCESS_SECONDS, WRITES, Access, Held
 from .places import Places
 from .reach import CURRENT, Reach
-from .tools import build
+from .tools import ERASED_AFTER, REMOVED, build
 from .wire import MAX_ASKED, allowed_redirect, receive, send
 
 if TYPE_CHECKING:
@@ -79,7 +78,6 @@ class Service:
             store=store,
             places=self.places,
             offload=self._workers.run_coroutine,
-            leave=self._leave,
         )
         self._running: dict[str, asyncio.Semaphore] = {}
         self._ops: dict[
@@ -217,18 +215,12 @@ class Service:
 
     # -- what was removed ------------------------------------------------------
 
-    def _leave(self, memory_id: str) -> str:
-        due = datetime.datetime.fromtimestamp(self.access.leave(memory_id))
-        return f"{due:%b} {due.day}"
-
     async def sweep(self) -> list[str]:
-        """Erase the texts whose time has come and which nobody brought back."""
-        erased = []
-        for memory_id in self.access.due():
-            if await self._workers.run(functools.partial(_erase, memory_id)):
-                erased.append(memory_id)
-            self.access.left(memory_id)
-        return erased
+        """Erase the texts that were removed through a connection long enough
+        ago and that nobody brought back. The store says which: what a restored
+        backup holds again is erased again."""
+        before = datetime.fromtimestamp(self.access.now(), UTC) - ERASED_AFTER
+        return await self._workers.run(functools.partial(_erase, before))
 
     # -- the socket -----------------------------------------------------------
 
@@ -290,13 +282,15 @@ def _clear(path: Path) -> None:
     raise ValueError(f"another service answers on {path}")
 
 
-def _erase(memory_id: str, store: Store) -> bool:
-    try:
-        store.get_tombstone(memory_id)
-    except NotFoundError:
-        return False
-    store.forget([memory_id], missing_ok=True)
-    return True
+def _erase(before: datetime, store: Store) -> list[str]:
+    due = [
+        dead.id
+        for dead in store.load_tombstones()
+        if dead.removed_reason.startswith(REMOVED) and dead.removed <= before
+    ]
+    for memory_id in due:
+        store.forget([memory_id], missing_ok=True)
+    return due
 
 
 def _pair(tokens: tuple[str, str] | None) -> dict[str, Any]:

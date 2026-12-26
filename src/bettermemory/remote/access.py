@@ -12,10 +12,10 @@ answer that got lost on the way must not lock the app out. A token replaced
 longer ago than `GRACE` that comes back was copied, and so was an authorization
 code used twice: either ends the connection.
 
-Beside the tokens the file keeps what a connection has used up today, what was
-removed through one and waits to be erased (`leave`), and what the owner should
-hear once (`news`). None of it belongs in a backup: a copy of this file is no
-way in, since it holds hashes, but an old one would bring ended ones back.
+Beside the tokens the file keeps what a connection has used up today and what
+the owner should hear once (`news`). None of it belongs in a backup: a copy of
+this file is no way in, since it holds hashes, but an old one would bring ended
+connections back.
 """
 
 from __future__ import annotations
@@ -38,7 +38,6 @@ from .places import folded
 
 __all__ = [
     "ACCESS_SECONDS",
-    "ERASED_AFTER",
     "READS",
     "WRITES",
     "Access",
@@ -60,8 +59,6 @@ GRANT_SECONDS = 120
 GRACE = 120
 #: Different memories a connection may read in a day, and changes it may make.
 READS, WRITES = 300, 300
-#: How long a removed memory can be brought back before its text is erased.
-ERASED_AFTER = 3 * DAY
 NEWS_SECONDS = 14 * DAY
 _SEEN_EVERY = 60
 
@@ -86,7 +83,6 @@ CREATE INDEX IF NOT EXISTS token_of ON token (connection, pair);
 CREATE TABLE IF NOT EXISTS used (
   name TEXT NOT NULL, day INTEGER NOT NULL, what TEXT NOT NULL,
   PRIMARY KEY (name, day, what)) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS leaving (memory TEXT PRIMARY KEY, due REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS news (
   id INTEGER PRIMARY KEY, made REAL NOT NULL, about TEXT NOT NULL, text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS told (
@@ -163,6 +159,9 @@ class Access:
             raise
         finally:
             db.close()
+
+    def now(self) -> float:
+        return self._clock()
 
     # -- the owner's side -----------------------------------------------------
 
@@ -369,7 +368,7 @@ class Access:
             with self._open() as db:
                 _end(db, row[0])
 
-    # -- what a connection used, removed, made ---------------------------------
+    # -- what a connection used and made ------------------------------------------
 
     def give(self, held: Held, project: str) -> None:
         """Add a project the connection made to those it reaches."""
@@ -409,26 +408,6 @@ class Access:
                     db, name, f"{name} {did} as much as it may in a day and was stopped"
                 )
         return False
-
-    def leave(self, memory_id: str) -> float:
-        """Have a removed memory's text erased later; when."""
-        due = self._clock() + ERASED_AFTER
-        with self._open() as db:
-            db.execute("INSERT OR REPLACE INTO leaving VALUES (?, ?)", (memory_id, due))
-        return due
-
-    def due(self) -> list[str]:
-        with self._open(write=False) as db:
-            return [
-                str(row[0])
-                for row in db.execute(
-                    "SELECT memory FROM leaving WHERE due <= ?", (self._clock(),)
-                )
-            ]
-
-    def left(self, memory_id: str) -> None:
-        with self._open() as db:
-            db.execute("DELETE FROM leaving WHERE memory = ?", (memory_id,))
 
     def news(self, name: str) -> list[str]:
         """What the owner has not heard yet through the connection `name`."""
