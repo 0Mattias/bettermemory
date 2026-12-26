@@ -6,8 +6,10 @@ server with the wheels in a folder, as docs/sync.md has a person do it.
 It adds two users, writes the ssh server's settings anew and starts it, so it is
 for a machine that is thrown away (.github/workflows/two-computers.yml). It
 needs `ssh`, an ssh server, `uv` and administrator's rights. Each user installs
-the release and saves a memory. They pair, sync both ways, and each forgets the
-other's memory. No file of either may hold its words afterwards.
+the release and saves a memory. They pair and sync both ways. One removes a
+memory and the other restores it, both edit one, and each forgets the other's:
+no file of either may hold its words afterwards. In between one is called that
+has no bettermemory, that lets nobody in, and that was taken off the list.
 
 Whatever a user does, they do over ssh: that is a shell with nothing set, which
 is also what a device finds that calls.
@@ -32,7 +34,9 @@ MAC = platform.system() == "Darwin"
 ALPINE = Path("/etc/alpine-release").is_file()
 ONE, TWO = USERS = ("bmone", "bmtwo")
 PORT = "2223"
-SHARED = Path("C:/bettermemory-trial" if WINDOWS else "/opt/bettermemory-trial")
+#: Not in /opt, which anybody may write to on GitHub's Linux: a server that is
+#: careful takes no keys from there.
+SHARED = Path("C:/bettermemory-trial" if WINDOWS else "/var/bettermemory-trial")
 SSHD = Path("C:/ProgramData/ssh") if WINDOWS else SHARED
 KEYS = SSHD / "trial-keys"
 EXE = ".exe" if WINDOWS else ""
@@ -89,7 +93,9 @@ def ssh(user: str, *options: str) -> list[str]:
     return ["ssh", "-F", str(SHARED / "config"), *options, user]
 
 
-def run(user: str, line: str, *, given: str = "", status: int = 0) -> str:
+def run(
+    user: str, line: str, *, given: str = "", status: int = 0, errors: bool = False
+) -> str:
     print(f"\n[{user}] {line}"[:300], flush=True)
     done = subprocess.run(
         [*ssh(user), line],
@@ -104,7 +110,7 @@ def run(user: str, line: str, *, given: str = "", status: int = 0) -> str:
     print(said[:3000], flush=True)
     if done.returncode != status:
         raise SystemExit(f"[{user}] {line}: ended with {done.returncode}")
-    return done.stdout
+    return said if errors else done.stdout
 
 
 class Terminal(threading.Thread):
@@ -146,18 +152,18 @@ class Terminal(threading.Thread):
                 raise SystemExit(f"{self.line}: no {words!r} in\n{self.said}")
             time.sleep(0.1)
 
-    def done(self) -> str:
+    def done(self, status: int = 0) -> str:
         self.join(180)
         print(f"--- {self.line}\n{self.said}\n---", flush=True)
-        if self.is_alive() or self.process.wait(30):
-            raise SystemExit(f"{self.line}: did not end well")
-        return self.said
+        if self.is_alive() or self.process.wait(30) != status:
+            raise SystemExit(f"{self.line}: did not end with {status}")
+        return " ".join(self.said.split())
 
 
 def six_words(said: str) -> str:
-    found = re.search(r"six\s+words:\s+((?:[a-z]+\s+){5}[a-z]+)\s", said)
+    found = re.search(r"six words: ((?:[a-z]+ ){5}[a-z]+) ", said)
     assert found, said
-    return " ".join(found[1].split())
+    return found[1]
 
 
 def tools(user: str, *calls: tuple[str, dict[str, object]]) -> list[str]:
@@ -170,6 +176,12 @@ def save(user: str, content: str) -> str:
     scores = {"unsafe": 0, "secret": 0, "standing": 0}
     call = {"content": content, "scopes": ["tools"], "review": scores}
     return str(json.loads(tools(user, ("memory_write", call))[0])["id"])
+
+
+def edit(user: str, memory: str, content: str) -> None:
+    call = {"id": memory, "content": content, "standing": 0}
+    said = json.loads(tools(user, ("memory_update", call))[0])
+    assert said["status"] == "committed", said
 
 
 def finds(user: str, words: str) -> str:
@@ -224,7 +236,14 @@ def start_sshd() -> None:
         f"{KEYS.as_posix()}/%u\n" + (f"SetEnv {told}\n" if told else "")
     )
     if WINDOWS:
+        # What it says goes to logs/sshd.log beside it.
+        config += "SyslogFacility LOCAL0\nLogLevel DEBUG\n"
         (SSHD / "sshd_config").write_text(config, encoding="utf-8")
+        # It reads no key that others could write.
+        ours = [f"*{who}:(OI)(CI)F" for who in ("S-1-5-18", "S-1-5-32-544")]
+        sh("icacls", str(KEYS), "/setowner", "*S-1-5-32-544", "/t")
+        sh("icacls", str(KEYS), "/inheritance:r", "/grant", *ours)
+        sh("icacls", rf"{KEYS}\*", "/reset")
         plain_path()
         restart_sshd()
         return
@@ -307,23 +326,20 @@ def set_up(wheels: Path, uv: Path) -> None:
     run(ONE, f"ssh -o BatchMode=yes {TWO} exit")
 
 
-def install(version: str) -> None:
+def install(user: str, version: str) -> None:
     uv = str(SHARED / f"uv{EXE}")
     python = "/usr/bin/python3" if ALPINE else "3.13"
-    for user in USERS:
-        run(
-            user,
-            f"{uv} tool install --no-cache --python {python} "
-            f"--find-links {SHARED / 'dist'} bettermemory=={version}",
-        )
-        if WINDOWS:
-            run(user, f"{uv} tool update-shell")
+    run(
+        user,
+        f"{uv} tool install --no-cache --python {python} "
+        f"--find-links {SHARED / 'dist'} bettermemory=={version}",
+    )
     if WINDOWS:
+        run(user, f"{uv} tool update-shell")
         restart_sshd()
-    for user in USERS:
-        run(user, f"{COMMAND} --version")
-        run(user, f"{COMMAND} project list")
-        assert "not paired" in run(user, f"{COMMAND} device list")
+    run(user, f"{COMMAND} --version")
+    run(user, f"{COMMAND} project list")
+    assert "not paired" in run(user, f"{COMMAND} device list")
 
 
 def both_ways() -> None:
@@ -342,21 +358,78 @@ def powershell() -> None:
     restart_sshd()
 
 
-def trial() -> None:
-    first = save(ONE, "The zanzibarite kettle is in the hall.")
-    second = save(TWO, "The heliotrope ladder is in the shed.")
+def fails(user: str, why: str) -> None:
+    """The other one is called in vain, and `user` is told why."""
+    other = USERS[1 - USERS.index(user)]
+    said = run(user, f"{COMMAND} sync now {other}", status=1, errors=True)
+    assert why in said, said
+
+
+def pair() -> None:
     joins = Terminal(TWO, f"{COMMAND} device join")
     joins.waits_for("Ctrl-C stops this")
     adds = Terminal(ONE, f"{COMMAND} device add {TWO} {TWO} --as {ONE}")
     assert six_words(adds.done()) == six_words(joins.done())
+
+
+def removed_and_restored(memory: str, words: str) -> None:
+    gone = {"id": memory, "restorable": True, "reason": "not needed now"}
+    tools(ONE, ("memory_remove", gone))
+    run(ONE, f"{COMMAND} sync now {TWO}")
+    assert memory not in finds(TWO, words)
+    run(TWO, f"{COMMAND} tombstones restore {memory}")
+    run(TWO, f"{COMMAND} sync now {ONE}")
+    assert memory in finds(ONE, words)
+
+
+def edited_by_both(memory: str) -> None:
+    texts = {ONE: "The gate is painted chartreuse.", TWO: "The gate is made of teak."}
+    for user, text in texts.items():
+        edit(user, memory, text)
+    run(ONE, f"{COMMAND} sync now {TWO}")
+    for user in USERS:
+        found = finds(user, "gate painted made")
+        assert "chartreuse" in found and "teak" in found, found
+        assert "cf-" in run(user, f"{COMMAND} review conflicts")
+
+
+def lets_nobody_in() -> None:
+    keys = HOMES / TWO / ".ssh" / "authorized_keys"
+    keys.rename(keys.with_name("away"))
+    fails(ONE, "the other device was not reached. ssh said:")
+    keys.with_name("away").rename(keys)
+
+
+def taken_off() -> None:
+    Terminal(ONE, f"{COMMAND} device remove {TWO}").done()
+    kept = save(ONE, "The vermilion saddle is in the loft.")
+    fails(ONE, "removed from the device list")
+    fails(TWO, "this device is not on the device list any more")
+    assert kept not in finds(TWO, "vermilion saddle")
+    assert "not on the list any more" in run(TWO, f"{COMMAND} device list")
+
+
+def trial(version: str) -> None:
+    install(ONE, version)
+    alone = Terminal(ONE, f"{COMMAND} device add {TWO} {TWO} --as {ONE}")
+    assert "found no bettermemory on the other device" in alone.done(1)
+    install(TWO, version)
+    first = save(ONE, "The zanzibarite kettle is in the hall.")
+    gate = save(ONE, "The gate is by the road.")
+    second = save(TWO, "The heliotrope ladder is in the shed.")
+    pair()
     run(ONE, f"{COMMAND} sync now {TWO}")
     assert first in finds(TWO, "zanzibarite kettle")
     assert second in finds(ONE, "heliotrope ladder")
     if WINDOWS:
         powershell()
+    removed_and_restored(second, "heliotrope ladder")
+    edited_by_both(gate)
+    lets_nobody_in()
     tools(TWO, ("memory_remove", {"id": first}))
     tools(ONE, ("memory_remove", {"id": second}))
     both_ways()
+    taken_off()
     for user in USERS:
         run(user, f"{COMMAND} device list")
         assert "log verify: ok" in run(user, f"{COMMAND} log verify")
@@ -379,9 +452,13 @@ def main() -> None:
     uv = shutil.which("uv")
     if uv is None:
         parser.error("no uv")
-    set_up(args.wheels, Path(uv).resolve())
-    install(args.version)
-    trial()
+    try:
+        set_up(args.wheels, Path(uv).resolve())
+        trial(args.version)
+    except BaseException:
+        if (log := SSHD / "logs" / "sshd.log").is_file():
+            print("\n".join(log.read_text("utf-8", "replace").splitlines()[-80:]))
+        raise
     print("\ntwo computers over ssh: ok")
 
 

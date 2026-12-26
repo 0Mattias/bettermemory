@@ -127,7 +127,19 @@ if __name__ == "__main__":
         else os.environ["PATH"]
     )
     Path("empty").mkdir()
-    t.set_up(Path("empty"), Path(shutil.which("uv")).resolve())
+    try:
+        t.set_up(Path("empty"), Path(shutil.which("uv")).resolve())
+    except BaseException:
+        if t.WINDOWS:
+            log = t.SSHD / "logs" / "sshd.log"
+            print(
+                log.read_text("utf-8", "replace")[-9000:] if log.is_file() else "no log"
+            )
+            print(
+                t.sh("icacls", str(t.KEYS), "/t", ok=False),
+                t.sh("icacls", str(t.SSHD), ok=False),
+            )
+        raise
     if t.WINDOWS:
         try:
             probe()
