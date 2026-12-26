@@ -55,6 +55,12 @@ Patches the platform-standard `claude_desktop_config.json`:
 
 Restart Claude Desktop after the patch; it loads config at startup and does not watch the file.
 
+## Claude on the web, the phone and other accounts
+
+These apps reach a store over the internet, as a custom connector.
+`bettermemory remote` serves it to them from a computer of yours: see
+[remote.md](remote.md).
+
 ## Cursor
 
 ```sh

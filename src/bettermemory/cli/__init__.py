@@ -51,6 +51,7 @@ from . import (
     migrate,
     project_cmd,
     recall_cmd,
+    remote_cmd,
     rename_scope,
     review_cmd,
     rollback,
@@ -131,6 +132,7 @@ def _build_parser() -> tuple[
         "eval": eval_cmd.add_subparser(sub),
         "review": review_cmd.add_subparser(sub),
         "outside": outside_cmd.add_subparser(sub),
+        "remote": remote_cmd.add_subparser(sub),
         "capture": capture_cmd.add_subparser(sub),
         "recall": recall_cmd.add_subparser(sub),
         "rename-scope": rename_scope.add_subparser(sub),
@@ -259,6 +261,9 @@ def main() -> None:
         return
     if cmd == "outside":
         outside_cmd.run(args, sub_parser=subparsers["outside"])
+        return
+    if cmd == "remote":
+        remote_cmd.run(args, sub_parser=subparsers["remote"])
         return
     if cmd == "capture":
         capture_cmd.run(args, sub_parser=subparsers["capture"])

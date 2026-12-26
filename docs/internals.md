@@ -2439,7 +2439,14 @@ the in-process server the shim falls back to when no daemon can be
 reached or started; both hand off to `build_server` in `builder.py`, which
 instantiates the MCP SDK server and binds the five tools. `server.py`
 is a re-export shim kept for callers that import `build_server` from
-there. `__main__.py` covers `python -m bettermemory`, and `__init__.py`
+there. `remote/` serves a store to Claude's apps on the web and phone
+([remote.md](remote.md)): `door.py` answers the internet and holds
+nothing, `wire.py` is how it asks `service.py`, which holds the store and
+runs the shared handlers through `tools.py` for the connection that
+`access.py` finds behind a token, within what `reach.py` lets it see, in
+the folder `places.py` keeps for a project's name; `start.py` writes what
+`memory_start` says, and `cli/remote_cmd.py` is the command.
+`__main__.py` covers `python -m bettermemory`, and `__init__.py`
 gives `__version__`, read from the `_version.py` every build and editable
 install writes (it is not tracked), and the package's few top-level
 names. `cli/__init__.py` is the command's `main`: it builds the root
@@ -3150,6 +3157,7 @@ bettermemory membership migrate    # build the membership tables; export, import
 bettermemory up                    # the local daemon; down, status
 bettermemory service install       # a launchd or systemd unit; uninstall, status, print
 bettermemory serve                 # the MCP server over stdio, in this process
+bettermemory remote                # Claude's apps on the web and phone; serve, door, connect, list, disconnect, close
 ```
 
 The commands an operator runs (`log export` and `anchor`, `backup`,
