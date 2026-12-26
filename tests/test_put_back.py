@@ -48,7 +48,7 @@ async def test_the_tombstones_command_names_what_is_out_of_force(
     await _tool(h, "memory_remove", id=new["id"])
     _cli("tombstones", "list")
     out = capsys.readouterr().out
-    assert old in out and "Out of force" in out
+    assert old in out and "the memory that replaced them was removed" in out
     _cli("tombstones", "restore", old)
     assert "replaced it" not in capsys.readouterr().out
     _cli("tombstones", "list")

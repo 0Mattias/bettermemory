@@ -43,7 +43,9 @@ _NON_LITERAL_SITES: dict[tuple[str, str], str | None] = {
     ("events.py", "kind"): None,
     ("handlers/write.py", "_review.REVIEW_ISSUED"): review.REVIEW_ISSUED,
     ("handlers/write.py", "deps"): None,
+    ("handlers/restore.py", "deps"): None,
     ("handlers/standing_review.py", "deps"): None,
+    ("handlers/update.py", "deps"): None,
 }
 
 
@@ -117,8 +119,8 @@ def test_every_kind_the_src_records_is_listed_under_one_class() -> None:
 # search handler and response, the secret scan and the contradiction
 # index). The reports over the whole log (`memory history`, `stats`, the
 # log and audit exports) show whatever rows it holds and decide nothing, so
-# they are not here: with telemetry off `memory history` shows a remove or
-# a restore by its record rows alone.
+# they are not here: with telemetry off `memory history` shows a remove by
+# its record row alone.
 _PRODUCT_MODULES: tuple[str, ...] = (
     "recall*.py",
     "review*.py",

@@ -106,6 +106,7 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
             whole("shown_ids"),
         ],
     ),
+    ("restore", &[whole("id"), whole("status")]),
     (
         "review_issued",
         &[
@@ -121,7 +122,15 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
     ("review_unanswered", &[whole("harness"), whole("root_ids")]),
     ("scope_disable", &[whole("scope")]),
     ("scope_enable", &[whole("scope")]),
-    ("search", &[whole("overtaken"), whole("returned")]),
+    (
+        "search",
+        &[
+            whole("expanded_id"),
+            whole("overtaken"),
+            whole("returned"),
+            whole("whole"),
+        ],
+    ),
     (
         "search_miss",
         &[whole("event_id"), ("top_hits", Some(&["id"]))],
@@ -238,7 +247,6 @@ pub const MEASUREMENT_KINDS: &[&str] = &[
     "recall_held",
     "remove",
     "rename_scope",
-    "restore",
     "review_grade",
     "use_token_expired",
 ];

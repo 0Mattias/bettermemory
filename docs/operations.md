@@ -1283,7 +1283,7 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 | Kind | Kept with telemetry off | Read by |
 | --- | --- | --- |
 | `show` | `id`, `overtaken` | the recall's seen gate, the Stop's settlement, a segment's close, the lifetimes (`lifetimes.py`), an update's check for another session's change |
-| `search` | `returned`, `overtaken` | the seen gate, the Stop's settlement, the miss probe's shield, an update's check for another session's change |
+| `search` | `returned`, `whole`, `expanded_id`, `overtaken` | the seen gate, the Stop's settlement, the miss probe's shield, an update's check for another session's change |
 | `write` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `mismatch_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the secret scan, the audit trail |
 | `update` | `id`, `status`, `fields` (the names of what it set), `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the secret scan, the audit trail |
 | `verify` | `id`, `status`, `verified_head`, `verified_commits` | the membership migration |
@@ -1296,6 +1296,7 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 | `prompt_recall` | `event_id`, `shown_ids`, `segment`, `harness`, `checkout`, `agent_id` | the same |
 | `segment_opened` | `segment`, `source`, `harness`, `marker`, `marker_absent`, `opened_at`, `brief_event_id`, `withdrawn`, `agent_id` | a session's recall state, the join after a clear, a resume or a fork |
 | `review_unanswered` | `root_ids`, `harness` | a session's recall state |
+| `restore` | `id`, `status` | the lifetimes: a memory put back in force starts anew |
 | `review_issued` | `review_id`, `parent_review_id`, `related`, `roster`, `door`, `record`, `subject` | review chains |
 | `scope_disable`, `scope_enable` | `scope` | the hooks, for the scopes a session turned off; written by candidates through 9.0.0rc19, which had a tool for it |
 | `episode_handoff`, `episode_write` | the stamps alone | nothing since 9.0.0rc20; written by the `episode` tool of candidates through 9.0.0rc19 |
@@ -1349,7 +1350,7 @@ fails.
 the grades (`recall_grade`, `review_grade`, `capture_grade`; candidates
 through 9.0.0rc19 had commands that wrote them), the
 conflict scans and verdicts (`conflict_scan`, `conflict_verdict`),
-`remove`, `restore`, `rename_scope`, `list_tombstones`,
+`remove`, `rename_scope`, `list_tombstones`,
 `answer_standing` and `use_token_expired`. `[telemetry] enabled = false`
 records none of them. A measurement row is best-effort (a failed write
 is logged at WARNING and the call goes on) and prunable at any age.
@@ -1357,8 +1358,7 @@ is logged at WARNING and the call goes on) and prunable at any age.
 So telemetry off strips what only a person counting would read: queries
 and their previews, scores, snippets and timings, and the held recalls.
 A memory's history loses its
-`remove` and `restore` events (the removal itself is a store row and
-stays). With no text kept, the search response's recent negative
+`remove` event (the removal itself is a store row and stays). With no text kept, the search response's recent negative
 outcomes carry no note or claim excerpt. It does not turn off
 the session brief, the prompt recall, the Stop's settlement of what a
 turn searched or was shown, the contradiction hold-back, review chains,

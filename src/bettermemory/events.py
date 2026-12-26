@@ -12,7 +12,7 @@ read off the one table `STATE_FIELDS` by the writer and a pruning):
 measurement, opt-out and prunable; or state, recorded whatever the switch
 says. The old rows of some kinds of either class are emptied
 (`store_usage`). State is every kind a product module reads back
-(the shows, searches, writes, updates and verifies, the uses, the Stop's
+(the shows, searches, writes, updates, restores and verifies, the uses, the Stop's
 audit and its misses, the recall's, the review's and the journal's rows)
 and the audit trail SECURITY.md promises (`is_audit_row`: the standing
 guard's row and the override evidence on a write or an update). With
@@ -333,6 +333,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
         "prompt_recall": _kept(
             "agent_id", "checkout", "event_id", "harness", "segment", "shown_ids"
         ),
+        "restore": _kept("id", "status"),
         "review_issued": _kept(
             "door",
             "parent_review_id",
@@ -345,7 +346,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
         "review_unanswered": _kept("harness", "root_ids"),
         "scope_disable": _kept("scope"),
         "scope_enable": _kept("scope"),
-        "search": _kept("overtaken", "returned"),
+        "search": _kept("expanded_id", "overtaken", "returned", "whole"),
         "search_miss": _kept("event_id", top_hits=("id",)),
         "segment_opened": _kept(
             "agent_id",
@@ -492,8 +493,7 @@ class RowClass(enum.Enum):
 
     ``MEASUREMENT``: a row of a kind no product module reads
     (`MEASUREMENT_KINDS`): the grades, the held recalls, the conflict
-    scans and verdicts, the removals, restores and renames, the tombstone
-    listings, the standing answers and the expired use tokens. Only the
+    scans and verdicts, the removals and renames, the tombstone listings, the standing answers and the expired use tokens. Only the
     reports read one (`stats`, a memory's history), and they report on
     what is there. Opt-out: with telemetry off none is recorded. Best-effort: a
     write that fails is logged at WARNING and the call it describes goes on.
@@ -516,7 +516,6 @@ MEASUREMENT_KINDS: frozenset[str] = frozenset(
         "recall_held",
         "remove",
         "rename_scope",
-        "restore",
         "review_grade",
         "use_token_expired",
     }
