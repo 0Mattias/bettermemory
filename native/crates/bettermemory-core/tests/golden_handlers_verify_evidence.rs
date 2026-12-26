@@ -243,9 +243,10 @@ fn golden_handlers_verify_host_gates() {
         .iter()
         .filter(|m| m.contains(" stored path(s) "))
         .count();
-    let raised = outs.iter().filter(|o| o.get("raised").is_some()).count();
-    assert!(stored > 0 && texts.len() > stored && raised > 0);
-    assert!(texts.len() + raised < outs.len());
+    // A home nobody has is a path that is not there, not an error.
+    assert!(outs.iter().all(|o| o.get("raised").is_none()));
+    assert!(stored > 0 && texts.len() > stored);
+    assert!(texts.len() < outs.len());
 
     std::env::set_current_dir(before).expect("the directory before");
 }

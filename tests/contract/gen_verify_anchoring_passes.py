@@ -170,6 +170,8 @@ def _anchor(spec: tuple[str | None, str, bool]) -> Any:
         rule=rule,
         convicting=convicting,
         absolute=absolute,
+        origin_root=None,
+        recorded_roots=(),
         # A record written at the root: its folder has no native twin yet.
         placed=lambda cited: cited,
     )
@@ -310,6 +312,7 @@ def _rows() -> list[dict[str, Any]]:
                             expected_absent=out.expected_absent,
                             seen=out.seen,
                             keys=reads.key,
+                            unread={},
                         )
                     rows.append(
                         {
@@ -357,6 +360,7 @@ def _rows() -> list[dict[str, Any]]:
                             claim_anchored=out.claim_anchored,
                             seen=out.seen,
                             keys=reads.key,
+                            unread={},
                         )
                     rows.append(
                         {
@@ -412,6 +416,7 @@ def _rows() -> list[dict[str, Any]]:
                 expected_absent=out.expected_absent,
                 seen=out.seen,
                 keys=reads.key,
+                unread={},
             )
         rows.append(
             {

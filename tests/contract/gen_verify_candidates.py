@@ -43,6 +43,7 @@ import unicodedata
 from collections.abc import Callable, Iterator
 from typing import Any
 
+from bettermemory import disk_answers
 from bettermemory import verify_candidates as vc
 
 from ._common import has_surrogate, jsonl
@@ -1229,6 +1230,10 @@ class _KeysRun:
             patch.object(os, "lstat", traced["lstat"]),
             patch.object(os, "stat", traced["stat"]),
             patch.object(os, "readlink", traced["readlink"]),
+            # The disk is asked whether it answers before anything is read of
+            # it: a call the native side keeps out of what it traces.
+            patch.object(disk_answers, "answers", lambda _path: True),
+            patch.object(vc, "answers", lambda _path: True),
         ):
             try:
                 got = fn()

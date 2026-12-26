@@ -1546,7 +1546,9 @@ def _handler_lines() -> list[dict[str, Any]]:
             said("symbols", kw["worktree_root"])
             return "symbols"
 
-        def head(snapshot: Any, anchoring_: Any, anc: Any, origin_root: Any) -> Any:
+        def head(
+            snapshot: Any, anchoring_: Any, anc: Any, origin_root: Any, _all_here: Any
+        ) -> Any:
             assert snapshot is snap and anc is anchor
             said("head", anchoring_ is not None, origin_root)
             return case["head"]
@@ -1591,7 +1593,7 @@ def _handler_lines() -> list[dict[str, Any]]:
             "_refuse_evidence_free_stamp": evidence,
             "check_symbol_citations": symbols,
             # The caller's linked worktree has no native twin yet.
-            "_linked_worktree": lambda *_args: None,
+            "linked_worktree": lambda *_args: None,
             "_verified_head": head,
             "_stamp_or_stale": stamp,
             "_verify_response": respond,

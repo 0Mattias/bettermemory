@@ -89,6 +89,7 @@ pub fn hit(h: &MemoryHit) -> Value {
             "path_drift_claim_anchored_missing_paths",
             ts(&h.path_drift_claim_anchored_missing_paths)
         ],
+        ["path_check_failed", ot(&h.path_check_failed)],
         ["category", cat(&h.category)],
         ["query_unique", h.query_unique],
     ])

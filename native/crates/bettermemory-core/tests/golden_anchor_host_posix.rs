@@ -60,7 +60,7 @@ fn anchor_host_posix_every_case() {
     assert_eq!(rows[0]["k"], "tree");
     let w = world(&rows[0]["t"], "golden");
     let mut ledger = Ledger::new("anchor_host_posix_every_case", file);
-    let (mut drifts, mut raised) = (0, 0);
+    let mut drifts = 0;
     for (i, row) in rows.iter().enumerate() {
         ledger.case(format!("line {}", i + 2), || {
             match row["k"].as_str().unwrap() {
@@ -71,9 +71,10 @@ fn anchor_host_posix_every_case() {
         });
         if row["k"] == "d" {
             drifts += 1;
-            raised += usize::from(row["o"].get("raised").is_some());
+            // No path in a text ends the read of it.
+            assert!(row["o"].get("raised").is_none(), "line {}", i + 2);
         }
     }
-    assert!(drifts > 0 && raised > 0);
+    assert!(drifts > 0);
     ledger.finish(rows.len());
 }
