@@ -26,7 +26,7 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 use crate::caches;
 use crate::capture::paths::basename;
 use crate::capture::{Kind, Manifest, MANIFEST_LIMIT, REF_TIPS_MAX};
-use crate::fsdata::{Flavour, Fs, Kind as FileKind, PyErr};
+use crate::fsdata::{read_leading, Flavour, Fs, Kind as FileKind};
 use crate::git_calls::RunRaised;
 use crate::git_run::{Call, Completed, Out};
 use crate::gitconfig::paths::code_points;
@@ -35,6 +35,7 @@ use crate::gitfile_rule::follow::fsencode;
 use crate::gitfile_rule::gitdir::{Ctx, Failure};
 use crate::gitfile_rule::hostpath::text::{relpath, Process, Raised};
 use crate::githead::discovery::{probed, Env as DiscoveryEnv, Probed};
+use crate::githead::PACKED_LIMIT;
 use crate::githead::{full_hash, head_commit, head_ref, GitDir, HeadCommit, RefFs};
 use crate::location::capture::{AboveCache, CACHE_CAP};
 use crate::location_resolve::FETCH_BUDGET;
@@ -114,19 +115,6 @@ fn sorted_names(mut names: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     names
 }
 
-fn read_up_to<F: Fs + ?Sized>(fs: &F, path: &[u8], max: usize) -> Result<Vec<u8>, PyErr> {
-    let mut file = fs.open(path)?;
-    let mut out = Vec::new();
-    while out.len() < max {
-        let chunk = fs.read(&mut file, (max - out.len()).min(1 << 16))?;
-        if chunk.is_empty() {
-            break;
-        }
-        out.extend_from_slice(&chunk);
-    }
-    Ok(out)
-}
-
 /// `os.walk(top)` top down, `dirs.sort()` and files sorted: each
 /// directory's files, in the order the reference reads them; `stop` ends
 /// the walk early.
@@ -176,7 +164,7 @@ pub fn ref_tips<F: Fs + ?Sized>(fs: &F, common_dir: &[u8]) -> Vec<String> {
     for sub in [&b"refs/heads"[..], b"refs/remotes"] {
         let top = join(common_dir, sub);
         let full = walk_files(fs, &top, &mut |path| {
-            let Ok(data) = read_up_to(fs, path, 128) else {
+            let Ok(data) = read_leading(fs, path, 127) else {
                 return false;
             };
             let value = strip(&data);
@@ -189,9 +177,13 @@ pub fn ref_tips<F: Fs + ?Sized>(fs: &F, common_dir: &[u8]) -> Vec<String> {
             return done(&tips);
         }
     }
-    // `for raw in fh`: lines are read as they come and the read stops at
-    // the last tip it needs; a read error keeps the tips taken before it.
-    let take = |raw: &[u8], tips: &mut BTreeSet<Vec<u8>>| {
+    let mut data =
+        read_leading(fs, &join(common_dir, b"packed-refs"), PACKED_LIMIT).unwrap_or_default();
+    if data.len() > PACKED_LIMIT {
+        let whole = data[..PACKED_LIMIT].iter().rposition(|&b| b == b'\n');
+        data.truncate(whole.map_or(0, |n| n + 1));
+    }
+    for raw in data.split_inclusive(|&b| b == b'\n') {
         let mut parts = raw.split(|&b| space(b)).filter(|p| !p.is_empty());
         if let (Some(sha), Some(name), None) = (parts.next(), parts.next(), parts.next()) {
             if (name.starts_with(b"refs/heads/") || name.starts_with(b"refs/remotes/"))
@@ -200,34 +192,8 @@ pub fn ref_tips<F: Fs + ?Sized>(fs: &F, common_dir: &[u8]) -> Vec<String> {
                 tips.insert(sha.to_vec());
             }
         }
-        tips.len() >= REF_TIPS_MAX
-    };
-    if let Ok(mut file) = fs.open(&join(common_dir, b"packed-refs")) {
-        let mut pending: Vec<u8> = Vec::new();
-        loop {
-            let Ok(chunk) = fs.read(&mut file, 1 << 16) else {
-                break;
-            };
-            if chunk.is_empty() {
-                if !pending.is_empty() {
-                    take(&pending, &mut tips);
-                }
-                break;
-            }
-            pending.extend_from_slice(&chunk);
-            let mut start = 0;
-            let mut full = false;
-            while let Some(n) = pending[start..].iter().position(|&b| b == b'\n') {
-                full = take(&pending[start..=start + n], &mut tips);
-                start += n + 1;
-                if full {
-                    break;
-                }
-            }
-            if full {
-                break;
-            }
-            pending.drain(..start);
+        if tips.len() >= REF_TIPS_MAX {
+            break;
         }
     }
     done(&tips)

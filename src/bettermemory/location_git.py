@@ -35,13 +35,14 @@ import stat
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from . import _caches, githead, gitobjects, gitsystem, project_file
 from . import _git as _git_runner
+from ._fsutil import read_leading
 from ._paths import basename
 from ._location_probe import INDETERMINATE, TOKEN_VERSION
 from .gitconfig import (
@@ -1510,6 +1511,22 @@ def _resolve_head(git: _Git) -> tuple[str | None, str | None]:
     return (sha.lower() if sha else None), branch
 
 
+def _tip_lines(data: bytes) -> Iterator[bytes]:
+    """The lines of the ``packed-refs`` bytes `data` that hold the start of a
+    branch's or remote-tracking ref's name, in order. Every other line, of a
+    million tags or of anything else, is passed over by the search."""
+    names = (b"refs/heads/", b"refs/remotes/")
+    found = [data.find(name) for name in names]
+    while (at := min((i for i in found if i >= 0), default=-1)) >= 0:
+        end = data.find(b"\n", at)
+        end = len(data) if end < 0 else end + 1
+        yield data[data.rfind(b"\n", 0, at) + 1 : end]
+        found = [
+            data.find(name, end) if 0 <= i < end else i
+            for name, i in zip(names, found, strict=True)
+        ]
+
+
 def _ref_tips(git: _Git) -> tuple[str, ...]:
     """Up to `REF_TIPS_MAX` commit ids the branch and remote-tracking refs
     point at (loose refs, then packed-refs), sorted: with HEAD, what
@@ -1521,28 +1538,32 @@ def _ref_tips(git: _Git) -> tuple[str, ...]:
             dirs.sort()
             for name in sorted(files):
                 try:
-                    with open(os.path.join(directory, name), "rb") as fh:
-                        value = fh.read(128).decode("ascii", errors="replace").strip()
+                    data = read_leading(os.path.join(directory, name), 127)
                 except OSError:
                     continue
+                value = data.decode("ascii", errors="replace").strip()
                 if _FULL_HASH.fullmatch(value):
                     tips.add(value)
                 if len(tips) >= REF_TIPS_MAX:
                     return tuple(sorted(tips))
     try:
-        with open(os.path.join(git.common_dir, "packed-refs"), "rb") as fh:
-            for raw in fh:
-                parts = raw.decode("ascii", errors="replace").split()
-                if (
-                    len(parts) == 2
-                    and parts[1].startswith(("refs/heads/", "refs/remotes/"))
-                    and _FULL_HASH.fullmatch(parts[0])
-                ):
-                    tips.add(parts[0])
-                    if len(tips) >= REF_TIPS_MAX:
-                        break
+        data = read_leading(
+            os.path.join(git.common_dir, "packed-refs"), githead._PACKED_LIMIT
+        )
     except OSError:
-        pass
+        data = b""
+    if len(data) > githead._PACKED_LIMIT:
+        data = data[: data.rfind(b"\n", 0, githead._PACKED_LIMIT) + 1]
+    for raw in _tip_lines(data):
+        parts = raw.decode("ascii", errors="replace").split()
+        if (
+            len(parts) == 2
+            and parts[1].startswith(("refs/heads/", "refs/remotes/"))
+            and _FULL_HASH.fullmatch(parts[0])
+        ):
+            tips.add(parts[0])
+            if len(tips) >= REF_TIPS_MAX:
+                break
     return tuple(sorted(tips))
 
 

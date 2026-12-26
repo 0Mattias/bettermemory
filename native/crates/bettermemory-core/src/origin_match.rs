@@ -250,8 +250,8 @@ where
     type Error = E;
 
     fn gitfile(&mut self, worktree: &[u32]) -> Result<Option<Vec<u8>>, E> {
-        use crate::fsdata::{Fs, Kind, StdFs};
-        use crate::gitfile_rule::follow::fsencode;
+        use crate::fsdata::{read_leading, StdFs};
+        use crate::gitfile_rule::{follow::fsencode, GITFILE_LIMIT};
         use crate::githead::discovery::pure;
         let Some(bytes) = fsencode(worktree) else {
             return Ok(None);
@@ -261,22 +261,7 @@ where
             file.push(b'/');
         }
         file.extend_from_slice(b".git");
-        if !StdFs.stat(&file).is_ok_and(|s| s.kind == Kind::Regular) {
-            return Ok(None);
-        }
-        let Ok(mut opened) = StdFs.open_waiting(&file) else {
-            return Ok(None);
-        };
-        let mut bytes = Vec::new();
-        let complete = loop {
-            match StdFs.read(&mut opened, 64 * 1024) {
-                Ok(chunk) if chunk.is_empty() => break true,
-                Ok(chunk) => bytes.extend_from_slice(&chunk),
-                Err(_) => break false,
-            }
-        };
-        let closed = StdFs.close(opened).is_ok();
-        Ok((complete && closed).then_some(bytes))
+        Ok(read_leading(&StdFs, &file, GITFILE_LIMIT).ok())
     }
 
     fn resolve(&mut self, prefix: &[u32]) -> Result<Option<PyStr>, E> {

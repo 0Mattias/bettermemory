@@ -1,11 +1,9 @@
 //! Every row of `gitfile_fifo_posix.jsonl` (POSIX only): the reads on
-//! membership's path through a folder's `.git` that the reference waits on
-//! at a FIFO (ENG-337), against this build on disk (`StdFs`). A worktree's
-//! `gitdir` (`_small_text`), its `commondir` (`_commondir`) and a pin
-//! record (`gitdir_pin.recorded`) at a FIFO each answer None at once,
-//! where the reference, run in a child under a two-second alarm, waited
-//! (`"reference": "waits"`); a regular pin record reads as the reference
-//! reads it. Each read runs on its own thread: one that does not return
+//! membership's path through a folder's `.git` that a FIFO must not hold,
+//! against this build on disk (`StdFs`). A worktree's `gitdir`
+//! (`_small_text`), its `commondir` (`_commondir`) and a pin record
+//! (`gitdir_pin.recorded`) at a FIFO each answer None at once; a regular
+//! pin record reads as the reference reads it. Each read runs on its own thread: one that does not return
 //! within 20 seconds is released by opening its FIFO for writing, and the
 //! test fails.
 
@@ -138,9 +136,6 @@ fn every_row_answers_without_waiting() {
     let lines = jsonl(FILE);
     let (header, rows) = (&lines[0], &lines[1..]);
     assert_eq!(header["count"].as_u64(), Some(rows.len() as u64));
-    let stated = header["stated_differences"]
-        .as_object()
-        .expect("differences");
     let base = Scratch(fresh_dir());
     let root = base.0.join("root");
     let state = base.0.join("state");
@@ -150,7 +145,7 @@ fn every_row_answers_without_waiting() {
         root.to_str().unwrap().to_owned(),
         state.to_str().unwrap().to_owned(),
     );
-    let (mut checked, mut differing) = (0, 0);
+    let mut checked = 0;
     for row in rows {
         let kind = row["k"].as_str().unwrap().to_owned();
         let path = format!("{root_text}/{}", row["path"].as_str().unwrap());
@@ -166,18 +161,7 @@ fn every_row_answers_without_waiting() {
             panic!("{row}: the read waited");
         };
         assert_eq!(got, row["r"], "{row}");
-        if let Some(id) = row.get("difference") {
-            let id = id.as_str().expect("an id");
-            assert!(stated.contains_key(id), "{id} is not in the header");
-            assert_eq!(row["reference"], "waits", "{row}");
-            assert_ne!(got, row["reference"], "{row}");
-            differing += 1;
-        }
         checked += 1;
     }
-    assert!(
-        differing > 0,
-        "the header names a difference no row carries"
-    );
     assert_count(FILE, checked, rows.len());
 }

@@ -77,6 +77,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import _caches, checkout_token, githead, gitdir_pin, gitobjects, project_file
+from ._fsutil import read_leading
 from ._paths import inside
 from ._paths import norm as normalize_path
 from ._location_probe import (
@@ -332,8 +333,7 @@ def _evicted(st: os.stat_result) -> bool:
 
 
 def _read_one(path: str) -> None:
-    with open(path, "rb") as fh:
-        fh.read(1)
+    read_leading(path, 0)
 
 
 def _fetch(path: str, budget: float) -> bool:
@@ -866,8 +866,7 @@ def signature(cwd: str, *, read_head: bool = False) -> tuple[Any, ...] | None:
             cst = None
         if cst is not None and _evicted(cst):
             return None
-        with open(head_path, "rb") as fh:
-            head_bytes = fh.read(_HEAD_LIMIT)
+        head_bytes = read_leading(head_path, _HEAD_LIMIT)[:_HEAD_LIMIT]
     except OSError:
         return None
     if not read_head and not _headref_content(head_bytes):

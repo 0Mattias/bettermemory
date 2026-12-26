@@ -40,21 +40,13 @@ root (`refuse_root`), the umask, the host's users, home, the
 environment (``GIT_COMMON_DIR`` is set per query and cleared
 otherwise), case folding, ``listdir``'s order or the scratch path.
 
-Stated difference ENG-342: an ``n``, ``c``, ``F`` or ``i`` query whose
-answer the corrected ``_commondir`` (`_eng_342_commondir`) changes holds
-the corrected answer under ``"v"``, the reference's under
-``"reference"`` and ``"difference": "ENG-342"``; the header names it under
-``"stated_differences"``. No such query walks a regular file before a dot
-part, so 3.11's strict walk answers as 3.13's and the rows stay ungated.
-
 ``gitfile_trust_git_posix.jsonl`` (POSIX only; written only where the
 git on PATH is 2.54.0, and otherwise left as committed) pins git's own
 ``rev-parse --git-common-dir`` over the same kinds of ``commondir`` text
 beside this build's classification of each (`_git_common`: missing,
 named or dies). ``gitfile_fifo_posix.jsonl`` (POSIX only) pins the
-reads on membership's path that the reference waits on at a FIFO
-(ENG-337): each run in a child under a two-second alarm, recorded as
-``"waits"``, this build's answer beside.
+reads on membership's path that a FIFO must not hold: each run in a child
+under a two-second alarm.
 """
 
 from __future__ import annotations
@@ -64,7 +56,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -89,24 +80,6 @@ from .gen_fs_stat import _error
 
 HEAD = "ref: refs/heads/main\n"
 _GOLDEN = Path(__file__).parent / "golden"
-
-#: The reference's defects this build corrects, by id (README: the rule a
-#: .git entry is followed by).
-STATED_DIFFERENCES = {
-    "ENG-342": (
-        "_commondir: where git reads commondir as naming a directory, that "
-        "directory (bytes kept, only trailing CR and LF cut, resolved through "
-        "links), the reference's spelling kept where it names the same object; "
-        "where git dies or there is no file, the reference's answer"
-    ),
-}
-FIFO_DIFFERENCES = {
-    "ENG-337": (
-        "a FIFO read on membership's path (a worktree's gitdir, commondir, a "
-        "pin record) reads as nothing at once; the reference's open waits "
-        "for a writer"
-    ),
-}
 
 
 class Case(Tree):
@@ -405,13 +378,13 @@ def _trees() -> Iterator[Case]:
         ],
         files=files,
     )
-    yield _eng_342_case()
+    yield _commondir_case()
 
 
-#: ENG-342's worktrees under ``main/worktrees``: the ``commondir`` text
+#: Worktrees under ``main/worktrees``: the ``commondir`` text
 #: of each (``None``: no file). ``lnk`` is a link to ``evil/sub``, so a
-#: ``..`` after it names ``evil``, a repository the reference never names.
-ENG_342_WORKTREES: dict[str, Any] = {
+#: ``..`` after it names ``evil``.
+COMMONDIR_TEXTS: dict[str, Any] = {
     "lk": "../../../lnk/../main",
     "lkabs": "<root>/lnk/../main",
     "tab": "../..\t",
@@ -431,20 +404,20 @@ ENG_342_WORKTREES: dict[str, Any] = {
 }
 
 
-def _eng_342_case() -> Case:
-    """The corrected reading of a ``commondir`` (ENG-342): each kind of
-    text git reads otherwise than the reference, each git dies on, and an
+def _commondir_case() -> Case:
+    """The reading of a ``commondir``: each kind of text git reads by the
+    byte or through a link, each git dies on, and an
     ordinary worktree reached through a linked folder, whose bytes stay."""
     files: dict[str, Any] = _repo("main") | _repo("evil/main") | _repo("fold/main")
     files["evil/sub/x"] = ""
-    for name, text in ENG_342_WORKTREES.items():
+    for name, text in COMMONDIR_TEXTS.items():
         files[f"main/worktrees/{name}/HEAD"] = HEAD
         if text is not None:
             files[f"main/worktrees/{name}/commondir"] = text
     files["fold/main/worktrees/wt/HEAD"] = HEAD
     files["fold/main/worktrees/wt/commondir"] = "../..\n"
     queries: list[str] = []
-    paths = [f"<root>/main/worktrees/{n}" for n in ENG_342_WORKTREES]
+    paths = [f"<root>/main/worktrees/{n}" for n in COMMONDIR_TEXTS]
     paths += ["<root>/lfold/main/worktrees/wt", "lfold/main/worktrees/wt"]
     for path in paths:
         queries += [f"n:{path}", f"c:{path}", f"F:{path}", f"i:{path}"]
@@ -469,30 +442,6 @@ def _spell(text: str, real: str) -> Any:
     if len(data) > 256:
         return {"n": len(data), "sha256": hashlib.sha256(data).hexdigest()}
     return _b(data)
-
-
-_REFERENCE_COMMONDIR = g._commondir
-
-
-def _eng_342_commondir(git_dir: str) -> str | None:
-    """`_commondir` corrected (ENG-342): git's own reading of the file
-    (`_git_common`) decides. No file: None. A file git dies on: the
-    reference's answer. A directory git names: the reference's spelling
-    where both name one existing object, else git's directory."""
-    reference = _REFERENCE_COMMONDIR(git_dir)
-    try:
-        named, found = g._git_common(git_dir)
-    except g._Unsettled:
-        return reference
-    if not found:
-        return None
-    if reference is not None:
-        try:
-            if os.path.samefile(reference, named):
-                return reference
-        except (OSError, ValueError):
-            pass
-    return named
 
 
 def _call(fn: Any, real: str) -> Any:
@@ -533,14 +482,6 @@ def _query(query: str, real: str, links: dict[str, str]) -> dict[str, Any]:
         check_length(a, links, real)
         check_parent_of_file(a)
     out: dict[str, Any] = {"p": _b(query.encode("utf-8", "surrogateescape"))}
-    if op in "ncFi":
-        with patch.object(g, "_commondir", _eng_342_commondir):
-            out["v"] = _ask(op, args, real)
-        reference = _ask(op, args, real)
-        if reference != out["v"]:
-            out["reference"] = reference
-            out["difference"] = "ENG-342"
-        return out
     out["v"] = _ask(op, args, real)
     return out
 
@@ -680,7 +621,6 @@ def generate() -> dict[str, bytes]:
     header = {
         "fixture": "gitfile_trust",
         "cases": len(lines),
-        "stated_differences": STATED_DIFFERENCES,
     }
     return {"gitfile_trust.jsonl": jsonl([header, *lines])}
 
@@ -843,7 +783,7 @@ def generate_git_posix() -> dict[str, bytes]:
 
 
 #: The child that runs one reference read under a two-second alarm, its
-#: answer printed as JSON; killed by the alarm, it waited.
+#: answer printed as JSON; one the alarm kills had waited.
 _CHILD = """\
 import json, signal, sys
 from bettermemory import gitdir_pin
@@ -869,8 +809,6 @@ def _reference_child(kind: str, path: str, real: str) -> Any:
         check=False,
         timeout=60,
     )
-    if done.returncode == -signal.SIGALRM:  # type: ignore[attr-defined,unused-ignore]
-        return "waits"
     if done.returncode != 0:
         raise RuntimeError(done.stderr.decode("utf-8", "replace"))
     out = json.loads(done.stdout)
@@ -897,18 +835,14 @@ def _fifo_rows(base: Path) -> list[dict[str, Any]]:
         json.dumps(body) + "\n"
     )
     rows: list[dict[str, Any]] = []
-    for kind, rel, mine in (
-        ("gitdir", "main/worktrees/wt/gitdir", None),
-        ("commondir", "main/worktrees/wt", None),
-        ("pin", "pinned", None),
-        ("pin", "plain", _spell(real, real)),
+    for kind, rel in (
+        ("gitdir", "main/worktrees/wt/gitdir"),
+        ("commondir", "main/worktrees/wt"),
+        ("pin", "pinned"),
+        ("pin", "plain"),
     ):
-        theirs = _reference_child(kind, f"{real}/{rel}", real)
-        row: dict[str, Any] = {"k": kind, "path": rel, "r": mine}
-        if theirs != mine:
-            row["reference"] = theirs
-            row["difference"] = "ENG-337"
-        rows.append(row)
+        got = _reference_child(kind, f"{real}/{rel}", real)
+        rows.append({"k": kind, "path": rel, "r": got})
     return rows
 
 
@@ -919,6 +853,5 @@ def generate_fifo_posix() -> dict[str, bytes]:
     header = {
         "fixture": "gitfile_fifo_posix",
         "count": len(rows),
-        "stated_differences": FIFO_DIFFERENCES,
     }
     return {"gitfile_fifo_posix.jsonl": jsonl([header, *rows])}

@@ -71,6 +71,11 @@ because the helpers open in binary mode.
   file is rejected before the allocation and a FIFO or a terminal before
   a read that would block. Use for files where over-cap is a
   malformed-input signal (config, frontmatter, JSON payloads).
+* `read_leading(path, limit)` — the first bytes of a regular file, one
+  past the limit where it is longer, so the caller judges an over-long
+  file itself. Every file of a repository is read through it: a
+  repository is someone else's data, and a FIFO or a device in the place
+  of one of git's files would hold a plain read for ever.
 * `bounded_stream_read(stream, max_bytes)` — read up to `max_bytes`
   from an open binary stream and raise `ValueError` if the stream
   carries more. Detects over-cap by attempting one extra byte after
@@ -87,6 +92,7 @@ form SQLite takes for every absolute path on every platform.
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import stat
 import sys
@@ -461,6 +467,65 @@ def bounded_read(path: Path, max_bytes: int) -> bytes:
                 f"{path}: file size {found.st_size} exceeds cap {max_bytes} bytes"
             )
         return fh.read(max_bytes)
+
+
+_READ_CHUNK = 1 << 16
+
+
+def read_leading(
+    path: str | bytes | os.PathLike[str], limit: int, *, follow: bool = True
+) -> bytes:
+    """Up to ``limit + 1`` leading bytes of the regular file `path`, so a
+    caller can tell a file longer than `limit` apart. With `follow` False a
+    symbolic link fails with ELOOP instead of being read through. A
+    directory raises IsADirectoryError and any other kind of file an
+    OSError; the open does not block, so a FIFO fails instead of waiting
+    for a writer. Windows refuses to open a directory at all, with
+    PermissionError where POSIX opens it and the stat below tells it: a
+    directory there raises IsADirectoryError too, so a caller reads a
+    directory where a ref's file would be as git reads it on every
+    platform (`githead._lookup`: no loose file)."""
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_CLOEXEC", 0)
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+    )
+    if not follow:
+        flags |= getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(path, flags)
+    except PermissionError:
+        if _is_directory(path, follow=follow):
+            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR)) from None
+        raise
+    try:
+        mode = os.fstat(fd).st_mode
+        if stat.S_ISDIR(mode):
+            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR))
+        if not stat.S_ISREG(mode):
+            raise OSError(errno.EINVAL, "not a regular file")
+        chunks: list[bytes] = []
+        size = 0
+        while size <= limit:
+            chunk = os.read(fd, min(_READ_CHUNK, limit + 1 - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+    finally:
+        os.close(fd)
+    return b"".join(chunks)
+
+
+def _is_directory(path: str | bytes | os.PathLike[str], *, follow: bool) -> bool:
+    """Whether `path` is a directory, through a symbolic link only with
+    `follow`; False where it cannot be stated."""
+    try:
+        status = os.stat(path) if follow else os.lstat(path)
+    except (OSError, ValueError):
+        return False
+    return stat.S_ISDIR(status.st_mode)
 
 
 # Module-level guard so the "Windows lock fell back to in-process only"

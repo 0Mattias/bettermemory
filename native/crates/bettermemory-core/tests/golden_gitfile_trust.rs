@@ -10,10 +10,9 @@
 //! as the case's data. On disk the ungated file is also asked of the
 //! reference Python live (NOT RUN without `BM_REFERENCE_PYTHON`).
 //!
-//! A query the corrected `_commondir` answers otherwise (ENG-342) holds
-//! this build's answer under `"v"`, the reference's under `"reference"`
-//! and `"difference"`, an id the header's `"stated_differences"` names;
-//! the live reference is held to `"reference"` there.
+//! A query answered otherwise here would hold this build's answer under
+//! `"v"`, the reference's under `"reference"` and `"difference"`, an id
+//! the header's `"stated_differences"` names. None does.
 
 #![cfg(unix)]
 
@@ -553,10 +552,9 @@ fn gitfile_trust_gated_on_disk() {
 }
 
 #[test]
-fn gitfile_trust_states_its_difference() {
+fn gitfile_trust_states_no_difference() {
     let (header, cases) = cases(PLAIN);
-    assert!(header["stated_differences"].get("ENG-342").is_some());
-    assert!(stated(&header, &cases) > 0);
+    assert_eq!(stated(&header, &cases), 0);
 }
 
 /// Builds the git fixture's tree under `root` (on disk where `disk`,

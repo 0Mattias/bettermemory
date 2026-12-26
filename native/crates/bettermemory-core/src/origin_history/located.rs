@@ -13,7 +13,7 @@
 //! is read through a [`RefFs`]; the four variables of `_HISTORY_ENV` are
 //! an argument ([`HistoryEnv`]).
 
-use crate::fsdata::{Flavour, Fs, PyErr};
+use crate::fsdata::{read_leading, Flavour, Fs, PyErr};
 use crate::gitconfig::legacy::Stamp;
 use crate::gitfile_rule::bounded::Answers;
 use crate::gitfile_rule::discovery::Rule;
@@ -179,20 +179,12 @@ pub fn cuts_in<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     // `open(Path(...))` opens the path as `Path` spells it: no trailing
     // slash, no empty or `.` part.
     let at = ctx.at(&pure(path))?;
-    let mut file = match ctx.fs.open_waiting(&at) {
-        Ok(file) => file,
+    let raw = match read_leading(ctx.fs, &at, CUTS_MAX) {
+        Ok(raw) => raw,
         Err(PyErr::FileNotFound) => return Ok(Some(Cut::new())),
         Err(PyErr::Value) => return Err(Failure::Value),
         Err(_) => return Ok(None),
     };
-    let mut raw = Vec::new();
-    while raw.len() <= CUTS_MAX {
-        match ctx.fs.read(&mut file, CUTS_MAX + 1 - raw.len()) {
-            Ok(chunk) if chunk.is_empty() => break,
-            Ok(chunk) => raw.extend(chunk),
-            Err(_) => return Ok(None),
-        }
-    }
     if raw.len() > CUTS_MAX {
         return Ok(None);
     }

@@ -41,7 +41,6 @@ imports `location_git`, `location` or `githead`
 
 from __future__ import annotations
 
-import errno
 import functools
 import os
 import re
@@ -51,6 +50,7 @@ from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
 from . import gitconfig, gitdir_pin
+from ._fsutil import read_leading as _read
 from ._location_probe import path_gone, path_missing
 from .location_reads import NOT_READ, UNANSWERED, bounded_read, bounded_reads
 
@@ -90,8 +90,7 @@ _RECORDED_BUDGET = 0.5
 def _gitfile_target(dotgit: str) -> str | None:
     """The directory a ``gitdir: <path>`` file names, or None."""
     try:
-        with open(dotgit, "rb") as fh:
-            data = fh.read(_GITFILE_LIMIT + 1)
+        data = _read(dotgit, _GITFILE_LIMIT)
     except OSError:
         return None
     return _parse_gitfile(data, dotgit)
@@ -118,8 +117,7 @@ def _small_text(path: str) -> str | None:
     """A small text file's content, stripped; None when it cannot be read
     or holds more than `_GITFILE_LIMIT` bytes."""
     try:
-        with open(path, "rb") as fh:
-            data = fh.read(_GITFILE_LIMIT + 1)
+        data = _read(path, _GITFILE_LIMIT)
     except OSError:
         return None
     if len(data) > _GITFILE_LIMIT:
@@ -896,8 +894,7 @@ def _entry_names(entry: str, git_dir: str) -> str:
     if _placeholder(st):
         return "unknown"
     try:
-        with open(entry, "rb") as fh:
-            data = fh.read(_GITFILE_LIMIT + 1)
+        data = _read(entry, _GITFILE_LIMIT)
     except (OSError, ValueError) as exc:
         return "gone" if path_gone(exc) else "unknown"
     named = _parse_gitfile(data, entry)
@@ -1000,15 +997,32 @@ def _common_of(git_dir: str) -> tuple[str, bool]:
 
 
 def _commondir(git_dir: str) -> str | None:
-    """The common directory `git_dir`'s ``commondir`` file names, or None."""
+    """The common directory `git_dir`'s ``commondir`` file names, as git
+    reads the file (`_git_common`): the bytes kept but for the line's end,
+    and a ``..`` after a link taken from where the link leads. None where
+    there is no such file. The path is spelled as the file has it where that
+    is the same directory, so an ordinary worktree reads as it always did. A
+    file git dies on is read as text, stripped: what it names still has to
+    hold the worktree (`_registered`), and the folder is then told apart
+    from one with no such file."""
     try:
-        with open(os.path.join(git_dir, "commondir"), "rb") as fh:
-            rel = fh.read(_GITFILE_LIMIT).decode("utf-8", errors="replace").strip()
+        data = _read(os.path.join(git_dir, "commondir"), _GITFILE_LIMIT)
+        rel = data[:_GITFILE_LIMIT].decode("utf-8", errors="replace").strip()
     except OSError:
+        rel = ""
+    spelled = os.path.normpath(os.path.join(git_dir, rel)) if rel else None
+    try:
+        named, found = _git_common(git_dir)
+    except _Unsettled:
+        return spelled
+    if not found:
         return None
-    if not rel:
-        return None
-    return os.path.normpath(os.path.join(git_dir, rel))
+    try:
+        if spelled is not None and os.path.samefile(spelled, named):
+            return spelled
+    except (OSError, ValueError):
+        pass
+    return named
 
 
 def _not_registered(git_dir: str, common: str) -> str:
@@ -1079,60 +1093,6 @@ def _placeholder(st: os.stat_result) -> bool:
 class _Unsettled(Exception):
     """The files do not settle what git would answer: git would die, block
     or read state these files do not hold."""
-
-
-def _read(path: str | bytes, limit: int, *, follow: bool = True) -> bytes:
-    """Up to ``limit + 1`` leading bytes of the regular file `path`, so a
-    caller can tell a file longer than `limit` apart. With `follow` False a
-    symbolic link fails with ELOOP instead of being read through. A
-    directory raises IsADirectoryError and any other kind of file an
-    OSError; the open does not block, so a FIFO fails instead of waiting
-    for a writer. Windows refuses to open a directory at all, with
-    PermissionError where POSIX opens it and the stat below tells it: a
-    directory there raises IsADirectoryError too, so a caller reads a
-    directory where a ref's file would be as git reads it on every
-    platform (`githead._lookup`: no loose file)."""
-    flags = (
-        os.O_RDONLY
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_BINARY", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-    )
-    if not follow:
-        flags |= getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(path, flags)
-    except PermissionError:
-        if _is_directory(path, follow=follow):
-            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR)) from None
-        raise
-    try:
-        mode = os.fstat(fd).st_mode
-        if stat.S_ISDIR(mode):
-            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR))
-        if not stat.S_ISREG(mode):
-            raise OSError(errno.EINVAL, "not a regular file")
-        chunks: list[bytes] = []
-        size = 0
-        while size <= limit:
-            chunk = os.read(fd, min(_READ_CHUNK, limit + 1 - size))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            size += len(chunk)
-    finally:
-        os.close(fd)
-    return b"".join(chunks)
-
-
-def _is_directory(path: str | bytes, *, follow: bool) -> bool:
-    """Whether `path` is a directory, through a symbolic link only with
-    `follow`; False where it cannot be stated."""
-    try:
-        status = os.stat(path) if follow else os.lstat(path)
-    except (OSError, ValueError):
-        return False
-    return stat.S_ISDIR(status.st_mode)
 
 
 def _real(path: str) -> str:

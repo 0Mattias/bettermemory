@@ -163,8 +163,8 @@ pub fn relative_to_root<F: Fs + ?Sized>(
 /// `_spelled_as_git(Path(root))` where `darwin` is `sys.platform ==
 /// "darwin"`. Elsewhere (Linux, Windows) the reference answers `root`
 /// itself and reads nothing: `str(Path(root))`. On macOS: `os.open` of
-/// the root, waiting on a FIFO as `O_NONBLOCK` absent does (an OSError answers None; a NUL raises ValueError, which the
-/// reference does not catch), then `F_GETPATH` (an OSError, a path of
+/// the root, which waits on nothing (an OSError answers None; a NUL raises
+/// ValueError, which the reference does not catch), then `F_GETPATH` (an OSError, a path of
 /// 1,024 bytes or more among them, answers None), read up to its first
 /// NUL and spelled as a `Path`. `Refused::NotOffered` where `fs` offers
 /// no `kernel_path`.
@@ -178,7 +178,7 @@ pub fn spelled_as_git<F: Fs + ?Sized>(
     if !darwin {
         return Ok(Some(text));
     }
-    let mut file = match fs.open_waiting(&text) {
+    let mut file = match fs.open(&text) {
         Ok(file) => file,
         Err(PyErr::Value) => return Err(Refused::Raised(PyErr::Value)),
         Err(_) => return Ok(None),

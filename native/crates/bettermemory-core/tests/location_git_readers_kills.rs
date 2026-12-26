@@ -9,6 +9,7 @@ mod common;
 use bettermemory_core::capture::Kind;
 use bettermemory_core::fsdata::{Flavour, PyErr};
 use bettermemory_core::gitfile_rule::hostpath::text::Process;
+use bettermemory_core::githead::PACKED_LIMIT;
 use bettermemory_core::location_git::{
     manifest, reachable_among, ref_tips, resolve_head, walk, Git, EDGE_LIMIT,
 };
@@ -57,6 +58,35 @@ fn packed_refs_split_on_runs_of_any_whitespace() {
     let h = hash("k", 2);
     let data = format!("{h}\t\x0b refs/remotes/o/x\r\n").into_bytes();
     assert_eq!(tips(vec![file("packed-refs", data)]), vec![h]);
+}
+
+#[test]
+fn a_ref_file_that_is_a_pipe_or_a_device_holds_nothing() {
+    use bettermemory_core::fsdata::Node;
+    for node in [Node::Fifo, Node::Device, Node::Endless] {
+        let h = hash("k", 4);
+        let mut fs = mem_tree(&[file("refs/heads/m", h.clone().into_bytes())], b"/s/g");
+        fs.insert(b"/s/g/refs/heads/odd", node.clone());
+        fs.insert(b"/s/g/packed-refs", node);
+        assert_eq!(ref_tips(&fs, b"/s/g"), vec![h]);
+    }
+}
+
+#[test]
+fn packed_refs_past_the_limit_are_read_up_to_it() {
+    let (first, last) = (hash("k", 5), hash("k", 6));
+    let mut data = format!("{first} refs/heads/a\n").into_bytes();
+    let line = format!("{last} refs/heads/b\n");
+    data.resize(PACKED_LIMIT - line.len(), b'\n');
+    data.extend_from_slice(line.as_bytes());
+    let both = vec![first.clone(), last];
+    let mut got = tips(vec![file("packed-refs", data.clone())]);
+    got.sort();
+    let mut want = both;
+    want.sort();
+    assert_eq!(got, want);
+    data.insert(line.len(), b'\n');
+    assert_eq!(tips(vec![file("packed-refs", data)]), vec![first]);
 }
 
 #[test]

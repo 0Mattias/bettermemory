@@ -33746,10 +33746,9 @@ the model's `path_max`, and declined under `Flavour::Windows`).
 
 Decisions:
 
-- `spelled_as_git` opens the root with `Fs::open_waiting`, the
-  reference's `os.open(root, O_RDONLY | O_CLOEXEC)` without
-  `O_NONBLOCK`: a FIFO named as the root waits for a writer in both.
-  `Fs::open_waiting` is `Fs::open` by default; `StdFs` drops the flag.
+- `spelled_as_git` opens the root with `Fs::open`, the reference's
+  `os.open(root, O_RDONLY | O_CLOEXEC | O_NONBLOCK)`: a FIFO that takes
+  the root's place in a race holds neither.
 - `MemFs` reads `Node::Endless` by allocating the length asked in one
   read, so a length near `usize::MAX` aborts in the model where CPython's
   `os.read` raises `MemoryError` and `StdFs` reads in steps. No caller
@@ -50058,14 +50057,18 @@ changed: `registered` still decides trust in `common_of` and
 
 **`gitdir_pin::read_file`** opens with `Fs::open` (`O_NONBLOCK`) and reads
 only a regular file (`fstat`); a FIFO, socket or device is no record, as
-an unreadable file is. A regular file reads as before. The other
-`open_waiting` callers (location_cache, origin_history, origin_gitfiles,
-origin_match, machine facts, location leaves) are origin's and
-location's reads and stay (ENG-397's family).
+an unreadable file is. A regular file reads as before. Every other read
+of a repository's file goes through `fsdata::read_leading`
+(`_fsutil.read_leading`), which opens without waiting and reads a regular
+file only.
 
 The Windows flavour stays declined whole (ENG-124).
 
 #### Stated differences
+
+None stands: the reference has since taken over both corrections below
+(`_commondir` over `_git_common`, and every read of a repository's file
+through `_fsutil.read_leading`), and the fixtures pin one answer for both.
 
 **D1** (ENG-342). Input: a worktree's `commondir` that git reads as
 naming a directory the reference does not name: a link before `..`

@@ -277,7 +277,8 @@ def _spelled_as_git(root: Path) -> Path | None:
     import fcntl
 
     try:
-        fd = os.open(root, os.O_RDONLY | os.O_CLOEXEC)
+        # Without waiting: a pipe may stand there by now, in a race.
+        fd = os.open(root, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK)
     except OSError:
         return None
     try:

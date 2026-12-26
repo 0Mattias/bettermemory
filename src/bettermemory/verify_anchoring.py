@@ -653,10 +653,10 @@ def _sparse_enabled(found: GitDir) -> bool:
     repository's config, then the worktree's own (`config.worktree`)."""
     enabled = False
     for config in (found.commondir / "config", found.gitdir / "config.worktree"):
-        try:
-            text = config.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        data = read_regular(config)
+        if data is None:
             continue
+        text = data.decode("utf-8", errors="replace")
         value = _config_switch(text, "core", "sparsecheckout")
         if value is not None:
             enabled = value
