@@ -7,7 +7,7 @@ The native build binds them in
 ports `links_for_many` in ``store/index_reads.rs``. This pins them to the
 reference's `Store.links_for_many`, `load_one`, `records_linking_to`,
 `scopes_for`, `negative_uses`, `events_of_kinds`, `links_with_status` and
-`has_key`.
+`can_verify`.
 
 Each case calls them on a stand-in whose ``_conn`` is an in-memory SQLite
 connection (``sqlite3.Row`` rows) holding the reference's schema, as
@@ -35,7 +35,7 @@ its canonical payload text. An argument holding a lone surrogate is
 ``{"cps": [...]}``; no case loads one (the refusal's text would hold
 its ``repr``, whose run of backslashes the host-fact guard reads as a
 UNC path; `store_bind_reads_robustness` holds it). The stand-in has no key: `trust_rows` answers None
-and ``has_key`` False (the trust half is `store_provenance`'s, pinned by
+and ``can_verify`` False (the trust half is `store_provenance`'s, pinned by
 ``store_provenance.jsonl``).
 
 Every ``since`` is aware, so no answer reads the machine's zone (the
@@ -122,7 +122,7 @@ class _Seat:
     _window_floor = store_events._window_floor
     _event_from_raw = Store._event_from_raw
     links_with_status = store_provenance.links_with_status
-    has_key = False
+    can_verify = False
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -314,8 +314,8 @@ def _call(seat: _Seat, call: list[Any]) -> Any:
     if fn == "links_with_status":
         outbound, inbound, trust = store_provenance.links_with_status(store, args[0])
         return [_rows(outbound), _rows(inbound), trust]
-    if fn == "has_key":
-        return seat.has_key
+    if fn == "can_verify":
+        return seat.can_verify
     raise ValueError(fn)
 
 
@@ -507,7 +507,7 @@ def _cases() -> list[Case]:
                 ["links_with_status", u(6)],
                 ["links_with_status", u(7)],
                 ["links_with_status", u(77)],
-                ["has_key"],
+                ["can_verify"],
             ],
         ),
     ]

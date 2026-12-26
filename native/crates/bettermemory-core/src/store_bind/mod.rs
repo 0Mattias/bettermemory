@@ -2,7 +2,7 @@
 //! through: [`StoreReads`] implements `response_objections::ObjectionStore`
 //! (`Store.links_for_many`, `load_one`, `records_linking_to`, `scopes_for`,
 //! `negative_uses`, `events_of_kinds`) and `handlers::show::ShowStore`
-//! (`load_one`, `links_with_status`, `has_key`) over one store's
+//! (`load_one`, `links_with_status`, `can_verify`) over one store's
 //! connection and the reads already ported, each answering and raising as
 //! the reference's `Store` does. [`errors`] maps each crate read error to
 //! the class the reference raises. The rule is the README's "The store's
@@ -28,7 +28,7 @@ pub use standing::{Marks, NativeMark, StandingReads, StoreMarks};
 /// offset of a naive `since`.
 pub struct StoreReads<'a, 'p> {
     conn: &'a Connection,
-    has_key: bool,
+    can_verify: bool,
     uses: &'a mut UseReads,
     trust: Option<&'a Provenance<'p>>,
     local_offset: &'a dyn Fn(&DateTime) -> Option<i32>,
@@ -38,14 +38,14 @@ pub struct StoreReads<'a, 'p> {
 impl<'a, 'p> StoreReads<'a, 'p> {
     pub fn new(
         conn: &'a Connection,
-        has_key: bool,
+        can_verify: bool,
         uses: &'a mut UseReads,
         trust: Option<&'a Provenance<'p>>,
         local_offset: &'a dyn Fn(&DateTime) -> Option<i32>,
     ) -> StoreReads<'a, 'p> {
         StoreReads {
             conn,
-            has_key,
+            can_verify,
             uses,
             trust,
             local_offset,

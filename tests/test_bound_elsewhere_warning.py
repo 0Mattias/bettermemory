@@ -253,3 +253,24 @@ def test_the_bound_store_itself_logs_nothing(
             assert owner.has_key
     assert _bound_lines(caplog, logging.WARNING) == []
     assert _bound_lines(caplog, logging.DEBUG) == []
+
+
+def test_a_store_that_may_only_be_read_still_checks_what_it_shows(
+    home: tuple[Path, str], keys: Path, tmp_path: Path
+) -> None:
+    """The copy may not be written to, and its key is here to check its
+    rows with: `memory_show` gives the label of the check, not "no key"."""
+    from types import SimpleNamespace
+    from typing import Any, cast
+
+    from bettermemory.handlers.show import _links_payload
+
+    path, _store_id = home
+    with Store.open(path, keys_dir=keys) as store:
+        memory = store.put_memory(_memory("written here"))
+    copy = _copy(path, tmp_path / "elsewhere" / STORE_FILENAME)
+    with Store.open(copy, keys_dir=keys, read_only=True) as reader:
+        assert (reader.has_key, reader.can_verify) == (False, True)
+        shown = _links_payload(cast(Any, SimpleNamespace(store=reader)), memory)
+    assert shown["_trust_unavailable"] is False
+    assert shown["provenance"] == "local"

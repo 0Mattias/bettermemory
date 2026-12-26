@@ -10,7 +10,7 @@ The native build reads them in
 `SessionState`.
 
 What the handler reads beside them is scripted, each read logged in
-order: the store (`load_one`, `links_with_status`, `has_key` and the
+order: the store (`load_one`, `links_with_status`, `can_verify` and the
 standing reads `standing_rows`, `body_of`, `returned_rows`), the caller
 (`caller_anchoring` answers `gen_commit_legs`' scripted anchoring and
 `Admission.of` an admission counting every id but those in ``deny``;
@@ -117,8 +117,8 @@ class _Store:
         return [], inbound, row
 
     @property
-    def has_key(self) -> bool:
-        self.log.append(["has_key"])
+    def can_verify(self) -> bool:
+        self.log.append(["can_verify"])
         return bool(self.case.get("key", True))
 
     def standing_rows(self, ids: Any) -> list[dict[str, Any]]:

@@ -1643,6 +1643,8 @@ Fixed:
 - When a computer's anchor file is a link to a disk that isn't connected, the
   file is left alone. A new one was written in its place, which moved the start
   of that computer's history.
+- `memory_show` checks where a memory came from also in a store that is open for
+  reading only.
 
 Changed:
 

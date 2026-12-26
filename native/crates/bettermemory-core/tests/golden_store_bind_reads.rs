@@ -318,7 +318,7 @@ fn check(
             };
             same("links_with_status", got, expected);
         }
-        "has_key" => same("has_key", json!(reads.has_key()), want["ok"].clone()),
+        "can_verify" => same("can_verify", json!(reads.can_verify()), want["ok"].clone()),
         other => panic!("no call {other}"),
     }
     diffs

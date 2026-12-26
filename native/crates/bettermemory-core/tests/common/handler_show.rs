@@ -127,8 +127,8 @@ impl ShowStore for Store {
             trust,
         })
     }
-    fn has_key(&mut self) -> bool {
-        self.note(json!(["has_key"]));
+    fn can_verify(&mut self) -> bool {
+        self.note(json!(["can_verify"]));
         self.case
             .get("key")
             .and_then(Value::as_bool)
