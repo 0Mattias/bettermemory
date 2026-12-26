@@ -7,6 +7,23 @@ breaking changes, minor for additive features, patch for fixes. The
 [compatibility contract](CONTRIBUTING.md#versioning-and-the-compatibility-contract)
 spells out exactly what's stable.
 
+## 8.0.5 - 2026-12-26
+
+A security release with one fix. Update if you use version 8.
+
+### Security
+
+- A memory folder that came with a cloned project, or with `bettermemory
+  sync pull`, could make bettermemory delete or change one of your own
+  files outside that folder, as soon as a session started. In the worst
+  case that could make a program run later. bettermemory now writes to no
+  file outside the folder that something in it leads to. It refuses a
+  search index that does, and `bettermemory reindex` repairs that one; the
+  memories stay. If you linked your own index or event log to another
+  place, nothing is written there any more: run `bettermemory reindex` for
+  the index, and remove the link for the event log. Until you have updated,
+  don't open a project you don't trust with bettermemory on. (`a93907e3`)
+
 ## 8.0.4 - 2026-12-25
 
 A security release. Update if you use version 8, above all on Windows or if
