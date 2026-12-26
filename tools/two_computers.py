@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import threading
 import time
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 WINDOWS = os.name == "nt"
@@ -76,16 +77,19 @@ p.wait(60)
 """
 
 
-def sh(*args: str, given: str | None = None, ok: bool = True) -> str:
-    done = subprocess.run(
+def ran(args: Sequence[str], given: str | None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         args,
         input=given,
         capture_output=True,
-        text=True,
         encoding="utf-8",
         errors="replace",
         timeout=600,
     )
+
+
+def sh(*args: str, given: str | None = None, ok: bool = True) -> str:
+    done = ran(args, given)
     if ok and done.returncode:
         raise SystemExit(f"{args}: {done.returncode}\n{done.stdout}{done.stderr}")
     return done.stdout
@@ -99,15 +103,7 @@ def run(
     user: str, line: str, *, given: str = "", status: int = 0, errors: bool = False
 ) -> str:
     print(f"\n[{user}] {line}"[:300], flush=True)
-    done = subprocess.run(
-        [*ssh(user), line],
-        input=given,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=600,
-    )
+    done = ran([*ssh(user), line], given)
     said = f"{done.stdout.strip()}\n{done.stderr.strip()}".strip()
     print(said[:3000], flush=True)
     if done.returncode != status:
@@ -139,22 +135,30 @@ def sits(user: str, line: str) -> None:
             said.unlink()
 
 
-class Terminal(threading.Thread):
+class Terminal:
     """A command on a terminal of its own that is answered yes."""
 
     def __init__(self, user: str, line: str) -> None:
-        super().__init__(daemon=True)
         print(f"\n[{user}, on a terminal] {line}", flush=True)
-        self.line, self.said = line, ""
-        self.process = subprocess.Popen(
-            [*ssh(user, "-tt"), line],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-        )
-        self.start()
+        self.line = line
+        for _ in range(3):
+            self.said = ""
+            self.process = subprocess.Popen(
+                [*ssh(user, "-tt"), f"echo opened && {line}"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
+            self.reader = threading.Thread(target=self.reads, daemon=True)
+            self.reader.start()
+            # On Windows for ARM an `ssh` was seen that never asked for the
+            # terminal. Nothing of `line` has run then.
+            if self.has_said("opened", 30):
+                return
+            self.process.kill()
+        raise SystemExit(f"{line}: no terminal for it")
 
-    def run(self) -> None:
+    def reads(self) -> None:
         assert self.process.stdout and self.process.stdin
         asked, raw = 0, b""
         while read := os.read(self.process.stdout.fileno(), 4096):
@@ -171,16 +175,17 @@ class Terminal(threading.Thread):
                 self.process.stdin.write(b"yes\r" if WINDOWS else b"yes\n")
                 self.process.stdin.flush()
 
-    def waits_for(self, words: str) -> None:
-        until = time.monotonic() + 90
-        while words not in self.said:
-            if time.monotonic() > until or self.process.poll() is not None:
-                raise SystemExit(f"{self.line}: no {words!r} in\n{self.said}")
+    def has_said(self, words: str, seconds: float) -> bool:
+        until = time.monotonic() + seconds
+        while words not in self.said and time.monotonic() < until:
+            if not self.reader.is_alive():
+                break
             time.sleep(0.1)
+        return words in self.said
 
     def done(self, status: int = 0) -> str:
-        self.join(180)
-        ended = None if self.is_alive() else self.process.wait(30)
+        self.reader.join(180)
+        ended = None if self.reader.is_alive() else self.process.wait(30)
         print(f"--- {self.line}\n{self.said}\n--- {ended}", flush=True)
         # What ends on a terminal of Windows does not tell with what.
         if ended != status and not (WINDOWS and ended is not None):
@@ -194,7 +199,7 @@ def six_words(said: str) -> str:
     return found[1]
 
 
-def tools(user: str, *calls: tuple[str, dict[str, object]]) -> list[str]:
+def tools(user: str, *calls: tuple[str, Mapping[str, object]]) -> list[str]:
     client = SHARED / "client.py"
     said = run(user, f"{PYTHON} {client} {COMMAND}", given=json.dumps(calls))
     return ["\n".join(json.loads(line)) for line in said.splitlines()]
@@ -202,11 +207,7 @@ def tools(user: str, *calls: tuple[str, dict[str, object]]) -> list[str]:
 
 def save(user: str, content: str) -> str:
     scores = {"unsafe": 0, "secret": 0, "standing": 0}
-    call: dict[str, object] = {
-        "content": content,
-        "scopes": ["tools"],
-        "review": scores,
-    }
+    call = {"content": content, "scopes": ["tools"], "review": scores}
     return str(json.loads(tools(user, ("memory_write", call))[0])["id"])
 
 
@@ -231,8 +232,9 @@ def holding(word: str) -> list[str]:
                     if not path.is_symlink() and word.encode() in path.read_bytes():
                         found.append(str(path))
                 except OSError:
-                    # What Windows itself holds open of a user's settings.
-                    continue
+                    # Windows itself holds some of a user's settings open.
+                    if "memory" in str(path).lower():
+                        raise
     return found
 
 
@@ -296,19 +298,12 @@ def knows(*more: str) -> None:
     system = r"C:\Windows\System32"
     path = [system, r"C:\Windows", rf"{system}\WindowsPowerShell\v1.0"]
     path += [rf"{system}\OpenSSH", *more]
-    key = r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
-    sh(
-        "reg",
-        "add",
-        key,
-        "/v",
-        "Path",
-        "/t",
-        "REG_EXPAND_SZ",
-        "/d",
-        ";".join(path),
-        "/f",
-    )
+    of_all = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
+    setting(of_all, "Path", ";".join(path), "REG_EXPAND_SZ")
+
+
+def setting(key: str, name: str, value: str, kind: str = "REG_SZ") -> None:
+    sh("reg", "add", rf"HKLM\{key}", "/v", name, "/t", kind, "/d", value, "/f")
 
 
 def restart_sshd() -> None:
@@ -326,18 +321,13 @@ def set_up(wheels: Path, uv: Path) -> None:
         sh("sc", "config", "sshd", "start=", "demand")
         sh("net", "start", "sshd", ok=False)
     KEYS.mkdir(parents=True)
+    if not WINDOWS:
+        sh("chmod", "-R", "a+rX", str(SHARED))
     mine = SHARED / "id"
     sh("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(mine))
-    if not WINDOWS:
-        SHARED.chmod(0o755)
-        sh("chmod", "-R", "a+rX", str(SHARED / "dist"), str(KEYS))
-        (SHARED / f"uv{EXE}").chmod(0o755)
-        (SHARED / "client.py").chmod(0o644)
     for user in USERS:
         add_user(user)
         shutil.copy(mine.with_suffix(".pub"), KEYS / user)
-        if not WINDOWS:
-            (KEYS / user).chmod(0o644)
     start_sshd()
     known = sh("ssh-keyscan", "-p", PORT, "127.0.0.1")
     (SHARED / "known_hosts").write_text(known, encoding="utf-8", newline="\n")
@@ -390,11 +380,12 @@ def install(user: str, version: str) -> None:
         # Else uv takes one for x86-64 there, as it does for the other user.
         python = "cpython-3.13.14-windows-aarch64-none"
     put_in(user, version, f"--python {python}")
-    tag = f"*{'musl' if ALPINE else ''}*{machine if user == ONE else ''}"
+    # The wheel is the one for this system.
+    tag = f"{'musl' if ALPINE else ''}.*{machine if user == ONE else ''}"
     installed = f"**/bettermemory/_bin/bettermemory-native{EXE}"
     program = next((HOMES / user).glob(installed))
     wheel = next(program.parents[2].glob("bettermemory-*.dist-info/WHEEL"))
-    assert re.search(rf"Tag: py3-none-{tag.replace('*', '.*')}\n", wheel.read_text())
+    assert re.search(rf"Tag: py3-none-.*{tag}\n", wheel.read_text())
     run(user, f"{COMMAND} --version")
     run(user, f"{COMMAND} project list")
     assert "not paired" in run(user, f"{COMMAND} device list")
@@ -423,16 +414,15 @@ def shells_of_windows(line: str) -> None:
     run(ONE, "where sh")
     both_ways()
     knows()
-    key = r"HKLM\SOFTWARE\OpenSSH"
     for shell in (
         r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe",
         r"C:\Program Files\PowerShell\7\pwsh.exe",
     ):
-        sh("reg", "add", key, "/v", "DefaultShell", "/d", shell, "/f")
+        setting(r"SOFTWARE\OpenSSH", "DefaultShell", shell)
         restart_sshd()
         both_ways()
         by_the_line(line)
-    sh("reg", "delete", key, "/v", "DefaultShell", "/f")
+    setting(r"SOFTWARE\OpenSSH", "DefaultShell", r"C:\Windows\System32\cmd.exe")
     restart_sshd()
 
 
@@ -447,7 +437,7 @@ def pair() -> str:
     """Pair the two. What `device join` says goes before a key in
     `authorized_keys`."""
     joins = Terminal(TWO, f"{COMMAND} device join")
-    joins.waits_for("Ctrl-C stops this")
+    assert joins.has_said("Ctrl-C stops this", 90), joins.said
     adds = Terminal(ONE, f"{COMMAND} device add {TWO} {TWO} --as {ONE}")
     assert six_words(adds.done()) == six_words(joins.done())
     # A long line is shown on two.
@@ -518,6 +508,7 @@ def trial(version: str) -> None:
     removed_and_restored(second, "heliotrope ladder")
     edited_by_both(gate)
     lets_nobody_in()
+    assert holding("zanzibarite") and holding("heliotrope")
     tools(TWO, ("memory_remove", {"id": first}))
     tools(ONE, ("memory_remove", {"id": second}))
     both_ways()
