@@ -466,3 +466,55 @@ fn a_join_after_a_parting_from_the_future_stands() {
         assert_eq!(one.in_each(), ["quarry", "quarry"]);
     }
 }
+
+/// Two were made one and parted again on a device where no memory was in them,
+/// so that nobody heard of it. An earlier word from another device joins them no
+/// more.
+#[test]
+fn what_nobody_heard_of_counts_when_another_speaks_of_it() {
+    for caller in [0, 1] {
+        let mut d = owner(&format!("joined-unheard-{caller}"), 2);
+        for (at, one) in d.iter_mut().enumerate() {
+            one.has_clone(&ids(at)[0], "quarry", "01");
+            one.has_clone(&ids(at)[1], "orchard", "02");
+        }
+        let [quarry, orchard] = ids(1);
+        d[1].joins(&orchard, Some(&quarry), &hour(1));
+        d[1].joins(&orchard, None, &hour(5));
+        d[0].is_of(1, QUARRY);
+        d[0].write(1, "kettle 1");
+        d[0].joins(QUARRY, Some(ORCHARD), &hour(3));
+        meets(&mut d, caller, 1 - caller);
+        for one in &d {
+            assert_eq!(one.place(1), "quarry");
+        }
+    }
+}
+
+/// Two are parted where one of them has no memory, so that its names were never
+/// told. The device that hears of it, with a checkout of its own, had them as
+/// one.
+#[test]
+fn a_parting_from_one_whose_names_were_never_told_is_heard() {
+    for caller in [1, 2] {
+        let mut d = owner(&format!("joined-untold-{caller}"), 3);
+        for (at, one) in d.iter_mut().enumerate() {
+            one.has_clone(&ids(at)[0], "quarry", "01");
+            one.has_clone(&ids(at)[1], "orchard", "02");
+        }
+        d[0].is_of(1, QUARRY);
+        d[0].write(1, "kettle 1");
+        meets(&mut d, 0, 1);
+        meets(&mut d, 0, 2);
+        d[0].joins(QUARRY, Some(ORCHARD), &hour(3));
+        meets(&mut d, 0, 2);
+        assert_eq!(d[2].place(1), "orchard");
+        let [quarry, orchard] = ids(1);
+        d[1].joins(&quarry, Some(&orchard), &hour(4));
+        d[1].joins(&quarry, None, &hour(5));
+        meets(&mut d, caller, 3 - caller);
+        assert_eq!([1, 2].map(|at| d[at].place(1)), ["quarry", "quarry"]);
+        meets(&mut d, 0, 1);
+        assert_eq!(d[0].place(1), "quarry");
+    }
+}

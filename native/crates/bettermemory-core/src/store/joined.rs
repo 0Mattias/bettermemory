@@ -20,7 +20,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 use super::create::Provider;
@@ -133,6 +133,8 @@ struct Kept {
 struct Held {
     words: BTreeMap<About, Kept>,
     told: BTreeMap<(PyStr, bool), i64>,
+    /// The projects that were changed here, and of which nothing is said so far.
+    unsaid: BTreeSet<PyStr>,
 }
 
 impl Held {
@@ -166,7 +168,26 @@ impl Held {
             }
             words.insert(about, Kept { word, here });
         }
-        Ok(Held { words, told: last })
+        Ok(Held {
+            words,
+            told: last,
+            unsaid: BTreeSet::new(),
+        })
+    }
+
+    /// Another device speaks of the project `id`: so what was changed of it here
+    /// is said first.
+    fn say_all(
+        &mut self,
+        tx: &mut Transaction<'_>,
+        own: PublicKey,
+        id: &PyStr,
+        session: Option<&str>,
+    ) -> Result<(), RecordWriteError> {
+        match self.unsaid.contains(id) {
+            true => track(tx, own, self, (Some(id), session)),
+            false => Ok(()),
+        }
     }
 
     fn keep(
@@ -235,10 +256,18 @@ impl Held {
         on_it.map(|kept| &kept.word.said).max_by(|a, b| a.order(b))
     }
 
-    fn all(&self) -> Words {
+    fn all(&self, tx: &mut Transaction<'_>, own: PublicKey) -> Result<Words, RecordWriteError> {
+        if self.words.is_empty() {
+            return Ok(Words::default());
+        }
+        let names = Names::of(tx, own)?;
         let told = |kept: &Kept| Told {
             word: kept.word.clone(),
             here: kept.here.clone(),
+            with: match &kept.word.what {
+                What::With(_, with) => names.find(with),
+                What::Named(_) => None,
+            },
             waits: kept.here.is_none(),
         };
         let mut all: Vec<Told> = self.words.values().map(told).collect();
@@ -247,7 +276,7 @@ impl Held {
             all.truncate(MOST_SAID);
             all.sort_by_key(|one| one.word.about());
         }
-        Words(all)
+        Ok(Words(all))
     }
 }
 
@@ -257,6 +286,8 @@ struct Told {
     word: Word,
     /// The project it was said of here, of a word of this store.
     here: Option<PyStr>,
+    /// The one here that it says that is one with, or is no more.
+    with: Option<PyStr>,
     /// The store that has it knows no such project so far.
     waits: bool,
 }
@@ -321,21 +352,9 @@ impl Words {
 
     /// The project here that each of them is of, and the one that it says that is
     /// one with.
-    pub(super) fn projects(&self, conn: &Connection) -> rusqlite::Result<Vec<[Option<PyStr>; 2]>> {
-        let mut into = conn.prepare_cached("SELECT merged_into FROM projects WHERE id = ?")?;
-        let mut out = Vec::new();
-        for one in &self.0 {
-            let id = match (&one.word.what, &one.here) {
-                (What::With(true, _), Some(here)) => to_string(here),
-                _ => None,
-            };
-            let with: Option<Option<String>> = match id {
-                Some(id) => into.query_row([id], |row| row.get(0)).optional()?,
-                None => None,
-            };
-            out.push([one.here.clone(), with.flatten().map(|id| cps(&id))]);
-        }
-        Ok(out)
+    pub(super) fn projects(&self) -> Vec<[Option<PyStr>; 2]> {
+        let of = |one: &Told| [one.here.clone(), one.with.clone()];
+        self.0.iter().map(of).collect()
     }
 
     /// They as they are sent, each with the places of its `projects`, where they
@@ -383,6 +402,7 @@ pub(super) fn read(sent: &PyValue) -> Option<(Words, Vec<Places>)> {
         words.push(Told {
             word: Word::read(one.get("word")?)?,
             here: None,
+            with: None,
             waits: *waits,
         });
         places.push([place(one.get("of")?)?, place(one.get("with")?)?]);
@@ -462,12 +482,13 @@ fn with_memories(
     Ok(out)
 }
 
-/// Write down each change made here that no word says yet.
+/// Write down each change made here that no word says yet, of a project that is
+/// another device's concern, or is `one`.
 fn track(
     tx: &mut Transaction<'_>,
     own: PublicKey,
     held: &mut Held,
-    session: Option<&str>,
+    (one, session): (Option<&PyStr>, Option<&str>),
 ) -> Result<(), RecordWriteError> {
     let shown = shown(tx.connection())?;
     let mut changes = Vec::new();
@@ -491,9 +512,14 @@ fn track(
     // Or one that something was said of already.
     let is_told =
         |id: &PyStr| [true, false].map(|is_name| held.told.contains_key(&(id.clone(), is_name)));
-    changes.retain(|(_, id, _)| {
-        of_memories.contains(*id) || names.is_known(id) || is_told(id).contains(&true)
-    });
+    let is_theirs = |id: &PyStr| {
+        let is_known = names.is_known(id) || is_told(id).contains(&true);
+        is_known || of_memories.contains(id) || one == Some(id)
+    };
+    let unsaid = changes.iter().map(|(_, id, _)| *id);
+    let unsaid = unsaid.filter(|id| !is_theirs(id)).cloned().collect();
+    changes.retain(|(_, id, _)| is_theirs(id));
+    held.unsaid = unsaid;
     // In the order they were made, so each is said knowing the last.
     changes.sort_by_key(|(change, ..)| change.seq);
     let seqs: Vec<i64> = changes.iter().map(|(change, ..)| change.seq).collect();
@@ -539,7 +565,7 @@ impl WritableStore {
         let mut tx = self.begin(provider)?;
         let own = paired::device_key(&mut tx)?.public();
         let mut held = Held::of(&mut tx)?;
-        track(&mut tx, own, &mut held, session)?;
+        track(&mut tx, own, &mut held, (None, session))?;
         let waits = held.words.values().filter(|kept| kept.here.is_none());
         let mut waiting: Vec<Word> = waits.map(|kept| kept.word.clone()).collect();
         waiting.sort_by(|a, b| a.said.order(&b.said));
@@ -551,13 +577,14 @@ impl WritableStore {
                 settle(
                     &mut tx,
                     &mut held,
-                    (&mut arriving, &names),
+                    (&mut arriving, &names, own),
                     (&word, [None; 2]),
                     by,
                 )?;
             }
         }
-        Ok((held.all(), tx.commit()?))
+        let all = held.all(&mut tx, own)?;
+        Ok((all, tx.commit()?))
     }
 
     /// Take the words in `sent`, where they are later than what is known here,
@@ -575,7 +602,7 @@ impl WritableStore {
         let own = paired::device_key(&mut tx)?.public();
         let mut held = Held::of(&mut tx)?;
         // What was said here since comes after what was known, not after these.
-        track(&mut tx, own, &mut held, session)?;
+        track(&mut tx, own, &mut held, (None, session))?;
         let mut arriving = Arriving::of(own, terms.from, terms.projects);
         let mut order: Vec<usize> = (0..sent.0.len()).collect();
         order.sort_by(|a, b| sent.0[*a].word.said.order(&sent.0[*b].word.said));
@@ -590,10 +617,11 @@ impl WritableStore {
                 let names = Names::of(&mut tx, own)?;
                 let of = (word, places[at]);
                 let by = (terms.projects.map_or("it", |sent| sent.from), session);
-                settle(&mut tx, &mut held, (&mut arriving, &names), of, by)?;
+                settle(&mut tx, &mut held, (&mut arriving, &names, own), of, by)?;
             }
         }
-        Ok((held.all(), tx.commit()?))
+        let all = held.all(&mut tx, own)?;
+        Ok((all, tx.commit()?))
     }
 }
 
@@ -603,7 +631,7 @@ impl WritableStore {
 fn settle(
     tx: &mut Transaction<'_>,
     held: &mut Held,
-    (arriving, names): (&mut Arriving<'_>, &Names),
+    (arriving, names, own): (&mut Arriving<'_>, &Names, PublicKey),
     (word, [of, with]): (&Word, Places),
     by: (&str, Option<&str>),
 ) -> Result<(), RecordWriteError> {
@@ -611,63 +639,62 @@ fn settle(
         (None, Some(of)) => arriving.described(tx, (of, false), by.1)?,
         (here, _) => here,
     };
-    let is_name = word.about().1;
-    match &here {
-        Some(id) if word.said.is_after(held.last_on(names, (id, is_name))) => {
-            tx.arriving(word.said.time());
-            let done = apply(tx, arriving, (held, names), (word, id, with), by);
-            tx.arriving(None);
-            if let Some(other) = done? {
-                held.keep_again(tx, &other, by.1)?;
-            }
-        }
-        // It is kept already.
-        None if held.words.get(&word.about()).map(|kept| &kept.word) == Some(word) => {
+    let Some(id) = &here else {
+        // It can be kept already.
+        if held.words.get(&word.about()).map(|kept| &kept.word) == Some(word) {
             return Ok(());
         }
-        _ => {}
+        return held.keep(tx, word.clone(), here, by.1);
+    };
+    held.say_all(tx, own, id, by.1)?;
+    if word
+        .said
+        .is_after(held.last_on(names, (id, word.about().1)))
+    {
+        let mut now = None;
+        let other = match (&word.what, with) {
+            (What::Named(_), _) => None,
+            (What::With(is_one, names_of), Some(at)) if names.find(names_of).is_none() => {
+                let found = arriving.described(tx, (at, *is_one), by.1)?;
+                now = Some(Names::of(tx, own)?);
+                found
+            }
+            (What::With(_, names_of), _) => names.find(names_of),
+        };
+        let names = now.as_ref().unwrap_or(names);
+        let other = other.filter(|other| other != id);
+        if let Some(other) = &other {
+            held.say_all(tx, own, other, by.1)?;
+        }
+        tx.arriving(word.said.time());
+        let done = apply(tx, arriving, (held, names), (word, id, other), by);
+        tx.arriving(None);
+        if let Some(other) = done? {
+            held.keep_again(tx, &other, by.1)?;
+        }
     }
     held.keep(tx, word.clone(), here, by.1)
 }
 
-/// Do to the project `id` what `word` says: the project it is about besides
-/// that one, where the row of that was written for it.
+/// Do to the project `id` what `word` says: the project `other` that it is about
+/// besides that one, where the row of that was written for it.
 fn apply(
     tx: &mut Transaction<'_>,
-    arriving: &mut Arriving<'_>,
+    arriving: &Arriving<'_>,
     (held, names): (&Held, &Names),
-    (word, id, at): (&Word, &PyStr, Option<usize>),
+    (word, id, other): (&Word, &PyStr, Option<PyStr>),
     by: (&str, Option<&str>),
 ) -> Result<Option<PyStr>, RecordWriteError> {
-    let (other, is_written) = match &word.what {
-        What::Named(name) => {
-            arriving.rename(tx, id, name, by.1)?;
-            return Ok(None);
-        }
-        What::With(true, with) => {
-            let one = match (names.find(with), at) {
-                (None, Some(at)) => arriving.described(tx, (at, true), by.1)?,
-                (one, _) => one,
-            };
-            let Some(one) = one.filter(|one| one != id) else {
-                return Ok(None);
-            };
-            if !word.said.is_after(held.last_of(names, (&one, id))) {
-                return Ok(None);
-            }
-            let is_written = arriving.join(tx, (id, &one), by)?;
-            (one, is_written)
-        }
-        What::With(false, with) => {
-            let Some(other) = names.find(with) else {
-                return Ok(None);
-            };
-            if !word.said.is_after(held.last_of(names, (&other, id))) {
-                return Ok(None);
-            }
-            let is_written = arriving.part(tx, (id, &other), by)?;
-            (other, is_written)
-        }
+    if let What::Named(name) = &word.what {
+        arriving.rename(tx, id, name, by.1)?;
+    }
+    let is_last = |other: &PyStr| word.said.is_after(held.last_of(names, (other, id)));
+    let Some(other) = other.filter(is_last) else {
+        return Ok(None);
+    };
+    let is_written = match &word.what {
+        What::With(true, _) => arriving.join(tx, (id, &other), by)?,
+        _ => arriving.part(tx, (id, &other), by)?,
     };
     Ok(is_written.then_some(other))
 }

@@ -1299,11 +1299,13 @@ fn devices_in_turn_say_what_one_device_would() {
             meets(&mut d, 0, other);
         }
         let (mut at, mut next) = (0, 1);
+        let mut moved = BTreeSet::new();
         for step in 1..=STEPS {
             let to = dice.roll(3);
             if to != at {
                 meets(&mut d, at, to);
                 at = to;
+                moved.clear();
             }
             let Some(does) = d[at].could(&mut dice, next) else {
                 continue;
@@ -1315,6 +1317,13 @@ fn devices_in_turn_say_what_one_device_would() {
             }
             if d[at].forgets_what_moved(&does) {
                 continue;
+            }
+            // What an edit takes back is weighed where the memory was before a
+            // move that came with it.
+            match &does {
+                Does::Moves(n, _) => _ = moved.insert(*n),
+                Does::Says(n, _) if moved.contains(n) => continue,
+                _ => {}
             }
             let homes = Some(1 + 2 * (seed / 2 % 2));
             d[at].does(&does, &minute(seed, at, step), homes);

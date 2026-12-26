@@ -688,11 +688,15 @@ fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize,
             } else {
                 (right, left)
             };
-            let _ = other;
             let size = [1, 400, 3000, 1 << 20][how % 4];
             let ends = in_batches(x, y, usize::MAX, size).map(|(e, _)| e.expect("well"));
-            assert!(ends[0].same && ends[1].same, "{what}: {ends:?}");
             assert!(ends[0].cleared && ends[1].cleared, "{what}: {ends:?}");
+            // A text that lost its salt with a forget of another memory cannot
+            // be sent until it gets one before the next exchange.
+            if !(ends[0].same && ends[1].same) {
+                let ends = sync(d, caller, other);
+                assert!(ends[0].same && ends[1].same, "{what}: {ends:?}");
+            }
         }
     }
     for at in [a, b] {

@@ -15079,6 +15079,11 @@ Not covered:
   replaced the fact, and finds nothing that says otherwise: it says that the fact is
   out of force, and that goes to the others. It is found as held, and holds when its
   owner says so.
+- A memory that replaced a fact was moved, and then edited so that it says so no
+  more. A device that hears of both at once takes the edit first, and says that the
+  fact went out of force by that memory, where the first device can name another one
+  or none. The two agree on that at once, but the fact can hold on the device
+  where the memory is replaced in turn later.
 - An answer that arrives makes a memory a rule here without its being read
   against the rules of this device, as an answer given here would be.
 - An answer is taken back by nothing but a later one.
@@ -15755,14 +15760,16 @@ makes one, by the rules of an import (`membership::portable`).
     project's name, or on what it is one with, the later stands. One that is said
     after another was heard of is later than that.
   - A word on a project that is not known here is kept, passed on, and done once a
-    memory comes that is in it. The project that another is one with is described
-    with the word, so a device that has its own clone of it finds that.
+    memory comes that is in it. The project that it is of and the one that it is one
+    with, or is no more, are described with the word, so a device that has its own
+    clones finds those.
   - Each of two can be said to be one with the other. They are one then, and have
     the name that was meant last. Of two words on the same two projects the later
     stands, whichever of the two each is about.
   - A project that no memory is in, that nothing was said of so far, and that no
-    other device has a name for, is not spoken of until a memory is in it. A device keeps 1,000 words at most, and
-    takes twice as many from one exchange.
+    other device has a name for, is not spoken of until a memory is in it, or another
+    device speaks of it: what was done to it here is weighed first then. A device
+    keeps 1,000 words at most, and takes twice as many from one exchange.
 - `project new` in a clone, and `project join` of a clone to another project, move
   the memories that were written there. That goes with each memory, and the new
   project with it.
@@ -15809,7 +15816,7 @@ those that show nothing are made a second time on the others.
 | test | what | class |
 | --- | --- | --- |
 | `store_moved` | a memory moved to another project, to all and back, on three devices, whoever calls; the later of two moves, one from the future, a device that was away and edited, removed or restored it; a removed one; one that is forgotten elsewhere; a project that comes with the move; the copy of a conflict; what a move uncovers; a line that breaks at each of 64 points; a home and a row changed around the store; 14 wrong spellings, a project that is not described | i |
-| `store_joined` | a new name, a join and its undoing on three devices with clones of their own, whoever calls, and what is written there meanwhile; the later of two names and of two joins in either direction; a device that was away; a new device, and what it hears later; a project that no memory is in; a line that breaks at each of 70 points; 17 wrong spellings, words on a project that is not here, and words without an end | i |
+| `store_joined` | a new name, a join and its undoing on three devices with clones of their own, whoever calls, and what is written there meanwhile; the later of two names and of two joins in either direction; a device that was away; a new device, and what it hears later; a project that no memory is in; a line that breaks at each of 70 points; 17 wrong spellings, words on a project that is not here, and words without an end; three made one in a circle; a clone that no memory came to, and one whose names were never told; a parting that is dated ahead; what was done to a project before anybody heard of it | i |
 | `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; a repository in a boundary, beside the same one outside of it, on both devices or made there; a boundary that is declared later; a fork kept apart, whichever of the two comes first, with a file of its own or by way of a third device; a boundary around what others have as well, or that came by another device, or that is none here, with a third device that hears of it, and what the owner says to that, beside another boundary, in another one, or as one here later; a clone that comes into the boundary, and then has another remote; two that share their first commit and go into one together; a boundary that a hub tells of as well; what is written outside, which no name brings in; what a folder has that somebody is in, when that becomes a boundary; a clone that has not got the file yet that makes the repository a boundary, before and after it comes, with what the owner says to it, by way of a third device, a folder with a clone in it, on two devices too, a part, and one that is a boundary itself, a fork, a copy of the file elsewhere, and what the owner took apart; a project that goes from one boundary to another and back; the project a fork was split off from, which comes later; rows that name a project which is gone; a folder of this device, or of a third one, that another says is a repository; a repository that shows nothing until its first commit; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project, that says two of others are one, or that speaks first of one; an id given twice; what is in no project by way of a third device; more than a message holds; and 27 descriptions that cannot be read | i |
 
 ## Sync: forgetting and pruning by command (`src/cli/forget_cmd.rs`, `src/store/prune.rs`, `src/store/met.rs`)

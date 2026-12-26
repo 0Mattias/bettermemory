@@ -1086,7 +1086,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         let own = self.key.public();
         self.store.lend(|store, _| -> Answer<_> {
             let conn = store.connection();
-            let named = words.map_or(Ok(Vec::new()), |words| words.projects(conn))?;
+            let named = words.map_or_else(Vec::new, Words::projects);
             let also: Vec<PyStr> = named.iter().flatten().flatten().cloned().collect();
             let mut said = vec![("days", days.map_or(PyValue::None, used::sent))];
             for names_only in [false, true] {
