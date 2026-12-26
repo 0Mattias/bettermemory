@@ -109,6 +109,9 @@ at the default it had.
 
 #### Added
 
+- **Subagents get your rules.** With the plugin, a subagent of Claude Code now
+  starts with the rules that apply where it works. Until now it knew only its
+  task. (`recall_opening.py`, `plugin/hooks/hooks.json`.)
 - **A rule for all your work (`everywhere`).** "Always use British
   spelling" or "never commit without asking, in any repo" was saved in
   the project it was said in, and the next project did not know it.

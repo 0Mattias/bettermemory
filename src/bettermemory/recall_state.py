@@ -129,6 +129,8 @@ def _str_ids(value: Any) -> list[str]:
 #: The row field naming the subagent a hook row belongs to (Claude Code's
 #: ``agent_id``); a row without it is the session's own.
 AGENT_FIELD = "agent_id"
+#: The ``source`` of the row that gave a subagent the rules at its start.
+SOURCE_SUBAGENT = "subagent"
 #: Where a row's subagent identity was read (`Subagent.found_by`): the hook
 #: payload's ``agent_id``, or the subagent transcript that holds the
 #: compaction's marker (``<dir>/<session>/subagents/agent-<agent_id>.jsonl``).

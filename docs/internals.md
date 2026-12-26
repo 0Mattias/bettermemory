@@ -191,8 +191,10 @@ memory verify --claim`.
   60 seconds of it, which opens the segment at the compact
   (`recall.confirm_compaction`). That segment starts without the rules
   the compaction printed again and the one before it had shown, so the
-  recall may point at one of them once more. A resume keeps the segment.
-  Claude Code raises a
+  A subagent is given the rules that apply where it starts
+  (`recall_opening.subagent_rules`, on Claude Code's SubagentStart), in a
+  `session_brief` row of its own scope with the source `subagent`, which the
+  counters leave out. Claude Code raises a
   subagent's compaction as a SessionStart under the session's id and
   transcript path; one whose payload names the subagent (`agent_id`) is
   the subagent's, kept in a scope of its own (its rows carry `agent_id`,

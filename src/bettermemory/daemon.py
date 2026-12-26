@@ -400,6 +400,9 @@ def _text(payload: dict[str, Any], name: str) -> str | None:
 
 _T = TypeVar("_T")
 
+#: Claude Code's name for the start of a subagent.
+SUBAGENT_START = "SubagentStart"
+
 #: How many hook workers the daemon runs, for the prompt, stop and
 #: pre-tool bodies.
 HOOK_WORKERS = 4
@@ -756,16 +759,32 @@ def _add_health_route(
 def _add_session_start_route(
     mcp: MCPServer[Any], config: Config, workers: _Workers, recall_state: RecallState
 ) -> None:
-    """Register the session-start hook's endpoint, the session brief."""
+    """Register the session-start hook's endpoint: the session brief, and the
+    rules for a subagent, whose SubagentStart hook runs the same command."""
     from . import recall as _recall
+    from . import recall_opening as _opening
 
     @_route(mcp, "/api/v1/hook/session-start", ["POST"])
     async def hook_session_start(request: Request) -> Response:
         payload = await _json_body(request)
         asked = time.monotonic()
+        subagent = payload.get("hook_event_name") == SUBAGENT_START
 
         def body(worker_store: Store) -> _recall.HookResult:
             with recall_state.one_start(asked):
+                if subagent:
+                    return _opening.subagent_rules(
+                        session_id=_text(payload, "session_id"),
+                        agent_id=_text(payload, "agent_id"),
+                        agent_type=_text(payload, "agent_type"),
+                        harness=_text(payload, "harness"),
+                        transcript_path=_text(payload, "transcript_path"),
+                        cwd=_cwd_of(payload),
+                        config=config,
+                        store=worker_store,
+                        state=recall_state,
+                        posted=_posted(payload),
+                    )
                 return _recall.session_brief(
                     session_id=_text(payload, "session_id"),
                     source=_text(payload, "source"),
@@ -793,7 +812,18 @@ def _add_session_start_route(
                 "hook session-start failed: %s: %s", exc.__class__.__name__, exc
             )
             return _failed("session_brief", exc)
-        return JSONResponse(result.to_response())
+        response = result.to_response()
+        if subagent and result.stdout:
+            # Claude Code reads this event's text from the JSON alone.
+            response["hook_output"] = json.dumps(
+                {
+                    "hookSpecificOutput": {
+                        "hookEventName": SUBAGENT_START,
+                        "additionalContext": result.stdout,
+                    }
+                }
+            )
+        return JSONResponse(response)
 
 
 def _add_prompt_route(

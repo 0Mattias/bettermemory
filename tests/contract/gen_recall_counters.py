@@ -353,6 +353,11 @@ def _logs() -> list[dict[str, Any]]:
         ("use other surface", {"kind": "use", "surface": "other", "ids": ["m1"]}),
         ("turn_audited", {"kind": "turn_audited", "session": "c1"}),
         ("brief without ids", {"kind": "session_brief", "session": "c1", "ids": []}),
+        (
+            "a subagent's start",
+            {"kind": "session_brief", "session": "c1", "ids": ["m1"]}
+            | {"source": "subagent", "agent_id": "A"},
+        ),
         ("recall without rule", {"kind": "prompt_recall", "shown_ids": ["m1"]}),
         ("settlement surface list", {"kind": "use", "surface": ["brief"]}),
         ("settlement surface tuple", {"kind": "use", "surface": ("brief",)}),

@@ -266,7 +266,8 @@ def test_rc19_bound_nothing_at_the_tool_call() -> None:
         "NotebookEdit",
         "Bash",
     }
-    assert set(hooks) - {"PreToolUse"} == {"SessionStart", "UserPromptSubmit", "Stop"}
+    others = {"SessionStart", "SubagentStart", "UserPromptSubmit", "Stop"}
+    assert set(hooks) - {"PreToolUse"} == others
 
 
 def test_a_rule_from_another_device_stops_no_tool_call(

@@ -30,7 +30,7 @@ new session in the same project, and it knows.
 
 It adds the MCP server ([`.mcp.json`](.mcp.json)), the memory policy as
 a skill ([`skills/bettermemory/SKILL.md`](skills/bettermemory/SKILL.md)),
-and hooks on four events ([`hooks/hooks.json`](hooks/hooks.json)). The
+and hooks on five events ([`hooks/hooks.json`](hooks/hooks.json)). The
 SessionStart hook prints your rules and the project's current values
 whole; the UserPromptSubmit hook prints pointers, never bodies.
 All of them run the plugin's own version of bettermemory. A hook that
@@ -42,6 +42,7 @@ and never blocks the turn.
   in a `key:` scope), then up to eight recent memories by their first
   sentences. After a compaction and in a resumed session, the rules alone.
   `[behavior] session_brief = false` turns it off.
+- SubagentStart: the rules, for each subagent.
 - UserPromptSubmit: up to three pointers to this project's memories
   that match the prompt. `[behavior] prompt_recall` takes `project`
   (the default), `everywhere` or `off`.
