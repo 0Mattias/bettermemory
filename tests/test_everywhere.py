@@ -195,6 +195,22 @@ async def test_a_rule_is_kept_to_the_project_unless_the_call_says_so(h: Desk) ->
     assert h.shown("shop") == {} == h.shown("plain")
 
 
+async def test_a_refusal_in_a_deleted_folder_does_not_say_where_the_rule_would_hold(
+    h: Desk,
+) -> None:
+    """Nothing written there holds in the project before the folder can be
+    read, so the way the refusal offers without the user's words says so."""
+    refused = await h.write(ASK, everywhere=True, review={**RULE, "said": None})
+    assert "and the rule holds in this project" in refused["hint"]
+    h.places["gone"] = h.places["shop"].parent / "gone"
+    h.places["gone"].mkdir()
+    h.stand("gone")
+    h.places["gone"].rmdir()
+    refused = await h.write(ASK, everywhere=True, review={**RULE, "said": None})
+    assert refused["status"] == "refused_standing"
+    assert "the rule is kept apart until this folder" in refused["hint"]
+
+
 async def test_the_reply_to_a_plain_fact_does_not_grow(h: Desk) -> None:
     here = await h.write("Always reply in German is what the banner said.")
     h.stand("plain")
@@ -764,6 +780,7 @@ async def test_a_call_that_makes_a_rule_and_moves_it_needs_the_words(h: Desk) ->
     fact = await h.write("The office is in Oslo.")
     refused = await h.update(fact["id"], everywhere=True, standing=0.9)
     assert refused["status"] == "refused_standing"
+    assert "leave the memory, quoted in `standing`, a rule" in refused["hint"]
     assert standing.answers(h.store, [fact["id"]]) == {fact["id"]: 0.0}
     done = await h.update(fact["id"], everywhere=True, standing=0.9, said=SAID)
     assert done["holds_in"] == "every project"

@@ -1378,7 +1378,9 @@ def _settled_write(
             refusal, _settle.exception_hint(deps.store, holder, caller)
         )
     if widens and words is None:
-        return _everywhere.needs_words(deps, payload["scopes"], review_fields)
+        return _everywhere.needs_words(
+            deps, payload["scopes"], review_fields, unread=caller.unread
+        )
 
     # The commit reads the standing answer from the payload.
     if standing is not None:
