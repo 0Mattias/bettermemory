@@ -702,10 +702,15 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::membership::portable::TAG;
 
     #[test]
     fn a_word_is_read_as_it_is_spelled_and_no_other_way() {
-        let name = cps(&format!("sync:{}:{}", "ab".repeat(32), "cd".repeat(8)));
+        let name = cps(&format!(
+            "sync:{}:{}",
+            "ab".repeat(32),
+            "cd".repeat(TAG / 2)
+        ));
         let said = Said::of("2001-02-03T04:00:00Z", &"0f".repeat(8)).expect("a time");
         for what in [
             What::Named(cps("kettle")),
