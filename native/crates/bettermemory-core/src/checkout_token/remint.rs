@@ -234,7 +234,7 @@ fn wait_for<F: TokenFs + ?Sized>(
 ) -> Result<Result<String, TokenWrite>, Fault> {
     let deadline = machine.monotonic() + CLAIM_WAIT_SECONDS;
     let mut pause = REREAD_DELAY_SECONDS;
-    let mut first: Option<String> = None;
+    let (mut looked, mut first): (bool, Option<String>) = (false, None);
     let contended = status(WriteStatus::SkippedContended, None, CONTENDED_DETAIL);
     while !take(ctx.fs, machine, claim, nonce, own)? {
         if blocked(ctx, claim)? {
@@ -255,7 +255,11 @@ fn wait_for<F: TokenFs + ?Sized>(
                 Err(contended)
             });
         }
-        first = first.or(held);
+        if !looked {
+            // Only the first look tells that a claim was there from the
+            // start: one read later, the first looks refused, may be new.
+            (looked, first) = (true, held);
+        }
         machine.sleep(if left < pause { left } else { pause });
         pause = if RACE_PAUSE_MAX_SECONDS < 2.0 * pause {
             RACE_PAUSE_MAX_SECONDS

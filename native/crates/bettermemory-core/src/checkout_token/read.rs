@@ -141,9 +141,8 @@ pub fn read_text<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, path: &[u8]) -> Result<Text, 
         },
     };
     let body = read_open(fs, &mut file);
-    // `finally: os.close(fd)`: a close that fails raises out of the read,
-    // whatever the body returned or raised.
-    fs.close(file).map_err(Fault::Raised)?;
+    // Nothing was written: a close that fails takes nothing back.
+    let _ = fs.close(file);
     let data = match body? {
         Ok(data) => data,
         Err(ends) => return Ok(Err(ends)),
