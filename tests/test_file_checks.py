@@ -365,3 +365,27 @@ def test_a_memory_of_a_removed_worktree_can_be_checked_again(shop: Shop) -> None
     assert shop.call("memory_verify", id=lost)["verified_head"] is None
     shop.commit({"limits.py": "MAX = 60\n"})
     assert shop.verdict(held) == RECOMMENDED
+
+
+@pytest.mark.parametrize("renamed", [False, True])
+def test_a_merge_that_keeps_a_file_one_side_dropped_says_nothing(
+    shop: Shop, renamed: bool
+) -> None:
+    shop.commit({"README.md": "shop\n", "limits.py": "MAX = 45\n"})
+    shop.git("checkout", "-q", "-b", "side")
+    if renamed:
+        shop.git("mv", "limits.py", "caps.py")
+    else:
+        shop.git("rm", "-q", "limits.py")
+    shop.git("commit", "-q", "-m", "drop the limits")
+    shop.git("checkout", "-q", "-")
+    id = shop.checked("`limits.py` holds the cap of a basket.", "limits.py")
+    shop.put({"other.py": "x = 1\n"})
+    shop.git("add", "-A")
+    shop.git("commit", "-q", "-m", "other")
+    shop.git("merge", "-q", "--no-commit", "side", ok=False)
+    shop.git("reset", "-q", "HEAD", "limits.py", ok=False)
+    shop.git("checkout", "--", "limits.py")
+    shop.git("commit", "-q", "-m", "merge, keeping the limits")
+    assert (shop.root / "limits.py").exists()
+    assert shop.verdict(id) == FRESH
