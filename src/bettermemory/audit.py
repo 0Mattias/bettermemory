@@ -1233,7 +1233,8 @@ def _probe_hits(
         excluded_scopes=excluded_scopes,
         admission=admission,
         max_results=_TOP_HITS_RETAINED,
-        now=now,
+        # In this machine's zone, where the user's "yesterday" ends.
+        now=now.astimezone(),
         half_life_days=half_life_days,
         mode=cast(SearchMode, mode),
         corpus_stats_provider=corpus_stats_provider,

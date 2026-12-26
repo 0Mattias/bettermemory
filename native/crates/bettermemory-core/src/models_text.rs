@@ -13,7 +13,7 @@
 
 use crate::datetime::{year_field, DateTime, STRFTIME_PADS_YEAR};
 use crate::pyvalue::PyStr;
-use crate::unicode;
+use crate::unicode::{self, Form};
 
 /// `_ABBREVIATIONS`.
 pub const ABBREVIATIONS: [&str; 24] = [
@@ -124,6 +124,39 @@ fn leading_date(text: &[u32]) -> Option<usize> {
     Some(i)
 }
 
+/// `_SLUG_LETTERS`.
+fn plain_letters(c: u32) -> Option<&'static str> {
+    Some(match char::from_u32(c)? {
+        'ß' => "ss",
+        'æ' => "ae",
+        'œ' => "oe",
+        'ø' => "o",
+        'ł' => "l",
+        'đ' | 'ð' => "d",
+        'þ' => "th",
+        _ => return None,
+    })
+}
+
+/// `_slug_letters(text)`: its Latin letters plain, the letters of other
+/// scripts as they are, in NFC.
+fn slug_letters(text: &[u32]) -> PyStr {
+    let mut plain = PyStr::new();
+    for c in unicode::normalize(Form::Nfkd, text) {
+        if let Some(letters) = plain_letters(c) {
+            plain.extend(letters.bytes().map(u32::from));
+        } else if unicode::combining(c) == 0 || plain.last().is_none_or(|&last| last >= 0x80) {
+            plain.push(c);
+        }
+    }
+    unicode::normalize(Form::Nfc, &plain)
+}
+
+/// How many bytes `c` takes in UTF-8.
+fn utf8_len(c: u32) -> usize {
+    char::from_u32(c).map_or(3, char::len_utf8)
+}
+
 /// `make_slug(content, max_words, max_chars)`.
 pub fn make_slug(content: &[u32], max_words: i64, max_chars: i64) -> PyStr {
     let lowered = unicode::lower(strip(content));
@@ -133,8 +166,9 @@ pub fn make_slug(content: &[u32], max_words: i64, max_chars: i64) -> PyStr {
         .unwrap_or(lowered.len());
     let line = &lowered[..line_end];
     let line = &line[leading_date(line).unwrap_or(0)..];
+    let line = slug_letters(line);
     let mut words: Vec<&[u32]> = line
-        .split(|&c| !(c < 0x80 && (c as u8).is_ascii_lowercase() || (0x30..=0x39).contains(&c)))
+        .split(|&c| !unicode::is_word(c) || c == 0x5F)
         .filter(|w| !w.is_empty())
         .collect();
     let fallback = unicode::cps("memory");
@@ -144,6 +178,18 @@ pub fn make_slug(content: &[u32], max_words: i64, max_chars: i64) -> PyStr {
     let kept = &words[..stop_at(words.len(), i128::from(max_words))];
     let joined: PyStr = kept.join(&0x2D);
     let cut = &joined[..stop_at(joined.len(), i128::from(max_chars))];
+    // `encode()[:2 * max_chars].decode(errors="ignore")`.
+    let bytes: usize = cut.iter().map(|&c| utf8_len(c)).sum();
+    let bound = stop_at(bytes, 2 * i128::from(max_chars));
+    let fits = cut
+        .iter()
+        .scan(0, |taken, &c| {
+            *taken += utf8_len(c);
+            Some(*taken)
+        })
+        .take_while(|&taken| taken <= bound)
+        .count();
+    let cut = &cut[..fits];
     let start = cut.iter().position(|&c| c != 0x2D).unwrap_or(cut.len());
     let end = cut
         .iter()

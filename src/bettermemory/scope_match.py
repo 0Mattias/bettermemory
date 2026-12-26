@@ -141,6 +141,13 @@ class ScopeMismatchReport:
         return bool(self.matches)
 
 
+# What goes on a word a project's name is part of: "fooé" and "straßenfoo" are
+# words of their own. The letters of Latin, Greek and Cyrillic, with their
+# combining marks. Of other scripts none: Japanese and Korean set a particle
+# straight after a name, and there the name stands for itself.
+_NAME_LETTERS = r"A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff"
+
+
 def _project_name_matches(
     body: str,
     declared: set[str],
@@ -152,7 +159,7 @@ def _project_name_matches(
     matches, suggested = found
     # For each `projects:<name>` scope, look for `<name>` as a
     # whole-token match in the body. The boundary semantics mirror the
-    # project-root pass's trailing guard: alphanumerics plus `-`, `_`,
+    # project-root pass's trailing guard: letters and digits plus `-`, `_`,
     # and a segment-continuing `.` extend a token (so `foo` must not
     # match inside `foo-bar` or `payments-api`'s `api` — those are
     # *different* projects that merely share characters), while `/`,
@@ -179,7 +186,7 @@ def _project_name_matches(
             continue
         token = "[-_.]".join(re.escape(seg) for seg in name.split("-"))
         pattern = re.compile(
-            rf"(?<![A-Za-z0-9_.-]){token}(?![A-Za-z0-9_-]|\.(?=\S))",
+            rf"(?<![{_NAME_LETTERS}.-]){token}(?![{_NAME_LETTERS}-]|\.(?=\S))",
             re.IGNORECASE,
         )
         m: re.Match[str] | None = None

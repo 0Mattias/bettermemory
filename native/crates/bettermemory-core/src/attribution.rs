@@ -40,9 +40,8 @@ pub const MIN_SHORT_WIDTH: usize = 10;
 /// `_UNSPACED_FROM`: the first code point of the scripts without spaces.
 const UNSPACED_FROM: u32 = 0x2E80;
 
-/// The distinct content tokens of a text (`_content_token_set`); each
-/// token is ASCII, held as bytes.
-pub type TokenSet = BTreeSet<Vec<u8>>;
+/// The distinct content tokens of a text (`_content_token_set`).
+pub type TokenSet = BTreeSet<PyStr>;
 
 fn is_stopword(token: &[u32]) -> bool {
     if token.is_empty() || token.len() > 6 || token.iter().any(|&c| c >= 0x80) {
@@ -222,15 +221,15 @@ pub fn normalize(text: &[u32]) -> PyStr {
     strip(&out).to_vec()
 }
 
-/// `_content_token_set(text)`: `[a-z0-9_]+` runs of the normalized text,
-/// stopwords dropped.
+/// `_content_token_set(text)`: the `\w+` runs of the normalized text, a run
+/// of a script without spaces in pairs of characters, stopwords dropped.
 pub fn content_token_set(text: &[u32]) -> TokenSet {
     let normalized = normalize(text);
-    let in_token = |c: u32| matches!(c, 0x61..=0x7A | 0x30..=0x39 | 0x5F);
     normalized
-        .split(|&c| !in_token(c))
-        .filter(|t| !t.is_empty() && !is_stopword(t))
-        .map(|t| t.iter().map(|&c| c as u8).collect())
+        .split(|&c| !unicode::is_word(c))
+        .filter(|run| !run.is_empty())
+        .flat_map(crate::lexicon::unspaced_segments)
+        .filter(|token| !is_stopword(token))
         .collect()
 }
 
@@ -301,8 +300,13 @@ pub fn sentence_matches(sentence: &[u32], haystack: &[u32], reply_tokens: &Token
 /// `_contained(sentence, reply_tokens)`.
 fn contained(sentence: &[u32], reply_tokens: &TokenSet) -> bool {
     let sentence_tokens = content_token_set(sentence);
-    let matched = sentence_tokens.intersection(reply_tokens).count();
-    if matched < MIN_CONTAINMENT_TOKENS {
+    let (mut matched, mut pairs) = (0, 0);
+    for token in sentence_tokens.intersection(reply_tokens) {
+        matched += 1;
+        pairs += usize::from(token[0] >= UNSPACED_FROM);
+    }
+    // A pair of characters is half a token.
+    if 2 * matched - pairs < 2 * MIN_CONTAINMENT_TOKENS {
         return false;
     }
     matched as f64 / sentence_tokens.len() as f64 >= MIN_CONTAINMENT

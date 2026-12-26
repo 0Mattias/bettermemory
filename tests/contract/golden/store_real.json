@@ -59,7 +59,7 @@
       "c000de3cfc2ddf05"
      ]
     ],
-    "match_query": "\"docker\" OR \"compos\"",
+    "match_query": "(\"docker\" OR \"dockered\" OR \"dockering\" OR \"dockerred\" OR \"dockerring\" OR \"dockerment\" OR \"dockerement\" OR \"dockeration\" OR \"dockercompos\") OR (\"compos\" OR \"composed\" OR \"composing\" OR \"composment\" OR \"composement\" OR \"composion\" OR \"dockercompos\")",
     "options": {},
     "query": "docker compose",
     "ranked_rows": [
@@ -74,7 +74,7 @@
       "c0252584da770316"
      ]
     ],
-    "match_query": "(\"docker-compos\" OR (\"docker\" AND \"compos\")) OR \"staging\"",
+    "match_query": "(\"docker-compos\" OR \"dockercompos\" OR (\"docker\" AND \"compos\")) OR (\"staging\" OR \"stag\" OR \"staged\" OR \"stagged\" OR \"stagging\" OR \"stagment\" OR \"stagement\")",
     "options": {},
     "query": "docker-compose staging",
     "ranked_rows": [
@@ -96,7 +96,7 @@
       "bffc025be4be33f7"
      ]
     ],
-    "match_query": "\"postgr\" OR \"16\"",
+    "match_query": "(\"postgr\" OR \"postgred\" OR \"postgring\" OR \"postgrment\" OR \"postgrement\" OR \"postgration\" OR \"postgres16\") OR (\"16\" OR \"postgres16\")",
     "options": {},
     "query": "postgres 16",
     "ranked_rows": [
@@ -120,7 +120,7 @@
       "bffc025be4be33f7"
      ]
     ],
-    "match_query": "\"postgr\" OR \"upgrad\" OR (\"16.3\" OR (\"16\" AND \"3\"))",
+    "match_query": "(\"postgr\" OR \"postgred\" OR \"postgring\" OR \"postgrment\" OR \"postgrement\" OR \"postgration\" OR \"postgresupgrad\") OR (\"upgrad\" OR \"upgraded\" OR \"upgrading\" OR \"upgradded\" OR \"upgradding\" OR \"upgradment\" OR \"postgresupgrad\") OR (\"16.3\" OR (\"16\" AND \"3\"))",
     "options": {},
     "query": "postgres upgrade 16.3",
     "ranked_rows": [
@@ -136,7 +136,7 @@
       "c01a1835feca16c4"
      ]
     ],
-    "match_query": "\"connection\" OR \"pool\"",
+    "match_query": "(\"connection\" OR \"connect\" OR \"connected\" OR \"connecting\" OR \"connectment\" OR \"connectation\" OR \"connectionpool\") OR (\"pool\" OR \"pooled\" OR \"pooling\" OR \"poolment\" OR \"poolement\" OR \"poolation\" OR \"connectionpool\")",
     "options": {},
     "query": "connection pool",
     "ranked_rows": [
@@ -154,7 +154,7 @@
       "c022b35228b38c69"
      ]
     ],
-    "match_query": "(\"snak-cas\" OR (\"snak\" AND \"cas\")) OR \"identifier\"",
+    "match_query": "(\"snak-cas\" OR \"snakecas\" OR (\"snak\" AND \"cas\")) OR (\"identifier\" OR \"identifiered\" OR \"identifiering\" OR \"identifierment\" OR \"identifierement\" OR \"identifieration\")",
     "options": {},
     "query": "snake_case identifiers",
     "ranked_rows": [
@@ -169,7 +169,7 @@
       "c023b71c018e14cf"
      ]
     ],
-    "match_query": "(\"kebab-cas\" OR (\"kebab\" AND \"cas\"))",
+    "match_query": "(\"kebab-cas\" OR \"kebabcas\" OR (\"kebab\" AND \"cas\"))",
     "options": {},
     "query": "kebab-case",
     "ranked_rows": [
@@ -191,7 +191,7 @@
       "bff770ecf46646b4"
      ]
     ],
-    "match_query": "\"commit\" OR \"messag\" OR \"styl\"",
+    "match_query": "(\"commit\" OR \"commited\" OR \"commiting\" OR \"committed\" OR \"committing\" OR \"commition\" OR \"commitation\" OR \"commitmessag\" OR \"commitmessagestyl\") OR (\"messag\" OR \"messaged\" OR \"messaging\" OR \"messagged\" OR \"messagging\" OR \"messagment\" OR \"messagement\" OR \"commitmessag\" OR \"commitmessagestyl\" OR \"messagestyl\") OR (\"styl\" OR \"styled\" OR \"styling\" OR \"stylled\" OR \"stylling\" OR \"stylment\" OR \"stylement\" OR \"stylation\" OR \"commitmessagestyl\" OR \"messagestyl\")",
     "options": {},
     "query": "commit message style",
     "ranked_rows": [
@@ -205,13 +205,18 @@
      [
       "01MAE8H28EQ8VVN65N1MQXGCV5",
       "c01e8190981a1958"
+     ],
+     [
+      "01MAE8H28GGW77JNZPCYT79PW3",
+      "c0022f4675ea92ef"
      ]
     ],
-    "match_query": "\"fts5\" OR \"tokenizer\" OR \"ranking\"",
+    "match_query": "(\"fts5\" OR \"fts5tokenizer\" OR \"fts5tokenizerranking\") OR (\"tokenizer\" OR \"tokenizered\" OR \"tokenizering\" OR \"tokenizerred\" OR \"tokenizerring\" OR \"tokenizerment\" OR \"tokenizerement\" OR \"tokenizeration\" OR \"fts5tokenizer\" OR \"fts5tokenizerranking\" OR \"tokenizerranking\") OR (\"ranking\" OR \"rank\" OR \"ranked\" OR \"rankment\" OR \"fts5tokenizerranking\" OR \"tokenizerranking\")",
     "options": {},
     "query": "fts5 tokenizer ranking",
     "ranked_rows": [
-     10
+     10,
+     11
     ]
    },
    {
@@ -235,7 +240,7 @@
       "c007de9c37620c42"
      ]
     ],
-    "match_query": "\"zurich\"",
+    "match_query": "(\"zurich\" OR \"zuriched\" OR \"zuriching\" OR \"zurichment\")",
     "options": {},
     "query": "zurich",
     "ranked_rows": [
@@ -249,7 +254,7 @@
       "c017de9c37620c42"
      ]
     ],
-    "match_query": "\"zurich\" OR \"kontoret\"",
+    "match_query": "(\"zurich\" OR \"zuriched\" OR \"zuriching\" OR \"zurichment\" OR \"zurichungen\" OR \"zurichung\" OR \"zurichen\" OR \"zurichem\" OR \"zuricher\" OR \"zurichn\" OR \"zuricht\" OR \"zurichkontoret\") OR (\"kontoret\" OR \"kontoreted\" OR \"kontoreting\" OR \"kontoretted\" OR \"kontoretting\" OR \"kontoretment\" OR \"kontoretion\" OR \"kontoretation\" OR \"kontor\" OR \"kontoreungen\" OR \"kontoreung\" OR \"kontoreen\" OR \"kontoreem\" OR \"kontoreer\" OR \"kontoree\" OR \"kontoren\" OR \"zurichkontoret\")",
     "options": {},
     "query": "Z\u00fcrich kontoret",
     "ranked_rows": [
@@ -291,7 +296,7 @@
       "c018ba81153e4532"
      ]
     ],
-    "match_query": "\"munchen\" OR \"buro\"",
+    "match_query": "(\"munchen\" OR \"munchened\" OR \"munchening\" OR \"munchenned\" OR \"munchenning\" OR \"munchenment\" OR \"munchenation\" OR \"munchenburo\") OR (\"buro\" OR \"buroed\" OR \"buroing\" OR \"buroment\" OR \"munchenburo\")",
     "options": {},
     "query": "munchen buro",
     "ranked_rows": [
@@ -309,7 +314,7 @@
       "c0074ee8053adf1b"
      ]
     ],
-    "match_query": "\"api\"",
+    "match_query": "(\"api\" OR \"apied\" OR \"apying\")",
     "options": {},
     "query": "api",
     "ranked_rows": [
@@ -328,7 +333,7 @@
       "c0085e0f95450b3e"
      ]
     ],
-    "match_query": "\"api\" OR \"versioned\"",
+    "match_query": "(\"api\" OR \"apied\" OR \"apying\" OR \"apisversioned\") OR (\"versioned\" OR \"version\" OR \"versioning\" OR \"versionment\" OR \"versionation\" OR \"apisversioned\")",
     "options": {},
     "query": "apis versioned",
     "ranked_rows": [
@@ -343,7 +348,7 @@
       "c004f5294cd20d89"
      ]
     ],
-    "match_query": "\"cpp\"",
+    "match_query": "(\"cpp\" OR \"cpped\" OR \"cpping\" OR \"cppment\")",
     "options": {},
     "query": "c++",
     "ranked_rows": [
@@ -357,7 +362,7 @@
       "c004f5294cd20d89"
      ]
     ],
-    "match_query": "\"dotnet\"",
+    "match_query": "(\"dotnet\" OR \"dotneted\" OR \"dotneting\" OR \"dotnetted\" OR \"dotnetting\" OR \"dotnetment\" OR \"dotnetion\" OR \"dotnetation\")",
     "options": {},
     "query": ".net",
     "ranked_rows": [
@@ -375,7 +380,7 @@
       "c000de3cfc2ddf05"
      ]
     ],
-    "match_query": "\"cach\" OR \"polici\"",
+    "match_query": "(\"cach\" OR \"cached\" OR \"caching\" OR \"cachment\" OR \"cachepolici\") OR (\"polici\" OR \"policied\" OR \"policying\" OR \"cachepolici\")",
     "options": {},
     "query": "cache policy",
     "ranked_rows": [
@@ -390,7 +395,7 @@
       "c00ddebf683c027a"
      ]
     ],
-    "match_query": "\"frontmatter\"",
+    "match_query": "(\"frontmatter\" OR \"frontmattered\" OR \"frontmattering\" OR \"frontmatterred\" OR \"frontmatterring\" OR \"frontmatterment\" OR \"frontmatterement\" OR \"frontmatteration\")",
     "options": {},
     "query": "frontmatter",
     "ranked_rows": [
@@ -404,7 +409,7 @@
       "c0239ee8270e97c8"
      ]
     ],
-    "match_query": "(\"python-frontmatter\" OR (\"python\" AND \"frontmatter\"))",
+    "match_query": "(\"python-frontmatter\" OR \"pythonfrontmatter\" OR (\"python\" AND \"frontmatter\"))",
     "options": {},
     "query": "python-frontmatter",
     "ranked_rows": [
@@ -418,7 +423,7 @@
       "c008ba81153e4532"
      ]
     ],
-    "match_query": "\"emoji\"",
+    "match_query": "(\"emoji\" OR \"emojied\" OR \"emojying\")",
     "options": {},
     "query": "emoji \ud83d\ude00",
     "ranked_rows": [
@@ -432,7 +437,7 @@
       "c00c0aaf832ad05b"
      ]
     ],
-    "match_query": "\"standup\"",
+    "match_query": "(\"standup\" OR \"standuped\" OR \"standuping\" OR \"standupped\" OR \"standupping\" OR \"standupment\")",
     "options": {},
     "query": "standup",
     "ranked_rows": [
@@ -450,7 +455,7 @@
       "c000de3cfc2ddf05"
      ]
     ],
-    "match_query": "\"polici\"",
+    "match_query": "(\"polici\" OR \"policied\" OR \"policying\")",
     "options": {},
     "query": "what is the policy",
     "ranked_rows": [
@@ -534,7 +539,7 @@
       "c00456606566bb90"
      ]
     ],
-    "match_query": "\"nothing\" OR \"match\" OR \"queri\" OR \"xyzzi\"",
+    "match_query": "(\"nothing\" OR \"noth\" OR \"nothed\" OR \"nothment\" OR \"nothingmatch\" OR \"nothingmatchesthisqueri\") OR (\"match\" OR \"matched\" OR \"matching\" OR \"matchment\" OR \"nothingmatch\" OR \"nothingmatchesthisqueri\" OR \"matchesthisqueri\" OR \"matchesthisqueryxyzzi\") OR (\"queri\" OR \"queried\" OR \"querying\" OR \"nothingmatchesthisqueri\" OR \"matchesthisqueri\" OR \"matchesthisqueryxyzzi\" OR \"queryxyzzi\") OR (\"xyzzi\" OR \"xyzzied\" OR \"xyzzying\" OR \"matchesthisqueryxyzzi\" OR \"queryxyzzi\")",
     "options": {},
     "query": "nothing matches this query xyzzy",
     "ranked_rows": [
@@ -552,7 +557,7 @@
       "bfffbd4637c789b8"
      ]
     ],
-    "match_query": "\"docker\"",
+    "match_query": "(\"docker\" OR \"dockered\" OR \"dockering\" OR \"dockerred\" OR \"dockerring\" OR \"dockerment\" OR \"dockerement\" OR \"dockeration\")",
     "options": {
      "scopes": [
       "tools"
@@ -605,7 +610,7 @@
    },
    {
     "candidates": [],
-    "match_query": "\"api\"",
+    "match_query": "(\"api\" OR \"apied\" OR \"apying\")",
     "options": {
      "client": "nobody"
     },
@@ -617,7 +622,7 @@
    },
    {
     "candidates": [],
-    "match_query": "\"postgr\"",
+    "match_query": "(\"postgr\" OR \"postgred\" OR \"postgring\" OR \"postgrment\" OR \"postgrement\" OR \"postgration\")",
     "options": {
      "model": "nobody"
     },
@@ -635,7 +640,7 @@
       "c0197b465cb5a590"
      ]
     ],
-    "match_query": "\"cach\" OR \"polici\"",
+    "match_query": "(\"cach\" OR \"cached\" OR \"caching\" OR \"cachment\" OR \"cachepolici\") OR (\"polici\" OR \"policied\" OR \"policying\" OR \"cachepolici\")",
     "options": {
      "max_results": 1,
      "scopes": [

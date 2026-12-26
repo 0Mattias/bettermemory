@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import NamedTuple
 
 from .models import Memory
@@ -274,6 +274,16 @@ _CONV_MONTH_RE = re.compile(
     + _CONV_MAY_MODAL_LOOKAHEAD
     + r")\b(?:\s+(\d{4}))?"
 )
+# "between march and may" and "from march to may": after a month that opens a
+# range, the word that joins it to "may" makes that a month too, which
+# "crashed and may need a restart" has not.
+_CONV_RANGE_TO_MAY_RE = re.compile(
+    r"\b(?:between|from)\s+(?:last\s+)?(?:"
+    + "|".join(_MONTH_NAMES)
+    + r")(?:\s+\d{4})?\s+(?:and|to|until|till|through)\s+(?=(may)\b"
+    + _CONV_MAY_MODAL_LOOKAHEAD
+    + ")"
+)
 _CONV_LAST_PERIOD_RE = re.compile(r"\blast\s+(week|month|year)\b")
 _CONV_THIS_PERIOD_RE = re.compile(r"\bthis\s+(week|month|year)\b")
 _CONV_YESTERDAY_RE = re.compile(r"\byesterday\b")
@@ -392,35 +402,45 @@ def _month_windows(lower: str, today: date) -> Iterator[tuple[int, tuple[date, d
     of a range ("between november and january") is its latest occurrence not
     after the second: read apart, each gets a year of its own, and in
     December that range came out as January to November."""
-    named = list(_CONV_MONTH_RE.finditer(lower))
+    # Each month: where it begins and ends, its number and the year it names.
+    named = [
+        (m.start(), m.end(), _MONTH_NO[m.group(1)], m.group(2))
+        for m in _CONV_MONTH_RE.finditer(lower)
+    ]
+    begun = {start for start, _, _, _ in named}
+    named += [
+        (*m.span(1), _MONTH_NO["may"], None)
+        for m in _CONV_RANGE_TO_MAY_RE.finditer(lower)
+        if m.start(1) not in begun
+    ]
+    named.sort()
     years: list[int] = []
-    for m in named:
-        month = _MONTH_NO[m.group(1)]
-        if m.group(2):
-            years.append(int(m.group(2)))
+    for start, _, month, said in named:
+        if said:
+            years.append(int(said))
             continue
         year = today.year if month <= today.month else today.year - 1
-        if month == today.month and _follows(lower, m.start(), ("last",)):
+        if month == today.month and _follows(lower, start, ("last",)):
             year -= 1
         years.append(year)
-    for i, (m, nxt) in enumerate(zip(named, named[1:])):
+    for i, (this, following) in enumerate(zip(named, named[1:])):
+        start, end, month, said = this
         if (
-            not m.group(2)
-            and _joins_range(lower[m.end() : nxt.start()])
-            and _follows(lower, m.start(), ("between", "from"))
+            not said
+            and _joins_range(lower[end : following[0]])
+            and _follows(lower, start, ("between", "from"))
         ):
-            later = _MONTH_NO[m.group(1)] > _MONTH_NO[nxt.group(1)]
-            years[i] = years[i + 1] - (1 if later else 0)
-    for m, year in zip(named, years):
+            years[i] = years[i + 1] - (1 if month > following[2] else 0)
+    for (start, _, month, _), year in zip(named, years):
         try:
-            window = _month_window(_MONTH_NO[m.group(1)], year)
+            window = _month_window(month, year)
         except ValueError:
             # An explicit year outside date's range — "december 9999"
             # (the never-expires sentinel, so it shows up in ordinary
             # cert/expiry talk; month 12 touches year+1) or "january
             # 0000" — is not a window, same as the date branch.
             continue
-        yield m.start(), window
+        yield start, window
 
 
 def _temporal_reading(query: str, now: datetime) -> _TemporalReading:
@@ -431,7 +451,8 @@ def _temporal_reading(query: str, now: datetime) -> _TemporalReading:
     and May" one range instead of two competing ones. One said to be
     "since" a past window runs from its start to today. Relative periods
     resolve calendar-correct against `now` — "last month" is the
-    previous calendar month, not a 30-day rollback. Selector precedence
+    previous calendar month, not a 30-day rollback. Today is the day in
+    `now`'s own zone. Selector precedence
     per the declaration: an explicit window wins over a selector; the
     latest-selector's adverbial-'last' reading wins over the earliest
     default when both shapes appear.
@@ -560,11 +581,16 @@ def _scaffold_floor_stats(
     for t in present:
         body_df[t] = max(body_df.get(t, 0), floor)
         scope_df[t] = max(scope_df.get(t, 0), floor)
-    return CorpusStats(size=size, body_df=body_df, scope_df=scope_df)
+    return CorpusStats(
+        size=size,
+        body_df=body_df,
+        scope_df=scope_df,
+        avgdl=base.avgdl if base is not None else None,
+    )
 
 
-def _memory_anchor_day(memory: Memory) -> date:
-    """The day a memory's content is anchored to.
+def _memory_anchor_day(memory: Memory, zone: tzinfo | None = None) -> date:
+    """The day a memory's content is anchored to, in `zone`, the asker's.
 
     In order: the leading bracketed date line conversational ingest
     writes, else the first ISO-ish date within the body's first
@@ -585,6 +611,12 @@ def _memory_anchor_day(memory: Memory) -> date:
     created = memory.created
     if created.tzinfo is None:
         created = created.replace(tzinfo=timezone.utc)
+    if zone is not None:
+        try:
+            created = created.astimezone(zone)
+        except OverflowError:
+            # The first or last day there is has no day before or after it.
+            pass
     return created.date()
 
 

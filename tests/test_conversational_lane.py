@@ -115,6 +115,13 @@ def test_month_name_builds_window_with_year_rollback() -> None:
         ("from november to january 2025", (date(2024, 11, 1), date(2025, 1, 31))),
         ("from october until december", (date(2026, 10, 1), date(2026, 12, 31))),
         ("from november 2024 to january", (date(2024, 11, 1), date(2026, 1, 31))),
+        # "may" is the modal verb unless a range leads to it.
+        ("between march and may", (date(2026, 3, 1), date(2026, 5, 31))),
+        ("from march 2025 to may", (date(2025, 3, 1), date(2026, 5, 31))),
+        ("from last november through may", (date(2025, 11, 1), date(2026, 5, 31))),
+        ("between march and may 2024", (date(2024, 3, 1), date(2024, 5, 31))),
+        ("between march and may need a restart", (date(2026, 3, 1), date(2026, 3, 31))),
+        ("since march and may need a restart", (date(2026, 3, 1), date(2026, 12, 25))),
         # Not a range: both months, each at its own latest.
         ("november and january", (date(2026, 1, 1), date(2026, 11, 30))),
         # "last <this month>" is the year before's.
@@ -127,6 +134,38 @@ def test_since_ranges_and_last_month_names(
 ) -> None:
     now = datetime(2026, 12, 25, 12, tzinfo=timezone.utc)
     assert _temporal_reading(query, now).window == window
+
+
+def test_yesterday_is_the_askers_day() -> None:
+    """On the evening of March 3 in New York it is March 4 in UTC, and
+    "yesterday" named the day the question was asked on."""
+    new_york = timezone(timedelta(hours=-5))
+    evening = datetime(2026, 3, 3, 21, 30, tzinfo=new_york)
+    asked_on = [date(2026, 3, 2), date(2026, 3, 3)]
+    noon = [datetime(d.year, d.month, d.day, 12, tzinfo=new_york) for d in asked_on]
+    # Late on the 2nd: the 3rd already in UTC.
+    noon[0] = noon[0].replace(hour=22)
+    memories = [
+        _memory("The router was moved to the hall.").model_copy(
+            update={"created": at, "updated": at}
+        )
+        for at in noon
+    ]
+    query = "what did I do to the router yesterday"
+    assert _temporal_reading(query, evening).window == (asked_on[0],) * 2
+    assert search(memories, query, now=evening)[0].id == memories[0].id
+
+
+def test_a_memory_of_the_first_day_there_is_has_no_day_before_it() -> None:
+    first = datetime(1, 1, 1, tzinfo=timezone.utc)
+    memories = [
+        _memory("The router was moved to the hall.").model_copy(
+            update={"created": first, "updated": first}
+        )
+        for _ in range(2)
+    ]
+    now = datetime(2026, 3, 3, 21, 30, tzinfo=timezone(timedelta(hours=-5)))
+    assert len(search(memories, "the router yesterday", now=now)) == 2
 
 
 def test_modal_may_is_not_a_month() -> None:
@@ -302,6 +341,14 @@ def test_scaffold_floor_keeps_honest_direction() -> None:
     )
 
 
+def test_scaffold_floor_keeps_the_average_length() -> None:
+    """Without it a question about a date priced length against the pool,
+    whose memories match the query and run longer than the store's."""
+    base = CorpusStats(size=200, body_df={}, scope_df={}, avgdl=31.5)
+    floored = _scaffold_floor_stats(base, ["day"], 50)
+    assert floored is not None and floored.avgdl == 31.5
+
+
 def test_scaffold_floor_without_scaffold_terms_returns_base_object() -> None:
     base = CorpusStats(size=10, body_df={}, scope_df={})
     assert _scaffold_floor_stats(base, ["smoker", "brisket"], 10) is base
@@ -318,7 +365,7 @@ def _adversarial_store() -> list[Memory]:
     scaffold repeatedly. Distinct anchor days, gold earliest."""
     return [
         _memory(
-            "[2023/03/15 (Wed) 06:05]\nuser: I bought a smoker today and "
+            "[2023/03/15 (Wed) 06:05]\nuser: I picked up a smoker today and "
             "seasoned it before the first cook.",
             offset_seconds=0,
         ),

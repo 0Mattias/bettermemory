@@ -1243,3 +1243,27 @@ def test_generic_home_subdirectory_no_longer_suggests_sibling_scopes() -> None:
     )
     assert not report.has_mismatch
     assert report.suggested_scopes == ()
+
+
+@pytest.mark.parametrize(
+    ("body", "named"),
+    [
+        ("Der Vertrag mit fooé läuft aus.", False),
+        ("Die Straßefoo ist gesperrt.", False),
+        ("Скрипт fooбар удалён.", False),
+        ("The parser of foo is slow.", True),
+        ("In „foo“ ist der Parser langsam.", True),
+        ("fooのパーサーは遅い。", True),
+        ("foo는 느리다.", True),
+    ],
+)
+def test_a_name_inside_a_longer_word_of_any_alphabet(body: str, named: bool) -> None:
+    """Only a-z ended a name, so "fooé" was read as project foo and the save
+    refused. A Japanese or Korean particle after the name belongs to no word."""
+    report = detect_scope_mismatch(
+        body=body,
+        declared_scopes=["tools"],
+        project_scopes={"projects:foo"},
+        project_roots={},
+    )
+    assert report.has_mismatch is named

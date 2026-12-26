@@ -391,6 +391,38 @@ fn month_at(t: &[u32], i: usize) -> Option<((u32, Option<i64>), usize)> {
     Some(((month, None), end))
 }
 
+/// `_CONV_RANGE_TO_MAY_RE` at `i`: where its "may" begins, and the end of
+/// the match, which is the same place.
+fn range_to_may_at(t: &[u32], i: usize) -> Option<(usize, usize)> {
+    if !boundary(t, i) {
+        return None;
+    }
+    let mut j = ["between", "from"]
+        .iter()
+        .find(|w| lit(t, i, w))
+        .and_then(|w| spaces(t, i + w.len()))?;
+    if lit(t, j, "last") {
+        if let Some(k) = spaces(t, j + 4) {
+            j = k;
+        }
+    }
+    let month = MONTH_NAMES.iter().find(|m| lit(t, j, m))?;
+    let mut k = spaces(t, j + month.len())?;
+    if digits(t, k, 4) {
+        k = spaces(t, k + 4)?;
+    }
+    let may = ["and", "to", "until", "till", "through"]
+        .iter()
+        .find(|w| lit(t, k, w))
+        .and_then(|w| spaces(t, k + w.len()))?;
+    (lit(t, may, "may") && boundary(t, may + 3) && !modal_follows(t, may)).then_some((may, may))
+}
+
+/// `(?!\s+(?:followers)\b)` after the "may" at `i`, inverted.
+fn modal_follows(t: &[u32], i: usize) -> bool {
+    spaces(t, i + 3).is_some_and(|j| one_of(t, j, MAY_MODAL_FOLLOWERS).is_some())
+}
+
 /// The may branch at `i`: its guard, `may`, the modal lookahead and `\b`.
 fn may_at(t: &[u32], i: usize) -> bool {
     if !lit(t, i, "may") {
@@ -404,16 +436,7 @@ fn may_at(t: &[u32], i: usize) -> bool {
             && boundary(t, i - 1 - n)
     });
     let ahead = spaces(t, i + 3).is_some_and(|j| digits(t, j, 4));
-    if !(behind || ahead) {
-        return false;
-    }
-    // `(?!\s+(?:followers)\b)`
-    if let Some(j) = spaces(t, i + 3) {
-        if one_of(t, j, MAY_MODAL_FOLLOWERS).is_some() {
-            return false;
-        }
-    }
-    boundary(t, i + 3)
+    (behind || ahead) && !modal_follows(t, i) && boundary(t, i + 3)
 }
 
 /// `\b<first>\s+(<units>)\b` at `i`: the unit's index.
@@ -681,9 +704,15 @@ type NamedMonth = (usize, usize, u32, Option<i64>);
 /// `_month_windows(lower, today)`: the window of every month named, with
 /// where it is named.
 fn month_windows(t: &[u32], ty: i64, tm: u32) -> Vec<(usize, (i64, i64))> {
-    let named: Vec<NamedMonth> = find_all(t, |t, i| {
+    let mut named: Vec<NamedMonth> = find_all(t, |t, i| {
         month_at(t, i).map(|((month, year), end)| ((i, end, month, year), end))
     });
+    for may in find_all(t, range_to_may_at) {
+        if named.iter().all(|&(start, ..)| start != may) {
+            named.push((may, may + 3, 5, None));
+        }
+    }
+    named.sort_unstable();
     let mut years: Vec<i64> = named
         .iter()
         .map(|&(start, _, month, year)| match year {
@@ -796,10 +825,10 @@ pub fn temporal_reading(query: &[u32], now: &DateTime) -> Result<TemporalReading
     Ok(TemporalReading { window, selector })
 }
 
-/// `_memory_anchor_day`: the leading bracketed date, else the first date
-/// in the first 200 code points, else the date of `created` (in its own
-/// offset).
-pub fn anchor_day(body: &[u32], created: &DateTime) -> i64 {
+/// `_memory_anchor_day` as far as the body says: the leading bracketed date,
+/// else the first date in the first 200 code points. A body that names none
+/// is anchored to the day it was written ([`written_day`]).
+pub fn dated_day(body: &[u32]) -> Option<i64> {
     let head = if body.first() == Some(&0x5B) {
         ymd_at(body, 1).map(|(g, _)| g)
     } else {
@@ -814,12 +843,20 @@ pub fn anchor_day(body: &[u32], created: &DateTime) -> i64 {
     };
     if let Some((y, mo, d)) = m {
         if (1..=12).contains(&mo) && (1..=31).contains(&d) {
-            if let Ok(day) = date(y, mo as u32, d as u32) {
-                return day;
-            }
+            return date(y, mo as u32, d as u32).ok();
         }
     }
-    local_date(created)
+    None
+}
+
+/// The day of `created`, an instant in microseconds, in the zone of `now`:
+/// `created.astimezone(now.tzinfo).date()`.
+pub fn written_day(created_us: i128, now: &DateTime) -> i64 {
+    let local = created_us + i128::from(now.offset_us.unwrap_or(0));
+    // An instant counts from the start of day 1.
+    let day = 1 + local.div_euclid(86_400_000_000) as i64;
+    // The first or last day there is has no day before or after it.
+    day.clamp(1, MAX_ORDINAL)
 }
 
 /// `_V2_HIGH_MATCHED_FLOOR`.
@@ -869,6 +906,20 @@ mod tests {
         assert!(!read("docker compose").is_temporal());
     }
 
+    /// 02:30 UTC on March 4 is still March 3 in New York.
+    #[test]
+    fn a_record_was_written_on_the_askers_day() {
+        let at = |offset: i64| DateTime::new(2026, 3, 4, 12, 0, 0, 0, Some(offset)).unwrap();
+        let written = DateTime::new(2026, 3, 4, 2, 30, 0, 0, Some(0)).unwrap();
+        let us = written.wall_us();
+        assert_eq!(written_day(us, &at(0)), ymd_to_ord(2026, 3, 4));
+        assert_eq!(
+            written_day(us, &at(-5 * 3_600_000_000)),
+            ymd_to_ord(2026, 3, 3)
+        );
+        assert_eq!(written_day(0, &at(-5 * 3_600_000_000)), 1);
+    }
+
     /// The table of `test_since_ranges_and_last_month_names`
     /// (tests/test_conversational_lane.py), on 2026-12-25.
     #[test]
@@ -896,6 +947,20 @@ mod tests {
                 (2024, 11, 1),
                 (2026, 1, 31),
             ),
+            ("between march and may", (2026, 3, 1), (2026, 5, 31)),
+            ("from march 2025 to may", (2025, 3, 1), (2026, 5, 31)),
+            (
+                "from last november through may",
+                (2025, 11, 1),
+                (2026, 5, 31),
+            ),
+            ("between march and may 2024", (2024, 3, 1), (2024, 5, 31)),
+            (
+                "between march and may need a restart",
+                (2026, 3, 1),
+                (2026, 3, 31),
+            ),
+            ("since march and may need a restart", (2026, 3, 1), today),
             ("november and january", (2026, 1, 1), (2026, 11, 30)),
             (
                 "what did we ship last december",

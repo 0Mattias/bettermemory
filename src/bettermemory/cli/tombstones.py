@@ -139,11 +139,13 @@ def _cli_tombstones_list(
     scopes: list[str] | None,
     parser: Any = None,
 ) -> None:
-    """`bettermemory tombstones list` — print removed memories."""
+    """`bettermemory tombstones list`: print the removed memories, and the
+    facts held because what replaced them was removed. `tombstones restore`
+    puts either back, and no other command names the second kind."""
     import json as _json
 
     from .. import standing as _standing
-    from ..recall_admission import summarize
+    from ..models import first_summary_line
 
     ctx = cli_context()
     store = ctx.store
@@ -182,6 +184,19 @@ def _cli_tombstones_list(
                         "removed_session": s.removed_session,
                     }
                     for s in summaries
+                ]
+                + [
+                    {
+                        "id": m.id,
+                        "scopes": m.scopes,
+                        "summary": first_summary_line(m.body),
+                        "created": isoformat(m.created),
+                        "removed": None,
+                        "removed_reason": None,
+                        "removed_session": None,
+                        "held": True,
+                    }
+                    for m in held
                 ],
                 indent=2,
             )
@@ -189,28 +204,25 @@ def _cli_tombstones_list(
         )
         return
 
-    if held:
-        # Not removed, and in no session's opening: the memory that replaced
-        # each was removed, and `restore` puts it back (`handlers.uncovered`).
-        sys.stdout.write(
-            f"Out of force since what replaced them was removed ({len(held)}); "
-            "`bettermemory tombstones restore ID` puts one back:\n"
-        )
-        for memory in held:
-            sys.stdout.write(
-                f"  {memory.id} {','.join(memory.scopes)}: {summarize(memory.body)}\n"
-            )
-    if not summaries:
+    if summaries:
+        sys.stdout.write(f"Tombstones ({len(summaries)}):\n")
+    elif not held:
         sys.stdout.write("No tombstones.\n")
-        return
-
-    sys.stdout.write(f"Tombstones ({len(summaries)}):\n")
     for s in summaries:
         sess = s.removed_session or "<no session>"
         sys.stdout.write(
             f"  {s.id} [removed={isoformat(s.removed)}, "
             f"session={sess}] {','.join(s.scopes)}: {s.summary}\n"
             f"    reason: {s.removed_reason}\n"
+        )
+    if held:
+        sys.stdout.write(
+            f"Held, because the memory that replaced them was removed ({len(held)}); "
+            "`tombstones restore ID` puts one back in force:\n"
+        )
+    for m in held:
+        sys.stdout.write(
+            f"  {m.id} {','.join(m.scopes)}: {first_summary_line(m.body)}\n"
         )
 
 

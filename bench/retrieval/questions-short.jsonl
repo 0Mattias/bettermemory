@@ -1,0 +1,229 @@
+{"held": false, "kind": "forms", "question": "what do I run before I commit", "slug": "git-commit"}
+{"held": false, "kind": "forms", "question": "how do we deploy the billing worker", "slug": "bill-deploy"}
+{"held": false, "kind": "forms", "question": "when does paging escalate past the first person", "slug": "ops-page"}
+{"held": false, "kind": "forms", "question": "do we retry a failing charge", "slug": "bill-retry"}
+{"held": true, "kind": "forms", "question": "how do we round an invoice", "slug": "bill-rounding"}
+{"held": false, "kind": "forms", "question": "do we rebase or merge a feature branch", "slug": "git-rebase"}
+{"held": true, "kind": "forms", "question": "who signs the release, and with what", "slug": "git-tags"}
+{"held": true, "kind": "forms", "question": "creating an index on a big table", "slug": "db-index"}
+{"held": false, "kind": "forms", "question": "archiving old audit events", "slug": "db-archive"}
+{"held": false, "kind": "forms", "question": "which pooling mode does pgbouncer use", "slug": "db-pool"}
+{"held": false, "kind": "forms", "question": "locking an account after bad passwords", "slug": "auth-lockout"}
+{"held": false, "kind": "forms", "question": "rotating the keycloak client secret", "slug": "auth-sso"}
+{"held": false, "kind": "forms", "question": "webhook delivery guarantees", "slug": "api-webhook"}
+{"held": true, "kind": "forms", "question": "how does pagination work in the list endpoints", "slug": "api-paging"}
+{"held": true, "kind": "forms", "question": "validation of form fields while typing", "slug": "fe-forms"}
+{"held": false, "kind": "forms", "question": "focus trapping in a dialog", "slug": "fe-focus"}
+{"held": false, "kind": "forms", "question": "do we ever restore the backup", "slug": "ops-backup"}
+{"held": false, "kind": "forms", "question": "certificate renewal", "slug": "ops-cert"}
+{"held": false, "kind": "forms", "question": "what do we scale the consumers on", "slug": "ops-scaling"}
+{"held": true, "kind": "forms", "question": "turning staging off at night", "slug": "ops-staging"}
+{"held": true, "kind": "forms", "question": "batching of location updates", "slug": "mob-battery"}
+{"held": true, "kind": "forms", "question": "how long does it take to train the travel time model", "slug": "ml-train"}
+{"held": false, "kind": "forms", "question": "when is the model retrained", "slug": "ml-drift"}
+{"held": true, "kind": "forms", "question": "rebuilding the place index", "slug": "srch-index"}
+{"held": true, "kind": "forms", "question": "deleting a customer's data", "slug": "legal-gdpr"}
+{"held": false, "kind": "forms", "question": "suppressing an address that bounces", "slug": "mail-bounce"}
+{"held": false, "kind": "forms", "question": "removal of old feature flags", "slug": "cfg-flags"}
+{"held": false, "kind": "forms", "question": "request panicking in the router", "slug": "rust-panic"}
+{"held": false, "kind": "forms", "question": "replacing celery", "slug": "py-celery"}
+{"held": false, "kind": "forms", "question": "importing openstreetmap", "slug": "imp-osm"}
+{"held": false, "kind": "forms", "question": "how fast must a reviewer answer", "slug": "team-review"}
+{"held": false, "kind": "forms", "question": "interviewing applicants", "slug": "team-hiring"}
+{"held": false, "kind": "forms", "question": "printing maps", "slug": "trap-print"}
+{"held": true, "kind": "forms", "question": "worker disk is filling up", "slug": "ops-disk"}
+{"held": false, "kind": "forms", "question": "commenting code", "slug": "pref-comments"}
+{"held": true, "kind": "forms", "question": "versioning the api", "slug": "api-version"}
+{"held": true, "kind": "forms", "question": "licensing line for osm on a map", "slug": "imp-license"}
+{"held": false, "kind": "forms", "question": "onboarding a new colleague", "slug": "team-onboard"}
+{"held": true, "kind": "names", "question": "what does the payment service require", "slug": "bill-idem"}
+{"held": false, "kind": "names", "question": "refund approval policy", "slug": "bill-refund"}
+{"held": false, "kind": "names", "question": "session guard", "slug": "auth-session"}
+{"held": false, "kind": "names", "question": "get user by id", "slug": "auth-userid"}
+{"held": true, "kind": "names", "question": "webhook dispatcher signature", "slug": "api-webhook"}
+{"held": false, "kind": "names", "question": "why does the data table header keep its own state", "slug": "fe-table"}
+{"held": true, "kind": "names", "question": "offline region manager", "slug": "mob-offline"}
+{"held": true, "kind": "names", "question": "notification channel registry", "slug": "mob-crash"}
+{"held": false, "kind": "names", "question": "reverse geocoder fallback", "slug": "srch-geocode"}
+{"held": false, "kind": "names", "question": "mail suppression list", "slug": "mail-bounce"}
+{"held": true, "kind": "names", "question": "app settings", "slug": "cfg-env"}
+{"held": false, "kind": "names", "question": "PaymentService", "slug": "bill-idem"}
+{"held": false, "kind": "names", "question": "DataTableHeader rerender", "slug": "fe-table"}
+{"held": false, "kind": "names", "question": "unlock account script", "slug": "auth-lockout"}
+{"held": true, "kind": "names", "question": "unlockAccount", "slug": "auth-lockout"}
+{"held": false, "kind": "names", "question": "deleteCustomerData", "slug": "legal-gdpr"}
+{"held": false, "kind": "names", "question": "delete customer data", "slug": "legal-gdpr"}
+{"held": true, "kind": "names", "question": "AuditEvents retention", "slug": "db-archive"}
+{"held": true, "kind": "names", "question": "GitLfs skip smudge", "slug": "git-lfs"}
+{"held": false, "kind": "names", "question": "KeepAlive label", "slug": "ops-staging"}
+{"held": false, "kind": "names", "question": "PagerDuty", "slug": "ops-page"}
+{"held": false, "kind": "names", "question": "pager duty", "slug": "ops-page"}
+{"held": false, "kind": "names", "question": "pg bouncer", "slug": "db-pool"}
+{"held": false, "kind": "names", "question": "open street map import", "slug": "imp-osm"}
+{"held": false, "kind": "names", "question": "SendGrid", "slug": "mail-provider"}
+{"held": true, "kind": "names", "question": "why did we drop send grid", "slug": "mail-provider"}
+{"held": false, "kind": "names", "question": "map libre or mapbox", "slug": "fe-map"}
+{"held": false, "kind": "names", "question": "uuid v7", "slug": "db-uuid"}
+{"held": true, "kind": "names", "question": "geocoder radius", "slug": "srch-geocode"}
+{"held": false, "kind": "names", "question": "AuditEvent", "slug": "db-archive"}
+{"held": false, "kind": "numbers", "question": "which port does the tile server use", "slug": "ops-port"}
+{"held": true, "kind": "numbers", "question": "8087", "slug": "ops-port"}
+{"held": true, "kind": "numbers", "question": "600 requests a minute", "slug": "api-limit"}
+{"held": false, "kind": "numbers", "question": "429", "slug": "api-limit"}
+{"held": true, "kind": "numbers", "question": "postgres 16", "slug": "db-pg"}
+{"held": true, "kind": "numbers", "question": "which postgres version do we run", "slug": "db-pg"}
+{"held": false, "kind": "numbers", "question": "rust 1.83", "slug": "rust-edition"}
+{"held": false, "kind": "numbers", "question": "xcode 16.3", "slug": "mob-build"}
+{"held": false, "kind": "numbers", "question": "kubernetes 1.31", "slug": "ops-k8s"}
+{"held": false, "kind": "numbers", "question": "180 kB", "slug": "fe-bundle"}
+{"held": false, "kind": "numbers", "question": "1500 euros for courses", "slug": "team-budget"}
+{"held": true, "kind": "numbers", "question": "640 euros a month", "slug": "ops-cost"}
+{"held": false, "kind": "numbers", "question": "refund over 500 euros", "slug": "bill-refund"}
+{"held": false, "kind": "numbers", "question": "rfc 9457", "slug": "api-errors"}
+{"held": false, "kind": "numbers", "question": "population 0.3", "slug": "srch-rank"}
+{"held": true, "kind": "numbers", "question": "96 GB", "slug": "imp-osm"}
+{"held": true, "kind": "numbers", "question": "eu-central-1", "slug": "ops-region"}
+{"held": false, "kind": "numbers", "question": "db-read-02", "slug": "db-replica"}
+{"held": false, "kind": "numbers", "question": "300 dpi", "slug": "trap-print"}
+{"held": false, "kind": "numbers", "question": "pocketatlas 4.2", "slug": "rel-42"}
+{"held": false, "kind": "dates", "question": "what did we change on the traffic feed in march", "slug": "dt-mar"}
+{"held": false, "kind": "dates", "question": "what changed with the traffic feed in may", "slug": "dt-may"}
+{"held": false, "kind": "dates", "question": "traffic feed change in august 2026", "slug": "dt-aug"}
+{"held": false, "kind": "dates", "question": "traffic feed last month", "slug": "dt-nov"}
+{"held": true, "kind": "dates", "question": "what did we do to the traffic feed yesterday", "slug": "dt-dec1"}
+{"held": false, "kind": "dates", "question": "what did we change on the traffic feed last week", "slug": "dt-dec2"}
+{"held": false, "kind": "dates", "question": "first change to the traffic feed this year", "slug": "dt-jan"}
+{"held": false, "kind": "dates", "question": "traffic feed switched between december and february", "slug": "dt-jan"}
+{"held": false, "kind": "dates", "question": "what did we switch on the traffic feed between june and september", "slug": "dt-aug"}
+{"held": false, "kind": "dates", "question": "what did pocketatlas release in april", "slug": "rel-41"}
+{"held": false, "kind": "dates", "question": "pocketatlas release in october", "slug": "rel-43"}
+{"held": false, "kind": "dates", "question": "pocketatlas release in july", "slug": "rel-42"}
+{"held": false, "kind": "dates", "question": "what is the most recent pocketatlas release", "slug": "rel-43"}
+{"held": true, "kind": "dates", "question": "which customer did we meet in september", "slug": "mtg-lenk"}
+{"held": true, "kind": "dates", "question": "meeting in november", "slug": "mtg-wien"}
+{"held": true, "kind": "dates", "question": "meeting this month", "slug": "mtg-bern"}
+{"held": true, "kind": "dates", "question": "what broke in october", "slug": "ops-incident"}
+{"held": true, "kind": "dates", "question": "which incident was in june", "slug": "ops-incident2"}
+{"held": true, "kind": "dates", "question": "when was the checkout down", "slug": "ops-incident"}
+{"held": true, "kind": "dates", "question": "when did Marguerite start as head of engineering", "slug": "team-ceo"}
+{"held": false, "kind": "dates", "question": "until when does the data processing contract run", "slug": "legal-dpa"}
+{"held": false, "kind": "dates", "question": "when did we upgrade postgres", "slug": "db-pg"}
+{"held": false, "kind": "dates", "question": "when did we give up soft deletes", "slug": "db-softdelete"}
+{"held": false, "kind": "dates", "question": "when did offline search ship", "slug": "rel-42"}
+{"held": false, "kind": "dates", "question": "traffic feed since december 20", "slug": "dt-dec1"}
+{"held": true, "kind": "why", "question": "why is rounding not done per line", "slug": "bill-rounding"}
+{"held": true, "kind": "why", "question": "why is squash merge off", "slug": "git-rebase"}
+{"held": false, "kind": "why", "question": "why uuidv7 and not v4", "slug": "db-uuid"}
+{"held": false, "kind": "why", "question": "why are prepared statements off", "slug": "db-pool"}
+{"held": false, "kind": "why", "question": "why don't we soft delete", "slug": "db-softdelete"}
+{"held": true, "kind": "why", "question": "why did we drop RS256", "slug": "auth-jwt"}
+{"held": false, "kind": "why", "question": "why no offsets", "slug": "api-paging"}
+{"held": false, "kind": "why", "question": "why not graphql", "slug": "api-graphql"}
+{"held": true, "kind": "why", "question": "why maplibre instead of mapbox", "slug": "fe-map"}
+{"held": false, "kind": "why", "question": "why don't forms validate on every key", "slug": "fe-forms"}
+{"held": false, "kind": "why", "question": "why don't we scale on cpu", "slug": "ops-scaling"}
+{"held": false, "kind": "why", "question": "why do app releases go out on tuesday", "slug": "mob-release"}
+{"held": true, "kind": "why", "question": "why don't we use embeddings for place search", "slug": "ml-embed"}
+{"held": false, "kind": "why", "question": "why isn't temperature in the model", "slug": "ml-feature"}
+{"held": false, "kind": "why", "question": "why copernicus and not srtm", "slug": "imp-elev"}
+{"held": true, "kind": "why", "question": "why does the newsletter have its own domain", "slug": "mail-news"}
+{"held": false, "kind": "why", "question": "why did we leave sendgrid", "slug": "mail-provider"}
+{"held": true, "kind": "why", "question": "why no tokio in the routing engine", "slug": "rust-async"}
+{"held": false, "kind": "why", "question": "why did we get rid of celery", "slug": "py-celery"}
+{"held": false, "kind": "why", "question": "why does the router avoid the ring road at night", "slug": "trap-ring"}
+{"held": true, "kind": "reworded", "question": "what happens when a customer pays late", "slug": "bill-dunning"}
+{"held": true, "kind": "reworded", "question": "vat for foreign business customers in the eu", "slug": "bill-tax"}
+{"held": false, "kind": "reworded", "question": "the map picture test keeps breaking at random", "slug": "ci-flaky"}
+{"held": false, "kind": "reworded", "question": "outside contributors can't see the preview", "slug": "ci-secrets"}
+{"held": true, "kind": "reworded", "question": "how do I force a fresh build in ci", "slug": "ci-cache"}
+{"held": true, "kind": "reworded", "question": "user doesn't see what they just saved", "slug": "db-replica"}
+{"held": true, "kind": "reworded", "question": "is an sms code enough as second factor", "slug": "auth-mfa"}
+{"held": false, "kind": "reworded", "question": "how long do people stay logged in", "slug": "auth-session"}
+{"held": false, "kind": "reworded", "question": "how many calls can a client make", "slug": "api-limit"}
+{"held": true, "kind": "reworded", "question": "where is the theme choice kept", "slug": "fe-dark"}
+{"held": false, "kind": "reworded", "question": "which language do we check layouts with", "slug": "fe-i18n"}
+{"held": true, "kind": "reworded", "question": "how far back can I search the logs", "slug": "ops-logs"}
+{"held": false, "kind": "reworded", "question": "no space left on the build machine", "slug": "ops-disk"}
+{"held": false, "kind": "reworded", "question": "my change to the dns record disappeared", "slug": "ops-dns"}
+{"held": false, "kind": "reworded", "question": "how did we make the cloud cheaper", "slug": "ops-cost"}
+{"held": false, "kind": "reworded", "question": "how big may a downloaded map be", "slug": "mob-offline"}
+{"held": false, "kind": "reworded", "question": "how many people have to approve a change to payments", "slug": "team-review"}
+{"held": false, "kind": "reworded", "question": "how do I get into the building in zurich", "slug": "team-office"}
+{"held": false, "kind": "reworded", "question": "how early do I have to ask for time off", "slug": "team-vacation"}
+{"held": false, "kind": "reworded", "question": "who gives a new hire their computer", "slug": "team-onboard"}
+{"held": true, "kind": "reworded", "question": "who runs engineering now", "slug": "team-ceo"}
+{"held": true, "kind": "reworded", "question": "how do I like my indentation", "slug": "pref-tabs"}
+{"held": false, "kind": "reworded", "question": "how long should your replies be", "slug": "pref-explain"}
+{"held": false, "kind": "reworded", "question": "can you just install a library for this", "slug": "pref-deps"}
+{"held": false, "kind": "reworded", "question": "st. versus street in the search", "slug": "srch-synonym"}
+{"held": true, "kind": "reworded", "question": "can I use a package under the affero license", "slug": "legal-license"}
+{"held": false, "kind": "reworded", "question": "where does the app read passwords from", "slug": "cfg-secret"}
+{"held": false, "kind": "reworded", "question": "which time zone do we store timestamps in", "slug": "py-date"}
+{"held": false, "kind": "reworded", "question": "which package manager for python", "slug": "py-uv"}
+{"held": true, "kind": "reworded", "question": "where may I write unsafe code", "slug": "rust-unsafe"}
+{"held": false, "kind": "reworded", "question": "which language are commit messages in", "slug": "team-lang"}
+{"held": false, "kind": "reworded", "question": "attribution for map data", "slug": "imp-license"}
+{"held": true, "kind": "german", "question": "wer rechnet die Mehrwertsteuer ab", "slug": "de-steuer"}
+{"held": false, "kind": "german", "question": "Abrechnungen der Mehrwertsteuer", "slug": "de-steuer"}
+{"held": false, "kind": "german", "question": "welcher Kunde bekommt Papierrechnungen", "slug": "de-kunde"}
+{"held": false, "kind": "german", "question": "Rechnung auf Papier", "slug": "de-kunde"}
+{"held": false, "kind": "german", "question": "wann wird der alte Server abgeschaltet", "slug": "de-server"}
+{"held": false, "kind": "german", "question": "alte Server im Keller", "slug": "de-server"}
+{"held": false, "kind": "german", "question": "warum laufen Lasttests nachts", "slug": "de-test"}
+{"held": false, "kind": "german", "question": "Lasttest", "slug": "de-test"}
+{"held": false, "kind": "german", "question": "wer macht die Schulung für einen neuen Kunden", "slug": "de-schulung"}
+{"held": false, "kind": "german", "question": "Dauer der Schulungen", "slug": "de-schulung"}
+{"held": true, "kind": "german", "question": "Kündigungsfrist Wartungsvertrag", "slug": "de-vertrag"}
+{"held": false, "kind": "german", "question": "Verträge mit den Stadtwerken", "slug": "de-vertrag"}
+{"held": false, "kind": "german", "question": "Bank lehnt Zahlungsdatei ab", "slug": "de-fehler"}
+{"held": true, "kind": "german", "question": "Umlaut in der Zahlungsdatei", "slug": "de-fehler"}
+{"held": true, "kind": "german", "question": "der Drucker druckt doppelt", "slug": "de-drucker"}
+{"held": true, "kind": "german", "question": "Druckertreiber", "slug": "de-drucker"}
+{"held": true, "kind": "german", "question": "werden die Schulungen aufgezeichnet", "slug": "de-schulung"}
+{"held": false, "kind": "german", "question": "nimmt die Buchhaltung PDF an", "slug": "de-kunde"}
+{"held": false, "kind": "other", "question": "moms för svenska kunder", "slug": "sv-moms"}
+{"held": false, "kind": "other", "question": "hur skickas fakturan", "slug": "sv-moms"}
+{"held": true, "kind": "other", "question": "när uppdateras kartan över Sverige", "slug": "sv-karta"}
+{"held": false, "kind": "other", "question": "qui fait le support en français", "slug": "fr-support"}
+{"held": true, "kind": "other", "question": "demande le vendredi", "slug": "fr-support"}
+{"held": false, "kind": "other", "question": "facture pour la France", "slug": "fr-facture"}
+{"held": false, "kind": "other", "question": "numero siret", "slug": "fr-facture"}
+{"held": false, "kind": "other", "question": "cuándo se reinicia el servidor de Madrid", "slug": "es-servidor"}
+{"held": false, "kind": "other", "question": "reinicio del servidor", "slug": "es-servidor"}
+{"held": true, "kind": "other", "question": "東京の地図はいつ更新する", "slug": "ja-tokyo"}
+{"held": true, "kind": "other", "question": "ゼンリン", "slug": "ja-tokyo"}
+{"held": false, "kind": "other", "question": "大阪オフィスの休業", "slug": "ja-holiday"}
+{"held": false, "kind": "other", "question": "佐藤", "slug": "ja-holiday"}
+{"held": false, "kind": "plain", "question": "git lfs clone", "slug": "git-lfs"}
+{"held": false, "kind": "plain", "question": "kafka retention orders topic", "slug": "ops-kafka"}
+{"held": false, "kind": "plain", "question": "feature flags", "slug": "cfg-flags"}
+{"held": true, "kind": "plain", "question": "weekly meeting", "slug": "team-meeting"}
+{"held": true, "kind": "plain", "question": "which editor", "slug": "pref-editor"}
+{"held": false, "kind": "plain", "question": "where do tests go", "slug": "pref-tests"}
+{"held": false, "kind": "plain", "question": "create index concurrently", "slug": "db-index"}
+{"held": false, "kind": "plain", "question": "error format of the api", "slug": "api-errors"}
+{"held": true, "kind": "plain", "question": "which region are we in", "slug": "ops-region"}
+{"held": false, "kind": "plain", "question": "app release day", "slug": "mob-release"}
+{"held": false, "kind": "plain", "question": "contraction hierarchies", "slug": "rust-graph"}
+{"held": false, "kind": "plain", "question": "mypy strict", "slug": "py-type"}
+{"held": false, "kind": "plain", "question": "elevation data source", "slug": "imp-elev"}
+{"held": false, "kind": "plain", "question": "vienna offer", "slug": "mtg-wien"}
+{"held": true, "kind": "plain", "question": "integration suite runners", "slug": "ci-parallel"}
+{"held": true, "kind": "plain", "question": "boolean names", "slug": "pref-names"}
+{"held": false, "kind": "plain", "question": "budget for books", "slug": "team-budget"}
+{"held": true, "kind": "plain", "question": "ranking weight population", "slug": "srch-rank"}
+{"held": false, "kind": "traps", "question": "at which zoom level are police stations drawn", "slug": "trap-police"}
+{"held": false, "kind": "traps", "question": "university campus maps", "slug": "trap-uni"}
+{"held": true, "kind": "traps", "question": "organ transport", "slug": "trap-organ"}
+{"held": false, "kind": "traps", "question": "string table for the legend", "slug": "trap-print"}
+{"held": true, "kind": "traps", "question": "ring road closures", "slug": "trap-ring"}
+{"held": false, "kind": "traps", "question": "state borders", "slug": "trap-state"}
+{"held": false, "kind": "traps", "question": "station names", "slug": "trap-state"}
+{"held": true, "kind": "traps", "question": "general assembly", "slug": "trap-general"}
+{"held": false, "kind": "traps", "question": "universal links", "slug": "trap-univ"}
+{"held": true, "kind": "traps", "question": "which building is the office in", "slug": "team-office"}
+{"held": false, "kind": "traps", "question": "settings", "slug": "cfg-env"}
+{"held": false, "kind": "traps", "question": "logs", "slug": "ops-logs"}
+{"held": true, "kind": "traps", "question": "login", "slug": "auth-session"}
+{"held": false, "kind": "traps", "question": "unsafe blocks", "slug": "rust-unsafe"}
+{"held": false, "kind": "traps", "question": "weather in the travel time model", "slug": "ml-feature"}

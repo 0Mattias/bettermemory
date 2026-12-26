@@ -33,11 +33,11 @@ use crate::unicode::{cps, lower};
 const COLON: u32 = ':' as u32;
 const DASH: u32 = '-' as u32;
 /// The pattern's text before the name's token.
-const LOOKBEHIND: &str = r"(?<![A-Za-z0-9_.-])";
+const LOOKBEHIND: &str = r"(?<![A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff.-])";
 /// What stands for each `-` of the name.
 const DASH_CLASS: &str = "[-_.]";
 /// The pattern's text after the name's token.
-const LOOKAHEAD: &str = r"(?![A-Za-z0-9_-]|\.(?=\S))";
+const LOOKAHEAD: &str = r"(?![A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff-]|\.(?=\S))";
 /// The prefix of a project scope.
 const PROJECTS: [u32; 9] = [
     'p' as u32, 'r' as u32, 'o' as u32, 'j' as u32, 'e' as u32, 'c' as u32, 't' as u32, 's' as u32,
@@ -72,7 +72,7 @@ impl Found {
     }
 }
 
-/// `re.compile(rf"(?<![A-Za-z0-9_.-]){token}(?![A-Za-z0-9_-]|\.(?=\S))",
+/// `re.compile(rf"(?<![A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff.-]){token}(?![A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff-]|\.(?=\S))",
 /// re.IGNORECASE)` with `token` each `-`-separated segment of `name`
 /// through `re.escape`, joined by `[-_.]`, built by the engine. The name
 /// pass does not build it ([`NameToken`] walks the same items); the tests
@@ -122,8 +122,8 @@ pub fn name_spans(name: &[u32], body: &[u32]) -> Vec<(usize, usize)> {
 /// stands for a `-`. Bit `i` of a code point's mask is whether class `i`
 /// takes it.
 const CLASSES: [&str; 5] = [
-    r"[A-Za-z0-9_.-]",
-    r"[A-Za-z0-9_-]",
+    r"[A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff.-]",
+    r"[A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff-]",
     r"\.",
     r"\S",
     DASH_CLASS,
@@ -208,8 +208,8 @@ pub fn mask_of(c: u32) -> u8 {
 }
 
 /// Where the pattern's lookarounds hold in one body, read once for every
-/// scope: `(?<![A-Za-z0-9_.-])` at `i` (no code point before, or one the
-/// class does not take), `(?![A-Za-z0-9_-]|\.(?=\S))` at `i` (no code
+/// scope: `(?<![A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff.-])` at `i` (no code point before, or one the
+/// class does not take), `(?![A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff-]|\.(?=\S))` at `i` (no code
 /// point there, or one the class does not take that is not a `.` followed
 /// by a code point `\S` takes), and each code point's `[-_.]`.
 #[doc(hidden)]

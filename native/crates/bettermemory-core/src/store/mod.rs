@@ -106,7 +106,6 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::datetime::{self, DateTime};
 use crate::json;
-use crate::lexicon;
 use crate::log::{KeyRing, LogRow, LogSource, VerifyError};
 use crate::pyvalue::{repr_str, PyError, PyStr, PyValue};
 use crate::search::Record;
@@ -2200,7 +2199,7 @@ impl StoreFile {
         if text.chars().all(|c| unicode::is_space(c as u32)) {
             return Ok(Vec::new());
         }
-        let match_query = lexicon::fts_match_query(&unicode::cps(text));
+        let match_query = index_reads::match_query(self.conn(), &unicode::cps(text))?;
         if match_query.is_empty() {
             return Ok(Vec::new());
         }
@@ -2280,7 +2279,7 @@ impl StoreFile {
         if text.chars().all(|c| unicode::is_space(c as u32)) {
             return Ok(Vec::new());
         }
-        let match_query = lexicon::fts_match_query(&unicode::cps(text));
+        let match_query = index_reads::match_query(self.conn(), &unicode::cps(text))?;
         if match_query.is_empty() {
             return Ok(Vec::new());
         }

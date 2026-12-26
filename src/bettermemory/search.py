@@ -40,7 +40,7 @@ import threading
 from bisect import bisect_left
 from collections import OrderedDict
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import datetime, tzinfo
 from typing import TYPE_CHECKING, Callable, Literal, NamedTuple
 
 from .attestation_paths import absent_paths, record_paths
@@ -109,10 +109,13 @@ from .search_steps import (
     _expansion_corpus_stats,
     _fetch_corpus_stats,
     _hybrid_corpus_stats,
+    _query_reading,
     _query_tokens,
+    _read_candidates,
     _record_matched_legs,
 )
 from .verify import PathDriftReport, path_drift_or_failed
+from .word_forms import NOTHING, Reading
 
 if TYPE_CHECKING:
     from .admission import Admission
@@ -460,6 +463,7 @@ def _conversational_rerank(
     scored: list[tuple[Memory, float, list[str]]],
     *,
     reading: _TemporalReading,
+    zone: tzinfo | None = None,
 ) -> list[tuple[Memory, float, list[str]]]:
     """L1-T: date-anchor selection inside the near-tie band.
 
@@ -477,7 +481,7 @@ def _conversational_rerank(
     banded = [i for i, (_, s, _m) in enumerate(scored) if s >= threshold]
     if len(banded) <= 1:
         return scored
-    anchors = {i: _memory_anchor_day(scored[i][0]) for i in banded}
+    anchors = {i: _memory_anchor_day(scored[i][0], zone) for i in banded}
 
     factors: dict[int, float] = {}
     if reading.window is not None:
@@ -1046,6 +1050,7 @@ def _build_hit(
     query_unique: int,
     anchor: ClaimAnchor | None = None,
     path_drift: bool = True,
+    reading: Reading = NOTHING,
 ) -> MemoryHit:
     """Construct a MemoryHit from a scored memory.
 
@@ -1090,7 +1095,7 @@ def _build_hit(
         scopes=memory.scopes,
         confidence=memory.confidence,
         category=memory.category,
-        snippet=_query_biased_snippet(memory.body, matched),
+        snippet=_query_biased_snippet(memory.body, reading.shown_by(matched)),
         score=round(score, 4),
         relevance=_relevance_label(len(matched), query_unique),
         match_terms=matched,
@@ -1662,6 +1667,7 @@ def _rank_candidates(
     query: str,
     query_tokens: list[str],
     query_unique: int,
+    reading: Reading,
     *,
     now: datetime,
     mode: SearchMode,
@@ -1692,7 +1698,9 @@ def _rank_candidates(
     # ~88% of cumulative search time). Pure perf: see `_MemoryTokens`.
     # A candidate whose body and scopes an earlier call tokenised is
     # served from `_memory_tokens`' cache and not tokenised again.
-    candidate_tokens = [_memory_tokens(m) for m in candidates]
+    candidate_tokens, seen = _read_candidates(
+        [_memory_tokens(m) for m in candidates], reading
+    )
     conv_reading, conv_pricing = _conversational_gates(
         query,
         query_tokens,
@@ -1701,7 +1709,9 @@ def _rank_candidates(
         conversational=conversational,
         stopword_fallback=stopword_fallback,
     )
-    corpus_stats = _fetch_corpus_stats(corpus_stats_provider, mode, query_tokens)
+    corpus_stats = _fetch_corpus_stats(
+        corpus_stats_provider, mode, query_tokens, reading, seen
+    )
 
     if mode == "hybrid":
         scored, lexical_ids, expansion_ids = _rank_hybrid(
@@ -1736,7 +1746,7 @@ def _rank_candidates(
     # joined or declined the fusion — so a lane-on query reorders the
     # ranking the caller would otherwise have received, before the trim.
     if conv_reading is not None:
-        scored = _conversational_rerank(scored, reading=conv_reading)
+        scored = _conversational_rerank(scored, reading=conv_reading, zone=now.tzinfo)
 
     return scored, lexical_ids, expansion_ids
 
@@ -1746,6 +1756,7 @@ def _ranked_hits(
     anchoring: Anchoring | None,
     query_unique: int,
     path_drift: bool,
+    reading: Reading,
 ) -> list[MemoryHit]:
     """Anchor each trimmed hit's claims; return the hits `search` serves."""
     anchors = _claim_anchors(anchoring, [memory for memory, _, _ in trimmed])
@@ -1757,6 +1768,7 @@ def _ranked_hits(
             query_unique=query_unique,
             anchor=anchor,
             path_drift=path_drift,
+            reading=reading,
         )
         for (memory, score, matched), anchor in zip(trimmed, anchors, strict=True)
     ]
@@ -1886,7 +1898,8 @@ def search(
     """
     _check_mode(mode)
 
-    now = now or datetime.now(timezone.utc)
+    # In this machine's zone: "yesterday" is the asker's day, not UTC's.
+    now = now or datetime.now().astimezone()
     query_tokens, stopword_fallback = _query_tokens(
         query, allow_empty_query, keep_filler=rescue_expansion
     )
@@ -1908,11 +1921,13 @@ def search(
         return []
 
     query_unique = len(set(query_tokens))
+    reading = _query_reading(query, query_tokens, stopword_fallback)
     scored, lexical_ids, expansion_ids = _rank_candidates(
         candidates,
         query,
         query_tokens,
         query_unique,
+        reading,
         now=now,
         mode=mode,
         half_life_days=half_life_days,
@@ -1934,7 +1949,7 @@ def search(
             (record, score, matched)
             for record, (_, score, matched) in zip(whole, trimmed, strict=True)
         ]
-    return _ranked_hits(trimmed, anchoring, query_unique, path_drift)
+    return _ranked_hits(trimmed, anchoring, query_unique, path_drift, reading)
 
 
 def rank(
@@ -1957,7 +1972,7 @@ def rank(
     and drift report are most of what a search of a few hundred records
     costs. Empty for a query with no token."""
     _check_mode(mode)
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now().astimezone()
     query_tokens, stopword_fallback = _query_tokens(query, False)
     if not query_tokens:
         return []
@@ -1976,6 +1991,7 @@ def rank(
         query,
         query_tokens,
         len(set(query_tokens)),
+        _query_reading(query, query_tokens, stopword_fallback),
         now=now,
         mode=mode,
         half_life_days=half_life_days,

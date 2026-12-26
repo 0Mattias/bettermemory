@@ -188,6 +188,56 @@ def test_tombstones_restore_puts_a_held_fact_back(
     assert standing.uncovered_ids(store, [old]) == set()
 
 
+def test_tombstones_list_names_a_held_fact(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A held fact is not removed, so the list said "No tombstones." about
+    the one memory `tombstones restore` could bring back."""
+    set_tau(monkeypatch)
+    store = _seeded_store(tmp_path, monkeypatch)
+    old = store.write(content="Dmitri owns billing.", scopes=["tools"]).id
+    link = {"type": "supersedes", "target_id": old}
+    new = store.write(content="Elena owns billing.", scopes=["tools"], links=[link])
+    store.tombstone(new.id, reason="asked to", session="sess_t")
+    _default_config(monkeypatch)
+
+    def listed(*flags: str) -> str:
+        argv = ["tombstones", "list", *flags]
+        _run_main(argv, monkeypatch=monkeypatch, storage=tmp_path)
+        return capsys.readouterr().out
+
+    removed, held = listed().split("Held, ")
+    assert new.id in removed and old not in removed
+    assert f"{old} tools: Dmitri owns billing" in held
+    rows = json.loads(listed("--json"))
+    assert [(row["id"], row.get("held", False)) for row in rows] == [
+        (new.id, False),
+        (old, True),
+    ]
+    assert "No tombstones" in listed("--scope", "other")
+
+
+def test_tombstones_restore_names_what_still_replaces_the_memory(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """It is back and not in force: "Restored" alone read as if it held."""
+    store = _seeded_store(tmp_path, monkeypatch)
+    old = store.write(content="Dmitri owns billing.", scopes=["tools"]).id
+    link = {"type": "supersedes", "target_id": old}
+    new = store.write(content="Elena owns billing.", scopes=["tools"], links=[link])
+    store.tombstone(old, reason="outdated", session="sess_t")
+    _default_config(monkeypatch)
+
+    _run_main(["tombstones", "restore", old], monkeypatch=monkeypatch, storage=tmp_path)
+    told = capsys.readouterr().out
+    assert f"Restored {old}" in told
+    assert f"{new.id} replaced it and still does" in told
+
+
 def test_tombstones_restore_unknown_id_errors_cleanly(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

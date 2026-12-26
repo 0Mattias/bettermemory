@@ -618,6 +618,28 @@ at the default it had.
 - A paste, the file open in VS Code, the text selected there and the output of a
   `!` command no longer count as words you typed. In a newer Claude Code a
   prompt that began with a paste found no memory at all.
+- A search finds a word in its other forms: "deployment" finds "we deploy on
+  Tuesdays", and "commit" finds "before committing". A question in German finds
+  "Schulung" by "Schulungen". The memory that holds the word as you typed it
+  still comes first.
+- A name written in one word is found by its words, and the other way round:
+  "payment service" finds `PaymentService`, "pager duty" finds PagerDuty.
+- "Yesterday" and "last month" in a search are those of your computer's clock,
+  no longer of UTC, and "between march and may" is three months, not March
+  alone. A question with a date in it ranks long and short memories as every
+  other question does.
+- `bettermemory rollback --since` with a time and no zone suggests a time it
+  takes, instead of one that isn't any.
+- `bettermemory tombstones list` also shows the facts held because what
+  replaced them was removed, and `tombstones restore` says when another memory
+  still replaces the one it brought back.
+- A memory in Japanese, Russian or German counts as used when a reply says it
+  in other words.
+- A word like "fooé" is no longer taken for the project `foo`.
+- An example password typed in full-width digits is no longer refused as a real
+  one.
+- `export --mirror` names the file of a memory in Japanese, Russian or German by
+  its own words instead of "memory" or "n-c-d".
 - A background process started from a git hook no longer files every project's
   memories under that hook's repository.
 - A clone with an unanswered "may be project X" question no longer takes in

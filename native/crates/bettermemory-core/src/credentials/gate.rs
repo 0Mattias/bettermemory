@@ -180,7 +180,7 @@ pub fn number_suffix(text: &[u32]) -> Option<(usize, usize)> {
 
 /// `_is_placeholder`.
 pub fn is_placeholder(v: &[u32]) -> bool {
-    let lowered = unicode::lower(v);
+    let lowered = unicode::lower(&unicode::normalize(unicode::Form::Nfkc, v));
     if in_table(&PLACEHOLDER_VALUES, lowered.iter()) {
         return true;
     }
