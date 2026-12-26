@@ -205,20 +205,25 @@ fn what_is_wrong_is_said() {
 
 /// What a shell says that has no `sh`, or does not find bettermemory: that of
 /// a machine with Windows, in the languages and the two shells it has.
-const NO_SH: [&str; 3] = [
+const NO_SH: [&str; 4] = [
     "say 'sh' is not recognized as an internal or external command,\\x0d\\x0aoperable program or \
      batch file.\\x0d\\x0a",
     "say Der Befehl \"sh\" ist entweder falsch geschrieben oder\\x0d\\x0akonnte nicht gefunden \
      werden.\\x0d\\x0a",
     "say sh : The term 'sh' is not recognized as the name of a cmdlet, function, script file, or \
      operable\\x0d\\x0aprogram.\\x0d\\x0a",
+    // PowerShell where Git's `sh` is known. It makes the 127 a 1.
+    "say /usr/bin/bash: line 1: exec: bettermemory: not found\\x0a",
 ];
-const NO_PROGRAM: [&str; 3] = [
+const NO_PROGRAM: [&str; 4] = [
     "say 'bettermemory' is not recognized as an internal or external command\\x0d\\x0a",
     "say Der Befehl \"bettermemory\" ist entweder falsch geschrieben oder\\x0d\\x0akonnte nicht \
      gefunden werden.\\x0d\\x0a",
     "say + CategoryInfo : ObjectNotFound: (bettermemory:String) [], CommandNotFoundEx\\x0d\\x0a   \
      ception\\x0d\\x0a    + FullyQualifiedErrorId : CommandNotFoundException\\x0d\\x0a",
+    // PowerShell 7, which colors it.
+    "say \\x1b[31;1mbettermemory: \\x1b[31;1mThe term 'bettermemory' is not recognized as a name \
+     of a cmdlet, function, script file, or executable program.\\x1b[0m\\x0d\\x0a",
 ];
 
 /// A machine that has no `sh` is asked once more with the line that every
@@ -345,6 +350,7 @@ fn the_better_reason_of_two_is_said() {
         assert_eq!(times, 2, "{said}");
         assert!(matches!(why, Why::NoProgram(_)), "{said}");
         assert!(said.contains("found no bettermemory on the other device"));
+        assert!(!said.contains("[31"), "{said}");
     }
     // It is there, and does not run.
     let broken = ["say the disk is full\\x0a", "exit 1"];

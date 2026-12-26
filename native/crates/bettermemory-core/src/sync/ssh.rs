@@ -334,7 +334,8 @@ const REFUSED: std::ops::RangeInclusive<i32> = 1..=3;
 
 /// Does a shell say in `said` that it found none of the programs in
 /// [`COMMAND`] or [`PLAIN`]? One of Windows says so in the owner's language,
-/// but puts the name in quotes in all of them.
+/// but puts the name in quotes in all of them. An `sh` ends with
+/// [`NOT_FOUND`], but PowerShell passes that on as a 1.
 fn finds_none(said: &str) -> bool {
     let is_quote = |c: Option<char>| c.is_some_and(|c| "'\"`‘’‚“”„«»".contains(c));
     let is_quoted = |name: &str| {
@@ -344,7 +345,10 @@ fn finds_none(said: &str) -> bool {
         })
     };
     // PowerShell's own word for it, where the rest was cut off.
-    said.contains("CommandNotFoundException") || is_quoted("sh") || is_quoted("bettermemory")
+    said.contains("CommandNotFoundException")
+        || said.contains("exec: bettermemory: ")
+        || is_quoted("sh")
+        || is_quoted("bettermemory")
 }
 
 impl Link {
@@ -439,9 +443,21 @@ pub(crate) fn unseen(c: char) -> bool {
         )
 }
 
+/// `text` without what colors it on a terminal. PowerShell 7 writes its errors
+/// with that wherever they go.
+fn plain(text: &str) -> String {
+    let mut parts = text.split("\u{1b}[");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let rest = part.trim_start_matches(|c: char| c.is_ascii_digit() || c == ';');
+        out.push_str(rest.strip_prefix('m').unwrap_or(rest));
+    }
+    out
+}
+
 /// The end of `said`, fit to be shown: one line, and not long.
 fn shown(said: &[u8]) -> String {
-    let text = String::from_utf8_lossy(said);
+    let text = plain(&String::from_utf8_lossy(said));
     let seen: String = text
         .chars()
         .map(|c| if unseen(c) { ' ' } else { c })
