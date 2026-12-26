@@ -741,8 +741,13 @@ class KeyRing:
                 return False
             try:
                 self.origin_path().read_bytes()
-            except FileNotFoundError:
-                pass
+            except FileNotFoundError as exc:
+                # A link to a volume that is not mounted right now is there.
+                dangling = _dangling_link(self.origin_path())
+                if dangling is not None:
+                    raise FileNotFoundError(
+                        errno.ENOENT, dangling, str(self.origin_path())
+                    ) from exc
             self._write_origin_file(
                 HistoryOrigin(seq=seq, mac=mac, key_fingerprint=key_fingerprint)
             )

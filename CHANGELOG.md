@@ -1640,6 +1640,9 @@ Fixed:
   longer proposes that scope first.
 - `key import` with the key of another store names the restore that brings a
   backup back on a new computer.
+- When a computer's anchor file is a link to a disk that isn't connected, the
+  file is left alone. A new one was written in its place, which moved the start
+  of that computer's history.
 
 Changed:
 
