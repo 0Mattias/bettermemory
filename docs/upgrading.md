@@ -118,9 +118,9 @@ If the report named a problem, look its word up under
 |---|---|
 | `memory_list`, `memory_scope_overview` | `bettermemory export` in a terminal |
 | `memory_verify` | `memory_update` with `verified=True`, or `bettermemory memory verify` |
-| `memory_health` | `bettermemory health` |
+| `memory_health` | gone; `bettermemory stats` counts what the store holds, `bettermemory doctor` says what needs care |
 | `memory_conflicts` | `bettermemory review conflicts` |
-| `memory_acknowledge_miss` | `bettermemory review misses` |
+| `memory_acknowledge_miss` | gone |
 | `memory_rename_scope` | `bettermemory rename-scope` |
 | `memory_restore` | `bettermemory tombstones restore` |
 | `memory_list_tombstones` | `bettermemory tombstones list` |

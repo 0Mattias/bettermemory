@@ -1000,7 +1000,7 @@ def test_a_store_created_before_the_orphan_was_saved_reports_it(
     store = _store_path(tmp_path)
     lost_id = _store_id(store)
     _unlink_store(store)
-    _cli(["health"], unticked_env)
+    _cli(["episodes", "list"], unticked_env)
     fresh_id = _store_id(store)
     assert fresh_id != lost_id
     assert _orphans(store.parent) == []

@@ -1,11 +1,10 @@
 //! The result models of `models.py` the crate builds from validated
-//! records: `MemoryHit` (one memory_search result), `MemorySummary` (one
-//! row of `Store.list_summaries`) and `TombstonedSummary` (one row of
-//! `list_tombstones`), with the two listings' scope filters.
+//! records: `MemoryHit` (one memory_search result) and `TombstonedSummary`
+//! (one row of `list_tombstones`), with the listing's scope filter.
 //!
-//! None of the three is ever `model_dump`ed in the reference, and every
+//! Neither is ever `model_dump`ed in the reference, and every
 //! construction site passes values already validated (`search._build_hit`,
-//! `store_records.list_summaries` and `list_tombstones`), so these are
+//! `store_records.list_tombstones`), so these are
 //! plain values: no pydantic validation and no JSON spelling.
 
 use std::collections::HashSet;
@@ -15,7 +14,7 @@ use crate::models_text::{first_summary_line, SUMMARY_MAX_CHARS};
 use crate::pyvalue::PyStr;
 use crate::unicode;
 
-use super::{Actor, Category, Confidence, Memory, RecordFields, Tombstone};
+use super::{Category, Confidence, RecordFields, Tombstone};
 
 /// `models.MemoryHit`, fields in the model's order.
 #[derive(Clone, Debug, PartialEq)]
@@ -85,38 +84,6 @@ impl MemoryHit {
     }
 }
 
-/// `models.MemorySummary`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemorySummary {
-    pub id: PyStr,
-    pub scopes: Vec<PyStr>,
-    pub confidence: Confidence,
-    pub summary: PyStr,
-    pub created: DateTime,
-    pub updated: DateTime,
-    pub last_verified_at: Option<DateTime>,
-    pub category: Option<Category>,
-    pub actor: Option<Actor>,
-}
-
-impl MemorySummary {
-    /// The summary `list_summaries` builds of `memory`.
-    pub fn of(memory: &Memory) -> MemorySummary {
-        let f = &memory.fields;
-        MemorySummary {
-            id: f.id.clone(),
-            scopes: f.scopes.clone(),
-            confidence: f.confidence,
-            summary: first_summary_line(&f.body, SUMMARY_MAX_CHARS),
-            created: f.created,
-            updated: f.updated,
-            last_verified_at: f.last_verified_at,
-            category: f.category,
-            actor: f.actor.clone(),
-        }
-    }
-}
-
 /// `models.TombstonedSummary`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TombstonedSummary {
@@ -153,7 +120,7 @@ impl TombstonedSummary {
     }
 }
 
-/// The listings' filter: `wanted = set(scopes) if scopes else None`, then
+/// The listing's filter: `wanted = set(scopes) if scopes else None`, then
 /// a record is kept when `wanted` is None or shares a scope with it.
 fn wanted(scopes: Option<&[PyStr]>) -> Option<HashSet<&[u32]>> {
     match scopes {
@@ -166,16 +133,6 @@ fn kept(fields: &RecordFields, wanted: &Option<HashSet<&[u32]>>) -> bool {
     wanted
         .as_ref()
         .is_none_or(|w| fields.scopes.iter().any(|s| w.contains(s.as_slice())))
-}
-
-/// `list_summaries(scopes)` over `memories`, in their order.
-pub fn summaries(memories: &[Memory], scopes: Option<&[PyStr]>) -> Vec<MemorySummary> {
-    let wanted = wanted(scopes);
-    memories
-        .iter()
-        .filter(|m| kept(&m.fields, &wanted))
-        .map(MemorySummary::of)
-        .collect()
 }
 
 /// `list_tombstones(scopes)` over `tombstones`, in their order.

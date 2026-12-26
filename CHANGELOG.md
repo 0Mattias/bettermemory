@@ -86,7 +86,9 @@ every step, and the way back.
 - **Sharing through git is gone.** `bettermemory sync` now
   goes from computer to computer over `ssh` (see above), so pair them anew. On
   Windows or an Intel Mac, stay on version 8 if you need to share.
-- **`ingest`, `consolidate`, `proposals` and `reindex` are gone.**
+- **`ingest`, `consolidate`, `proposals`, `reindex`, `health` and `eval` are
+  gone.** `bettermemory doctor` says what needs care, and `bettermemory stats`
+  counts what the store holds.
 - **Settings:** many lines in an old `config.toml` no longer do anything,
   `require_write_confirmation` among them. `bettermemory config check` names yours.
 - **One small background process** now serves every session, on your computer
@@ -466,6 +468,23 @@ at the default it had.
   still names its project. Nothing is lost. A project that was walled off keeps
   its memories to itself as every project does, and they no longer stay out of
   a search over all projects (`auto_scope=False`).
+- **The `health` and `eval` reports.** A newcomer's `bettermemory health`
+  was forty lines of "(none)" and "not measured", and its rates said more
+  about bettermemory than about the memories. `bettermemory doctor` says
+  what needs care, `review conflicts` and `review standing` list what waits
+  for you, and `stats` counts what the store holds. With them went the
+  commands that only fed them: `review samples`, `review grade`,
+  `recall review`, `recall grade`, `capture sample` and `capture grade`.
+  The settings only they read, `heavily_used_min_applied`,
+  `cold_endorsement_ratio_threshold` and `[scopes] typo_exceptions`, are
+  gone with them, and so is `max_takeaway_bytes`, which bounded notes that
+  are no longer written. A config file that still has such a line loads;
+  `config check` names it, and a value you chose yourself is named once at
+  a start. The rows the reports read stay in the store and nothing in it
+  changes. How much of what the hooks show gets used is still counted, by
+  `python bench/surface_use.py` from a checkout of the source.
+  (`cli/__init__.py`, `config.py`, `sessions.py`, `bench/surface_use.py`,
+  and the same out of the native build.)
 - **Breaking: the server has five tools, not nine.** `memory_verify`,
   `memory_record_use`, `episode` and `memory_admin` are gone;
   `memory_search`, `memory_show`, `memory_write`, `memory_update` and
@@ -476,8 +495,8 @@ at the default it had.
   goes alone, attests each path the memory names as it is found, present
   or absent, and refuses where a declared claim is false. The upkeep is
   the command line's: `bettermemory memory verify`, `review conflicts`,
-  `review misses`, `review standing`, `project answer`, `project merge`
-  and `project unjoin` are new, beside `health`, `rename-scope` and `tombstones
+  `review standing`, `project answer`, `project merge`
+  and `project unjoin` are new, beside `rename-scope` and `tombstones
   restore`. Three things ended. Nothing records a use as `ignored`,
   `contradicted` or `corrected`: the Stop hook settles uses by itself, and
   a wrong memory is corrected or removed. No scope is turned off for a
@@ -917,9 +936,9 @@ at the default it had.
   use had marked `contradicted` and that was then corrected with
   `memory_update`, or verified, went on showing "A use
   marked it contradicted" on every search for thirty days, or until a later
-  use applied it. The skill and `bettermemory health` say that an
+  use applied it. The skill says that an
   update or a verification clears the mark, and now the search and
-  `memory_show` do as they say: a use that rejected the memory at or before the last
+  `memory_show` do as it says: a use that rejected the memory at or before the last
   update of its text or its last verification objects to nothing. The same goes
   for `ignored`, and for a mark that came over from an 8.x store. A
   rejection after the update or the verification counts as before, and so does
@@ -1116,8 +1135,8 @@ at the default it had.
   a memory blanks the log rows about it and leaves them in the log.
   `Store.iter_events` still returned them as events, alone among the event
   reads: a search with `since_prior_session` could start at the time of a
-  blanked row and miss what was written before it, and the event counts of
-  `memory_admin(health)` and `bettermemory eval` included them. It now reads
+  blanked row and miss what was written before it, and the counts of events
+  included them. It now reads
   a row as the other event reads do. (`store_events.py`;
   `tests/test_forget.py`)
 - **A client is asked for its roots once per connection again.** The answer
@@ -1595,7 +1614,25 @@ Fixed:
 - `bettermemory health` no longer calls `key:` scopes typos of each other, no
   longer advises removing standing rules, and lists no memory as never
   retrieved that replies have used.
+- After two projects were merged by mistake, a save under a key both hold no
+  longer overwrites the other project's value, and `project unjoin` gives each
+  its own back.
 - A held rule that the user says is no rule comes back as a plain fact.
+- `bettermemory stats` counts the memories forgotten for good, beside the
+  removed ones that can come back. A removal forgets unless it is asked not
+  to, so "0 removed" was the usual answer.
+- A command whose output is cut short (`bettermemory export | head`) ends
+  without a traceback.
+- `episodes prune --ttl-days` and `tombstones prune --older-than` refuse a
+  number of days no date reaches, and the first refuses 0 and less, which it
+  answered with "No episode sessions older than 0 days". `episodes list` indents every
+  line of a session's words and escapes control characters in them.
+- `log export --kinds` refuses a kind that is misspelt, where it wrote nothing
+  and exited 0.
+- `review conflicts --limit 0` is refused by the option's own name, `memory
+  history` takes an id in lower case, and `episodes`, `migrate`, `outside` and
+  `tombstones` without a command exit 2, as the other groups do.
+- `bettermemory hook --help` and the shell completion name `pre-tool`.
 - A rule whose text changed no longer shows how often the old one was said.
 - A fact that 9.0.0rc19 put back in force and that was rewritten since stays
   in force after the upgrade.

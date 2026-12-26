@@ -187,7 +187,7 @@ _DOMAIN_ROUTE_RE = re.compile(
     r"(?<![\w-])(?<![\w-]\.)\.?[\w-]+(?:\.[\w-]+)+/([\w.\-]+)"
 )
 
-# Repo-relative citation: `src/bettermemory/eval.py`, `docs/ROADMAP.md`,
+# Repo-relative citation: `src/bettermemory/store.py`, `docs/ROADMAP.md`,
 # `plugin/.claude-plugin/plugin.json`, `CHANGELOG.md` — the dominant
 # citation style in real memory bodies, which the absolute/`~` extractor
 # above deliberately ignores (a relative path can't be stat'd without

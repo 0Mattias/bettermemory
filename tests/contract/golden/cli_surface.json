@@ -27,7 +27,6 @@
      "action": "subcommands",
      "aliases": {},
      "choices": [
-      "health",
       "init",
       "migrate",
       "export",
@@ -40,11 +39,9 @@
       "project",
       "memory",
       "membership",
-      "eval",
       "review",
       "outside",
       "capture",
-      "recall",
       "rename-scope",
       "try",
       "backup",
@@ -69,81 +66,6 @@
    "command": [],
    "description": "MCP memory for coding agents, checked against your files and git history on every read. Run with no arguments to start the MCP server over stdio.",
    "help": null
-  },
-  {
-   "arguments": [
-    {
-     "action": "help",
-     "dest": "help",
-     "flags": [
-      "-h",
-      "--help"
-     ],
-     "help": "show this help message and exit",
-     "required": false
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "json",
-     "flags": [
-      "--json"
-     ],
-     "help": "Emit JSON instead of human-readable text.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": 30,
-     "dest": "days",
-     "flags": [
-      "--days"
-     ],
-     "help": "Window in days for the dead-weight cutoff. Memories created more than this many days ago with no `applied` events are flagged. Default: 30.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": 10,
-     "dest": "top_k",
-     "flags": [
-      "--top-k"
-     ],
-     "help": "How many heavily-used memories to list; zero or negative values list none. Default: 10.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "min_applied",
-     "flags": [
-      "--min-applied"
-     ],
-     "help": "Minimum applied_count for inclusion in heavily_used. Default: 3. Lower to 1 on a fresh store to see anything that's been applied at least once.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    }
-   ],
-   "command": [
-    "health"
-   ],
-   "description": "Print the aggregate memory health report.",
-   "help": "Print the aggregate memory health report."
   },
   {
    "arguments": [
@@ -843,7 +765,7 @@
      "metavar": "DAYS",
      "nargs": null,
      "required": false,
-     "type": "int"
+     "type": "whole_days"
     },
     {
      "action": "store_true",
@@ -2399,200 +2321,10 @@
      "required": false
     },
     {
-     "action": "store",
-     "choices": null,
-     "default": "30d",
-     "dest": "since",
-     "flags": [
-      "--since"
-     ],
-     "help": "Window for events to include. Accepts 'Ns'/'Nm'/'Nh'/'Nd', 'all', or an absolute ISO-8601 UTC timestamp such as 2026-10-01T00:00:00Z. Default: 30d, mirroring the verification-staleness default so the eval window and freshness threshold tell a consistent story.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "str"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "until",
-     "flags": [
-      "--until"
-     ],
-     "help": "End of the window, exclusive, in the same forms as --since. Default: now. Review chains issued inside the window are judged from rows up to 30 minutes after it. Rate mode only.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "str"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "scope",
-     "flags": [
-      "--scope"
-     ],
-     "help": "Filter to events that reference memories tagged with this scope. The silent-miss rate is NOT filtered (it's per-turn, not per-memory) and stays global regardless.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "str"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "min_retrievals",
-     "flags": [
-      "--min-retrievals"
-     ],
-     "help": "Floor for cold-endorsement row inclusion. Default 30; below this, the absence of explicit endorsement is treated as insufficient signal rather than debt.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": 20,
-     "dest": "silent_miss_limit",
-     "flags": [
-      "--silent-miss-limit"
-     ],
-     "help": "How many recent silent-miss events to surface inline. The full series stays in the event log. Default: 20.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "tool_usage",
-     "flags": [
-      "--tool-usage"
-     ],
-     "help": "Switch to the per-MCP-tool call-count rollup instead of the rate trio. One row per tool with absolute counts and share of total, plus a tally of any unmapped event kinds. Use to answer 'which tools is the model actually reaching for?' without running compute_health. Honours `--since` and `--json`; ignores `--scope`, `--min-retrievals`, and `--silent-miss-limit` (those are rate-mode knobs).",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "threshold_sweep",
-     "flags": [
-      "--threshold-sweep"
-     ],
-     "help": "Switch to a counterfactual replay of logged search_miss events against alternative threshold rules. Reports how many misses each rule (v1_top1_high, v2_top1_high_score_50, v3_top1_high_dominant, v4_top1_high_strict_combined) would have flagged. Honours `--since` and `--json`; ignores the rate-mode knobs. Useful for calibrating whether v1 is over-firing on borderline hits \u2014 see docs/eval.md for the caveat about absolute-vs-relative miss rates under differently-strict rules.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "widening_preview",
-     "flags": [
-      "--widening-preview"
-     ],
-     "help": "Switch to a replay of candidate LOOSER threshold rules over the turn_audited stream (3.14+ events carry per-turn top_hits with the raw coverage features). Reports how many audited turns each widening candidate (w1_top1_v2_high, w2_top1_v2_high_from_medium \u2014 the shadow relevance label) would flag beyond the replayed v1 baseline. The forward-looking counterpart to --threshold-sweep, which can only compare rules at least as strict as v1. Honours `--since` and `--json`; add --detail for the per-turn labeling surface.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "detail",
-     "flags": [
-      "--detail"
-     ],
-     "help": "With --widening-preview: dump each flagged turn's evidence (redacted probe-query preview, top-hit coverage features, both relevance labels, the hit's memory summary) plus a per-memory concentration rollup, instead of just counts. This is the precision-labeling surface the relevance-v2 flip decision reads. Errors when used without --widening-preview.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "report",
-     "flags": [
-      "--report"
-     ],
-     "help": "Switch to a publishable, self-contained markdown report: the rate trio over the `--since` window AND all time side by side (Wilson 95%% CIs), per-model audit telemetry, the threshold-sweep counterfactual, and the tool-usage top 10, plus a reading guide and methodology footer. Aggregates only by tested contract \u2014 no memory bodies, queries, scopes, paths, or session ids ever land in the output, so it is safe to publish as-is. Honours `--since` (the window column); errors when combined with `--json` or any other mode flag. `--output FILE` writes it to a file instead of stdout.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "output",
-     "flags": [
-      "--output"
-     ],
-     "help": "With --report: write the markdown to FILE instead of stdout. Errors when used without --report.",
-     "metavar": "FILE",
-     "nargs": null,
-     "required": false,
-     "type": "str"
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "json",
-     "flags": [
-      "--json"
-     ],
-     "help": "Emit JSON instead of human-readable text.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    }
-   ],
-   "command": [
-    "eval"
-   ],
-   "description": "Compute the three memory-effectiveness rates (memory_helped_rate, endorsement_rate, silent_miss_rate) from the event log + active store. Methodology in docs/eval.md.",
-   "help": "Compute the three memory-effectiveness rates (memory_helped_rate, endorsement_rate, silent_miss_rate) from the event log + active store. Methodology in docs/eval.md."
-  },
-  {
-   "arguments": [
-    {
-     "action": "help",
-     "dest": "help",
-     "flags": [
-      "-h",
-      "--help"
-     ],
-     "help": "show this help message and exit",
-     "required": false
-    },
-    {
      "action": "subcommands",
      "aliases": {},
      "choices": [
-      "samples",
-      "grade",
       "conflicts",
-      "misses",
       "standing"
      ],
      "dest": "review_cmd",
@@ -2604,192 +2336,8 @@
    "command": [
     "review"
    ],
-   "description": "What waits for a judgement. `review conflicts` lists the pairs of memories that may contradict each other and takes a verdict; `review misses` marks missed searches as false alarms; `review standing` asks which memories are rules. `review samples` draws reviewed writes from a window and shows each one's related set, answers and action; `review grade` records the owner's grade of one as a review_grade event, which `bettermemory eval` counts.",
-   "help": "What waits for a judgement. `review conflicts` lists the pairs of memories that may contradict each other and takes a verdict; `review misses` marks missed searches as false alarms; `review standing` asks which memories are rules. `review samples` draws reviewed writes from a window and shows each one's related set, answers and action; `review grade` records the owner's grade of one as a review_grade event, which `bettermemory eval` counts."
-  },
-  {
-   "arguments": [
-    {
-     "action": "help",
-     "dest": "help",
-     "flags": [
-      "-h",
-      "--help"
-     ],
-     "help": "show this help message and exit",
-     "required": false
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": "30d",
-     "dest": "since",
-     "flags": [
-      "--since"
-     ],
-     "help": "Window start: an ISO-8601 UTC timestamp (2026-10-01T00:00:00Z), a relative span ('Ns'/'Nm'/'Nh'/'Nd') or 'all'. Default: 30d.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "until",
-     "flags": [
-      "--until"
-     ],
-     "help": "Window end, in the same forms as --since. Default: now.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": 40,
-     "dest": "n",
-     "flags": [
-      "--n"
-     ],
-     "help": "How many samples to draw. Default: 40.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": 0,
-     "dest": "seed",
-     "flags": [
-      "--seed"
-     ],
-     "help": "The draw's random seed. Default: 0.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "transcripts",
-     "flags": [
-      "--transcripts"
-     ],
-     "help": "The transcripts directory. Default: projects in Claude Code's config directory (~/.claude/projects).",
-     "metavar": "DIR",
-     "nargs": null,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "json",
-     "flags": [
-      "--json"
-     ],
-     "help": "Emit JSON.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    }
-   ],
-   "command": [
-    "review",
-    "samples"
-   ],
-   "description": "Draw reviewed writes to grade: every refusal, link and filing up to half the sample, then pre-answered writes up to 10 where that many exist, then random draws. A committed write shows its body from the store; a secret refusal shows kinds only; another refusal shows the body from the transcripts under ~/.claude/projects, found by review_id, and a refusal from any other host shows no body.",
-   "help": "Draw reviewed writes to grade: every refusal, link and filing up to half the sample, then pre-answered writes up to 10 where that many exist, then random draws. A committed write shows its body from the store; a secret refusal shows kinds only; another refusal shows the body from the transcripts under ~/.claude/projects, found by review_id, and a refusal from any other host shows no body."
-  },
-  {
-   "arguments": [
-    {
-     "action": "help",
-     "dest": "help",
-     "flags": [
-      "-h",
-      "--help"
-     ],
-     "help": "show this help message and exit",
-     "required": false
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "review_id",
-     "flags": [],
-     "help": "The sample's review_id.",
-     "metavar": null,
-     "nargs": null,
-     "required": true,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": [
-      "right",
-      "wrong"
-     ],
-     "default": null,
-     "dest": "answers",
-     "flags": [
-      "--answers"
-     ],
-     "help": null,
-     "metavar": null,
-     "nargs": null,
-     "required": true,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": [
-      "right",
-      "wrong"
-     ],
-     "default": null,
-     "dest": "action",
-     "flags": [
-      "--action"
-     ],
-     "help": null,
-     "metavar": null,
-     "nargs": null,
-     "required": true,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "json",
-     "flags": [
-      "--json"
-     ],
-     "help": "Emit JSON.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    }
-   ],
-   "command": [
-    "review",
-    "grade"
-   ],
-   "description": "Record the grade of one sampled write as a review_grade event: whether the answers were right and whether the action was right.",
-   "help": "Record the grade of one sampled write as a review_grade event: whether the answers were right and whether the action was right."
+   "description": "What waits for a judgement. `review conflicts` lists the pairs of memories that may contradict each other and takes a verdict; `review standing` asks which memories are rules.",
+   "help": "What waits for a judgement. `review conflicts` lists the pairs of memories that may contradict each other and takes a verdict; `review standing` asks which memories are rules."
   },
   {
    "arguments": [
@@ -2874,7 +2422,7 @@
      "metavar": "N",
      "nargs": null,
      "required": false,
-     "type": "int"
+     "type": "_at_least_one"
     },
     {
      "action": "store_true",
@@ -2897,82 +2445,6 @@
    ],
    "description": "List the pairs of memories that may contradict each other. --scan compares every memory first. --resolve ID with --verdict rules on one pair: contradiction links the two, compatible sets the pair aside.",
    "help": "List the pairs of memories that may contradict each other. --scan compares every memory first. --resolve ID with --verdict rules on one pair: contradiction links the two, compatible sets the pair aside."
-  },
-  {
-   "arguments": [
-    {
-     "action": "help",
-     "dest": "help",
-     "flags": [
-      "-h",
-      "--help"
-     ],
-     "help": "show this help message and exit",
-     "required": false
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "acknowledge",
-     "flags": [
-      "--acknowledge"
-     ],
-     "help": "One missed search.",
-     "metavar": "EVENT_ID",
-     "nargs": null,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "before",
-     "flags": [
-      "--before"
-     ],
-     "help": "Every one before this ISO-8601 time, its offset included (2026-10-01T00:00:00Z).",
-     "metavar": "TS",
-     "nargs": null,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "reason",
-     "flags": [
-      "--reason"
-     ],
-     "help": "Why. Required with --acknowledge.",
-     "metavar": "TEXT",
-     "nargs": null,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "json",
-     "flags": [
-      "--json"
-     ],
-     "help": "Emit JSON.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    }
-   ],
-   "command": [
-    "review",
-    "misses"
-   ],
-   "description": "Mark missed searches as false alarms, so `bettermemory health` and `bettermemory eval` stop counting them: one by its event id (`health --json` lists them under recent_silent_misses), or every one before a time.",
-   "help": "Mark missed searches as false alarms, so `bettermemory health` and `bettermemory eval` stop counting them: one by its event id (`health --json` lists them under recent_silent_misses), or every one before a time."
   },
   {
    "arguments": [
@@ -3150,9 +2622,7 @@
      "aliases": {},
      "choices": [
       "review",
-      "undo",
-      "sample",
-      "grade"
+      "undo"
      ],
      "dest": "capture_cmd",
      "flags": [],
@@ -3163,8 +2633,8 @@
    "command": [
     "capture"
    ],
-   "description": "Session capture's batches. `capture review` lists each batch with its outcome, how many memories it saved, its refusals by rule and what was undone; `capture undo BATCH` tombstones a batch's memories (dry-run unless --apply); `capture sample` and `capture grade` draw captured memories and record the owner's grade of each against the ten rules. Calls no model.",
-   "help": "Session capture's batches. `capture review` lists each batch with its outcome, how many memories it saved, its refusals by rule and what was undone; `capture undo BATCH` tombstones a batch's memories (dry-run unless --apply); `capture sample` and `capture grade` draw captured memories and record the owner's grade of each against the ten rules. Calls no model."
+   "description": "Session capture's batches. `capture review` lists each batch with its outcome, how many memories it saved, its refusals by rule and what was undone; `capture undo BATCH` tombstones a batch's memories (dry-run unless --apply). Calls no model.",
+   "help": "Session capture's batches. `capture review` lists each batch with its outcome, how many memories it saved, its refusals by rule and what was undone; `capture undo BATCH` tombstones a batch's memories (dry-run unless --apply). Calls no model."
   },
   {
    "arguments": [
@@ -3273,432 +2743,6 @@
    ],
    "description": "Tombstone the memories one capture batch saved and record the undo, so the same body is not captured again; `tombstones restore` puts one back. Refuses while a member was since updated, verified, linked to from outside the batch or filed in a conflict its own write did not file, unless --skip-changed, which leaves those and reports them.",
    "help": "Tombstone the memories one capture batch saved and record the undo, so the same body is not captured again; `tombstones restore` puts one back. Refuses while a member was since updated, verified, linked to from outside the batch or filed in a conflict its own write did not file, unless --skip-changed, which leaves those and reports them."
-  },
-  {
-   "arguments": [
-    {
-     "action": "help",
-     "dest": "help",
-     "flags": [
-      "-h",
-      "--help"
-     ],
-     "help": "show this help message and exit",
-     "required": false
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": 20,
-     "dest": "n",
-     "flags": [
-      "--n"
-     ],
-     "help": "How many to draw. Default: 20.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": 0,
-     "dest": "seed",
-     "flags": [
-      "--seed"
-     ],
-     "help": "The draw's random seed. Default: 0.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "tally",
-     "flags": [
-      "--tally"
-     ],
-     "help": "Print the weekly grade tally.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "json",
-     "flags": [
-      "--json"
-     ],
-     "help": "Emit JSON.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    }
-   ],
-   "command": [
-    "capture",
-    "sample"
-   ],
-   "description": "Draw captured memories still active and not undone, each with its id and body, to grade with `capture grade`. --tally prints instead how many were graded and how many met all ten rules, per ISO week.",
-   "help": "Draw captured memories still active and not undone, each with its id and body, to grade with `capture grade`. --tally prints instead how many were graded and how many met all ten rules, per ISO week."
-  },
-  {
-   "arguments": [
-    {
-     "action": "help",
-     "dest": "help",
-     "flags": [
-      "-h",
-      "--help"
-     ],
-     "help": "show this help message and exit",
-     "required": false
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "memory_id",
-     "flags": [],
-     "help": "The memory id, as `capture sample` shows.",
-     "metavar": null,
-     "nargs": null,
-     "required": true,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "meets",
-     "flags": [
-      "--meets"
-     ],
-     "help": "Meets all ten rules.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "fails",
-     "flags": [
-      "--fails"
-     ],
-     "help": "Breaks a rule.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "append",
-     "choices": [
-      1,
-      2,
-      3,
-      4,
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
-     ],
-     "default": null,
-     "dest": "rule",
-     "flags": [
-      "--rule"
-     ],
-     "help": "A rule it breaks, 1 to 10 (with --fails; repeatable).",
-     "metavar": "RULE",
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "note",
-     "flags": [
-      "--note"
-     ],
-     "help": "A note to keep with the grade.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "json",
-     "flags": [
-      "--json"
-     ],
-     "help": "Emit JSON.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    }
-   ],
-   "command": [
-    "capture",
-    "grade"
-   ],
-   "description": "Record the owner's grade of one captured memory as a capture_grade event: it meets all ten rules, or it fails, with the rules it breaks by number.",
-   "help": "Record the owner's grade of one captured memory as a capture_grade event: it meets all ten rules, or it fails, with the rules it breaks by number."
-  },
-  {
-   "arguments": [
-    {
-     "action": "help",
-     "dest": "help",
-     "flags": [
-      "-h",
-      "--help"
-     ],
-     "help": "show this help message and exit",
-     "required": false
-    },
-    {
-     "action": "subcommands",
-     "aliases": {},
-     "choices": [
-      "review",
-      "grade"
-     ],
-     "dest": "recall_cmd",
-     "flags": [],
-     "help": null,
-     "required": false
-    }
-   ],
-   "command": [
-    "recall"
-   ],
-   "description": "The recall surface's grading surface. `recall review` draws prompt recall deliveries, session briefs and silent prompts from a window and shows each one's pointers and the prompt it answered; `recall grade` records the owner's grade of a sample's pointers as a recall_grade event, which `bettermemory eval` counts.",
-   "help": "The recall surface's grading surface. `recall review` draws prompt recall deliveries, session briefs and silent prompts from a window and shows each one's pointers and the prompt it answered; `recall grade` records the owner's grade of a sample's pointers as a recall_grade event, which `bettermemory eval` counts."
-  },
-  {
-   "arguments": [
-    {
-     "action": "help",
-     "dest": "help",
-     "flags": [
-      "-h",
-      "--help"
-     ],
-     "help": "show this help message and exit",
-     "required": false
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": "7d",
-     "dest": "since",
-     "flags": [
-      "--since"
-     ],
-     "help": "Window start: an ISO-8601 UTC timestamp (2026-10-01T00:00:00Z), a relative span ('Ns'/'Nm'/'Nh'/'Nd') or 'all'. Default: 7d.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "until",
-     "flags": [
-      "--until"
-     ],
-     "help": "Window end, in the same forms as --since. Default: now.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": 12,
-     "dest": "deliveries",
-     "flags": [
-      "--deliveries"
-     ],
-     "help": "Deliveries to draw. Default: 12.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": 4,
-     "dest": "briefs",
-     "flags": [
-      "--briefs"
-     ],
-     "help": "Briefs to draw. Default: 4.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": 4,
-     "dest": "silent",
-     "flags": [
-      "--silent"
-     ],
-     "help": "Silent prompts to draw. Default: 4.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": 0,
-     "dest": "seed",
-     "flags": [
-      "--seed"
-     ],
-     "help": "The draw's random seed. Default: 0.",
-     "metavar": null,
-     "nargs": null,
-     "required": false,
-     "type": "int"
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "transcripts",
-     "flags": [
-      "--transcripts"
-     ],
-     "help": "The transcripts directory. Default: projects in Claude Code's config directory (~/.claude/projects).",
-     "metavar": "DIR",
-     "nargs": null,
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "json",
-     "flags": [
-      "--json"
-     ],
-     "help": "Emit JSON.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    }
-   ],
-   "command": [
-    "recall",
-    "review"
-   ],
-   "description": "Draw samples to grade: prompt recall deliveries (12), session briefs (4), and silent prompts (4), turns the recall delivered nothing on before the model retrieved a project memory itself. Samples already graded are not drawn again. Each prompt is read from the session's transcript under ~/.claude/projects at review time and never stored, a delivery's by its probe hash, and named by kind (owner, task_notification, agent_message, cross_session, unknown); a sample whose prompt is in no row is passed over for the next in the seeded order and listed as ungradeable.",
-   "help": "Draw samples to grade: prompt recall deliveries (12), session briefs (4), and silent prompts (4), turns the recall delivered nothing on before the model retrieved a project memory itself. Samples already graded are not drawn again. Each prompt is read from the session's transcript under ~/.claude/projects at review time and never stored, a delivery's by its probe hash, and named by kind (owner, task_notification, agent_message, cross_session, unknown); a sample whose prompt is in no row is passed over for the next in the seeded order and listed as ungradeable."
-  },
-  {
-   "arguments": [
-    {
-     "action": "help",
-     "dest": "help",
-     "flags": [
-      "-h",
-      "--help"
-     ],
-     "help": "show this help message and exit",
-     "required": false
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": null,
-     "dest": "sample_id",
-     "flags": [],
-     "help": "The sample's id, as the review printed it.",
-     "metavar": null,
-     "nargs": null,
-     "required": true,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": [],
-     "dest": "relevant",
-     "flags": [
-      "--relevant"
-     ],
-     "help": "Relevant ids.",
-     "metavar": "ID",
-     "nargs": "+",
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store",
-     "choices": null,
-     "default": [],
-     "dest": "irrelevant",
-     "flags": [
-      "--irrelevant"
-     ],
-     "help": "Irrelevant ids.",
-     "metavar": "ID",
-     "nargs": "+",
-     "required": false,
-     "type": null
-    },
-    {
-     "action": "store_true",
-     "choices": null,
-     "default": false,
-     "dest": "json",
-     "flags": [
-      "--json"
-     ],
-     "help": "Emit JSON.",
-     "metavar": null,
-     "nargs": 0,
-     "required": false,
-     "type": null
-    }
-   ],
-   "command": [
-    "recall",
-    "grade"
-   ],
-   "description": "Record the grade of one sample's pointers as a recall_grade event: each id relevant or not, with the rule that made the sample as sample_rule. For a silent prompt, relevant means the recall should have pointed at it. A later grade of an id replaces an earlier one.",
-   "help": "Record the grade of one sample's pointers as a recall_grade event: each id relevant or not, with the rule that made the sample as sample_rule. For a silent prompt, relevant means the recall should have pointed at it. A later grade of an id replaces an earlier one."
   },
   {
    "arguments": [
@@ -4970,7 +4014,8 @@
      "choices": [
       "session-start",
       "stop",
-      "prompt"
+      "prompt",
+      "pre-tool"
      ],
      "default": null,
      "dest": "event",
@@ -5056,7 +4101,7 @@
     "hook"
    ],
    "description": null,
-   "help": "Run a harness hook through the daemon: session-start, stop or prompt. Reads the hook's stdin JSON, prints the daemon's answer, always exits 0."
+   "help": "Run a harness hook through the daemon: session-start, stop, prompt or pre-tool. Reads the hook's stdin JSON, prints the daemon's answer, always exits 0."
   }
  ],
  "placeholders": {
@@ -5137,15 +4182,16 @@
   },
   {
    "argv": [
-    "health",
-    "--min-applied",
+    "episodes",
+    "prune",
+    "--ttl-days",
     "many"
    ],
    "exit_code": 2,
    "line": "last",
    "match": "exact",
    "stream": "stderr",
-   "text": "bettermemory health: error: argument --min-applied: invalid int value: 'many'"
+   "text": "bettermemory episodes prune: error: argument --ttl-days: not a whole number of days: 'many'"
   },
   {
    "argv": [
@@ -5174,6 +4220,72 @@
  ],
  "setup": "cli.main in process with sys.argv set and bettermemory.__version__ = '0.0.0+fixture'; every location variable points into <scratch> (_sandbox.world), FORCE_COLOR, PYTHON_COLORS, CLICOLOR and CLICOLOR_FORCE cleared, NO_COLOR=1 and TERM=dumb.",
  "type_rules": {
+  "_at_least_one": [
+   {
+    "refused": "N must be at least 1, got 0",
+    "text": "0"
+   },
+   {
+    "text": "1",
+    "value": 1
+   },
+   {
+    "text": "7",
+    "value": 7
+   },
+   {
+    "text": " 7 ",
+    "value": 7
+   },
+   {
+    "text": "+7",
+    "value": 7
+   },
+   {
+    "text": "1_000",
+    "value": 1000
+   },
+   {
+    "refused": "N must be at least 1, got -1",
+    "text": "-1"
+   },
+   {
+    "refused": "not a whole number: '1.5'",
+    "text": "1.5"
+   },
+   {
+    "refused": "not a whole number: '0x10'",
+    "text": "0x10"
+   },
+   {
+    "refused": "not a whole number: 'x'",
+    "text": "x"
+   },
+   {
+    "refused": "not a whole number: ''",
+    "text": ""
+   },
+   {
+    "text": "365",
+    "value": 365
+   },
+   {
+    "text": "366",
+    "value": 366
+   },
+   {
+    "text": "3660",
+    "value": 3660
+   },
+   {
+    "text": "3661",
+    "value": 3661
+   },
+   {
+    "text": "\u0661",
+    "value": 1
+   }
+  ],
   "_days": [
    {
     "refused": "DAYS must be 1 to 3660, got 0",
@@ -5283,6 +4395,72 @@
    },
    {
     "refused": "invalid int value: ''",
+    "text": ""
+   },
+   {
+    "text": "365",
+    "value": 365
+   },
+   {
+    "text": "366",
+    "value": 366
+   },
+   {
+    "text": "3660",
+    "value": 3660
+   },
+   {
+    "text": "3661",
+    "value": 3661
+   },
+   {
+    "text": "\u0661",
+    "value": 1
+   }
+  ],
+  "whole_days": [
+   {
+    "refused": "DAYS must be 1 to 36500, got 0",
+    "text": "0"
+   },
+   {
+    "text": "1",
+    "value": 1
+   },
+   {
+    "text": "7",
+    "value": 7
+   },
+   {
+    "text": " 7 ",
+    "value": 7
+   },
+   {
+    "text": "+7",
+    "value": 7
+   },
+   {
+    "text": "1_000",
+    "value": 1000
+   },
+   {
+    "refused": "DAYS must be 1 to 36500, got -1",
+    "text": "-1"
+   },
+   {
+    "refused": "not a whole number of days: '1.5'",
+    "text": "1.5"
+   },
+   {
+    "refused": "not a whole number of days: '0x10'",
+    "text": "0x10"
+   },
+   {
+    "refused": "not a whole number of days: 'x'",
+    "text": "x"
+   },
+   {
+    "refused": "not a whole number of days: ''",
     "text": ""
    },
    {

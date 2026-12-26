@@ -984,12 +984,12 @@ def test_a_closed_stdout_descriptor_is_pointed_at_devnull(
     """After the reader goes away, the descriptor behind stdout is
     redirected, so the interpreter's flush at exit writes nowhere instead
     of failing again."""
-    from bettermemory.cli.log_cmd import _blackhole_stdout
+    from bettermemory.cli._common import blackhole_stdout
 
     target = tmp_path / "stdout.txt"
     with target.open("w") as handle:
         monkeypatch.setattr(sys, "stdout", handle)
-        _blackhole_stdout()
+        blackhole_stdout()
         handle.write("swallowed\n")
         handle.flush()
     assert target.read_text() == ""

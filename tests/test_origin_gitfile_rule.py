@@ -747,29 +747,6 @@ async def test_a_write_through_an_unrecorded_follow_reads_its_origin_after_the_r
         lab.store.close()
 
 
-async def test_an_episode_through_an_unrecorded_follow_reads_its_origin_after_the_record(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An episode written from the same folder: its handler resolves the
-    caller after capturing the origin too, so the episode carried the
-    checkout's remote and toplevel; the origin is captured again once the
-    resolution made the record, and the episode carries the origin of a
-    folder outside any repository."""
-    lab = _Unrecorded(tmp_path, monkeypatch)
-    try:
-        await call_tool(
-            lab.server,
-            "episode",
-            {"action": "write", "body": "read the greeting path in the kept checkout"},
-        )
-        (episode,) = lab.store.episodes_by_session(lab.state.session_id)
-        assert episode.origin is not None
-        assert (episode.origin.repo, episode.origin.worktree_root) == (None, None)
-        assert lab.recorded_for_the_tree()
-    finally:
-        lab.store.close()
-
-
 def test_a_caller_asking_what_git_does_reads_the_entry_as_git_does(
     tmp_path: Path,
 ) -> None:

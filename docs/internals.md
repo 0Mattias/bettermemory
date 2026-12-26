@@ -175,7 +175,7 @@ memory verify --claim`.
   the harness composed and no human typed (a task notification, a
   message from another session, an interrupt line, any other harness
   tag, reminder blocks alone) is not probed and records nothing. The
-  Stop, capture and the recall review judge a transcript row by the
+  Stop and capture judge a transcript row by the
   same definition, its marks first (`isMeta`, `isCompactSummary`, a
   `turnOrigin` other than `human`), so the recall and the Stop hash a
   prompt alike. A per-session cooldown shows no id twice in a segment,
@@ -309,8 +309,7 @@ memory verify --claim`.
   before it shipped.
 - Usage telemetry: the Stop hook logs which retrieved memory shaped a
   reply, and the sentence that did; a turn-end probe flags retrievals the
-  model should have made but did not; `bettermemory health` reports the
-  resulting rot.
+  model should have made but did not.
 - Hybrid search (keyword plus BM25 fused via RRF), with plural-folding
   and CJK-capable tokenization. A query's words are also looked for in
   their other forms and as the parts of a name written in one word
@@ -342,8 +341,6 @@ memory verify --claim`.
   exists is dropped, the stamp with it).
 - Provenance: every record points at the signed log row that produced
   it, and the pointer is verified on every read; the section below.
-- An eval CLI (`memory_helped_rate` / `endorsement_rate` /
-  `silent_miss_rate`, see [eval.md](eval.md)).
 
 ## Provenance
 
@@ -375,8 +372,7 @@ read at every search and show:
 Nothing relabels a record: a memory you recognise is re-admitted
 through the store (remove, then restore, which writes a fresh signed
 row and stamps `local`), and the rest are removed. The label rides
-search hits, `memory_show`, the recall pointer and the health report's
-`provenance` census. Episodes carry the same label, read the same way.
+search hits, `memory_show` and the recall pointer. Episodes carry the same label, read the same way.
 
 A server that opens a store whose key is not on this machine writes a
 new key and appends a `rekey` row: it opens through `Store.open_or_create`,
@@ -412,8 +408,7 @@ key the ring holds, by its first row's MAC (`log.chain_segments`).
 - A *foreign* segment is not held and comes after this machine's
   history began: rows put into history this machine signed by a writer
   without its key, who wrote a `rekey` row naming a key of their own.
-  Its records read `unaccounted` on every read surface and in the health
-  census, save a row this connection's own current key verifies (one a
+  Its records read `unaccounted` on every read surface, save a row this connection's own current key verifies (one a
   daemon appended while the forged row went in), and `log verify`
   reports `foreign_segment` with the segment's seq range: `tampered`.
   The owner's opener keeps a key that signs a segment of the log current
@@ -1685,7 +1680,7 @@ while that project had no live checkout, a checkout retired since, into
 a record of another project or as quiet), on one of this machine's
 whose views hold it no longer (its folder gone), or on another
 machine's none of whose views was sighted for `RETIRE_AFTER` (180 days,
-the quiet after which health retires a checkout, decision D15: a
+decision D15: a
 container removed, or its folder gone there). So the container's
 checkout, brought back by its next sighting, or a checkout joined to
 that project since asks it at its next sighting, its candidates,
@@ -1713,9 +1708,7 @@ the views the ladder reads (`membership_resolve._liveness_plan`,
 held, and the witness exchange asks a container for them all in one
 round. A question whose project has no live checkout anywhere, and
 one on another machine's checkout whose folder is gone there, until
-`RETIRE_AFTER` has passed since its last sighting, are named by `bettermemory
-health` (its open questions, with each one's checkout and path) and by
-`project pending`, and `project show` names those of each project; one
+`RETIRE_AFTER` has passed since its last sighting, are named by `project pending`, and `project show` names those of each project; one
 that holds an alias clone's join (ENG-207) each sighting of the alias
 clone shows too.
 
@@ -2060,7 +2053,7 @@ home rows). When another session resolves there, or records remain at a
 later sighting, a `legacy` question (reason `unresolved_location`) opens
 in that checkout; `join` merges, `new` keeps the records as a project of
 their own with no live checkout. Until then no surface delivers them, and
-health lists them. A process with no machine id homes its writes the same
+`project list` names the project. A process with no machine id homes its writes the same
 way, under the machine `<no machine>`, and a later resolution at that
 path on any machine finds them.
 
@@ -2115,9 +2108,8 @@ unaccounted.
 
 `checkouts.unresolved_json` is the one column added to an existing
 membership table, by `ALTER TABLE` at open where it is missing. A checkout
-unseen for 180 days is retired from health; no rule reads the flag (rung
-2 passes over one retired into another record of its git directory, read
-from its `checkout_retired` rows, ENG-215). Homes
+is retired into another record of its git directory, and rung 2 then
+passes over it, as its `checkout_retired` rows say (ENG-215). Homes
 are indexed by project, so a session's selection is one indexed join and
 a merge is one project row.
 
@@ -2148,8 +2140,7 @@ Each is a control row of its own, written whatever the telemetry setting
   inode number with another birth time (a restore that got the number
   back, decision B20): the stored key takes the birth time read now, so
   the view is live by it afterwards.
-- `checkout_retired`: a checkout unseen for 180 days, out of health; or
-  one retired into another record of its git directory (`into`, the
+- `checkout_retired`: a checkout retired into another record of its git directory (`into`, the
   record kept, and `evidence`, the heal or the declaration: ENG-215).
 - `token_superseded`: a token history disagrees with, left out of the
   tally.
@@ -2315,7 +2306,7 @@ only: a capture with the token write off.
   resolution leaves the folder as a session's first sight there leaves
   it: a provisional project, a checkout with a view at that folder, and
   an open `one_witness` question naming the part, which `project
-  pending`, the health report and `project show` of the part list, and
+  pending` and `project show` of the part list, and
   which only sessions at that folder are asked, each that one question,
   without birth time too (ENG-219, ladder rung 2). The records after it
   find that view as their root and keep the home it replaced
@@ -2514,17 +2505,12 @@ down a pool it did not prove.
 verified=True)`, and `bettermemory memory verify` runs it with evidence
 named. Other bodies in the package are the command line's
 (`cli/_curate.py`, which builds one `ToolHandlers` for the call and turns
-a refusal into one line and exit 2): `handlers/conflicts.py`,
-`handlers/acknowledge_miss.py` and `handlers/standing.py` behind
+a refusal into one line and exit 2): `handlers/conflicts.py`
+and `handlers/standing.py` behind
 `bettermemory review`, `handlers/questions.py` (an answer to a membership
 question, a merge undone) behind `bettermemory project`, and
 `handlers/restore.py`, whose trust check `tombstones restore` runs.
-`handlers/admin.py`, `handlers/episode.py`, `handlers/episode_write.py`,
-`handlers/episode_handoff.py`, `handlers/record_use.py`,
-`handlers/scope_toggle.py`, `handlers/tombstones.py`, `handlers/health.py`
-and `handlers/rename_scope.py` served the tools the cut to five retired
-and are not reached any more; they stay until the native port, which is
-compared with them, drops its copies. `handlers/_guard.py` is the guard on a
+`handlers/_guard.py` is the guard on a
 change to a standing memory, which reads the user's words for it
 (`said`) for every door that makes one. `handlers/_shared.py` holds
 what all of them reach for (payload validation, use-token settlement,
@@ -2705,14 +2691,11 @@ its clearer with `_caches.py`, and `_caches.clear_all` empties them.
 
 **Telemetry.** `events.py` is the recorder every handler records
 through; each event is a row of the store's log. `audit.py` and
-`attribution.py` turn the rows into silent-miss and use telemetry;
-`eval.py` computes the effectiveness rates (`cli/eval.py`), with its
-model in `eval_model.py`, the walk and the counts behind the rates in
-`eval_rates.py` and its renderers in `eval_render.py`; `health.py` is
-the rollup `bettermemory health` prints (`cli/health_cmd.py`),
-with its report model in `health_model.py`, the event-log arithmetic in
-`health_stats.py`, the recommendations it distills in
-`health_recommend.py` and its renderers in `health_render.py`.
+`attribution.py` turn the rows into silent-miss and use telemetry.
+`sessions.py` tells from the rows which sessions belong together and
+where the one before this ended. Nothing in the package reports rates
+over the log: `bench/surface_use.py` counts how much of what the hooks
+showed was used ([eval.md](eval.md)).
 
 **Hooks.** `bettermemory hook session-start|stop|prompt|pre-tool` runs the
 standard-library client in `_daemon_client.py`, which posts the hook's
@@ -2774,7 +2757,7 @@ server as this window's own: the SessionStart's `source` says so, on its
 `session_brief` row or, when it showed no brief, on a `segment_opened`
 row, which a resume and a fork leave for this alone. The other id's
 hooks must have gone quiet before that start (`sessions.runs_beside`,
-which the eval's surfaces section reads a stamp by too), and what the
+which `bench/surface_use.py` reads a stamp by too), and what the
 server did before it is the older conversation's and counts as nothing
 seen here. A hook's log window is led by that row when it is older
 (`sessions.join_window`). Its costs: when another window in the same
@@ -2783,24 +2766,19 @@ alike until that window's next hook row, so the bridge sets both aside
 once both have written since the clear (a missed join) and takes the
 other window's while it alone has (a foreign join); and a server that
 stamps no id is still joined by its checkout.
-`recall_counters.py` and `recall_review.py` are the surface's
-measurement: the eval's surfaces section and `bettermemory recall
-review` and `recall grade` (`cli/recall_cmd.py`).
 
 **The write's decision and session capture.** `review.py` holds the three
 questions, the thresholds, the answers' parser and the pure decision, with
 `handlers/write.py` as the daemon's side of it (the `review_issued` row,
 the refusals and the commit), `handlers/write_settle.py` as what the
 store settles by itself, `handlers/standing_review.py` as the same check
-on an update that makes a rule, and
-`review_samples.py` and `review_counters.py` as its grading surface
-(`cli/review_cmd.py`, which also carries `review conflicts`, `misses` and
-`standing`). `capture.py` is session capture's bar, its
+on an update that makes a rule. `cli/review_cmd.py` carries `review
+conflicts` and `review standing`. `capture.py` is session capture's bar, its
 instruction and its batches on the log; `capture_hook.py` is the Stop
 endpoint's capture half, when a turn end asks the chat model to save
 the stretch since its last capture and how the batch settles;
 `capture_review.py` is `bettermemory
-capture` (`cli/capture_cmd.py`): review, undo, sample and grade.
+capture` (`cli/capture_cmd.py`): review and undo.
 
 **Membership.** `membership.py` is the model: the `Membership` class
 over the store, with `why`, and its family, whose records, lines and
@@ -2809,8 +2787,8 @@ rows it re-exports and whose method groups it binds by name:
 declarations and the writes made where nothing could be read,
 `membership_lines.py` the questions' lines, `membership_records.py` the
 records, `relation` and the surface table, `membership_rows.py` their
-table rows, `membership_queries.py` run-state and anchoring, homes and
-health, and `membership_portable.py` export and import. `location.py`
+table rows, `membership_queries.py` run-state, anchoring and
+homes, and `membership_portable.py` export and import. `location.py`
 captures where a caller stands, from files, and resolves it under a
 per-location lock, and `location_git.py` holds its readers: git's
 discovery and remotes, the `Capture` model and its token codec, the
@@ -2896,8 +2874,7 @@ directories), `githead.py` (HEAD and the ref it names, read from the
 repository files), `_paths.py` (whether one recorded path lies at or
 below another), `claude_paths.py` (where Claude Code keeps its files on
 this host, the one answer `init`, `doctor`, `posture` and
-`sandbox_settings` read, and the transcripts directory `recall_review`
-and `review_samples` read) and `_caches.py` (the cache registry). Nothing
+`sandbox_settings` read) and `_caches.py` (the cache registry). Nothing
 in this group imports a handler or the store, and
 a new cross-cutting concept belongs here, not in a cycle.
 
@@ -3155,7 +3132,6 @@ provides:
 ```text
 bettermemory try                   # offline staleness demo
 bettermemory init --client X       # register with a client (idempotent)
-bettermemory health                # the health report
 bettermemory tombstones list       # removed memories; restore, prune
 bettermemory rename-scope OLD NEW  # rename a scope everywhere
 bettermemory rollback --by-actor X # remove one actor's writes
@@ -3173,10 +3149,8 @@ bettermemory doctor                # read-only self-check of the install
 bettermemory security audit        # file modes, key, sandbox; sandbox, scan
 bettermemory config check          # the config's lines; path, show
 bettermemory completion bash       # a completion script; zsh, fish
-bettermemory eval                  # the three metrics, with CIs
-bettermemory review conflicts      # contradictions; misses, standing, samples, grade
-bettermemory recall review         # grade what the hooks showed; recall grade
-bettermemory capture review        # session capture's batches; undo, sample, grade
+bettermemory review conflicts      # contradictions; review standing: memories nobody called a rule
+bettermemory capture review        # session capture's batches; undo
 bettermemory project list          # projects; show, why, pending, answer, join, unjoin, new, init
 bettermemory memory move ID --project P  # re-home one record
 bettermemory membership migrate    # build the membership tables; export, import
@@ -3225,8 +3199,6 @@ the decision it serves:
   keeps tombstones when no `--older-than` is given (0: the flag is
   required).
 - `[scopes] allowed = []`: which scopes a write may carry.
-- `[scopes] typo_exceptions = []`: which look-alike scopes are the
-  owner's on purpose, so the health check stops flagging them.
 - `[policy] forbid_force = false`: whether the agent may skip the
   duplicate gates with `force=true`.
 - `[policy] forbid_acknowledge = []`: which gates the agent may not wave
@@ -3264,14 +3236,12 @@ the decision it serves:
 - `[membership] strict = false`: whether a join resting on shared
   history asks first.
 
-Since 9.0.0rc20 eleven `[behavior]` keys are fixed values, not
+Since 9.0.0rc20 eight `[behavior]` keys are fixed values, not
 settings (`config.FIXED_SETTINGS`): `default_max_results` (5),
 `recency_boost_half_life_days` (30.0), `conversational` (true),
-`search_mode` (`"hybrid"`), `heavily_used_min_applied` (3),
-`cold_endorsement_ratio_threshold` (0.0), `verification_stale_days`
-(30), `max_content_bytes` (1000000), `max_takeaway_bytes` (4096),
-`max_scopes_per_write` (64) and `min_content_tokens` (0). A config.toml
-or managed file that still carries one loads; the loader drops the line
+`search_mode` (`"hybrid"`), `verification_stale_days` (30),
+`max_content_bytes` (1000000), `max_scopes_per_write` (64) and
+`min_content_tokens` (0). A config.toml or managed file that still carries one loads; the loader drops the line
 unread and logs nothing, a managed line pins nothing, and only
 `bettermemory config check` names it, as a note that leaves the exit
 code 0, with the fixed value and, when the file's differs, that the

@@ -10,6 +10,7 @@ named by the design section 7 row they decide where one applies.
 
 from __future__ import annotations
 
+import dataclasses
 import ast
 import hashlib
 import inspect
@@ -462,6 +463,16 @@ def _file(directory: str, *, name: str = "", **extra: object) -> ProjectFileRef:
 # ---------------------------------------------------------------------------
 # 7.1 Individual
 # ---------------------------------------------------------------------------
+
+
+def _unsettled(world: World) -> list[tuple[str, str | None]]:
+    """The projects of writes made where nothing could be read, that no
+    resolution has settled, each with why."""
+    return [
+        (p.id, p.provisional)
+        for p in world.model.projects()
+        if p.provisional in mb.UNRESOLVED_STATES and p.merged_into is None
+    ]
 
 
 def test_i01_move_on_one_filesystem_keeps_the_checkout(world: World) -> None:
@@ -1675,15 +1686,13 @@ def test_x07_a_policy_against_writes_leaves_no_token_and_says_so(
     assert world.model.checkout(res.checkout).token_status == "skipped:policy"  # type: ignore[arg-type]
 
 
-def test_x12_quiet_checkouts_are_retired_from_health_and_return(world: World) -> None:
+def test_x12_a_checkout_retired_as_quiet_returns(world: World) -> None:
     repo = world.repo("/w/app")
     first = world.see(repo)
-    world.delete(repo)
-    assert first.checkout in world.model.health().without_live_view
-    world.clock = _NOW + timedelta(days=181)
-    assert world.model.retire_quiet() == [first.checkout]
-    assert first.checkout not in world.model.health().without_live_view
-    world.disk[(repo.machine, repo.path)] = repo
+    with world.model._call():
+        world.model._put_checkout(
+            dataclasses.replace(world.model.checkout(str(first.checkout)), retired=True)
+        )
     again = world.see(repo)
     assert again.checkout == first.checkout
     assert world.model.checkout(str(first.checkout)).retired is False
@@ -1710,23 +1719,6 @@ def test_x13_why_names_the_project_checkout_rule_and_rows(world: World) -> None:
     assert why.project == world.see(upstream).project
     assert "rule ask:one_witness" in why.text
     assert world.model.why(generate_ulid()).project is None
-
-
-def test_x14_health_counts_every_uncertain_call(world: World) -> None:
-    upstream = world.repo("/w/app", remote="example.invalid/acme/app")
-    up = world.see(upstream)
-    world.write(up)
-    asked = world.see(world.clone(upstream, "/w/fork", remote="example.invalid/me/app"))
-    world.model.resolve(
-        Location(machine=world.machine, cwd="/x", state=UNREADABLE, detail="EACCES")
-    )
-    world.see(world.repo("/icloud/a", evicted=True))
-    world.model.admit_recall(asked, [list(world.records)[0]])
-    health = world.model.health()
-    assert [p.id for p in health.open_proposals] == [asked.proposal]
-    assert [p.id for p in health.provisional] == [asked.project]
-    assert health.suppressed_turns == {asked.checkout: 1}
-    assert (health.indeterminate, health.deferred) == (1, 1)
 
 
 # ---------------------------------------------------------------------------
@@ -2402,7 +2394,6 @@ def test_b6_a_write_under_each_state_gets_a_provisional_home(world: World) -> No
         world.model.unresolved_home(world.repo("/w/read").location(), session="s1")
     elsewhere = world.see(world.repo("/w/other"))
     _invisible_everywhere(world, rid, elsewhere)
-    assert world.model.health().provisional == ()
 
 
 def test_b6_the_same_session_merges_the_writes_at_the_next_prompt(
@@ -2438,7 +2429,7 @@ def test_b6_the_same_session_merges_the_writes_at_the_next_prompt(
         "unresolved:indeterminate",
     )
     assert world.brief(res) == sorted([rid, episode])
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
     # The path unreadable again later: a new unresolved checkout.
     later = world.write_unresolved(_unreadable(world, "/w/app/src", "s9"), session="s9")
     fresh = world.model.home(later)
@@ -2491,13 +2482,7 @@ def test_b6_another_session_meets_one_legacy_question(
     assert world.model.first_output(again).count(expected) == 1
     assert len(world.model.pending()) == 1
     assert [r.kind for r in world.store.log_rows()].count("proposal_opened") == 1
-    health = world.model.health()
-    assert [(u.project, u.memories, u.episodes, u.path) for u in health.unresolved] == [
-        (home.project, 1, 1, "/w/app")
-    ]
-    assert [u.state for u in health.unresolved] == [INDETERMINATE]
-    assert health.provisional == ()
-    assert home.checkout not in health.without_live_view
+    assert _unsettled(world) == [(home.project, INDETERMINATE)]
 
 
 def test_b6_answering_join_merges_the_writes(world: World) -> None:
@@ -2511,7 +2496,7 @@ def test_b6_answering_join_merges_the_writes(world: World) -> None:
     assert world.brief(world.see(world.disk[(world.machine, "/w/app")])) == sorted(  # type: ignore[arg-type]
         [rid, episode]
     )
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
     settled = world.model.checkout(str(home.checkout))
     assert settled.replaced_by == res.checkout
 
@@ -2533,7 +2518,7 @@ def test_b6_answering_new_makes_the_writes_a_project_of_their_own(
     assert relation(home, later) == OTHER_PROJECT
     assert world.brief(later) == []
     assert world.brief(later, mb.SEARCH_UNSCOPED) == sorted([rid, episode])
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
     proposal = world.model.proposal(pr.id)
     assert (proposal.state, proposal.answer) == (mb.ANSWERED, "new")
 
@@ -2551,7 +2536,7 @@ def test_b6_another_machine_settles_the_writes_only_by_their_session(
     res = world.see(repo, model=there, session="s2")
     assert res.outcome == NEW
     assert world.model.pending() == []
-    assert len(world.model.health().unresolved) == 1
+    assert len(_unsettled(world)) == 1
     home = world.model.home(rid)
     assert home is not None and home.unresolved
     again = world.see(repo, model=there, session="s1")
@@ -2559,7 +2544,7 @@ def test_b6_another_machine_settles_the_writes_only_by_their_session(
     after = world.model.home(rid)
     assert after is not None and not after.unresolved
     assert after.project == res.project
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
 
 
 def _write_without_machine(world: World, cwd: str, session: str) -> str:
@@ -2604,7 +2589,7 @@ def test_b16_a_write_without_a_machine_merges_when_its_session_resolves_there(
     ]
     assert merged[-1]["project"] == before.project
     assert merged[-1]["into"] == res.project
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
 
 
 @pytest.mark.parametrize("answer", ["join", "new"])
@@ -2650,7 +2635,7 @@ def test_b16_a_write_without_a_machine_asks_another_session(
         later = world.see(repo, session="s3")
         assert world.brief(later) == []
         assert world.brief(later, mb.SEARCH_UNSCOPED) == [rid]
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
 
 
 def test_b17_the_model_decides_where_an_init_was_made(world: World) -> None:

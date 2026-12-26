@@ -2,8 +2,7 @@
 
 `Membership._members` (a project and the projects merged into it) walked
 every project per call, and the rules that ask it of every project, the
-content candidates of a commit-less first sight (C) and health's record
-counts, read it per project, each with its own store reads besides: a
+content candidates of a commit-less first sight (C), read it per project, each with its own store reads besides: a
 store's projects read squared, inside the resolution's write transaction.
 The members index is built in one pass, and those rules read the
 witnesses, the checkouts and the homes of every project in one read each.
@@ -65,11 +64,9 @@ def _store_of(root: Path, config: Config, n: int, unresolved: int) -> Store:
     return store
 
 
-def _reads_of(
-    store: Store, root: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[int, int]:
+def _reads_of(store: Store, root: Path, monkeypatch: pytest.MonkeyPatch) -> int:
     """The store reads a commit-less first sight's content candidates make
-    there, and those of health."""
+    there."""
     model = Membership(store, location.process_machine().id)
     fresh = _commit_less(root / "new" / "fresh")
     loc = to_location(
@@ -86,33 +83,25 @@ def _reads_of(
         patch.setattr(Store, "membership_rows", counted)
         model._projects = None
         model._content_candidates(loc)
-        candidates = count[0]
-        count[0] = 0
-        model.health()
-        health = count[0]
-    return candidates, health
+    return count[0]
 
 
-def test_the_content_candidates_and_health_read_the_store_once_for_all_projects(
+def test_the_content_candidates_read_the_store_once_for_all_projects(
     tmp_path: Path, config: Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A commit-less first sight's content candidates make the same store
-    reads with 3 commit-less projects as with 12, and health the same with
-    2 provisional projects of unreadable writes as with 8: one read of the
+    reads with 3 commit-less projects as with 12: one read of the
     witnesses, of the checkouts and of the homes, not one per project."""
     small = _store_of(tmp_path / "small", config, 3, 2)
     large = _store_of(tmp_path / "large", config, 12, 8)
     try:
         few = _reads_of(small, tmp_path / "small", monkeypatch)
         many = _reads_of(large, tmp_path / "large", monkeypatch)
-        model = Membership(large, location.process_machine().id)
-        unresolved = model.health().unresolved
     finally:
         small.close()
         large.close()
     assert few == many, (few, many)
-    assert many[0] <= 4 and many[1] <= 6, many
-    assert [u.memories for u in unresolved] == [1] * 8
+    assert many <= 4, many
 
 
 def test_the_members_index_is_the_members_of_each_project(tmp_path: Path) -> None:

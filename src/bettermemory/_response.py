@@ -1,7 +1,7 @@
 """Response-shape helpers for the MCP tool surface.
 
-Serialisation takes domain objects (`MemoryHit`, `MemorySummary`,
-`Memory`, `Origin`, `SimilarHit`, `TransientMatch`) and the per-request
+Serialisation takes domain objects (`MemoryHit`, `Memory`, `Origin`,
+`SimilarHit`, `TransientMatch`) and the per-request
 inputs they need (a pinned `now`, the caller's origin, etc.) and returns
 JSON-serializable dicts. Post-rank annotations reuse candidate snapshots
 and make bounded, best-effort store reads. Event recording and session
@@ -42,9 +42,7 @@ from .models import (
     Category,
     Memory,
     MemoryHit,
-    MemorySummary,
     SimilarHit,
-    TombstonedSummary,
 )
 from .identity import SOURCE_PROCESS_CWD, Actor
 from .in_force import CHANGE_NOTE, brought_up
@@ -567,7 +565,7 @@ class _DriftPass:
         # anchors are its declared claims is fully governed — the
         # declaration is the anchor (`verify._resolve_with_claims`) —
         # so the gate is two-term, the same condition
-        # `verify.compute_commit_drift` and both health rollups apply.
+        # `verify.compute_commit_drift` applies.
         # Anchor derivation and stored-claim parsing are pure CPU
         # (bounded regex; lenient parse).
         anchors = commit_drift_anchor_paths(record.body, commit_paths(record))
@@ -1091,85 +1089,6 @@ class ResponseBuilder:
                 out[key] = state[key]
         return out
 
-    def summary_to_dict(
-        self,
-        summary: MemorySummary,
-        *,
-        now: datetime,
-    ) -> dict[str, Any]:
-        """Serialise a summary, the row 8.x's memory_list served, with
-        verification status attached.
-
-        Same contract as `hit_to_dict`: `now` injected for consistency,
-        `verification` carries the actionable signal, raw `last_verified_at`
-        kept for back-compat. Listing is the cheap-triage view, exactly the
-        surface where staleness should be visible — a curator scrolling the
-        list shouldn't have to call memory_show to see whether a row is
-        fresh.
-
-        A list row carries no verdict word: the list view runs no check
-        (it loads no body for path drift and resolves no commit leg), and a
-        verdict it did not compute would read as one it had.
-        """
-        verification = compute_verification_status(
-            summary.last_verified_at, now=now, stale_after_days=self._stale_after_days
-        )
-        row: dict[str, Any] = {
-            "id": summary.id,
-            "scopes": summary.scopes,
-            "confidence": summary.confidence.value,
-            "category": summary.category.value
-            if summary.category is not None
-            else None,
-            "summary": summary.summary,
-            "created": isoformat(summary.created),
-            "updated": isoformat(summary.updated),
-            "last_verified_at": isoformat_optional(summary.last_verified_at),
-            "verification": verification.to_dict(),
-        }
-        # The COMPACT actor, not `actor_to_dict`'s full shape: this is
-        # the cheap-triage view, and the two declared fields the `client`
-        # / `model` filters read are the whole reason a triage row wants
-        # one — so a curator can see the spellings to filter on. Omitted
-        # entirely when the writer declared neither, which keeps a row
-        # written before 7.10.0 the same shape it has always been.
-        actor = summary.actor
-        if actor is not None:
-            declared = {
-                key: value
-                for key, value in (
-                    ("client", actor.client),
-                    ("model", actor.model),
-                )
-                if value is not None
-            }
-            if declared:
-                row["actor"] = declared
-        return row
-
-    def tombstone_summary_to_dict(self, summary: TombstonedSummary) -> dict[str, Any]:
-        """Same shape as `summary_to_dict` plus removal metadata.
-
-        Mirroring the active shape lets a curator iterate uniformly: a row
-        has `removed` set if and only if it's a tombstone. `removed_session`
-        is `null` for legacy tombstones written before that field shipped.
-        """
-        return {
-            "id": summary.id,
-            "scopes": summary.scopes,
-            "confidence": summary.confidence.value,
-            "category": summary.category.value
-            if summary.category is not None
-            else None,
-            "summary": summary.summary,
-            "created": isoformat(summary.created),
-            "updated": isoformat(summary.updated),
-            "last_verified_at": isoformat_optional(summary.last_verified_at),
-            "removed": isoformat(summary.removed),
-            "removed_reason": summary.removed_reason,
-            "removed_session": summary.removed_session,
-        }
-
     # ---- write / update / restore commit responses ----------------------
 
     def committed(  # type: ignore[no-untyped-def]
@@ -1566,11 +1485,12 @@ class ResponseBuilder:
         the request's LINKS admission on `memory_search`): a hit whose
         home it counts there (`commit_legs.counted_at_caller`) is counted
         in the caller's checkout, with no admission none is. With
-        `anchoring` every other hit is counted where health's estate check
-        counts it, at its home's live view (`ClaimAnchor.commit_root`) or
-        its recorded worktree, or carries `commit_drift_unchecked: true`
-        where nothing here reads it (`apply_commit_drift_unchecked`,
-        ENG-229); without it, such a hit carries no count, as before.
+        `anchoring` every other hit is counted
+        where the record's anchor resolves, at its home's live view
+        (`ClaimAnchor.commit_root`) or its recorded worktree, or carries
+        `commit_drift_unchecked: true` where nothing here reads it
+        (`apply_commit_drift_unchecked`, ENG-229); without it, such a hit
+        carries no count, as before.
 
         The signal mirrors `path_drift_checked` / `path_drift_missing` in
         KIND — a cheap integer the model self-triages on, picking which hit
@@ -1618,8 +1538,8 @@ class ResponseBuilder:
         (`max_results` caps that at 50 on the MCP surface, 30 on the
         web's), and by ``1 + len(hits)`` for an all-author-date result.
         The narrowing call buys the SAME claim-anchored narrowing
-        `memory_show` and the health rollups run — a cheaper per-surface
-        shortcut here is precisely how the four surfaces used to disagree
+        `memory_show` runs — a cheaper per-surface
+        shortcut here is precisely how the surfaces used to disagree
         — and the untethered gate (no anchors, no declared claims) keeps
         that shape at zero extra forks.
 
@@ -1878,8 +1798,7 @@ class ResponseBuilder:
         So are the ones at or before the id's moment in `settled`, when
         its text was last changed or it was last verified
         (`recent_rejections`): the text that was rejected is corrected or
-        attested since. Health goes by any update
-        (`health_model._has_unresolved_contradiction`).
+        attested since.
         Only "ignored" and "contradicted" count as negative; "corrected"
         is audit-only (the model fixed and moved on); "applied" is the
         positive case.

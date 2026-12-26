@@ -1237,8 +1237,8 @@ def clean_prompt(prompt: str) -> str:
     ahead of the typed text, a paste the owner handed over, an artifact
     view), then cut to `PROMPT_CUT_CHARS`.
 
-    The recall review hashes a transcript row through this same function
-    to find the prompt a delivery answered, so a prompt without an
+    A reader of a transcript hashes its row through this same function to
+    find the prompt a delivery answered, so a prompt without an
     envelope block reads byte for byte as it did before the reminder
     rule, and the hashes the log already holds keep matching."""
     return probe_text(prompt)

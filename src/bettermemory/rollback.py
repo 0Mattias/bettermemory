@@ -1,8 +1,8 @@
 """`bettermemory rollback` — targeted, reversible removal by actor.
 
-The identity resolver's third and last consumer. 7.10.0 stamped an
+The identity resolver's last consumer. 7.10.0 stamped an
 `actor` on every record, 7.12.0 let search and `memory_list` filter on
-it, 7.14.0 pivoted the store by it in `memory_health`. This removes by
+it. This removes by
 it: one agent's contributions leave the active set, everyone else's
 stay, and `tombstones restore` puts any of them back.
 

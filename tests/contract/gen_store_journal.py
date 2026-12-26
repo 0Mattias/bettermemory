@@ -3,7 +3,7 @@
 The native build reads them in
 ``native/crates/bettermemory-core/src/store/journal.rs``. This pins it to
 `store_journal`'s `get_episode`, `iter_episodes`, `count_episodes`,
-`episodes_by_session`, `episodes_by_swarm`, `episode_session_ids`,
+`episodes_by_session`, `episode_session_ids`,
 `prunable_episode_sessions` and `episode_volume`, each called with a
 store whose only part they reach is ``_conn`` (an in-memory connection
 holding `store_schema.SCHEMA`, rows as `sqlite3.Row`) and the two
@@ -89,8 +89,6 @@ def _call(store: Any, call: dict[str, Any]) -> Any:
             out = store_journal.count_episodes(store)
         elif do == "session":
             out = store_journal.episodes_by_session(store, call["a"])
-        elif do == "swarm":
-            out = store_journal.episodes_by_swarm(store, call["a"])
         elif do == "ids":
             out = store_journal.episode_session_ids(store)
         elif do == "prunable":
@@ -148,9 +146,6 @@ def cases() -> list[dict[str, Any]]:
         {"do": "session", "a": "s1"},
         {"do": "session", "a": "s2"},
         {"do": "session", "a": "none"},
-        {"do": "swarm", "a": "w1"},
-        {"do": "swarm", "a": "w2"},
-        {"do": "swarm", "a": "none"},
         {"do": "ids"},
     ]
     sweep = [

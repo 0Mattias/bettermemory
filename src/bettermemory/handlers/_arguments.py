@@ -4,9 +4,7 @@ names the arguments the call takes.
 An argument that is dropped in silence reads as one that worked:
 `memory_remove(id, restoreable=True)` erased for good. The served schema's
 validation drops a name the tool does not have, so the server checks the
-names first (`builder._Served.call_tool`), and the two bodies that hold
-several actions, `handlers.admin` and `handlers.episode`, check what their
-action takes (`refuse_unused`).
+names first (`builder._Served.call_tool`).
 
 A name the tool does not have is refused by the tools of
 `REFUSE_UNKNOWN`, where a call done without what the caller meant changes
@@ -66,9 +64,10 @@ def unknown_arguments(
     failed: bool = False,
 ) -> str | None:
     """What the reply says of the names `given` sets that `tool` does not
-    have, the refusal for a tool of `REFUSE_UNKNOWN`, or None (an empty
-    value sets nothing, as in `refuse_unused`). `failed` is whether the call
-    did nothing for a reason of its own."""
+    have, the refusal for a tool of `REFUSE_UNKNOWN`, or None. An empty
+    value (None, False, an empty list) sets nothing: some clients send
+    every argument of the schema. `failed` is whether the call did nothing
+    for a reason of its own."""
     unknown = [name for name, value in given.items() if value and name not in known]
     if not unknown:
         return None
@@ -84,21 +83,4 @@ def unknown_arguments(
     return _refusal(tool, unknown, known, end)
 
 
-def refuse_unused(
-    tool: str,
-    action: str,
-    given: Mapping[str, Any],
-    actions: Mapping[str, tuple[str, ...]],
-) -> None:
-    """Raise ValueError when `given` sets an argument `action` does not
-    take. An empty value (None, False, an empty list) sets nothing: some
-    clients send every argument of the schema."""
-    takes = actions.get(action)
-    if takes is None:
-        return
-    unused = [name for name, value in given.items() if value and name not in takes]
-    if unused:
-        raise ValueError(_refusal(f"{tool}(action={action!r})", unused, takes))
-
-
-__all__ = ["NOTES", "REFUSE_UNKNOWN", "refuse_unused", "unknown_arguments"]
+__all__ = ["NOTES", "REFUSE_UNKNOWN", "unknown_arguments"]

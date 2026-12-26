@@ -5,22 +5,20 @@ A memory homed in repository A, with a commit in A since its stamp, read
 `fresh` from `memory_show` and `memory_search` wherever the caller's LINKS
 admission did not count its home: from repository B, a plain folder, a
 bare clone of A, inside A's `.git`, or in A with its `objects` directory
-unreadable. No commit leg ran and nothing said so, while health's estate
-check counted the same memory at A's live view and listed it drifted.
+unreadable. No commit leg ran and nothing said so.
 
 Now the commit leg of every record the caller's checkout does not count
-is read where the estate check reads it (`commit_legs.CommitLegs`): at
+is read at its home (`commit_legs.CommitLegs`): at
 `ClaimAnchor.commit_root` of the commit its stamp names. Where nothing
 here reads it, the row is not checked (`commit_drift_unchecked: true`)
 and never `fresh`; a record with no home row anchors nowhere (decision
 B23), so it is not checked on any per-memory surface. Each placement is read
 on three legs: a commit to a cited path, a declared symbol claim a commit
 made false, and an attested file a commit deleted (the path leg, which
-ran before too). Every surface reads one verdict, and health lists the
-memory where the per-memory surfaces read it.
+ran before too). Every surface reads one verdict.
 
 Repositories are built with git under ``tmp_path`` with a neutral
-configuration, as tests/test_health_anchoring.py builds its own.
+configuration.
 """
 
 from __future__ import annotations
@@ -257,7 +255,6 @@ class Surfaces:
     hit: dict[str, Any] | None
     top: dict[str, Any] | None
     auto: dict[str, Any] | None
-    health: dict[str, Any]
     rows: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -267,8 +264,7 @@ _RENDER_HIT = ResponseBuilder.render_hit
 
 async def _surfaces(world: World, rid: str, where: str) -> Surfaces:
     """memory_show, the hit of an unscoped search, the expanded top hit,
-    the auto-scope hit (where it admits the memory) and health, read
-    from `where`; A's `objects` made unreadable for "objects". `rows` holds
+    and the auto-scope hit (where it admits the memory), read from `where`; A's `objects` made unreadable for "objects". `rows` holds
     the working rows the searches assembled for the memory, which carry the
     search's own commit-leg flags."""
     rows: list[dict[str, Any]] = []
@@ -294,15 +290,10 @@ async def _surfaces(world: World, rid: str, where: str) -> Surfaces:
             {"query": _QUERY, "auto_scope": False, "expand_top": True},
         )
         auto = await call_tool(world.server, "memory_search", {"query": _QUERY})
-        health = await call_tool(
-            world.server,
-            "memory_admin",
-            {"action": "health", "section": "commit_drift_debt,cross_repo_drift"},
-        )
     finally:
         objects.chmod(0o755)
     # A record with no home row is admitted nowhere, so no search reads it
-    # (`admission`); memory_show and health still do.
+    # (`admission`); memory_show still does.
     hits = [h for h in found["result"] if h["id"] == rid]
     tops = [h for h in top["result"][:1] if h["id"] == rid]
     assert len(hits) == len(tops)
@@ -313,35 +304,8 @@ async def _surfaces(world: World, rid: str, where: str) -> Surfaces:
         hits[0] if hits else None,
         tops[0] if tops else None,
         autos[0] if autos else None,
-        health,
         rows,
     )
-
-
-def _estate(health: dict[str, Any]) -> dict[str, Any]:
-    """What health's estate check and caller rollup say of the memories:
-    the ids listed drifted, by each, the ids counted unread, the skip
-    reasons."""
-    owned: set[str] = set()
-    foreign: set[str] = set()
-    unread: set[str] = set()
-    reasons: list[str] = []
-    debt = health.get("commit_drift_debt")
-    if debt is not None:
-        owned |= {row["id"] for row in debt["rows"]}
-        unread |= set(debt.get("unread_ids", []))
-    estate = health.get("cross_repo_drift")
-    if estate is not None:
-        for group in estate["groups"]:
-            foreign |= {row["id"] for row in group["rows"]}
-            unread |= set(group.get("unread_ids", []))
-        reasons = [skip["reason"] for skip in estate["skipped"]]
-    return {
-        "drifted": owned | foreign,
-        "twice": owned & foreign,
-        "unread": unread,
-        "skipped": reasons,
-    }
 
 
 def _missing(show: dict[str, Any]) -> list[str]:
@@ -355,12 +319,8 @@ def _missing(show: dict[str, Any]) -> list[str]:
 
 def _agree(rid: str, read: Surfaces) -> None:
     """Every surface reads the memory one way: the verdict and the reason
-    that names the count or the unread leg; and health lists it where the
-    per-memory surfaces read it."""
+    that names the count or the unread leg."""
     show = read.show
-    count = (
-        show["commit_drift"]["commits_since_verify"] if "commit_drift" in show else None
-    )
     rendered = [row for row in (read.hit, read.top, read.auto) if row is not None]
     for row in rendered:
         assert row["staleness_verdict"] == show["staleness_verdict"]
@@ -369,10 +329,6 @@ def _agree(rid: str, read: Surfaces) -> None:
     for row in read.rows:
         for flag in ("commit_drift_unread", "commit_drift_unchecked"):
             assert bool(row.get(flag)) == bool(show.get(flag)), flag
-    listed = _estate(read.health)
-    assert rid not in listed["twice"]
-    assert (rid in listed["drifted"]) == bool(count)
-    assert (rid in listed["unread"]) == bool(show.get("commit_drift_unread"))
 
 
 @pytest.mark.parametrize("leg", _LEGS)
@@ -383,7 +339,7 @@ async def test_every_surface_counts_a_memory_away_from_home_at_its_home(
     """From B, a plain folder, a bare clone, `.git` and with A's `objects`
     unreadable, on each leg: the commit since the stamp is counted at A
     (read unread where A's objects cannot be read), never `fresh`, and
-    every surface, health included, reads the same."""
+    every surface reads the same."""
     if where == "objects" and _UNREADABLE:
         pytest.skip("permission bits do not keep this user out")
     rid = await world.homed(leg)
@@ -441,7 +397,7 @@ async def test_no_live_checkout_holding_the_commit_reads_not_checked(
     """A gone from this machine (moved, with no session at its new path):
     no live checkout here holds the commit the stamp names, so from B the
     leg is not checked, the memory reads `spot_check_recommended` with the
-    cause named, and health skips it as unconfirmed."""
+    cause named."""
     rid = await world.homed("commit")
     os.rename(world.home, world.home.parent / "moved")
     world.home = world.home.parent / "moved"
@@ -453,13 +409,6 @@ async def test_no_live_checkout_holding_the_commit_reads_not_checked(
     assert show["commit_drift_unchecked"] is True
     assert show["staleness_verdict"] == "spot_check_recommended"
     assert show["reason"] == unchecked_recommendation(CommitLegUnchecked(UNCONFIRMED))
-    assert any(
-        reason.startswith(
-            "unconfirmed: its home checkout has no live view here and the "
-            "caller stands in no checkout holding its cited commit"
-        )
-        for reason in _estate(read.health)["skipped"]
-    )
 
 
 @pytest.mark.parametrize("where", ["B", "home"])
@@ -467,8 +416,7 @@ async def test_a_home_with_no_history_reads_not_checked(
     world: World, where: str
 ) -> None:
     """A's live view on an unborn branch: no history applies at the home,
-    so the leg is not checked, never fresh, and health skips the home as
-    git unreachable there; from A itself too, where the caller's checkout
+    so the leg is not checked and never fresh; from A itself too, where the caller's checkout
     counts the memory and reads no history either."""
     rid = await world.homed("commit")
     _git(world.home, "checkout", "-q", "--orphan", "fresh")
@@ -480,7 +428,6 @@ async def test_a_home_with_no_history_reads_not_checked(
     assert read.show["reason"] == unchecked_recommendation(
         CommitLegUnchecked(NO_HISTORY)
     )
-    assert "git unreachable in the home checkout" in _estate(read.health)["skipped"]
 
 
 async def test_a_record_with_no_home_row_is_not_checked(
@@ -489,10 +436,8 @@ async def test_a_record_with_no_home_row_is_not_checked(
     """A record with no home row anchors nowhere until the migration homes
     it (decision B23: the verification path compares no remotes), so
     `memory_show` reads it not checked, in its own checkout and from B
-    alike, and never `fresh`, and health lists it skipped, no home, with
-    a commit since its stamp and with none: the estate check read it at
-    its recorded worktree, and listed it drifted, or clean, where show
-    read it not checked (ENG-229's review). Its directory moved to another
+    alike, and never `fresh`, with a commit since its stamp and with
+    none. Its directory moved to another
     repository's remote changes none of it."""
     world.stand_at(world.home)
     written = world.store.write(
@@ -520,23 +465,17 @@ async def test_a_record_with_no_home_row_is_not_checked(
             assert read.show["reason"] == unchecked_recommendation(
                 CommitLegUnchecked(NO_HOME)
             )
-            listed = _estate(read.health)
-            assert rid not in listed["drifted"], (since, where)
-            assert listed["skipped"] == [_NO_HOME_SKIP], (since, where)
 
     _git(world.home, "remote", "set-url", "origin", "git@github.com:example/c.git")
     read = await _surfaces(world, rid, "B")
     assert read.show["commit_drift_unchecked"] is True
     assert read.show["staleness_verdict"] == "spot_check_recommended"
-    listed = _estate(read.health)
-    assert rid not in listed["drifted"]
-    assert listed["skipped"] == [_NO_HOME_SKIP]
 
 
 async def test_a_record_naming_no_repository_has_no_commit_leg(world: World) -> None:
     """A record written in a plain folder and stamped there names no
     repository: no repository's commits speak for it, so it has no commit
-    leg on any surface, reads fresh, and health does not list it."""
+    leg on any surface and reads fresh."""
     world.stand_at(world.plain)
     (world.plain / "notes.md").write_text("zebrafish\n")
     written = world.store.write(
@@ -554,7 +493,6 @@ async def test_a_record_naming_no_repository_has_no_commit_leg(world: World) -> 
     assert "commit_drift" not in read.show
     assert "commit_drift_unchecked" not in read.show
     assert read.show["staleness_verdict"] == "fresh"
-    assert _estate(read.health)["skipped"] == []
 
 
 @pytest.mark.parametrize("where", ["home", "B", "plain"])
@@ -563,8 +501,7 @@ async def test_a_global_record_has_no_commit_leg(world: World, where: str) -> No
     whose commits speak for it, as the caller's admission already rules
     (`Admission.drift_counts`): no surface reads a commit leg for it,
     with a commit since in the checkout it was written in, before it is
-    verified again and after, and health neither lists it drifted nor
-    skips it. Verified again it stamps no commit, so a leg read not checked
+    verified again and after. Verified again it stamps no commit, so a leg read not checked
     there could never clear (ENG-229's review)."""
     rid = await world.homed("commit")
     _since(world.home, "commit")
@@ -583,9 +520,6 @@ async def test_a_global_record_has_no_commit_leg(world: World, where: str) -> No
         _agree(rid, read)
         assert "commit_drift" not in read.show, verified_again
         assert "commit_drift_unchecked" not in read.show
-        listed = _estate(read.health)
-        assert rid not in listed["drifted"]
-        assert listed["skipped"] == []
 
 
 @pytest.mark.parametrize("where", ["B", "plain", "home"])
@@ -638,14 +572,13 @@ def test_not_checked_is_never_fresh_and_never_lowers_a_verdict() -> None:
     assert len(UNCHECKED_RECOMMENDATIONS) == 4
 
 
-async def test_a_record_the_callers_checkout_counts_is_the_caller_rollups(
+async def test_a_record_the_callers_checkout_counts_is_counted_there(
     world: World,
 ) -> None:
     """From A, after its remote moved to another URL: the caller's
     admission counts the memory's home there, though its recorded
     repository is no longer the caller's, so memory_show counts it in the
-    caller's checkout, and so does health's caller rollup, not the estate
-    check."""
+    caller's checkout."""
     rid = await world.homed("commit")
     _since(world.home, "commit")
     _git(world.home, "remote", "set-url", "origin", "git@github.com:example/moved.git")
@@ -653,16 +586,11 @@ async def test_a_record_the_callers_checkout_counts_is_the_caller_rollups(
     read = await _surfaces(world, rid, "home")
     _agree(rid, read)
     assert read.show["commit_drift"]["commits_since_verify"] == 1
-    debt = read.health["commit_drift_debt"]
-    assert debt is not None and [row["id"] for row in debt["rows"]] == [rid]
-    estate = read.health.get("cross_repo_drift")
-    assert estate is None or not any(group["rows"] for group in estate["groups"])
 
 
 async def test_a_home_with_no_remote_is_counted_there(world: World) -> None:
     """A memory homed in a checkout with no remote names no URL to match,
-    and is counted at its home's live view all the same, as the estate
-    check counts it."""
+    and is counted at its home's live view all the same."""
     bare_home = world.home.parent / "noremote"
     _repo(bare_home, _A)
     _git(bare_home, "remote", "remove", "origin")
@@ -678,12 +606,11 @@ async def test_a_home_with_no_remote_is_counted_there(world: World) -> None:
     assert read.show["commit_drift"]["basis"] == "reachability"
     _agree(rid, read)
     assert read.show["commit_drift"]["commits_since_verify"] == 1
-    assert rid in _estate(read.health)["drifted"]
 
 
 async def test_a_folder_projects_record_has_no_commit_leg(world: World) -> None:
     """A record homed in a folder project (a project file, no git) names no
-    repository: no surface reads a commit leg for it, health included."""
+    repository: no surface reads a commit leg for it."""
     folder = world.home.parent / "notes"
     folder.mkdir()
     (folder / "bettermemory.toml").write_text(
@@ -708,7 +635,6 @@ async def test_a_folder_projects_record_has_no_commit_leg(world: World) -> None:
     assert "commit_drift" not in read.show
     assert "commit_drift_unchecked" not in read.show
     assert read.show["staleness_verdict"] == "fresh"
-    assert _estate(read.health)["skipped"] == []
 
 
 def _shown(**parts: Any) -> Any:

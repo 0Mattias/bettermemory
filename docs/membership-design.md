@@ -151,7 +151,7 @@ Each is HANDLED; the receipts are round 1's experiments re-run under the round 2
 5. **A folder deleted, or moved before any fix lands, orphans its memories** (seen in the owner's store). A memory never depends on its folder: its project keeps its other checkouts, gains one when a folder carrying its token or holding its commits appears, or waits with no live checkout. The legacy cases the store cannot tie to a live checkout are durable proposals in the candidate checkout (L6): in E17 the owner's store had such projects, each with part of its recorded commits held by a live checkout.
 6. **Attestations and citations anchor at origin.worktree_root.** Section 3.6. E14 (18 of 18); E17: in the owner's store the paths attested under a dead worktree read as confirmed or unconfirmed, none as drift.
 7. **Episode handoff uses strict worktree equality** (seen in the owner's store). Section 3.6. E01, E06, E09, E11, E37 (a); E17 V1: the handoff pool at that project grows from the few episodes rc3 offered to the episodes of all its checkouts.
-8. **All of it is silent.** Every suppressed recall turn writes `recall_suppressed`; every question, deferral, unreadable caller and first-sight join writes its row; health counts them; the first output names every open question. E13, E36 (c3), E37 (d).
+8. **All of it is silent.** Every suppressed recall turn writes `recall_suppressed`; every question, deferral, unreadable caller and first-sight join writes its row; the first output names every open question. E13, E36 (c3), E37 (d).
 
 ## 5. Round 1's terms, closed: the rejected limits and the six
 
@@ -180,7 +180,7 @@ Three mechanisms, each one witness among several and none sufficient alone again
 
 ### 5.4 The lines
 
-Every line the closed cases print, as the prototype prints them (`<...>` filled in; `[...]` when it applies). They are the session's first output and the health listing; section 7 refers to them by number.
+Every line the closed cases print, as the prototype prints them (`<...>` filled in; `[...]` when it applies). They are the session's first output; section 7 refers to them by number.
 
 - **L1 first sight**: `bettermemory: <root> may be project "<name>" (<id>): <witness words>[ (could not write <git dir>/info/bettermemory: <status>)]. Until you answer, nothing from other projects is shown here and what is written here stays with this folder. Same project: bettermemory project join <id>; separate: bettermemory project new` (when the root's project file is bound, the separate command is `bettermemory project init --new`, which gives the file an id of its own; E22 e)
 - **L2 new**: `bettermemory: <root> is a new project "<name>" (<id>)[; checkout <K> of "<name>" (<id>) was here before and this repository is not it (no token, commit or file of it); if it is: bettermemory project join <id>][; could not write its token (<status>)]`
@@ -309,7 +309,7 @@ Witness codes as in section 2.2; lines L1 to L10 as in section 5.4. Every ASK ON
 | X11 | 10,000 checkouts, 64,000 witnesses, 1,000,000 records | indexes | none needed | one lookup; one batch at first sight; one indexed join per brief | E29 |
 | X12 | quiet checkouts | a retired flag no rule reads | none needed | out of health; seen again, resolved as before | E29 d |
 | X13 | an auditor asks why a record is where it is | the log | none needed | `bettermemory project why <id>`: project, checkout, rule, rows | E37 d, e |
-| X14 | every uncertain call | rows | none needed | rows, health counts, `bettermemory project pending` | E13, E36 c3 |
+| X14 | every uncertain call | rows | none needed | rows, `bettermemory project pending` | E13, E36 c3 |
 | X15 | Linux workstations, servers, WSL distributions | the object with birth by statx where the filesystem reports it; else the token, the last HEAD, the init stamps | O; O with T or A2 | as on macOS; an inode number reused without birth is refuted | E15 (the no-birth path), E10 f (statx in a Linux container, real), CI leg ubuntu-latest (the suite already runs there) |
 
 ## 8. Every level
@@ -322,7 +322,7 @@ Witness codes as in section 2.2; lines L1 to L10 as in section 5.4. Every ASK ON
 
 ### 8.2 Membership sites
 
-Round 1's list (its section 8.2) stands, each through `membership.admitted(surface, home, caller)`: recall.py `_select_brief`, `prompt_recall`, `in_repository`; search.py `candidate_admitted` for handlers/search.py `memory_search` and `resolve_search_pool`, hook.py `_probe_message`, review.py `related_for`, handlers/write.py `memory_write` and `_reviewed_write`; store.py `brief_rows`, `scope_counts`, `category_rows`, `document_frequencies`, `_read_doc_freq_inputs`; audit.py `probe_for_miss`, `_caller_in_top_hit_project`, `_count_recent_retrievals`; recall_review.py `_project_test`; _response.py `lookup`, `attach_depends_on_resolved`, `attach_link_annotations`. New: the search with auto_scope off checks `other_tenant` (E34 d). A guard test fails when any module decides membership outside `membership.py`.
+Round 1's list (its section 8.2) stands, each through `membership.admitted(surface, home, caller)`: recall.py `_select_brief`, `prompt_recall`, `in_repository`; search.py `candidate_admitted` for handlers/search.py `memory_search` and `resolve_search_pool`, hook.py `_probe_message`, review.py `related_for`, handlers/write.py `memory_write` and `_reviewed_write`; store.py `brief_rows`, `scope_counts`, `category_rows`, `document_frequencies`, `_read_doc_freq_inputs`; audit.py `probe_for_miss`, `_caller_in_top_hit_project`, `_count_recent_retrievals`; _response.py `lookup`, `attach_depends_on_resolved`, `attach_link_annotations`. New: the search with auto_scope off checks `other_tenant` (E34 d). A guard test fails when any module decides membership outside `membership.py`.
 
 ### 8.3 Anchoring sites
 

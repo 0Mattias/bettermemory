@@ -148,8 +148,7 @@ class HistoryUnread(enum.Enum):
     """Why a repository's history supplies no usable verification count:
     the row it would count reads neither fresh nor
     not applicable. The per-memory surfaces flag it and stop it reading
-    fresh, and the health rollups count it under `unread`
-    (`verify_basis.CommitDriftUnread` is this enum). None, apart from
+    fresh (`verify_basis.CommitDriftUnread` is this enum). None, apart from
     these, says no history applies: no repository, no git on PATH, no
     commit.
 

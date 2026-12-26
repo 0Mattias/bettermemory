@@ -484,8 +484,3 @@ pub fn default_registry() -> &'static SessionRegistry {
     static REGISTRY: OnceLock<SessionRegistry> = OnceLock::new();
     REGISTRY.get_or_init(SessionRegistry::default)
 }
-
-/// `get_state()`: the default registry's no-key state.
-pub fn get_state() -> Arc<SessionState> {
-    default_registry().for_request(None, &mut System)
-}

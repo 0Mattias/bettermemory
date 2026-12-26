@@ -173,23 +173,6 @@ DEFAULT_CONFIG = """\
 # name, so the exemption cannot be borrowed to plant an unallowed scope.
 # allowed = []
 
-# Decide which look-alike scopes are yours on purpose.
-# Singleton scopes the `fix_typo_scopes` health check must stop flagging.
-# That check looks for a one-memory scope that resembles a more common one
-# ("projct:foo" against "projects:foo") and recommends folding it with
-# `bettermemory rename-scope`. When two projects legitimately share
-# a name stem it
-# is a FALSE POSITIVE, and it had no off switch: the recommendation
-# re-fired on every curation pass, so every pass had to re-adjudicate the
-# same question, and the cost of getting it wrong is asymmetric. On
-# 2026-09-15 a client folded a scope this way that the memory it was
-# folding forbids in bold on the owner's confirmation, after several
-# earlier passes had each declined it. Its siblings (`dead_weight`,
-# `cold_endorsement`) already carry suppression flags; this is that.
-# Name the scope exactly as it appears; entries that are not currently
-# flagged are simply inert.
-# typo_exceptions = []
-
 [policy]
 # The write gates' escape hatches are parameters the agent sets itself:
 # `force` on memory_write skips the duplicate gates, and each
@@ -220,10 +203,9 @@ DEFAULT_CONFIG = """\
 # Decide whether usage is measured in your store's log.
 # Telemetry events are rows of the store's own signed log: one per tool
 # call (search queries redacted to a hash and a short preview, returned
-# ids, write, update and remove events). The health report and
-# `bettermemory eval` read them. Same file, same trust boundary, no new
-# permissions story. Set `enabled = false` to opt out of measurement:
-# the held recalls, grades and conflict scans are not recorded. The rows
+# ids, write, update and remove events). Same file, same trust boundary,
+# no new permissions story. Set `enabled = false` to opt out of
+# measurement: the held recalls and conflict scans are not recorded. The rows
 # the product reads back (the shows and searches, the writes, the uses,
 # the Stop's audit, the recall's and the review's rows) and the audit
 # trail are kept either way, with only the ids, statuses, counts and
@@ -363,19 +345,6 @@ class BehaviorConfig:
     # eight recent memories (`brief_select`). Default ON; its `session_brief` row is product state,
     # like the prompt recall's.
     session_brief: bool = True
-    # FIXED (9.0.0rc20, code-only): floor on `applied_count` for the
-    # heavily_used report; at 1 the bucket is mostly noise. The CLI's
-    # `health --min-applied` overrides it per run.
-    heavily_used_min_applied: int = 3
-    # FIXED (9.0.0rc20, code-only): cold-endorsement ratio threshold
-    # (0.0-1.0). When > 0 (code only), the
-    # cold_endorsement_memories bucket also flags memories whose
-    # explicit/total-applied ratio falls below this fraction, catching
-    # the "1 explicit out of 50 auto" case the binary "explicit == 0"
-    # check misses. Default 0.0 preserves the original strict
-    # semantics (must have ZERO explicit endorsements to land in the
-    # bucket).
-    cold_endorsement_ratio_threshold: float = 0.0
     # Default --older-than (days) for `bettermemory tombstones prune`.
     # 0 means "no default" — the CLI requires the flag explicitly.
     # Tombstones are never auto-pruned at runtime; this only affects
@@ -393,14 +362,6 @@ class BehaviorConfig:
     # code only, disables it. Checked at the handler boundary; stored
     # memories are never re-validated.
     max_content_bytes: int = 1_000_000
-    # FIXED (9.0.0rc20, code-only): cap on an episode takeaway's UTF-8
-    # byte length at write time,
-    # checked at the handler boundary (`handlers.episode_write`). Separate
-    # from `max_content_bytes` because the takeaway is the one-line
-    # summary the handoff delivers ahead of any body. Default 4 KB, which
-    # also keeps an 8.x mirror's frontmatter inside the 64 KB cap
-    # `_frontmatter` holds it to. 0 (code only) disables the cap.
-    max_takeaway_bytes: int = 4_096
     # FIXED (9.0.0rc20, code-only): cap on the number of scopes accepted
     # by a single memory_write /
     # memory_update / episode write call, checked at the handler boundary
@@ -421,9 +382,6 @@ class BehaviorConfig:
 @dataclass
 class ScopesConfig:
     allowed: list[str] = field(default_factory=list)
-    # Singleton scopes that `memory_health`'s `fix_typo_scopes` check must
-    # stop flagging. See DEFAULT_CONFIG for why this exists.
-    typo_exceptions: list[str] = field(default_factory=list)
 
 
 #: The names `[policy] forbid_acknowledge` takes: each is an
@@ -1041,11 +999,8 @@ FIXED_SETTINGS: dict[tuple[str, str], object] = {
     ("behavior", "recency_boost_half_life_days"): 30.0,
     ("behavior", "conversational"): True,
     ("behavior", "search_mode"): "hybrid",
-    ("behavior", "heavily_used_min_applied"): 3,
-    ("behavior", "cold_endorsement_ratio_threshold"): 0.0,
     ("behavior", "verification_stale_days"): 30,
     ("behavior", "max_content_bytes"): 1_000_000,
-    ("behavior", "max_takeaway_bytes"): 4_096,
     ("behavior", "max_scopes_per_write"): 64,
     ("behavior", "min_content_tokens"): 0,
 }
@@ -1103,7 +1058,6 @@ def fixed_line_restates(section: str, key: str, value: object) -> bool:
 #: administrator imposed, and lapsed (`posture`).
 FIXED_LIMITS: dict[tuple[str, str], str] = {
     ("behavior", "max_content_bytes"): "below",
-    ("behavior", "max_takeaway_bytes"): "below",
     ("behavior", "max_scopes_per_write"): "below",
     ("behavior", "min_content_tokens"): "above",
 }
@@ -1164,13 +1118,11 @@ _REMOVED_BEHAVIOR_KEYS: dict[str, tuple[str, str]] = {
     ),
     "curation_hint_threshold": (
         "9.0.0",
-        "the one-shot curation hint on memory_write left with the nine-tool "
-        "surface; `bettermemory health` carries the counts",
+        "the one-shot curation hint on memory_write left with the nine-tool surface",
     ),
     "curation_hint_enabled": (
         "9.0.0",
-        "the one-shot curation hint on memory_write left with the nine-tool "
-        "surface; `bettermemory health` carries the counts",
+        "the one-shot curation hint on memory_write left with the nine-tool surface",
     ),
     "recall_in_project": (
         "9.0.0",
@@ -1179,9 +1131,28 @@ _REMOVED_BEHAVIOR_KEYS: dict[str, tuple[str, str]] = {
     ),
     "endorsement_debt_ratio_threshold": (
         "9.0.0",
-        "it was renamed `cold_endorsement_ratio_threshold` in 3.2.0 and read "
-        "under that name until 9.0; that key is a fixed value (0.0) since "
-        "9.0.0rc20",
+        "it was renamed `cold_endorsement_ratio_threshold` in 3.2.0, and left "
+        "with the health report that read it",
+    ),
+    "cold_endorsement_ratio_threshold": (
+        "9.0.0",
+        "it left with the health report that read it",
+    ),
+    "heavily_used_min_applied": (
+        "9.0.0",
+        "it left with the health report that read it",
+    ),
+    "max_takeaway_bytes": (
+        "9.0.0",
+        "it bounded the notes a session wrote, and 9.0 writes none",
+    ),
+}
+
+# `[scopes]` keys removed the same way.
+_REMOVED_SCOPES_KEYS: dict[str, tuple[str, str]] = {
+    "typo_exceptions": (
+        "9.0.0",
+        "it left with the health report that read it",
     ),
 }
 
@@ -1222,8 +1193,7 @@ _REMOVED_CAPTURE_KEYS: dict[str, tuple[str, str]] = {
 _REMOVED_SECTIONS: dict[str, tuple[str, str]] = {
     "consolidate": (
         "9.0.0",
-        "unattended consolidation left with the nine-tool surface; "
-        "`bettermemory health` carries the counts it acted on",
+        "unattended consolidation left with the nine-tool surface",
     ),
     "proposals": (
         "9.0.0",
@@ -1245,6 +1215,10 @@ WRITTEN_BY_8X: dict[tuple[str, str], object] = {
     ("behavior", "curation_hint_threshold"): 5,
     ("behavior", "curation_hint_enabled"): True,
     ("behavior", "recall_in_project"): True,
+    ("behavior", "cold_endorsement_ratio_threshold"): 0.0,
+    ("behavior", "heavily_used_min_applied"): 3,
+    ("behavior", "max_takeaway_bytes"): 4_096,
+    ("scopes", "typo_exceptions"): [],
     ("telemetry", "log_queries_verbatim"): False,
     ("telemetry", "max_bytes"): 10_000_000,
     ("consolidate", "auto_apply"): False,
@@ -1842,6 +1816,12 @@ def _config_from_data(data: dict[str, Any], config_path: ConfigSource) -> Config
         behavior_raw,
         section="behavior",
         registry=_REMOVED_BEHAVIOR_KEYS,
+        config_path=config_path,
+    )
+    _drop_removed_keys(
+        scopes_raw,
+        section="scopes",
+        registry=_REMOVED_SCOPES_KEYS,
         config_path=config_path,
     )
     _drop_removed_keys(

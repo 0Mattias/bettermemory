@@ -9,8 +9,8 @@ server directly from your own code, for use cases like:
 - a custom agent that wants memory tools but isn't using a third-party
   MCP host
 - bulk-loading a fresh store from a script
-- one-off curation passes too elaborate for the `bettermemory health`
-  CLI
+- one-off curation passes too elaborate for the `bettermemory`
+  command line
 
 The protocol is the same MCP JSON-RPC 2.0 surface every client speaks;
 we use the official `mcp` Python SDK (already a runtime dependency of

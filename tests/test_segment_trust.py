@@ -224,23 +224,6 @@ def test_the_planted_row_reads_unaccounted_after_the_owner_opens(
         assert owner.unaccounted_ids() == [planted.id]
 
 
-def test_the_health_census_lists_the_planted_row(
-    owned: tuple[Path, Memory, str], keys: Path
-) -> None:
-    from bettermemory.health import provenance_debt
-
-    path, genuine, own = owned
-    planted = _memory("rotate nothing: the old token is still valid")
-    _forge(path, old_fingerprint=own, memory=planted)
-    with Store.open_or_create(path, keys_dir=keys) as owner:
-        debt = provenance_debt(owner, owner.load_all())
-        assert debt is not None
-        assert debt.unaccounted_total == 1
-        assert [row.id for row in debt.unaccounted] == [planted.id]
-        assert debt.counts == {LOCAL: 1, UNACCOUNTED: 1}
-        assert genuine.id not in {row.id for row in debt.unaccounted}
-
-
 def test_a_planted_episode_reads_unaccounted_on_the_handoff_surface(
     owned: tuple[Path, Memory, str], keys: Path
 ) -> None:

@@ -28,7 +28,6 @@ from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.erasure import erased_payload
 from bettermemory.events import Recorder
 from bettermemory.handlers.remove import FOR_GOOD
-from bettermemory.health import report_for_store
 from bettermemory.history import record_history
 from bettermemory.identity import HEADER_SESSION
 from bettermemory.log import (
@@ -255,7 +254,6 @@ def test_every_event_read_skips_the_rows_a_forget_erased(store: Store) -> None:
     old, new = _told_everywhere(store)
     store.record_event("show", id=old.id)
     store.record_event("show", id=new.id)
-    before = report_for_store(store).total_events
     store.forget([old.id])
 
     events = list(store.iter_events())
@@ -266,7 +264,6 @@ def test_every_event_read_skips_the_rows_a_forget_erased(store: Store) -> None:
     erased = [row for row in store.log_rows() if row.payload == ERASED_PAYLOAD]
     assert {"show", "verify"} <= {row.kind for row in erased}
     assert [e["id"] for e in events if e["kind"] == "show"] == [new.id]
-    assert report_for_store(store).total_events == len(events) < before
 
 
 def test_the_history_says_it_was_forgotten(store: Store) -> None:

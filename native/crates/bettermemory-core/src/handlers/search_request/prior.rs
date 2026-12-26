@@ -1,4 +1,4 @@
-//! `health_stats.find_prior_session_boundary` (reference lines
+//! `sessions.find_prior_session_boundary` (reference lines
 //! 1703-1748): the latest event timestamp of a session other than this
 //! conversation's, the boundary `memory_search(since_prior_session=True)`
 //! narrows its candidates to.

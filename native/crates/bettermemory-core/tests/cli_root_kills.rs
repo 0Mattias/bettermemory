@@ -30,7 +30,7 @@ fn every_arm_passes_the_reference_parsers() {
     let both = ["migrate", "tombstones"];
     let root = ["rename-scope", "completion"];
     let none = [
-        "health", "init", "rollback", "try", "doctor", "up", "down", "status", "serve",
+        "init", "rollback", "try", "doctor", "up", "down", "status", "serve",
     ];
     for name in COMMANDS {
         let want = if name == "hook" {
@@ -46,7 +46,7 @@ fn every_arm_passes_the_reference_parsers() {
         };
         assert_eq!(arm_parsers(name), want, "{name}");
     }
-    assert_eq!(arm_parsers("Health"), None);
+    assert_eq!(arm_parsers("Doctor"), None);
     assert_eq!(arm_parsers(""), None);
 }
 
@@ -73,15 +73,15 @@ fn subparsers_follow_the_reference_order() {
 
 #[test]
 fn an_unregistered_name_is_no_choice() {
-    let only: &[&str] = &["health"];
+    let only: &[&str] = &["doctor"];
     let got = run_main(&[cps("init")], "1", 78, &Unfilled, Some(only));
     assert_eq!(got["code"], 2);
     assert!(
         tail(&got["err"]).contains("invalid choice: 'init'"),
         "{got}"
     );
-    let got = run_main(&[cps("health")], "1", 78, &Unfilled, Some(only));
-    assert_eq!(got["arm"], "health");
+    let got = run_main(&[cps("doctor")], "1", 78, &Unfilled, Some(only));
+    assert_eq!(got["arm"], "doctor");
 }
 
 #[test]
@@ -110,10 +110,10 @@ fn no_subcommand_runs_the_shim_once_and_nothing_else() {
     struct Never;
     impl Command for Never {
         fn name(&self) -> &str {
-            "health"
+            "doctor"
         }
         fn add_subparser(&self, root: &mut ArgumentParser, _: i64) -> Result<(), SpecError> {
-            root.add_parser("health", None, None).map(|_| ())
+            root.add_parser("doctor", None, None).map(|_| ())
         }
         fn run(&self, _: &Namespace, _: Option<&Formatted<'_>>, _: Option<&Formatted<'_>>) -> Exit {
             panic!("ran");
@@ -140,12 +140,12 @@ fn no_subcommand_runs_the_shim_once_and_nothing_else() {
 
 #[test]
 fn the_first_registered_command_wins() {
-    let a = StandIn::new("health");
-    let b = StandIn::new("health");
+    let a = StandIn::new("doctor");
+    let b = StandIn::new("doctor");
     let p = build_parser("1", &[&a, &b], 78);
     assert!(p.is_ok());
     let got = main(
-        &[cps("health")],
+        &[cps("doctor")],
         "1",
         &[&a, &b],
         78,

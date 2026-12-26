@@ -52,7 +52,7 @@ pub struct OriginMatcher {
 
 static PROCESS: LazyLock<OriginMatcher> = LazyLock::new(OriginMatcher::default);
 
-/// Shared by the production capture, recall and health callers.
+/// Shared by the production capture and recall callers.
 pub fn process_matcher() -> &'static OriginMatcher {
     &PROCESS
 }

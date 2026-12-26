@@ -464,22 +464,14 @@ fn scope_findings(
         } else {
             "write the scope the way memory_write takes it".to_owned()
         };
-        let (level, effect) = if key == "allowed" {
-            (
-                ERROR,
-                "no write can carry it, so the allowlist admits nothing by it",
-            )
-        } else {
-            (WARNING, "no scope can match it, so the entry is inert")
-        };
         out.push(Finding::new(
-            level,
+            ERROR,
             "invalid_scope",
             Some(role),
             Some("scopes"),
             Some(key),
             format!(
-                "[scopes] {key} entry {} is not a scope (lowercase letters and digits, joined by - or :); {effect}.",
+                "[scopes] {key} entry {} is not a scope (lowercase letters and digits, joined by - or :); no write can carry it, so the allowlist admits nothing by it.",
                 dumps_unicode(entry)
             ),
             Some(suggestion),

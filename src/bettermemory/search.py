@@ -781,7 +781,7 @@ def candidate_admitted(
     resolution): `membership_records.admitted` on the search's surface decides
     (design 3.5; a global record with the projects `memory_scopes` name,
     `Admission.admits_row`), and a record with no home is admitted nowhere. None
-    admits every record: offline callers (the benches, an eval replay)
+    admits every record: offline callers (the benches)
     that rank a store as a whole, never a caller's request.
 
     `client_filter` / `model_filter` (7.12.0) select on the writing

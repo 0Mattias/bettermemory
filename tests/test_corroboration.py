@@ -24,13 +24,12 @@ duplicate rejection into an error.
 from __future__ import annotations
 from ._mcp import call_tool as _mcp_call
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.events import Recorder
-from bettermemory.health import _freshest_touch_ts
 from bettermemory.models import Confidence, Memory, Source, generate_ulid
 from bettermemory.search import search
 from bettermemory.server import build_server
@@ -129,24 +128,6 @@ def test_zero_rollup_round_trips_as_absent(tmp_path: Path) -> None:
     assert reloaded.corroborations == 0
     assert reloaded.last_corroborated is None
     assert reloaded == written
-
-
-# ---------------------------------------------------------------------------
-# Health: corroboration is a freshness touch
-# ---------------------------------------------------------------------------
-
-
-def test_freshest_touch_includes_corroboration() -> None:
-    old = datetime(2025, 1, 1, tzinfo=timezone.utc)
-    recent = datetime(2026, 5, 1, tzinfo=timezone.utc)
-    assert _freshest_touch_ts(old, old, None, recent) == recent.timestamp()
-    assert _freshest_touch_ts(old, old, None, None) == old.timestamp()
-    # The freshest of all four wins regardless of which axis it is.
-    fresher_verify = recent + timedelta(days=1)
-    assert (
-        _freshest_touch_ts(old, old, fresher_verify, recent)
-        == fresher_verify.timestamp()
-    )
 
 
 # ---------------------------------------------------------------------------

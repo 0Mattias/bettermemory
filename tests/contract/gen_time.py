@@ -12,8 +12,7 @@ and later read them (3.11.15, 3.12.13 and 3.13.13 read UTC and drop the
 fraction). A fraction after the offset's hour or minute or a fourth ``:``
 is not D1: 3.14 refuses those texts, the port reads them as 3.13.13
 does, and ``datetime_edges.jsonl`` holds them. The
-readers are the reference's own (`PARSERS`, `eval_model`'s bound reader
-and window test) with `d1_kept_offset` in place of
+readers are the reference's own (`PARSERS`) with `d1_kept_offset` in place of
 ``datetime.fromisoformat``, so no answer asks the interpreter's parser,
 whose answer here follows the release, and the file is the same under
 every Python.
@@ -31,12 +30,11 @@ from unittest.mock import patch
 
 from pydantic import TypeAdapter
 
-from bettermemory import eval_model, origin_history, store_rows, time_utils, v8
+from bettermemory import origin_history, store_rows, time_utils, v8
 from bettermemory.review import ulid_time
 from bettermemory.time_utils import isoformat_utc, parse_event_ts
 
-from . import gen_eval_model
-from ._common import jsonl, neutral
+from ._common import jsonl
 
 _ADAPTER: TypeAdapter[datetime] = TypeAdapter(datetime)
 
@@ -331,7 +329,7 @@ def _fields_of(d: datetime) -> tuple[int, int, int, int, int, int, int]:
 
 #: The reference modules whose readers call ``datetime.fromisoformat``
 #: through their module name ``datetime``.
-_D1_READERS = (time_utils, store_rows, v8, origin_history, eval_model)
+_D1_READERS = (time_utils, store_rows, v8, origin_history)
 
 
 @contextmanager
@@ -360,46 +358,11 @@ D1_TEXTS = [
     "2026-11-15T08:09:10-00000085",
 ]
 
-_NOW = gen_eval_model.NOW
-#: `--since` and `--until` through `parse_window_bound`: the six that left
-#: ``eval_model_python.jsonl`` (a bound moved by a microsecond, out of the
-#: calendar, later than now), and the first three texts as ``--until``.
-D1_BOUNDS: list[tuple[str | None, str, datetime]] = [
-    ("2026-10-01T00:00:00-00:00:00.000001", "--since", _NOW),
-    ("0001-01-01T00:00:00+00:00:00.000001", "--since", _NOW),
-    ("0001-01-01T00:00:00.000001+00:00:00.000001", "--since", _NOW),
-    ("9999-12-31T23:59:59.999999-00:00:00.000001", "--until", _NOW),
-    ("2026-11-25T12:00:00-00:00:00.000001", "--since", _NOW),
-    ("2026-11-25T12:00:00+00:00:00.000001", "--since", _NOW),
-    *((text, "--until", _NOW) for text in D1_TEXTS[:3]),
-]
-
-_UTC = timezone.utc
-#: `_show_in_window` where the kept offset moves a show across a bound.
-D1_WINDOWS: list[tuple[dict[str, Any], datetime | None, datetime | None]] = [
-    (
-        {"ts": "2026-01-01T00:00:00+00:00:00.000001"},
-        datetime(2026, 1, 1, tzinfo=_UTC),
-        None,
-    ),
-    (
-        {"ts": "2026-01-31T23:59:59.999999-00:00:00.000001"},
-        None,
-        datetime(2026, 2, 1, tzinfo=_UTC),
-    ),
-    (
-        {"ts": "2025-12-31T23:59:59.5-00:00:00.5"},
-        datetime(2026, 1, 1, tzinfo=_UTC),
-        None,
-    ),
-]
-
 
 def d1_rows() -> list[dict[str, Any]]:
     """Every D1 row, each answered by the reference's readers under
     `d1_readers`, in the keys of the file it came from or belongs with:
-    ``datetime_edges.jsonl``'s ``{text, out}`` and
-    ``eval_model_python.jsonl``'s bound and window rows."""
+    ``datetime_edges.jsonl``'s ``{text, out}``."""
     for text in D1_TEXTS:
         assert _D1_SHAPE.fullmatch(text), text
     rows: list[dict[str, Any]] = []
@@ -409,20 +372,6 @@ def d1_rows() -> list[dict[str, Any]]:
                 {
                     "text": text,
                     "out": {k: _run(fn, text) for k, (fn, _) in PARSERS.items()},
-                }
-            )
-        rows += gen_eval_model._bound_rows(D1_BOUNDS)
-        for show, start, end in D1_WINDOWS:
-            rows.append(
-                {
-                    "k": "window",
-                    "show": neutral(show),
-                    "start": gen_eval_model._fields(start),
-                    "end": gen_eval_model._fields(end),
-                    **gen_eval_model._try(
-                        lambda: eval_model._show_in_window(show, start, end),
-                        lambda r: r,
-                    ),
                 }
             )
     for row in rows:
@@ -437,11 +386,7 @@ def generate_offsets() -> dict[str, bytes]:
         "fixture": "datetime_offsets",
         "cases": len(rows),
         "parsers": {k: v[1] for k, v in PARSERS.items()},
-        "records": (
-            "text: through each parser, as datetime_edges.jsonl; k bound and "
-            "k window: eval_model's parse_window_bound and _show_in_window, "
-            "as eval_model_python.jsonl"
-        ),
+        "records": ("text: through each parser, as datetime_edges.jsonl"),
         "stated_differences": {"D1": D1},
     }
     return {"datetime_offsets.jsonl": jsonl([header, *rows])}

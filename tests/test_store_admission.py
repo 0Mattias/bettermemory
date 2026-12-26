@@ -363,6 +363,32 @@ def test_a_store_each_release_created_is_admitted(tmp_path: Path, schema: Path) 
         conn.close()
 
 
+def test_the_schema_a_release_freezes_is_what_a_new_store_has(
+    repo: Path, tmp_path: Path
+) -> None:
+    """`tools/freeze_store_schema.py` writes this build's whole schema, so
+    the file a release adds holds later builds to all of it."""
+    root = Path(__file__).resolve().parents[1]
+    frozen = subprocess.run(
+        [sys.executable, str(root / "tools/freeze_store_schema.py"), "0.0.0"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert frozen.startswith("-- The store schema 0.0.0 created")
+    made = tmp_path / "frozen.sqlite"
+    conn = sqlite3.connect(str(made), isolation_level=None)
+    try:
+        conn.executescript(frozen)
+        store_admission.admit_store(conn, made)
+    finally:
+        conn.close()
+    path = repo / "new" / STORE_FILENAME
+    path.parent.mkdir()
+    Store.create(path).close()
+    assert {row[:3] for row in _master(made)} == {row[:3] for row in _master(path)}
+
+
 #: One of this build's tables made otherwise, as an earlier build admits a
 #: plain table under a name it does not use (ENG-107, review L4), each with
 #: what the shape check names: ``returned`` (step 2's) with no key, a rowid

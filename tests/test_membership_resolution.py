@@ -2679,7 +2679,7 @@ def test_i21_evicted_head_known_fetched_or_deferred(tmp_path: Path, lab: Lab) ->
     assert any("evicted" in line and "HEAD" in line for line in res.lines)
     res, brief = lab.view(s3, identity=second)
     assert (res.outcome, brief) == (SILENT, ["m3"])
-    assert lab.model(second).health().deferred >= 1
+    assert lab.store.membership_log(["resolution_deferred"])
 
 
 def test_i34_eight_concurrent_resolutions_of_one_new_checkout(

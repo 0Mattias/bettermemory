@@ -294,6 +294,8 @@ def _history(
     # A record id is a ULID. Anything else is refused before the log is
     # scanned: the scan is a substring test, and a short or empty needle
     # would match rows that have nothing to do with any one record.
+    # An id typed or pasted in lower case is the same id.
+    record_id = record_id.upper()
     if not is_valid_ulid(record_id):
         parser.error(f"{record_id!r} is not a record id (a 26-character ULID)")
     # The config without its first-run write. A read-only open: reading

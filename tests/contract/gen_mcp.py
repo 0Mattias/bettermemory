@@ -7,7 +7,7 @@
 - ``tool_responses_plain.jsonl`` (`plain`, ungated): calls whose answers
   rank nothing and tokenize nothing a Unicode or SQLite version could
   change: the write gates' refusals over an empty store, the error paths,
-  the episode journal, the admin summaries of an empty store.
+  the curation of an empty store.
 - ``tool_responses.jsonl`` (`responses`, gated): the calls that write,
   relate, rank and search, over a store they fill as they go.
 
@@ -216,62 +216,9 @@ async def _plain_script(run: _Run, other: Any, w: World, store: Store) -> None:
         "memory_remove",
         {"id": _UNKNOWN, "reason": "gone", "restorable": True},
     )
-    await call(
-        "record_use.unknown_id",
-        "memory_record_use",
-        {"memory_ids": [_UNKNOWN], "outcome": "ignored"},
-    )
-    await call(
-        "record_use.bad_outcome",
-        "memory_record_use",
-        {"memory_ids": [_UNKNOWN], "outcome": "maybe"},
-    )
-    await call(
-        "record_use.not_a_ulid",
-        "memory_record_use",
-        {"memory_ids": ["x"], "outcome": "ignored"},
-    )
-    await call("episode.bad_action", "episode", {"action": "erase"})
-    await call("episode.handoff_no_prior", "episode", {"action": "handoff"})
-    await call(
-        "episode.write",
-        "episode",
-        {
-            "action": "write",
-            "body": "Tried the port; it fell over at the fold.",
-            "takeaway": "the fold needs a column",
-        },
-    )
-    await call("episode.handoff_same_session", "episode", {"action": "handoff"})
-    await call(
-        "episode.handoff_next_session", "episode", {"action": "handoff"}, server=other
-    )
-    await call(
-        "episode.handoff_bodies",
-        "episode",
-        {"action": "handoff", "include_bodies": True, "max_episodes": 1},
-        server=other,
-    )
-    await call("admin.bad_action", "memory_admin", {"action": "erase"})
-    await call("admin.tombstones_empty", "memory_admin", {"action": "tombstones"})
     await call("admin.conflicts_empty", "memory_admin", {"action": "conflicts"})
     await call(
         "admin.restore_unknown", "memory_admin", {"action": "restore", "id": _UNKNOWN}
-    )
-    await call(
-        "admin.disable_scope",
-        "memory_admin",
-        {"action": "disable_scope", "scope": "projects:zephyrcore"},
-    )
-    await call(
-        "admin.enable_scope",
-        "memory_admin",
-        {"action": "enable_scope", "scope": "projects:zephyrcore"},
-    )
-    await call(
-        "admin.acknowledge_miss_unknown",
-        "memory_admin",
-        {"action": "acknowledge_miss", "id": _UNKNOWN, "reason": "not a miss"},
     )
     await call(
         "admin.answer_question_none",
@@ -559,26 +506,6 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
     await call(
         "search.held", "memory_search", {"query": "sign commits", "auto_scope": False}
     )
-    await call("admin.tombstones_summary", "memory_admin", {"action": "tombstones"})
-    await call(
-        "admin.tombstones_rows", "memory_admin", {"action": "tombstones", "scopes": _Z}
-    )
-    await call("admin.health_summary", "memory_admin", {"action": "health"})
-    await call(
-        "admin.health_section",
-        "memory_admin",
-        {"action": "health", "section": "contradicted,scope_distribution"},
-    )
-    await call(
-        "admin.health_section_with_path",
-        "memory_admin",
-        {"action": "health", "section": "commit_drift_debt"},
-    )
-    await call(
-        "admin.health_unknown_section",
-        "memory_admin",
-        {"action": "health", "section": "counts"},
-    )
     store.put_conflict(
         {
             **CONFLICT,
@@ -601,11 +528,6 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
     )
     await call(
         "admin.conflicts_scan", "memory_admin", {"action": "conflicts", "scan": True}
-    )
-    await call(
-        "admin.rename_scope",
-        "memory_admin",
-        {"action": "rename_scope", "old_scope": "tools", "new_scope": "tooling"},
     )
     await call(
         "admin.join_project",
@@ -654,15 +576,6 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
     _git(w.checkout, _DRIFT_STAMP, "write", "README.md", "alpha\n")
     _git(w.checkout, _LATE_STAMP, "write", "README.md", "alpha, rewritten\n")
     await call("show.author_date_drift", "memory_show", {"id": fact["id"]})
-    # A recorded miss, landed as the Stop hook's audit lands it.
-    store.record_event(
-        "search_miss", **{**MISS, "top_hits": [{**MISS_HIT, "id": fact["id"]}]}
-    )
-    await call(
-        "admin.acknowledge_miss",
-        "memory_admin",
-        {"action": "acknowledge_miss", "id": MISS["event_id"], "reason": "probe noise"},
-    )
     # A pending question: a clone of alpha under another remote asks.
     fork = w.root / "fork"
     _clone(w.checkout, fork, "https://example.invalid/me/fork.git")
@@ -714,22 +627,6 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
     )
 
 
-#: The search_miss event the script lands before admin.acknowledge_miss
-#: (the fields `audit.search_miss_fields` builds; top_hits[0].id is the
-#: write.committed_after_asking record).
-MISS: dict[str, Any] = {
-    "session": "sess_hook",
-    "event_id": "01ARZ3NDEKTSV4RRFFQ69G5FB0",
-    "session_id": "sess_hook",
-    "threshold_rule": "top_score>=0.5",
-    "lookback_seconds": 120,
-    "recent_retrieval_count": 0,
-    "probe_query": "ruff linting",
-    "triggered_from": "stop_hook",
-}
-MISS_HIT = {"score": 0.9, "relevance": "high"}
-
-
 #: The drift commit's author and committer date: before any run's
 #: verification, so only the reachability rule counts it; fixed, so its
 #: SHA is.
@@ -766,23 +663,10 @@ def _clone(src: Path, dst: Path, url: str) -> None:
         subprocess.run(["git", *args], check=True, capture_output=True)
 
 
-#: Health sections whose rendered text holds the checkout's absolute path.
-_PATH_SIZED = ("commit_drift_debt",)
-
-
 def responses() -> dict[str, bytes]:
     w, run, scrub = _run(_script)
-    raw_sections = run.raw.get("admin.health_section_with_path") or {}
 
     def fix(record: dict[str, Any]) -> None:
-        # A section_chars count over text that holds the scratch path is
-        # restated over the text as written here (the path as <scratch>).
-        chars = record.get("response", {}).get("section_chars", {})
-        for name in _PATH_SIZED:
-            if name in chars and name in raw_sections:
-                raw = json.dumps(raw_sections[name], separators=(",", ":"))
-                clean = json.dumps(scrub(raw_sections[name]), separators=(",", ":"))
-                chars[name] = chars[name] - len(raw) + len(clean)
         # The id a scan mints is a digest of the pair's ids, which each run
         # mints.
         if record["case"] == "admin.conflicts_scan":
@@ -800,11 +684,7 @@ def responses() -> dict[str, bytes]:
             "asking id, b_id: the write.committed_supersedes id, created: the "
             f"first one's created). {SCANNED} stands for the id "
             "admin.conflicts_scan mints, a digest of the pair's ids. "
-            "section_chars of commit_drift_debt is "
-            "counted over the section's compact JSON with the scratch path "
-            "written as <scratch> (path_sized_sections): the product's count "
-            "is this plus, per occurrence, the JSON-escaped scratch path's "
-            "length less 9. Before show.claimed_drifted it commits, in "
+            "Before show.claimed_drifted it commits, in "
             "<scratch>/alpha, the deletion of README.md (git rm; author and "
             "committer Fixture at drift_commit_date, before any run's "
             "verification: only the reachability rule, commits in "
@@ -814,10 +694,7 @@ def responses() -> dict[str, bytes]:
             "and commits README.md = 'alpha\\n' at drift_commit_date, then "
             "'alpha, rewritten\\n' at late_commit_date: the author-date rule "
             "counts only the second. The script appends 14 records after "
-            "admin.unjoin_project. Before admin.acknowledge_miss it lands one "
-            "search_miss event through Store.record_event (miss, with "
-            "top_hits [{id: the write.committed_after_asking id, score: 0.9, "
-            "relevance: high}]). Before admin.answer_question it clones "
+            "admin.unjoin_project. Before admin.answer_question it clones "
             "<scratch>/alpha to <scratch>/fork (git clone of its file URI, "
             "origin then set to https://example.invalid/me/fork.git), works "
             "there (location.forget()) so the caller's checkout has the open "
@@ -827,10 +704,8 @@ def responses() -> dict[str, bytes]:
         "setup": SETUP,
         "review_thresholds": _thresholds(),
         "conflict": CONFLICT,
-        "miss": MISS,
         "drift_commit_date": _DRIFT_STAMP,
         "late_commit_date": _LATE_STAMP,
-        "path_sized_sections": list(_PATH_SIZED),
         "placeholders": PLACEHOLDERS,
     }
     return {"tool_responses.jsonl": jsonl([header, *records])}

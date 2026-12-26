@@ -18,7 +18,7 @@ from its body and substring-match against the reply. When a phrase
 matches, the hook can emit a `memory_record_use` event with
 `outcome="applied"`, `claim_excerpts=[matched_phrase]`,
 `attribution="hook"` — the same shape an explicit model call would
-have produced, plus the attribution flag so downstream eval can
+have produced, plus the attribution flag so a reader of the log can
 distinguish heuristic attribution from model-explicit attribution.
 
 This module is the matcher. Pure function, no I/O, no event recording

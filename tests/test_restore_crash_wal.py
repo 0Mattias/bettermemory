@@ -1,7 +1,7 @@
 """A restore's plan counts the rows a crash left only in the store's WAL
 (ENG-103).
 
-`backup._log_end` and `backup._current_store_id` read the store at the
+`backup._store_facts` and `backup._current_store_id` read the store at the
 restore's path with ``immutable=1``, which reads the main file alone: rows
 written since the last checkpoint, still only in the ``-wal`` a crashed
 process left beside it, were not seen. The plan's `log_end_before` then

@@ -1,7 +1,7 @@
 """Project stored absolute commit anchors through their checkout views.
 
 The result is repository-relative before drift memoization, shared by the
-per-memory readers and health. A path expected under the recorded home
+per-memory readers. A path expected under the recorded home
 but not placeable there is unknown, never an empty/non-applicable leg.
 """
 
@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from .verify_anchoring import ClaimAnchor
 
 UNMAPPED_ANCHOR = "unmapped_anchor"
-UNMAPPED_REASON = "a commit anchor has no recorded checkout view"
 
 
 def relative_under(path: str, root: str | None) -> str | None:

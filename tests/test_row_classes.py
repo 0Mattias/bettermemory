@@ -47,6 +47,23 @@ _NON_LITERAL_SITES: dict[tuple[str, str], str | None] = {
 }
 
 
+#: The kinds only an earlier build records: the scope toggles and the episode
+#: tool of the nine-tool surface, the misses marked as false alarms and the
+#: grades of the reports.
+_RECORDED_BY_EARLIER_BUILDS = {
+    "capture_grade",
+    "episode_handoff",
+    "episode_write",
+    "list_tombstones",
+    "miss_ack",
+    "recall_grade",
+    "review_grade",
+    "scope_disable",
+    "scope_enable",
+    "silent_miss_cutoff",
+}
+
+
 def _recorded_kinds() -> set[str]:
     """Every kind a `.record(...)` or `.record_event(...)` call in the src
     names; a non-literal kind must be one `_NON_LITERAL_SITES` knows."""
@@ -84,8 +101,9 @@ def test_every_kind_the_src_records_is_listed_under_one_class() -> None:
     assert set(ROW_KINDS) == set(RowClass)
     assert not state & measurement
     assert recorded - (state | measurement) == set(), "a kind with no class"
-    # No stale entry: a listed kind is one the src records.
-    assert (state | measurement) - recorded == set()
+    # No stale entry: a listed kind is one the src records, or one that only
+    # an earlier build did, whose rows a store still holds.
+    assert (state | measurement) - recorded == _RECORDED_BY_EARLIER_BUILDS
     assert state == STATE_KINDS == frozenset(STATE_FIELDS)
     assert measurement == MEASUREMENT_KINDS
     # The audit trail is state.
@@ -93,30 +111,25 @@ def test_every_kind_the_src_records_is_listed_under_one_class() -> None:
 
 
 # The product modules: what decides what the product does next, as the
-# ENG-108 fold names them (recall, review, audit, health, membership,
-# session, conflicts and episode modules), and the other modules a scan of
-# the src found reading the log back (the Stop hook, the shared tool
-# plumbing, memory_acknowledge_miss, the search handler and response, the
-# secret scan and the contradiction index). The reports among them (the
-# recall and review counters, `bettermemory recall review`) read only state
-# kinds today, so none is set aside. The reports over the whole log
-# (`memory history`, eval, the log and audit exports) show whatever rows it
-# holds and decide nothing, so they are not here: with telemetry off
-# `memory history` shows a remove or a restore by its record rows alone.
+# ENG-108 fold names them (recall, review, audit, membership, session,
+# conflicts and episode modules), and the other modules a scan of the src
+# found reading the log back (the Stop hook, the shared tool plumbing, the
+# search handler and response, the secret scan and the contradiction
+# index). The reports over the whole log (`memory history`, `stats`, the
+# log and audit exports) show whatever rows it holds and decide nothing, so
+# they are not here: with telemetry off `memory history` shows a remove or
+# a restore by its record rows alone.
 _PRODUCT_MODULES: tuple[str, ...] = (
     "recall*.py",
     "review*.py",
     "audit*.py",
-    "health*.py",
     "membership*.py",
     "session*.py",
     "conflicts*.py",
     "handlers/conflicts.py",
     "episode*.py",
-    "handlers/episode*.py",
     "hook.py",
     "handlers/_shared.py",
-    "handlers/acknowledge_miss.py",
     "handlers/search.py",
     "_response.py",
     "secret_scan.py",
@@ -197,10 +210,8 @@ def test_every_kind_a_product_module_reads_is_state() -> None:
     # The scan sees what it must: one read of each shape it covers.
     assert "search" in reads["hook.py"]
     assert {"write", "update"} <= reads["recall_seen.py"]
-    assert "episode_write" in reads["handlers/episode_handoff.py"]
     assert "verify" in reads["membership_migrate.py"]
     assert "use" in reads["store_index.py"]
-    assert "silent_miss_cutoff" in reads["health_stats.py"]
     measurement = {
         rel: sorted(kinds - STATE_KINDS)
         for rel, kinds in reads.items()

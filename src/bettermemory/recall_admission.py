@@ -180,8 +180,7 @@ def _contradiction_open(memory: Memory, contradicted: Mapping[str, datetime]) ->
     """Whether a `use` event with outcome ``contradicted`` names `memory`
     and no update or verify of it came later. An update bumps `updated`
     and a verify stamps `last_verified_at`, so the later of the two is
-    when the record was last answered for (the rule `health` reads for
-    its contradicted bucket)."""
+    when the record was last answered for."""
     stamp = contradicted.get(memory.id)
     if stamp is None:
         return False
@@ -256,8 +255,7 @@ def _resolve_caller(
 def membership_model(store: Store) -> Membership:
     """A membership model over `store` for this process's machine, which
     reads the homes and projects a hook's resolution is judged against
-    (`location.resolve_hook` keeps its own model), and the recall review's
-    silent stratum reads."""
+    (`location.resolve_hook` keeps its own model)."""
     from .location import NO_MACHINE, process_machine
 
     try:

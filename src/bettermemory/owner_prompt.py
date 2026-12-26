@@ -3,7 +3,7 @@ as the probe reads it, or None.
 
 Every surface that judges or hashes a prompt reads it here: the prompt
 recall (the UserPromptSubmit payload's text, `owner_text`), and the Stop
-audit, capture's stretch reader and the recall review (a transcript row,
+audit, capture's stretch reader and the RS read scripts (a transcript row,
 `owner_prompt`). A row is judged by its marks first and its text second.
 
 Marks. A row flagged ``isMeta`` (a skill or command expansion, the wrapper
@@ -34,7 +34,7 @@ holds for the next turn and writes to the transcript as a row of type
 ``attachment`` carrying a ``queued_command`` (`queued_text`). Such a row
 is no turn of its own, so `is_submitted` and `owner_prompt` do not read
 it; the readers that account for every prompt the owner typed (the
-recall review, the RS read scripts) read it beside the submitted rows
+RS read scripts) read it beside the submitted rows
 and judge its words by `owner_text`, as a submitted row's are judged.
 """
 

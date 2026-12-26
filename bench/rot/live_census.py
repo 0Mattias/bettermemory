@@ -60,7 +60,6 @@ for _p in (str(_SRC), str(_REPO)):
 
 from bettermemory.claims import check_claim, load_claims  # noqa: E402
 from bettermemory.config import load_config  # noqa: E402
-from bettermemory.eval import compute_eval  # noqa: E402
 from bettermemory.log import last_row  # noqa: E402
 from bettermemory.origin import Origin  # noqa: E402
 from bettermemory.store import Store, store_path  # noqa: E402
@@ -87,8 +86,6 @@ NOTE_SQUEEZE_FLOOR = 450  # within 50 chars of the cap
 # declares fresh constants in its own declaration.
 P3_COHORT_FLOOR = 10  # resolved escalated deliveries per cohort
 P4_CLASSIFIABLE_FLOOR = 8
-CALIBRATION_TURN_FLOOR = 300
-CALIBRATION_MISS_FLOOR = 10
 P2_BAR = 0.01
 P3_BAR = 2.0
 P4_BAR = 0.25
@@ -510,26 +507,6 @@ def census_notes(events: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-# ─── Census F: calibration accumulation ───
-
-
-def census_calibration(
-    events: list[dict[str, Any]], tombstoned: set[str], now: datetime
-) -> dict[str, Any]:
-    report = compute_eval([], events, now=now, since=None, tombstoned_ids=tombstoned)
-    unlocked = (
-        report.turns_audited >= CALIBRATION_TURN_FLOOR
-        and report.silent_misses >= CALIBRATION_MISS_FLOOR
-    )
-    return {
-        "post_cutoff_turns_audited": report.turns_audited,
-        "post_cutoff_unacked_misses": report.silent_misses,
-        "turn_floor": CALIBRATION_TURN_FLOOR,
-        "miss_floor": CALIBRATION_MISS_FLOOR,
-        "successor_rule_unlocked": unlocked,
-    }
-
-
 # ─── Predictions ───
 
 
@@ -662,7 +639,6 @@ def main() -> int:
     c = census_timeline(events, rows, this_repo)
     d = census_absent(rows)
     e = census_notes(events)
-    f = census_calibration(events, tombstoned, now)
     predictions = grade_predictions(a, b, c, d, e)
     criterion = criterion_progress(b, c)
 
@@ -690,7 +666,6 @@ def main() -> int:
         "c_timeline": c,
         "d_absent_cohort": d,
         "e_notes": e,
-        "f_calibration": f,
         "predictions": predictions,
         "lane_t_criterion_v1": criterion,
     }

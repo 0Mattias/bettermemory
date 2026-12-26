@@ -29,11 +29,19 @@ import unicodedata
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
-from bettermemory import _caches, _git, origin, origin_dates, origin_history, verify
+from bettermemory import (
+    _caches,
+    _git,
+    origin,
+    origin_dates,
+    origin_history,
+    verify,
+    verify_basis,
+)
 from bettermemory.claims import load_claims
 from bettermemory.verify import ResolvedCommitDrift
 from bettermemory.verify_basis import CommitDriftUnread
@@ -1459,43 +1467,22 @@ def test_a_walk_whose_listing_times_out_too_reads_unread(
     """The walk's names and the listing of its commits alone both meet
     their timeout: the search hit's resolution (foo claimed, which the
     author dates read as 0) is `CommitDriftUnread`, neither a count nor
-    the None of a leg that does not apply, and the health rollup
-    (src/mod.py cited, which the dates read as 1 where the walk reads 2)
-    gives the memory no row and counts it unread; neither reads the
-    author dates that miss the rebased commit. A later hit at the anchor
+    the None of a leg that does not apply; it reads no author dates, which
+    miss the rebased commit. A later hit at the anchor
     in the same pass runs no walk and is unread too, counted as a
     timeout. What the surfaces say of it: the tests below and
     `test_commit_drift_cache`."""
-    from bettermemory import health_stats, verify_basis
 
     repo = _repository(tmp_path)
     anchor = _rebased(repo)
     head = _plain(repo, "rev-parse", "HEAD")
 
-    def rollup() -> tuple[list[int], dict[str, CommitDriftUnread]]:
-        _caches.clear_all()
-        history = origin_dates.commit_author_timestamps(repo)
-        assert history is not None
-        rows, unread = health_stats._drift_rows_for_candidates(
-            [_stats("m")],
-            root=repo,
-            timestamps=history,
-            toplevel=repo,
-            anchor_paths_by_id={"m": (_MOD,)},
-            claims_by_id=None,
-            verified_head_by_id={"m": anchor},
-            head=head,
-        )
-        return [row.commits_since_verify for row in rows], unread
-
-    assert rollup() == ([2], {}), "premise: the walk reads both commits"
     met = _timing_out(monkeypatch, "--boundary")
     assert _unread_or_hit(repo, [_FOO], anchor) is CommitDriftUnread.TIMEOUT
     assert len(met) == 2, "the walk, then its listing"
     _caches.clear_all()
     counted = verify_basis._count_since_verify(repo, _VERIFIED, anchor)
     assert counted is CommitDriftUnread.TIMEOUT
-    assert rollup() == ([], {"m": CommitDriftUnread.TIMEOUT})
     # Where no memo keys the walk (the files unreadable), the pass keeps it.
     monkeypatch.setattr(origin, "walk_files_signature", lambda *a, **k: None)
     _caches.clear_all()
@@ -1517,7 +1504,7 @@ def test_a_walk_whose_listing_times_out_too_reads_unread(
         assert got is CommitDriftUnread.TIMEOUT
         assert origin_history.unwalked() == unwalked + 1
         assert _git.timed_out_calls() > timed_out
-    assert len(met) == 2 * 3 + 2, "the second hit ran no walk"
+    assert len(met) == 2 * 2 + 2, "the second hit ran no walk"
 
 
 def _unread_trees(tmp_path: Path, shape: str) -> tuple[Path, str]:
@@ -1548,15 +1535,14 @@ def test_a_walk_whose_trees_git_cannot_read_lists_its_commits_alone(
     authored before the verify, which the walk reads, 1 with foo named, and
     the author dates miss. Where git cannot read the trees the walk's names
     diff (the anchor's tree corrupt, a treeless clone), the walk lists its
-    commits alone and every one counts, 2, on the search hit, memory_show's
-    count and the health rollup, where the hit read those dates, 0
+    commits alone and every one counts, 2, on the search hit and memory_show's
+    count, where the hit read those dates, 0
     (ENG-220's review, round F). A memory stamped with no head counts on
     the dates on either basis, the claim's narrowing kept where its patch
     cannot be read either: 1, while its zero with the trees is unconfirmed."""
-    from bettermemory import health_stats, verify_basis
 
     repo, anchor = _unread_trees(tmp_path, shape)
-    head = _plain(repo, "rev-parse", "HEAD")
+    _plain(repo, "rev-parse", "HEAD")
     read = shape == "read"
     walked = (1, (_FOO,)) if read else (2, ())
     assert _seen(_hit(repo, [_FOO], anchor)) == (*walked, verify.BASIS_REACHABILITY)
@@ -1580,18 +1566,6 @@ def test_a_walk_whose_trees_git_cannot_read_lists_its_commits_alone(
         (None, (1, verify.BASIS_AUTHOR_DATE)),
     ):
         _caches.clear_all()
-        rows, unread = health_stats._drift_rows_for_candidates(
-            [_stats("m")],
-            root=repo,
-            timestamps=history,
-            toplevel=repo,
-            anchor_paths_by_id={"m": (_MOD,)},
-            claims_by_id=None,
-            verified_head_by_id={"m": verified_head} if verified_head else None,
-            head=head,
-        )
-        assert [(row.commits_since_verify, row.basis) for row in rows] == [want]
-        assert unread == {}
     assert not origin._WALK_MEMO or read, "a walk listed alone is not kept"
     assert not origin._WALK_TIMED_OUT, "nor kept as a timeout's"
 
@@ -1670,11 +1644,10 @@ def test_a_listing_that_fails_from_a_held_anchor_reads_unread(
     Where git fails on the walk's names and on the listing of its commits
     alone, the hit read those dates, 0, as for an anchor the repository
     does not hold; it holds this one (``git cat-file -e``), so the search
-    hit, memory_show's count and the health rollup read `error`, unread,
-    and none reads the dates (ENG-220's review, round G). A later hit at
-    the anchor in the same pass runs no walk and is unread too, counted
-    as a failure; one whose names met their timeout is kept a minute."""
-    from bettermemory import health_stats, verify_basis
+    hit and memory_show's count read `error`, unread, and neither reads
+    the dates (ENG-220's review, round G). A later hit at the anchor in the
+    same pass runs no walk and is unread too, counted as a failure; one
+    whose names met their timeout is kept a minute."""
 
     repo = _repository(tmp_path)
     anchor = _rebased(repo)
@@ -1686,20 +1659,6 @@ def test_a_listing_that_fails_from_a_held_anchor_reads_unread(
     assert met == ["names", "listing", "held"]
     _caches.clear_all()
     assert verify_basis._count_since_verify(repo, _VERIFIED, anchor) is error
-    _caches.clear_all()
-    history = origin_dates.commit_author_timestamps(repo)
-    assert isinstance(history, list)
-    rows, unread = health_stats._drift_rows_for_candidates(
-        [_stats("m")],
-        root=repo,
-        timestamps=history,
-        toplevel=repo,
-        anchor_paths_by_id={"m": (_MOD,)},
-        claims_by_id=None,
-        verified_head_by_id={"m": anchor},
-        head=head,
-    )
-    assert (rows, unread) == ([], {"m": error})
     assert bool(origin._WALK_TIMED_OUT) == (names == "timeout")
     if names == "timeout":
         met.clear()
@@ -1799,35 +1758,24 @@ def test_a_held_check_that_does_not_answer_is_no_evidence_the_anchor_is_gone(
 def test_a_walk_that_met_its_timeout_is_walked_once_a_minute(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, flag: str
 ) -> None:
-    """The health rollup has no per-row memo, so each call walked m's
-    anchor again, a 5 s bound or two each time (ENG-220's review, round
-    E). The walk's names meet their timeout (the commits listed alone,
-    counted 2) or its listing does too (given up, m unread). Called again
-    within the minute, the rollup runs no walk and reads m the same,
-    counted as a timeout again, and given up again where it was; past the
+    """memory_show's count has no memo of its own, so each call would walk
+    the anchor again, a 5 s bound or two each time. The walk's names meet their timeout (the commits listed alone,
+    counted 2) or its listing does too (given up, unread). Called again
+    within the minute, it runs no walk and reads the same, counted as a timeout again, and given up again where it was; past the
     minute, and after a commit moves the head, it walks again. The walk
     memo keeps neither."""
-    from bettermemory import health
-    from bettermemory.origin import Origin
 
     repo = _repository(tmp_path)
     _plain(repo, "remote", "add", "origin", _URL)
     anchor = _rebased(repo)
     given_up = flag == "--boundary"
-    outcome = ([], 1) if given_up else ([2], 0)
+    outcome = CommitDriftUnread.TIMEOUT if given_up else 2
     per = 2 if given_up else 1
 
-    def debt() -> tuple[list[int], int]:
-        got = health._compute_commit_drift_debt(
-            by_id={"m": _stats("m")},
-            origin_repo_by_id={"m": _URL},
-            caller_origin=Origin(cwd=str(repo), repo=_URL, branch=None),
-            anchor_paths_by_id={"m": (_MOD,)},
-            claims_by_id=None,
-            verified_head_by_id={"m": anchor},
-        )
+    def counted() -> int | CommitDriftUnread:
+        got = verify_basis._count_since_verify(repo, _VERIFIED, anchor)
         assert got is not None
-        return [row.commits_since_verify for row in got.rows], got.unread
+        return got if isinstance(got, CommitDriftUnread) else got[0]
 
     def walks() -> int:
         """The walks that met their timeout; the dates' extension after a
@@ -1836,19 +1784,19 @@ def test_a_walk_that_met_its_timeout_is_walked_once_a_minute(
 
     _caches.clear_all()
     met = _timing_out(monkeypatch, flag)
-    assert debt() == outcome and walks() == per
+    assert counted() == outcome and walks() == per
     timed_out, unwalked = _git.timed_out_calls(), origin_history.unwalked()
-    assert debt() == outcome and walks() == per, "no walk within the minute"
+    assert counted() == outcome and walks() == per, "no walk within the minute"
     assert _git.timed_out_calls() > timed_out
     assert origin_history.unwalked() == unwalked + given_up
     assert not origin._WALK_MEMO and len(origin._WALK_TIMED_OUT) == 1
     monkeypatch.setattr(origin, "_WALK_TIMED_OUT_SECONDS", 0.0)
-    assert debt() == outcome and walks() == 2 * per, "past the minute"
+    assert counted() == outcome and walks() == 2 * per, "past the minute"
     monkeypatch.setattr(origin, "_WALK_TIMED_OUT_SECONDS", 60.0)
     _commit(repo, {"notes.md": "n\n"}, 2)
-    moved = ([], 1) if given_up else ([3], 0)
-    assert debt() == moved and walks() == 3 * per, "a commit moves the key"
-    assert debt() == moved and walks() == 3 * per
+    moved = CommitDriftUnread.TIMEOUT if given_up else 3
+    assert counted() == moved and walks() == 3 * per, "a commit moves the key"
+    assert counted() == moved and walks() == 3 * per
 
 
 def test_a_walk_that_met_its_timeout_is_not_kept_where_the_files_moved(
@@ -1891,19 +1839,6 @@ def test_a_walk_that_met_its_timeout_is_not_kept_where_the_files_moved(
 _URL = "git@github.com:example/as-stored.git"
 
 
-def _stats(memory_id: str) -> Any:
-    from bettermemory.health_model import MemoryStats
-
-    return MemoryStats(
-        id=memory_id,
-        scopes=[],
-        summary="s",
-        created=_VERIFIED,
-        updated=_VERIFIED,
-        last_verified_at=_VERIFIED,
-    )
-
-
 class _Elsewhere:
     """An anchoring stand-in that resolves every cited commit at `root`."""
 
@@ -1915,76 +1850,3 @@ class _Elsewhere:
 
     def commit_root(self, cited: str | None) -> tuple[str, str]:
         return str(self.root), "stand-in"
-
-
-@pytest.mark.parametrize("drifting", [False, True], ids=["alone", "beside a row"])
-def test_the_health_rollups_count_a_walk_given_up_as_unread(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, drifting: bool
-) -> None:
-    """Where the walk from m's anchor and its listing meet their timeout,
-    m gets no row and is counted under `unread`, alone (where the rollup
-    read as caught up) and beside d, which the dates count: in
-    `commit_drift_debt`, counted at the caller's checkout or at a root its
-    cited commit resolves at, and in the estate check's groups, at a live
-    view and at a recorded worktree; and the text report says so."""
-    from types import SimpleNamespace
-
-    from bettermemory import health, health_render
-    from bettermemory.health_model import CrossRepoDrift
-    from bettermemory.origin import Origin
-
-    repo = _repository(tmp_path)
-    _plain(repo, "remote", "add", "origin", _URL)
-    anchor = _rebased(repo)
-    ids = ["m", "d"] if drifting else ["m"]
-    candidates = [_stats(memory_id) for memory_id in ids]
-    legs: dict[str, Any] = {
-        "anchor_paths_by_id": {memory_id: (_MOD,) for memory_id in ids},
-        "claims_by_id": None,
-        "verified_head_by_id": {"m": anchor},
-    }
-    met = _timing_out(monkeypatch, "--boundary")
-    _caches.clear_all()
-    debt = health._compute_commit_drift_debt(
-        by_id={stats.id: stats for stats in candidates},
-        origin_repo_by_id={memory_id: _URL for memory_id in ids},
-        caller_origin=Origin(cwd=str(repo), repo=_URL, branch=None),
-        **legs,
-    )
-    assert met, "premise: the walk met its timeout"
-    assert debt is not None
-    drifted = ["d"] if drifting else []
-    assert ([row.id for row in debt.rows], debt.unread) == (drifted, 1)
-    assert debt.to_dict()["unread"] == 1
-    assert debt.to_dict()["unread_causes"] == {"timeout": 1}
-    assert debt.to_dict()["unread_ids"] == ["m"]
-    history = origin_dates.commit_author_timestamps(repo)
-    assert history is not None
-    rows, unconfirmed, unread = health._drift_rows_by_root(
-        candidates,
-        cwd_path=repo,
-        timestamps=history,
-        toplevel=None,
-        head=None,
-        anchoring=cast(Any, _Elsewhere(repo)),
-        **legs,
-    )
-    assert ([row.id for row in rows], unconfirmed) == (drifted, 0)
-    assert unread == {"m": CommitDriftUnread.TIMEOUT}
-    live = health._cross_repo_group(_URL, str(repo), candidates, **legs)
-    skipped: list[dict[str, str]] = []
-    recorded = health._recorded_root_group(
-        _URL, str(repo), repo, candidates, skipped, **legs
-    )
-    assert skipped == []
-    for group in (live, recorded):
-        assert group is not None
-        assert (group.total_drifted, group.unread) == (len(drifted), 1)
-        assert group.to_dict()["unread"] == 1
-    assert live is not None
-    report = SimpleNamespace(
-        commit_drift_debt=debt, cross_repo_drift=CrossRepoDrift(groups=[live])
-    )
-    text = "\n".join(health_render._drift_lines(cast(Any, report)))
-    assert "unread (1: timeout 1)" in text and "caught up" not in text
-    assert f"{len(drifted)} drifted, 1 unread of {len(ids)} candidate(s)" in text

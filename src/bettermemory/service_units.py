@@ -59,8 +59,6 @@ from ._daemon_client import (
 
 LAUNCHD = "launchd"
 SYSTEMD = "systemd"
-SUPERVISORS: tuple[str, ...] = (LAUNCHD, SYSTEMD)
-
 #: The LaunchAgent's label, and the plist's name under ~/Library/LaunchAgents.
 LAUNCHD_LABEL = "io.github.0mattias.bettermemory"
 #: The systemd user unit's name, under ~/.config/systemd/user.
@@ -483,7 +481,6 @@ __all__ = [
     "PINNED_VARIABLES",
     "RESTART_SECONDS",
     "STOP_TIMEOUT_SECONDS",
-    "SUPERVISORS",
     "SYSTEMD",
     "SYSTEMD_UNIT",
     "Step",

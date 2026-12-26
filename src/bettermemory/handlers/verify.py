@@ -430,8 +430,8 @@ def _check_verify_args(
             "The note is a short rationale for the verification, "
             "not a place to paste prose; trim it before recording."
         )
-    # The note rides the verify row, which the health report's resolution
-    # timeline reads back; the lists are kept on the record, which
+    # The note rides the verify row, which `bettermemory memory history`
+    # reads back; the lists are kept on the record, which
     # memory_show reads back (ENG-189).
     refuse_control_tokens("note", note)
     for label, value in (
@@ -925,7 +925,7 @@ async def memory_verify(
     # Symbol citations in the body, AST-checked against the memory's own
     # tree. ADVISORY, and structurally so: the result is attached to this
     # response and read by nothing else. No staleness verdict, no drift
-    # leg, no health rollup consumes it, and none may until a benchmark
+    # leg consumes it, and none may until a benchmark
     # measures its precision on real prose; the reach measurement in
     # `tests/test_symbol_existence.py` is the reason to be cautious, not
     # the reason to be confident.

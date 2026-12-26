@@ -7,8 +7,8 @@ mod common;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json::{dumps, DumpOptions};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
-use bettermemory_core::records::summaries::{MemoryHit, MemorySummary, TombstonedSummary};
-use bettermemory_core::records::{Actor, Category, Confidence};
+use bettermemory_core::records::summaries::MemoryHit;
+use bettermemory_core::records::{Category, Confidence};
 use bettermemory_core::response_rows::{ResponseBuilder, SIMILAR_HITS_SHOWN};
 use bettermemory_core::unicode;
 use common::parity::Ledger;
@@ -26,10 +26,6 @@ fn odt(v: &Value) -> Option<DateTime> {
 
 fn s(v: &Value) -> PyStr {
     unicode::cps(v.as_str().expect("a string"))
-}
-
-fn os(v: &Value) -> Option<PyStr> {
-    (!v.is_null()).then(|| s(v))
 }
 
 fn list(v: &Value) -> Vec<PyStr> {
@@ -76,40 +72,6 @@ fn hit(i: &Value) -> MemoryHit {
     h
 }
 
-fn summary(i: &Value) -> MemorySummary {
-    MemorySummary {
-        id: s(&i["id"]),
-        scopes: list(&i["scopes"]),
-        confidence: member(Confidence::MEMBERS, &i["confidence"]),
-        summary: common::text_field(i, "summary"),
-        created: dt(&i["created"]),
-        updated: dt(&i["updated"]),
-        last_verified_at: odt(&i["last_verified_at"]),
-        category: category(&i["category"]),
-        actor: (!i["actor"].is_null()).then(|| Actor {
-            client: os(&i["actor"]["client"]),
-            model: os(&i["actor"]["model"]),
-            ..Actor::default()
-        }),
-    }
-}
-
-fn tomb(i: &Value) -> TombstonedSummary {
-    TombstonedSummary {
-        id: s(&i["id"]),
-        scopes: list(&i["scopes"]),
-        confidence: member(Confidence::MEMBERS, &i["confidence"]),
-        summary: common::text_field(i, "summary"),
-        created: dt(&i["created"]),
-        updated: dt(&i["updated"]),
-        last_verified_at: odt(&i["last_verified_at"]),
-        category: category(&i["category"]),
-        removed: dt(&i["removed"]),
-        removed_reason: s(&i["removed_reason"]),
-        removed_session: os(&i["removed_session"]),
-    }
-}
-
 fn text(value: &PyValue) -> String {
     let out = dumps(value, DumpOptions::DEFAULT).expect("dumps");
     String::from_utf8(
@@ -134,8 +96,6 @@ fn golden_response_hits() {
         let i = &case["i"];
         let got = match case["k"].as_str().expect("a kind") {
             "hit" => b.hit_to_dict(&hit(i), dt(&case["now"])),
-            "summary" => b.summary_to_dict(&summary(i), dt(&case["now"])),
-            "tomb" => Ok(b.tombstone_summary_to_dict(&tomb(i))),
             other => panic!("unknown kind {other}"),
         };
         let got = match got {

@@ -558,15 +558,3 @@ def get_default_registry() -> SessionRegistry:
     `get_default_registry()` being empty.
     """
     return _default_registry
-
-
-def get_state() -> SessionState:
-    """Back-compat shim for callers that want a single `SessionState`.
-
-    Equivalent to `get_default_registry().for_request(None)` — returns
-    the "no-client-id" entry of the process-wide registry. Existing
-    tests and the stdio-transport entry point keep working; new code
-    that wants per-client isolation should call `for_request(ctx)` on
-    a registry instead.
-    """
-    return _default_registry.for_request(None)

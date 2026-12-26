@@ -138,7 +138,7 @@ def test_a_command_ends_in_one_line_with_exit_1(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """`health` opens the store as its owner (`cli_context`), which creates
+    """`episodes list` opens the store as its owner (`cli_context`), which creates
     it where there is none: one line on stderr, exit 1, no store."""
     from bettermemory.cli import main
 
@@ -148,7 +148,7 @@ def test_a_command_ends_in_one_line_with_exit_1(
     directory = tmp_path / "store"
     monkeypatch.setenv("BETTERMEMORY_DIR", str(directory))
     monkeypatch.setenv(KEYS_DIR_ENV, str(keys))
-    monkeypatch.setattr(sys, "argv", ["bettermemory", "health"])
+    monkeypatch.setattr(sys, "argv", ["bettermemory", "episodes", "list"])
     with pytest.raises(SystemExit) as exc:
         main()
     assert exc.value.code == 1

@@ -19,7 +19,7 @@ body:
         state file in bettermemory's user state directory, or in
         `BETTERMEMORY_STATE_DIR` when it is set), and anything printed
         when you run `bettermemory` by hand. Leave out
-        `bettermemory health` output: it contains memory summaries.
+        `bettermemory export` output: it contains your memories.
       render: shell
       placeholder: |
         $ bettermemory status

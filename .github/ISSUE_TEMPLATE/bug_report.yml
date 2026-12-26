@@ -45,7 +45,7 @@ body:
         export BETTERMEMORY_DIR=/tmp/repro
         bettermemory down     # stop any daemon serving this store
         rm -rf "$BETTERMEMORY_DIR"
-        bettermemory health   # confirms an empty store
+        bettermemory stats    # confirms an empty store
         # ... the failing sequence
     validations:
       required: true

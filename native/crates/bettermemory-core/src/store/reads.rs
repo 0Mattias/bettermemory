@@ -637,16 +637,6 @@ impl<S> DefaultStoreSource<S> {
     pub fn new(store: S) -> Self {
         DefaultStoreSource { store }
     }
-
-    /// `principal_of(ctx)`: the principal of the actor `bind` resolves
-    /// for `ctx` (`identity.bind(ctx).actor.principal`).
-    pub fn principal_of<C>(
-        &self,
-        ctx: Option<&C>,
-        bind: impl FnOnce(Option<&C>) -> Actor,
-    ) -> Option<PyStr> {
-        bind(ctx).principal
-    }
 }
 
 impl<S, C> StoreSource<C> for DefaultStoreSource<S> {

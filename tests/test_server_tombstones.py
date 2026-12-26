@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from bettermemory.handlers.admin import TOMBSTONE_ROWS_HINT
 
 from bettermemory.config import Config, StorageConfig
 from bettermemory.server import build_server
@@ -67,68 +66,6 @@ async def test_remove_writes_session_id_to_tombstone(
     tombstone = store.load_tombstone(written["id"])
     assert tombstone.removed_session == state.session_id
     assert tombstone.removed_reason == "turned out wrong"
-
-
-# ---------------------------------------------------------------------------
-# memory_admin(action="tombstones")
-# ---------------------------------------------------------------------------
-
-
-async def test_list_tombstones_returns_removed_records(
-    server_with_state: Any,
-) -> None:
-    server, _, _ = server_with_state
-    a = await _call(server, "memory_write", content="alpha", scopes=["tools"])
-    b = await _call(server, "memory_write", content="beta", scopes=["infrastructure"])
-    await _call(server, "memory_remove", id=a["id"], reason="r", restorable=True)
-    await _call(server, "memory_remove", id=b["id"], reason="r", restorable=True)
-
-    counts = await _call(server, "memory_admin", action="tombstones")
-    assert counts == {
-        "tombstones_total": 2,
-        "by_scope": {"tools": 1, "infrastructure": 1},
-        "hint": TOMBSTONE_ROWS_HINT,
-    }
-    raw = await _call(
-        server, "memory_admin", action="tombstones", scopes=["tools", "infrastructure"]
-    )
-    rows = raw["tombstones"]
-    ids = {row["id"] for row in rows}
-    assert ids == {a["id"], b["id"]}
-    for row in rows:
-        assert "removed" in row
-        assert "removed_reason" in row
-        assert "removed_session" in row
-        assert "summary" in row
-
-
-async def test_list_tombstones_filters_by_scope(
-    server_with_state: Any,
-) -> None:
-    server, _, _ = server_with_state
-    a = await _call(server, "memory_write", content="alpha", scopes=["tools"])
-    b = await _call(server, "memory_write", content="beta", scopes=["infrastructure"])
-    await _call(server, "memory_remove", id=a["id"], reason="r", restorable=True)
-    await _call(server, "memory_remove", id=b["id"], reason="r", restorable=True)
-
-    raw = await _call(server, "memory_admin", action="tombstones", scopes=["tools"])
-    rows = raw["tombstones"]
-    assert len(rows) == 1
-    assert rows[0]["id"] == a["id"]
-
-
-async def test_list_tombstones_respects_session_disabled_scope(
-    server_with_state: Any,
-) -> None:
-    """A scope disabled via `memory_admin(action="disable_scope")` should
-    be excluded from the tombstones view too: the session-disable signal
-    applies broadly."""
-    server, state, _ = server_with_state
-    a = await _call(server, "memory_write", content="alpha", scopes=["tools"])
-    await _call(server, "memory_remove", id=a["id"], reason="r", restorable=True)
-    state.disable("tools")
-    raw = await _call(server, "memory_admin", action="tombstones")
-    assert raw == {"tombstones_total": 0, "by_scope": {}}
 
 
 # ---------------------------------------------------------------------------
@@ -261,30 +198,3 @@ async def test_remove_handler_converts_oserror_to_value_error(
         f"for diagnostics. Cause chain: "
         f"{[type(e).__name__ + ': ' + str(e) for e in chain]}"
     )
-
-
-def test_the_tombstone_counts_name_every_scope_up_to_the_cap() -> None:
-    from bettermemory.handlers.admin import TOMBSTONE_SCOPES_NAMED, _tombstone_counts
-
-    rows = [{"scopes": [f"s{i}"]} for i in range(TOMBSTONE_SCOPES_NAMED + 3)]
-    rows.append({"scopes": ["s0"]})
-    out = _tombstone_counts(rows)
-    assert out["tombstones_total"] == TOMBSTONE_SCOPES_NAMED + 4
-    assert len(out["by_scope"]) == TOMBSTONE_SCOPES_NAMED
-    assert next(iter(out["by_scope"])) == "s0"
-    assert out["other_scopes"] == 3
-    assert "query=" in out["hint"]
-
-
-async def test_query_finds_a_tombstone_without_its_scope(
-    server_with_state: Any,
-) -> None:
-    server, _, _ = server_with_state
-    a = await _call(server, "memory_write", content="alpha note", scopes=["tools"])
-    await _call(server, "memory_remove", id=a["id"], reason="r", restorable=True)
-    raw = await _call(server, "memory_admin", action="tombstones", query="ALPHA")
-    assert [row["id"] for row in raw["tombstones"]] == [a["id"]]
-    with pytest.raises(Exception, match="has no `query`"):
-        await _call(server, "memory_admin", action="health", query="alpha")
-    with pytest.raises(Exception, match="has no `section`"):
-        await _call(server, "memory_admin", action="tombstones", section="x")

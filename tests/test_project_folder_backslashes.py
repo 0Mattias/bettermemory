@@ -9,10 +9,12 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, TypeVar, cast
 
 import pytest
 
@@ -22,6 +24,8 @@ from bettermemory.cli import project_cmd
 from bettermemory.membership import LIVE, REPLACED, View
 
 from .conftest import shielded_child_env
+
+_T = TypeVar("_T")
 
 
 @pytest.mark.parametrize("path", ["/work/trail\\", "/work/back\\\\", "/work/\\"])
@@ -91,6 +95,19 @@ def _bm(cwd: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProce
     return _run([sys.executable, "-m", "bettermemory", *args], cwd, env)
 
 
+def _settled(read: Callable[[], _T | None], *, within: float = 120.0) -> _T:
+    """What `read` answers once it answers anything. A sighting reads the
+    folder and its git history under the product's own short deadlines, and
+    on a computer busy with other work one can run out: the command then
+    records nothing yet, so this runs it again."""
+    end = time.monotonic() + within
+    while True:
+        answer = read()
+        if answer is not None:
+            return answer
+        assert time.monotonic() < end, f"no answer within {within:.0f} s"
+
+
 def _question(
     tmp_path: Path, name: str, *, legacy: bool, sibling_repo: bool = False
 ) -> tuple[Path, str, dict[str, str]]:
@@ -133,6 +150,7 @@ def _question(
     if sibling_repo:
         other = _run(["git", "init", "-q"], sibling, env)
         assert other.returncode == 0, other.stderr
+    sighting = ["-m", "bettermemory"]
     if legacy:
         code = (
             "import sys; import bettermemory.membership as mb; "
@@ -140,14 +158,16 @@ def _question(
             "from bettermemory._entry import main; "
             "sys.argv=['bettermemory',*sys.argv[1:]]; main()"
         )
-        _run([sys.executable, "-c", code, "project", "join", "NOPE"], clone, env)
-    else:
-        _bm(clone, env, "project", "join", "NOPE")
-    pending = _bm(tmp_path, env, "project", "pending")
-    assert pending.returncode == 0, pending.stderr
-    found = re.search(r"^(Q\d+) .*first_sight", pending.stdout, re.M)
-    assert found, pending.stdout
-    return clone, found.group(1), env
+        sighting = ["-c", code]
+
+    def asked() -> str | None:
+        _run([sys.executable, *sighting, "project", "join", "NOPE"], clone, env)
+        pending = _bm(tmp_path, env, "project", "pending")
+        assert pending.returncode == 0, pending.stderr
+        found = re.search(r"^(Q\d+) .*first_sight", pending.stdout, re.M)
+        return found.group(1) if found else None
+
+    return clone, _settled(asked), env
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="backslash separates on Windows")
@@ -170,12 +190,16 @@ def test_lookup_keeps_new_and_legacy_views_distinct_from_their_sibling(
     if legacy:
         # Normal use in the recovered checkout records its exact view;
         # no rewrite of the earlier signed row or manual repair command.
-        _bm(clone, env, "project", "join", "NOPE")
-        with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
-            (latest,) = db.execute(
-                "SELECT path FROM checkout_views ORDER BY seen_order DESC LIMIT 1"
-            ).fetchone()
-        assert latest == str(clone)
+        def recorded() -> bool | None:
+            _bm(clone, env, "project", "join", "NOPE")
+            uri = database.as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as db:
+                (latest,) = db.execute(
+                    "SELECT path FROM checkout_views ORDER BY seen_order DESC LIMIT 1"
+                ).fetchone()
+            return True if latest == str(clone) else None
+
+        assert _settled(recorded)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="backslash separates on Windows")

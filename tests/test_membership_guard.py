@@ -7,7 +7,7 @@ The guard reads the source of every module under src/bettermemory and
 src/bettermemory/handlers. It fails when a call to one of rc3's origin
 tests (`should_include_for_caller`, `worktrees_match`, `repos_match`,
 `in_repository`, `in_project`) appears anywhere the allow-list below does
-not name (origin.py, health.py and the rc3_admitted helper, by name), with
+not name (origin.py and the rc3_admitted helper, by name), with
 the reason per entry, and when a membership site of
 design 8.2 does not import `admitted` from membership or `Admission` from
 admission. Unit RS-F7 adds two (P12): a global record's named projects
@@ -42,8 +42,6 @@ _ORIGIN_TESTS = frozenset(
 _MODULES: dict[str, str] = {
     "origin.py": "defines the origin tests, kept as data for the rc3_admitted "
     "shadow column (design 8.11)",
-    "health.py": "path and commit-drift checks of the origin columns, which "
-    "stay as data (health's path probing), not a delivery",
 }
 
 #: The prefix of the helper that computes the rc3_admitted shadow column
@@ -69,7 +67,6 @@ _SITES = (
     "review.py",
     "handlers/write_settle.py",
     "audit.py",
-    "recall_review.py",
     "_response.py",
     "handlers/show.py",
 )
@@ -145,11 +142,11 @@ def test_no_module_decides_membership_by_origin() -> None:
 
 
 def test_allow_lists_name_real_places_with_reasons() -> None:
-    """The allow-list is origin.py and health.py, each existing and with
-    its reason (decision B23: the verification path compares no
+    """The allow-list is origin.py, existing and with its
+    reason (decision B23: the verification path compares no
     remotes)."""
     names = {_name(path) for path in _modules()}
-    assert set(_MODULES) == {"origin.py", "health.py"}
+    assert set(_MODULES) == {"origin.py"}
     for module, reason in _MODULES.items():
         assert module in names, module
         assert reason.strip(), module
@@ -178,17 +175,6 @@ def test_every_membership_site_decides_through_admitted(module: str) -> None:
     assert found & accepted, (
         f"{module} decides membership through none of {sorted(accepted)}"
     )
-
-
-def test_the_handoff_decides_by_checkout_through_membership() -> None:
-    """Design 3.6: which episodes are this checkout's is
-    `Membership.handoff`'s decision; the handoff keeps no worktree test."""
-    source = (_SRC / "handlers" / "episode_handoff.py").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    calls = {_called(node) for node in ast.walk(tree) if isinstance(node, ast.Call)}
-    assert "handoff" in calls
-    assert "_worktrees_equal_strict" not in source
-    assert "worktree_root" not in source
 
 
 def test_the_store_readers_take_the_home() -> None:

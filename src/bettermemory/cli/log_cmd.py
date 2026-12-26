@@ -628,24 +628,37 @@ def _parse_kinds(parser: argparse.ArgumentParser, raw: str | None) -> list[str] 
     return kinds
 
 
-def _blackhole_stdout() -> None:
-    """Point stdout's descriptor at /dev/null after the reader went away,
-    so the interpreter's own flush at exit does not fail again and
-    overrule the exit code (the recipe from the `signal` docs' SIGPIPE
-    note; the hook client points `sys.stdout` at a /dev/null file object
-    instead). Silent when stdout has no real descriptor (a capture object,
-    an embedding host)."""
-    try:
-        fd = sys.stdout.fileno()
-        devnull = os.open(os.devnull, os.O_WRONLY)
-    except (AttributeError, OSError, ValueError):
-        return
-    try:
-        os.dup2(devnull, fd)
-    except OSError:
-        pass
-    finally:
-        os.close(devnull)
+def _refuse_unknown_kinds(
+    parser: argparse.ArgumentParser, store: Store, kinds: list[str] | None
+) -> None:
+    """Refuse a ``--kinds`` name that no build of this one's knows and no row
+    of this log carries: the export would come out empty and exit 0, which a
+    scheduled job reads as nothing new. A later build's kinds are known by
+    their rows."""
+    from difflib import get_close_matches
+
+    from ..events import MEASUREMENT_KINDS, STATE_KINDS
+    from ..log import CONTROL_KINDS
+    from ..store import MEMBERSHIP_EVENT_KINDS, MUTATION_KINDS
+
+    known = {
+        *STATE_KINDS,
+        *MEASUREMENT_KINDS,
+        *CONTROL_KINDS,
+        *MEMBERSHIP_EVENT_KINDS,
+        *MUTATION_KINDS,
+    }
+    for kind in kinds or ():
+        if kind in known:
+            continue
+        held = {
+            str(row[0]) for row in store.conn.execute("SELECT DISTINCT kind FROM log")
+        }
+        if kind in held:
+            continue
+        close = get_close_matches(kind, sorted(known | held), n=1)
+        hint = f"; did you mean {close[0]}?" if close else ""
+        parser.error(f"--kinds: {kind!r} is no kind of log row{hint}")
 
 
 def _cli_log_export(
@@ -675,20 +688,16 @@ def _cli_log_export(
     if out is not None:
         _refuse_store_files(parser, out, store)
     try:
+        _refuse_unknown_kinds(parser, store, kinds)
         if out is None:
-            try:
-                summary = export(
-                    store,
-                    sys.stdout.write,
-                    since_seq=since,
-                    until_seq=until,
-                    kinds=kinds,
-                    include_bodies=args.include_bodies,
-                )
-                sys.stdout.flush()
-            except BrokenPipeError:
-                _blackhole_stdout()
-                raise SystemExit(1) from None
+            summary = export(
+                store,
+                sys.stdout.write,
+                since_seq=since,
+                until_seq=until,
+                kinds=kinds,
+                include_bodies=args.include_bodies,
+            )
         else:
             try:
                 with _owner_only_output(out) as handle:

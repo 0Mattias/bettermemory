@@ -82,28 +82,6 @@ Context: TypeAlias = _SDKContext[Any, Any]
 
 
 # ---------------------------------------------------------------------------
-# Use-recording outcomes — values land verbatim in the event log so the
-# health view can aggregate them. Add new outcomes by extending this set;
-# don't rename existing values without a migration story.
-# ---------------------------------------------------------------------------
-
-
-_USE_OUTCOMES: frozenset[str] = frozenset(
-    {
-        "applied",  # The retrieved memory shaped the response.
-        "ignored",  # Retrieved but turned out off-topic.
-        "contradicted",  # The user or current state contradicted the memory.
-        # The retrieved memory had drifted and was fixed in the same turn
-        # (memory_update / memory_verify already called). Audit-only — does
-        # not raise the unresolved-contradiction flag the way `contradicted`
-        # does. Use this for the post-fix log entry; use `contradicted` when
-        # you've noticed a conflict but haven't fixed it yet.
-        "corrected",
-    }
-)
-
-
-# ---------------------------------------------------------------------------
 # memory_write categories. Orthogonal to `confidence` (how sure) and
 # `source` (where the fact came from): `category` is what kind of claim
 # the memory makes. See `models.Category` for the persisted enum.
@@ -630,8 +608,8 @@ def _emit_expired_use_tokens(
     Batched rather than one-per-token (the shape `pending_expired`
     uses) because this population is the auto-commit's population: a
     single 20-hit search that goes unsettled would otherwise write 20
-    events, inflating `total_events` in both `doctor.py`'s cadence
-    census and health's accumulator — denominators that are supposed to
+    events, inflating `total_events` in `doctor.py`'s cadence
+    census — a denominator that is supposed to
     count client activity, not fan-out.
 
     Field choices, all load-bearing:
@@ -653,10 +631,9 @@ def _emit_expired_use_tokens(
     not a `use` event and must never be read as one — an expiry is the
     absence of evidence, and `outcome="applied"` on evidence-free
     leftovers would manufacture endorsements out of exactly the
-    retrievals that failed to earn any. `attribution` is also what
-    `eval.is_admin_recorded_event` keys its second exclusion axis on;
-    omitting it keeps the event (and its session) inside doctor's
-    client-session census, where it belongs.
+    retrievals that failed to earn any. `attribution` also marks
+    what the command line recorded; omitting it keeps the event (and its
+    session) inside doctor's client-session census, where it belongs.
     """
     if not expired:
         return
@@ -683,7 +660,7 @@ def _advance_turn(
     Called at the entry of every memory_* tool handler so the
     auto-`record_use` flow has a stable monotonic clock and the
     bookkeeping fires even on calls that don't issue new tokens
-    (e.g. `memory_write`, `memory_health`). The auto-commit's `use` row
+    (e.g. `memory_write`). The auto-commit's `use` row
     is product state, recorded with telemetry off as well; a disabled
     recorder skips only the expiry's measurement row.
 
@@ -704,11 +681,11 @@ def _advance_turn(
     its attribution is communicated through the event log. Without
     the purge, the auto-commit would fire a *second* `applied`
     event for the same retrieval — duplicating the audit signal and
-    inflating the eval CLI's denominators.
+    inflating every count of it.
 
     Auto-committed ids land in the event log under
     `kind="use", outcome="applied", auto=True, attribution="auto"`
-    so the eval CLI can distinguish the three applied tiers (model
+    so a reader can distinguish the three applied tiers (model
     explicit, hook attributed, auto fallback). Older events without
     `attribution` fall back to `model` when auto=false and `auto`
     when auto=true at read time.
@@ -978,7 +955,6 @@ __all__ = [
     "Context",
     "_AMBIENT_LONG_BODY_WORDS",
     "_NOTE_MAX_LEN",
-    "_USE_OUTCOMES",
     "_WRITE_CATEGORIES",
     "_advance_turn",
     "_already_recorded_pending_ids",

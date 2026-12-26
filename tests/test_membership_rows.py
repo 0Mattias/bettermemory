@@ -1,18 +1,16 @@
 """The delivery rows under rule rs-v5 (design 8.11): what the `session_brief`
-and `prompt_recall` rows carry, and how `bettermemory eval` reads them.
+and `prompt_recall` rows carry.
 
 From rs-v5 each row carries the caller's ``checkout`` (None where its
 resolution names none), ``membership_rule`` (the resolution's rule, or the
 outcome that admitted the caller nothing) and ``rc3_admitted``: the ids
 rc3's rule, read from the origin columns, would have delivered. The rows
 are written by the production surfaces against real repositories under
-``tmp_path``; the eval reads them back and reports the split on the rule
-with the membership delta.
+``tmp_path``.
 """
 
 from __future__ import annotations
 
-import json
 import shutil
 from pathlib import Path
 from typing import Any
@@ -21,12 +19,10 @@ import pytest
 
 from bettermemory import location
 from bettermemory.admission import NO_RESOLUTION
-from bettermemory.eval import EARLIER_RULES, compute_eval
 from bettermemory.membership import INDETERMINATE, SEARCH_UNSCOPED
 from bettermemory.origin import Origin
 from bettermemory.recall import RULE, RecallState, session_brief
 
-from .test_eval import _run_eval_cli
 from .test_membership_security import _git
 from .test_recall_brief import _World
 from .test_recall_prompt import OTHER_REPO, REPO, PromptWorld, config
@@ -142,8 +138,7 @@ def test_a_cross_worktree_record_is_delivered_by_membership_not_by_rc3(
     """A record written in a linked worktree of the caller's repository is
     the caller's project's (design 2.1), so the brief and the recall
     deliver it; rc3's worktree test kept a sibling worktree's notes apart,
-    so its id is not in the row's rc3_admitted, and the eval counts it in
-    the membership delta."""
+    so its id is not in the row's rc3_admitted."""
     world = PromptWorld(tmp_path)
     linked = _linked_worktree(world.worktree, tmp_path / "foo-side")
     there = Origin(cwd=str(linked), repo=REPO, worktree_root=str(linked))
@@ -158,18 +153,6 @@ def test_a_cross_worktree_record_is_delivered_by_membership_not_by_rc3(
     (row,) = _rows(world, "prompt_recall")
     assert row["shown_ids"] == [memory.id]
     assert row["rc3_admitted"] == []
-
-    report = compute_eval(world.store.load_all(), list(world.store.iter_events()))
-    assert report.surfaces is not None
-    assert report.surfaces["membership_delta"] == {
-        "rows": 1,
-        "rows_differing": 1,
-        "delivered_not_rc3": 1,
-        "rc3_not_delivered": 0,
-    }
-    split = report.surfaces["by_rule"]
-    assert split["rs-v9"]["recall"]["deliveries"] == 1
-    assert split[EARLIER_RULES]["recall"]["deliveries"] == 0
 
 
 def test_under_everywhere_rc3_admitted_reads_rc3s_auto_scope(tmp_path: Path) -> None:
@@ -190,40 +173,3 @@ def test_under_everywhere_rc3_admitted_reads_rc3s_auto_scope(tmp_path: Path) -> 
     assert row["admission"] == SEARCH_UNSCOPED
     assert row["rc3_admitted"] == []
     assert row["checkout"] == world.home.checkout
-
-
-# ---------------------------------------------------------------------------
-# `bettermemory eval` over the rows
-# ---------------------------------------------------------------------------
-
-
-def test_bettermemory_eval_prints_the_split_and_the_delta(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    world = PromptWorld(tmp_path)
-    linked = _linked_worktree(world.worktree, tmp_path / "foo-side")
-    there = Origin(cwd=str(linked), repo=REPO, worktree_root=str(linked))
-    memory = world.write(origin=there, home=world.resolve(linked).home())
-    assert world.recall().ids == (memory.id,)
-
-    _run_eval_cli(world.store_dir, "--since", "all")
-    text = capsys.readouterr().out
-    assert "Recall surfaces (rule rs-v9):" in text
-    assert "  By rule:" in text
-    assert (
-        "    rs-v9 recall: deliveries=1 shown=1 opened=0 used=0 ignored=0 helped=0"
-        in text
-    )
-    assert (
-        "    earlier (none) recall: deliveries=0 shown=0 opened=0 used=0 "
-        "ignored=0 helped=0" in text
-    )
-    assert (
-        "  membership_delta rows=1 differing=1 delivered_not_rc3=1 "
-        "rc3_not_delivered=0" in text
-    )
-
-    _run_eval_cli(world.store_dir, "--json", "--since", "all")
-    parsed = json.loads(capsys.readouterr().out)
-    assert parsed["surfaces"]["membership_delta"]["delivered_not_rc3"] == 1
-    assert parsed["surfaces"]["by_rule"]["rs-v9"]["rules"] == ["rs-v9"]

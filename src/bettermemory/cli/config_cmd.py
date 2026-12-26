@@ -139,6 +139,7 @@ def _removed_keys(section: str) -> Mapping[str, tuple[str, str]]:
     """The loader's registry of keys a release removed from `section`."""
     registries: dict[str, Mapping[str, tuple[str, str]]] = {
         "behavior": _config._REMOVED_BEHAVIOR_KEYS,
+        "scopes": _config._REMOVED_SCOPES_KEYS,
         "telemetry": _config._REMOVED_TELEMETRY_KEYS,
         "capture": _config._REMOVED_CAPTURE_KEYS,
     }
@@ -749,11 +750,10 @@ def _fell_back(section: str, key: str, value: object) -> bool:
 
 
 def _scope_findings(role: str, key: str, entries: list[str]) -> list[Finding]:
-    """`[scopes] allowed` and `typo_exceptions` entries outside the scope
-    grammar (`models.validate_scope`). Every write validates its scopes
-    against the grammar before the allowlist is consulted, so an allowed
-    entry outside it admits nothing (an error), and a typo exception
-    outside it can never match a flagged scope (a warning: it is inert)."""
+    """`[scopes] allowed` entries outside the scope grammar
+    (`models.validate_scope`). Every write validates its scopes against the
+    grammar before the allowlist is consulted, so an entry outside it admits
+    nothing."""
     from ..models import validate_scope
 
     findings: list[Finding] = []
@@ -771,21 +771,16 @@ def _scope_findings(role: str, key: str, entries: list[str]) -> list[Finding]:
             suggestion = None
         else:
             suggestion = f"did you mean {_shown(candidate)}?"
-        if key == "allowed":
-            level = ERROR
-            effect = "no write can carry it, so the allowlist admits nothing by it"
-        else:
-            level = WARNING
-            effect = "no scope can match it, so the entry is inert"
         findings.append(
             Finding(
-                level,
+                ERROR,
                 "invalid_scope",
                 role,
                 "scopes",
                 key,
                 f"[scopes] {key} entry {_shown(entry)} is not a scope (lowercase "
-                f"letters and digits, joined by - or :); {effect}.",
+                f"letters and digits, joined by - or :); no write can carry it, so "
+                "the allowlist admits nothing by it.",
                 suggestion or "write the scope the way memory_write takes it",
             )
         )

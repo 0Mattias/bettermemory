@@ -1282,15 +1282,24 @@ def forgotten_ids(conn: sqlite3.Connection) -> set[str]:
 
 def erased_ids(conn: sqlite3.Connection) -> frozenset[str]:
     """The ids of `forgotten_ids` that this store's ``erased`` rows name."""
-    out: set[str] = set()
+    return frozenset(i for _, ids in forgotten_by_row(conn) for i in ids)
+
+
+def forgotten_by_row(conn: sqlite3.Connection) -> Iterator[tuple[str, frozenset[str]]]:
+    """Each ``erased`` row's stamp with the ids it is the first to name, so
+    an id counts once, on the day it was forgotten. A row whose payload is
+    not what a forget writes names none."""
+    seen: set[str] = set()
     for row in erased_rows(conn):
         try:
             ids = json.loads(row.payload)["ids"]
         except (ValueError, KeyError, TypeError, RecursionError):
             continue
-        if isinstance(ids, list):
-            out.update(i for i in ids if isinstance(i, str))
-    return frozenset(out)
+        if not isinstance(ids, list):
+            continue
+        fresh = frozenset(i for i in ids if isinstance(i, str)) - seen
+        seen |= fresh
+        yield row.ts, fresh
 
 
 def is_forgotten(conn: sqlite3.Connection, record_id: str) -> bool:
@@ -2026,6 +2035,7 @@ __all__ = [
     "history_replaced_row",
     "is_cut_short",
     "erased_ids",
+    "forgotten_by_row",
     "is_erased",
     "is_told_forgotten",
     "iter_rows",

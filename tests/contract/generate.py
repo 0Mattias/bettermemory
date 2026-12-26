@@ -52,12 +52,10 @@ from . import (
     gen_cli_common,
     gen_cli_context,
     gen_cli_log_args,
-    gen_cli_eval,
     gen_cli_log_verify_process,
     gen_cli_log_verify_kept,
     gen_cli_registry,
     gen_cli_log_report,
-    gen_cli_membership_health,
     gen_cli_open_policy,
     gen_cli_read_only_path,
     gen_key_directory,
@@ -185,17 +183,6 @@ from . import (
     gen_daemon_lock,
     gen_install_hints,
     gen_in_force,
-    gen_health_roots,
-    gen_health_summary,
-    gen_health_model,
-    gen_health_stats_acc,
-    gen_health_stats_rollups,
-    gen_health_recommend,
-    gen_health_render,
-    gen_eval_model,
-    gen_eval_render,
-    gen_eval_rates,
-    gen_eval,
     gen_lexicon,
     gen_verify_candidates,
     gen_scope_match,
@@ -357,7 +344,6 @@ from . import (
     gen_audit,
     gen_recall_settle,
     gen_sessions,
-    gen_recall_counters,
     gen_recall_prompt,
     gen_control_tokens,
     gen_recall_render,
@@ -392,7 +378,6 @@ from . import (
     gen_review_tables,
     gen_review_answers,
     gen_review_decision,
-    gen_review_counters,
     gen_standing_reads,
     gen_mirror_format,
     gen_verify_status,
@@ -484,30 +469,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "daemon_lock": gen_daemon_lock.generate,
     "install_hints": gen_install_hints.generate,
     "in_force": gen_in_force.generate,
-    "health_roots": gen_health_roots.generate,
-    "health_summary": gen_health_summary.generate,
-    "health_model": gen_health_model.generate,
-    "health_model_debt": gen_health_model.generate_debt,
-    "health_model_report": gen_health_model.generate_report,
-    "health_stats_acc": gen_health_stats_acc.generate,
-    "health_stats_acc_python": gen_health_stats_acc.generate_python,
-    "health_stats_rollups": gen_health_stats_rollups.generate,
-    "health_recommend": gen_health_recommend.generate,
-    "health_render": gen_health_render.generate,
-    "eval_model": gen_eval_model.generate,
-    "eval_model_python": gen_eval_model.generate_python,
-    "eval_model_rules": gen_eval_model.generate_rules,
-    "eval_model_split": gen_eval_model.generate_split,
-    "eval_model_tools": gen_eval_model.generate_tools,
-    "eval_render": gen_eval_render.generate,
-    "eval_render_markdown": gen_eval_render.generate_markdown,
-    "eval_render_report": gen_eval_render.generate_report,
-    "eval_render_unicode": gen_eval_render.generate_unicode,
-    "eval_rates": gen_eval_rates.generate,
-    "eval_rates_unicode": gen_eval_rates.generate_unicode,
-    "eval": gen_eval.generate,
-    "eval_unicode": gen_eval.generate_unicode,
-    "eval_usage": gen_eval.generate_usage,
     "log_chain": gen_log.generate,
     "ring_binding_paths": gen_ring_binding_paths.generate,
     "ring_binding_path_codecs": gen_ring_binding_paths.generate_codecs,
@@ -644,9 +605,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "review_tables_unicode": gen_review_tables.generate_unicode,
     "review_answers": gen_review_answers.generate,
     "review_decision": gen_review_decision.generate,
-    "review_counters_rows": gen_review_counters.generate,
-    "review_counters_chains": gen_review_counters.generate_chains,
-    "review_counters_report": gen_review_counters.generate_report,
     "standing_reads": gen_standing_reads.generate,
     "mirror_format": gen_mirror_format.generate,
     "unicode_sequences": gen_unicode.sequences,
@@ -695,11 +653,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "key_directory_windows": gen_key_directory_windows.generate,
     "cli_common_python": gen_cli_common.generate_python,
     "cli_log_args": gen_cli_log_args.generate,
-    "cli_eval": gen_cli_eval.generate,
-    "cli_eval_python": gen_cli_eval.generate_python,
     "cli_registry": gen_cli_registry.generate,
     "cli_log_report": gen_cli_log_report.generate,
-    "cli_membership_health": gen_cli_membership_health.generate,
     "cli_root": gen_cli_root.generate,
     "cli_root_python": gen_cli_root.generate_python,
     "native_process_entry": gen_native_process_entry.generate,
@@ -764,7 +719,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "audit_probe": gen_audit.generate_probe,
     "recall_settle": gen_recall_settle.generate,
     "sessions": gen_sessions.generate,
-    "recall_counters": gen_recall_counters.generate,
     "recall_prompt": gen_recall_prompt.generate,
     "control_tokens": gen_control_tokens.generate,
     "control_tokens_unicode": gen_control_tokens.generate_unicode,
@@ -1213,15 +1167,6 @@ UNICODE_GATED = frozenset(
         # `str.isspace` and `str.casefold` past the stable code points in
         # `capture.body_hash` and `token_of` (`gen_capture_batch`).
         "capture_batch_unicode",
-        # `history.printable` and code-point padding past ASCII
-        # (`gen_eval_render`).
-        "eval_render_unicode",
-        # `str.strip` of excerpts and the summary line of bodies past ASCII
-        # (`gen_eval_rates`).
-        "eval_rates_unicode",
-        # The same through `compute_eval`, and a scope past ASCII
-        # (`gen_eval`).
-        "eval_unicode",
         "machine_facts_unicode",
         "durability_unicode",
         # IGNORECASE folding, `\b`, `\w`, `\s` and `\d` past ASCII in the
@@ -1506,15 +1451,6 @@ PYTHON_GATED = frozenset(
         "argparse_python",
         "argparse_subparsers_python",
         "argparse_help_python",
-        # `eval`'s help, refusals and `type=int` texts are `argparse`'s, which
-        # 3.11 and 3.12 word and wrap otherwise; `int()`'s digit-limit text
-        # and `fromisoformat` at its edges follow the release, as
-        # `eval_model_python` records (`gen_cli_eval`).
-        "cli_eval_python",
-        # `fromisoformat` at its edges: 3.14 and later 3.13 releases read an
-        # hour of 24, which 3.13.13 refuses; and `int()`'s digit-limit text
-        # (`gen_eval_model`).
-        "eval_model_python",
         "cli_common_python",
         "cli_root_python",
         # The `index` parser's exits and its bare help (`gen_cli_index_cmd`).
@@ -1539,10 +1475,6 @@ PYTHON_GATED = frozenset(
         # internals of the release (`gen_git_process`).
         "git_process_posix_python",
         "gitsystem_sources_python",
-        # Stamps whose offset is zero hours, minutes and seconds with a
-        # fraction: 3.13.13 reads UTC, 3.14 keeps the offset
-        # (`gen_health_stats_acc`).
-        "health_stats_acc_python",
         "history_rows_python",
         "store_reads_python",
         "store_rows_leaves_python",

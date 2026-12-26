@@ -232,7 +232,7 @@ path and refuse it under a folder another account can write
 ([operations.md](operations.md#the-managed-config)). It takes `config.toml`'s sections and keys, and
 every key it sets is pinned. `examples/managed.toml` is the starting
 point, with the `reg add` command for Windows. It also turns telemetry
-off; take that section out if you read the health report:
+off; take that section out if you want the text of searches in the log:
 
 ```toml
 [storage]

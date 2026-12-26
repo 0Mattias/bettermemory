@@ -24,7 +24,7 @@ import pytest
 import bettermemory
 from bettermemory.config import Config, StorageConfig
 from bettermemory.location import resolve_caller
-from bettermemory.models import Memory, generate_ulid
+from bettermemory.models import Memory
 from bettermemory.server import build_server
 from bettermemory.server import main as cli_main
 from bettermemory.session import SessionState
@@ -531,42 +531,6 @@ async def test_review_conflicts_lists_rules_and_says_so(
     assert "Pairs waiting for a verdict: 0" in text
 
 
-async def test_review_misses_acknowledges_one_or_all_before(
-    store: Store,
-    server: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    memory = await _write(server, FACT)
-    event = generate_ulid()
-    store.record_event(
-        "search_miss",
-        session="sess_stop",
-        event_id=event,
-        top_hits=[{"id": memory, "score": 0.9, "relevance": "high"}],
-        triggered_from="stop_hook",
-    )
-    line = refused(monkeypatch, capsys, "review", "misses", "--acknowledge", event)
-    assert "--reason" in line
-    text = bm(
-        monkeypatch,
-        capsys,
-        *("review", "misses", "--acknowledge", event, "--reason", "a stopword probe"),
-    )
-    assert text == f"Acknowledged {event}\n"
-    text = bm(
-        monkeypatch, capsys, "review", "misses", "--before", "2026-01-01T00:00:00Z"
-    )
-    assert "Every missed search before 2026-01-01T00:00:00" in text
-    refused(monkeypatch, capsys, "review", "misses", "--before", "yesterday")
-    unknown = "01HXYZNTAREAK0000000000ZZZ"
-    refused(
-        monkeypatch,
-        capsys,
-        *("review", "misses", "--acknowledge", unknown, "--reason", "x"),
-    )
-
-
 async def test_review_standing_lists_and_records_answers(
     store: Store,
     tmp_path: Path,
@@ -664,16 +628,10 @@ _CUT = re.compile(
     r"|`episode`|\bepisode\(action"
 )
 
-#: The modules a cut tool's body is, or whose job is to name one.
+#: The modules whose job is to name one.
 _MAY_NAME = {
     "handlers/__init__.py",
-    "handlers/admin.py",
-    "handlers/episode.py",
-    "handlers/episode_handoff.py",
-    "handlers/episode_write.py",
-    "handlers/record_use.py",
     # The rows a release candidate's tools left in a log, by kind and name.
-    "eval_model.py",
     "events.py",
 }
 

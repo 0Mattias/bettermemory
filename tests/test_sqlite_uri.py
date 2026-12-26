@@ -273,7 +273,7 @@ def _run_site(site: str, path: Path, store_id: str) -> None:
         assert posture.read_meta(path)["store_id"] == store_id
     elif site == "backup":
         assert backup._current_store_id(path) == store_id
-        assert backup._log_end(path) is not None
+        assert backup._store_facts(path)[1] is not None
     else:
         daemon_module._tell_successor(
             path,

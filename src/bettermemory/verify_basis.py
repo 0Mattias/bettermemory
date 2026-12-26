@@ -55,8 +55,7 @@ BASIS_CONTENT = "content"
 #: commit moves them, or the dates themselves were not read. Not None,
 #: which says the leg does not apply: the per-memory surfaces omit the
 #: count but flag the row and stop it reading fresh
-#: (`_response.ResponseBuilder.apply_commit_drift_unread`), and the health
-#: rollups count it under `unread`.
+#: (`_response.ResponseBuilder.apply_commit_drift_unread`).
 CommitDriftUnread = HistoryUnread
 
 # The recommendation such a row carries, on the search hit and memory_show,
@@ -171,8 +170,7 @@ def _count_since_verify(
     else:
         # Count via author timestamps + bisect_right — the SAME date
         # source and boundary rule memory_search
-        # (`_response.attach_commit_drift_counts`) and memory_health
-        # (`_compute_commit_drift_debt`) use. Two prior divergences from
+        # (`_response.attach_commit_drift_counts`) uses. Two prior divergences from
         # those surfaces are both closed here:
         #   1. date source — the old `commits_since` shelled out `git
         #      rev-list --since`, which filters on COMMITTER date; a
@@ -187,8 +185,8 @@ def _count_since_verify(
         # `commit_author_timestamps` returns timezone-aware datetimes
         # already ascending, so `bisect_right` yields the first index
         # strictly after the verify instant. Equal-instant commits fall
-        # before the cut (no drift), matching the health rollup and
-        # per-hit search count exactly. The sort lives at the source
+        # before the cut (no drift), matching the per-hit search
+        # count exactly. The sort lives at the source
         # because THIS function runs once per memory: doing it here
         # re-sorted the repo's whole history per row.
         counted = dates_since(commit_author_timestamps(cwd_path), last_verified_at)

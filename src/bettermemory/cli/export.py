@@ -118,8 +118,8 @@ def run(
     ``sub_parser`` is forwarded into ``_cli_export`` so a malformed
     ``--scope`` surfaces through ``parser.error(...)`` (a clean
     ``bettermemory export: error: …`` + exit 2) instead of an uncaught
-    ``ValueError`` traceback — mirroring how ``eval`` / ``episodes``
-    thread their subparser through.
+    ``ValueError`` traceback — mirroring how ``episodes``
+    threads its subparser through.
     """
     if args.mirror is not None:
         if args.output or args.no_tombstones or args.scope or args.strict:

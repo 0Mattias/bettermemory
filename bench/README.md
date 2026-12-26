@@ -41,12 +41,13 @@ with it.
 | `daemon/` | Daemon latency: the hook round trip and `memory_search` through the stdio shim, on a scratch copy of a real store. `--arm breakdown` splits the prompt hook's round trip into launcher, interpreter, client import, HTTP and daemon work on a copy of a v9 store; `--arm uvx` times the plugin's `uvx --offline` launch and times nothing when the cache holds another version. |
 | `decisions/` | The decision models behind the write and recall gates, graded blind. |
 | `integrity/` | The integrity benchmark: planted and forged memories against five systems under one protocol. |
-| `panel/` | The instrument panel: over a read-only copy of a store and the local Claude Code transcripts, the helped rate, characters per tool response and per hook injection, the hooks' wall time as the harness measured it, calls and characters per committed write, verdict precision, pointer outcomes by rank, and every record's use by age and standing, and the provider-reported token usage of the turns that carried each completed workflow. Aggregates only; the per-record rows go to a private directory. |
+| `panel/` | The instrument panel: over a read-only copy of a store and the local Claude Code transcripts, the use of what a session's start and the prompt recall showed, characters per tool response and per hook injection, the hooks' wall time as the harness measured it, calls and characters per committed write, verdict precision, pointer outcomes by rank, and every record's use by age and standing, and the provider-reported token usage of the turns that carried each completed workflow. Aggregates only; the per-record rows go to a private directory. |
 | `parity/` | The v8 migration round trip, and rank parity of the search step alone. |
 | `recall/` | The session brief and prompt recall on a sealed copy of a real store. |
 | `retrieval/` | recall@k on a committed, blind-authored gold set. |
 | `rot/` | Memory rot: claims checked against real repositories at pinned commits, pooled. |
 | `scale/` | Capacity: synthetic stores at 1x, 10x and 100x of the live store's shape, built through the store's own write and sign code; the hooks, tools, brief and membership resolution on each, the peak RSS of `log verify` and `backup`, a concurrent-writer arm, ENG-159's members reading at 400 projects, and one profiled call of each slow path (`costs.py`). |
+| `surface_use.py` | Of the memories shown at a session's start and beside a prompt, the share the conversation then used, over a window of a store's log. Reads the store read-only and prints counts alone. |
 | `toolcost/` | The tool-schema context cost an MCP server charges on every turn. |
 | `llm.py`, `storage.py`, `swarm.py`, `interval.py`, `claims.py` | Shared: the model client, the storage latency bench, the fleet-concurrency bench, confidence intervals, claim parsing. |
 

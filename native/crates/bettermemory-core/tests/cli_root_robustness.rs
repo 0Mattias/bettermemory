@@ -11,7 +11,7 @@ use bettermemory_core::unicode::cps;
 use common::cli_root::run_main;
 
 fn argv(n: usize) -> Vec<PyStr> {
-    let mut v = vec![cps("health")];
+    let mut v = vec![cps("doctor")];
     v.extend((0..n).map(|i| cps(if i % 2 == 0 { "--opt" } else { "w" })));
     v
 }
@@ -19,7 +19,7 @@ fn argv(n: usize) -> Vec<PyStr> {
 #[test]
 fn a_long_argv_to_an_arm_runs_it() {
     let got = run_main(&argv(100_000), "1", 78, &Unfilled, None);
-    assert_eq!(got["arm"], "health");
+    assert_eq!(got["arm"], "doctor");
 }
 
 #[test]
@@ -29,7 +29,7 @@ fn hostile_words_end_in_the_parser_without_panic() {
         vec![long.clone()],
         vec![cps("--"); 10_000],
         vec![vec![0xD800, 0x00, 0x10FFFF]],
-        vec![cps("health"), long],
+        vec![cps("doctor"), long],
         vec![cps("-"), cps("--=")],
     ];
     for a in cases {

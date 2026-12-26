@@ -10,7 +10,7 @@ from typing import Any
 
 from ..models import utcnow, validate_scope
 from .._response import isoformat
-from ._common import cli_context, cli_recorder
+from ._common import MAX_DAYS, cli_context, cli_recorder
 
 
 def add_subparser(
@@ -131,6 +131,7 @@ def run(
         )
         return
     sub_parser.print_help()
+    raise SystemExit(2)
 
 
 def _cli_tombstones_list(
@@ -234,10 +235,7 @@ def _cli_tombstones_restore(
 ) -> None:
     """`bettermemory tombstones restore <id>` — un-tombstone a memory.
 
-    The CLI counterpart of the `memory_restore` MCP tool, so a user on the
-    lean default surface (`full_tool_surface = false`, where `memory_restore`
-    isn't registered) can still recover a removed memory. Wraps
-    `store.restore`, routing its KeyError-family failures (invalid/unknown id,
+    Wraps `store.restore`, routing its KeyError-family failures (invalid/unknown id,
     or an id that's already active) and the malformed-frontmatter / disk-error
     cases through `parser.error` for a clean `bettermemory: error: …` + exit 2
     instead of an uncaught traceback — mirroring `_cli_tombstones_list`. The
@@ -270,7 +268,7 @@ def _cli_tombstones_restore(
                 check(memory)
                 _standing.bring_back(store, [memory_id])
         else:
-            # The same trust re-check the `memory_restore` MCP tool runs.
+            # What the record says is checked again before it comes back.
             memory, strip = restore_with_trust_check(store, memory_id, check=check)
     except (MemoryNotFoundError, NotTombstonedError) as exc:
         # A KeyError's str() is its message quoted, as a key is printed.
@@ -281,8 +279,7 @@ def _cli_tombstones_restore(
         if parser is not None:
             parser.error(str(exc))
         raise
-    # The same creation-side event the `memory_restore` MCP tool records:
-    # the provenance derivation at `index.rebuild` reads a restore as this
+    # A creation-side event: the provenance derivation at `index.rebuild` reads a restore as this
     # host re-admitting the record, and a restore that recorded nothing
     # read as unaccounted on the next rebuild.
     cli_recorder(ctx, attribution="cli_tombstones_restore").record(
@@ -362,6 +359,8 @@ def _cli_tombstones_prune(
             "explicit cutoff in days, or set "
             "`behavior.tombstone_retention_days` in config.toml."
         )
+    if days > MAX_DAYS:
+        parser.error(f"--older-than is at most {MAX_DAYS} days, got {days}")
     cutoff = timedelta(days=days)
 
     store = ctx.store

@@ -10,8 +10,6 @@ use crate::pyvalue::{repr_str, PyStr};
 use crate::records::{Category, Confidence, Source};
 use crate::unicode::{cps, is_space};
 
-/// `_USE_OUTCOMES` (a frozenset in the reference; the order is not read).
-pub const USE_OUTCOMES: [&str; 4] = ["applied", "ignored", "contradicted", "corrected"];
 /// `_AMBIENT_LONG_BODY_WORDS`.
 pub const AMBIENT_LONG_BODY_WORDS: usize = 500;
 /// `_NOTE_MAX_LEN`.

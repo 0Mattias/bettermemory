@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import json
 import shutil
 import sys
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -16,7 +14,6 @@ from ._mcp import call_tool
 from .test_home_commit_leg import (
     World,
     _agree,
-    _estate,
     _git,
     _missing,
     _since,
@@ -71,7 +68,6 @@ async def test_absolute_commit_anchors_survive_checkout_view_changes(
     where: str,
     basis: str,
     local_tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     if scenario == "cross-volume" and (
         sys.platform != "linux" or not Path("/dev/shm").is_dir()
@@ -119,35 +115,12 @@ async def test_absolute_commit_anchors_survive_checkout_view_changes(
     assert read.show["commit_drift"]["commits_since_verify"] == 1
     assert read.show["commit_drift"]["basis"] == basis
     assert read.show["staleness_verdict"] == "spot_check_recommended"
-    assert rid in _estate(_cli_existing_views(world, where, capsys))["drifted"]
-
-
-def _cli_existing_views(
-    world: World, where: str, capsys: pytest.CaptureFixture[str]
-) -> dict[str, Any]:
-    from bettermemory.cli import health_cmd
-    from bettermemory.cli._common import CliContext
-
-    world.monkeypatch.setattr(
-        health_cmd,
-        "cli_context",
-        lambda: CliContext(world.config, world.store.path.parent, world.store),
-    )
-    world.monkeypatch.setattr(
-        health_cmd, "capture_origin", lambda: origin.capture(world.place(where))
-    )
-    capsys.readouterr()
-    before = world.store.conn.total_changes
-    health_cmd._cli_health(json_out=True, days=30, top_k=10)
-    report = json.loads(capsys.readouterr().out)
-    assert world.store.conn.total_changes == before
-    return report
 
 
 @pytest.mark.parametrize("basis", ["reachability", "author-date"])
 @pytest.mark.parametrize("where", ["home", "B", "plain"])
 async def test_an_expected_home_anchor_without_a_recorded_view_is_not_checked(
-    world: World, where: str, basis: str, capsys: pytest.CaptureFixture[str]
+    world: World, where: str, basis: str
 ) -> None:
     rid = await _verified_absolute(world, basis)
     record = world.store.load_one(rid)
@@ -174,9 +147,6 @@ async def test_an_expected_home_anchor_without_a_recorded_view_is_not_checked(
     assert read.show["commit_drift_unchecked"] is True
     assert read.show["staleness_verdict"] == "spot_check_recommended"
     assert _missing(read.show) == []
-    cli = _estate(_cli_existing_views(world, where, capsys))
-    assert rid not in cli["drifted"]
-    assert cli["skipped"] == ["a commit anchor has no recorded checkout view"]
 
 
 def test_a_project_standin_requires_repository_evidence() -> None:

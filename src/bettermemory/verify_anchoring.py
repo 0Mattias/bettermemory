@@ -341,7 +341,7 @@ UNCONFIRMED_COMMIT = "unconfirmed"
 #: `Membership.anchor`'s rule for a record homed in no project
 #: (``global``): its claims resolve nowhere, and no repository's commits
 #: speak for it (`admission.Admission.drift_counts`), so it has no commit
-#: leg on any surface (`commit_legs.CommitLegs`, `health`'s estate check).
+#: leg on any surface (`commit_legs.CommitLegs`).
 GLOBAL_RECORD = "global_record"
 
 

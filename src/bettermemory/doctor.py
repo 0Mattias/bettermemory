@@ -462,6 +462,7 @@ def removed_keys(data: Mapping[str, Any]) -> list[str]:
     found: list[str] = []
     registries: tuple[tuple[str, str], ...] = (
         ("behavior", "_REMOVED_BEHAVIOR_KEYS"),
+        ("scopes", "_REMOVED_SCOPES_KEYS"),
         ("telemetry", "_REMOVED_TELEMETRY_KEYS"),
         ("capture", "_REMOVED_CAPTURE_KEYS"),
     )

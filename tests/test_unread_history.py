@@ -8,10 +8,9 @@ or a branch with no commit) from one that applies and was not read
 the history is longer than the memo's budget, or the clone is shallow. Each cause reaches every surface. The search hit, the
 expanded top hit and memory_show flag the row (`commit_drift_unread: true`),
 drop it to `spot_check_required` and name the cause and its remedy in the
-recommendation; `verify.compute_commit_drift` returns the cause; the health
-rollups count the row under `unread`, with its cause and its id. A memory
+recommendation; `verify.compute_commit_drift` returns the cause. A memory
 whose anchors all escape the repository reads not applicable whatever the
-cause, and a root where no history applies stays unconfirmed.
+cause.
 """
 
 from __future__ import annotations
@@ -21,8 +20,7 @@ import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -31,22 +29,11 @@ from bettermemory import (
     _response,
     gitfile_rule,
     githead,
-    health,
-    health_render,
-    health_stats,
     origin,
     origin_dates,
     origin_history,
     verify,
 )
-from bettermemory.health_model import (
-    CommitDriftDebt,
-    CrossRepoDrift,
-    CrossRepoDriftGroup,
-    MemoryStats,
-    unread_fields,
-)
-from bettermemory.health_recommend import _compute_recommendations
 from bettermemory.origin import Origin
 from bettermemory.store import Store
 from bettermemory.verify import ClaimAnchor, compute_commit_drift
@@ -172,8 +159,7 @@ async def test_every_surface_names_the_cause(
     cause: str, tmp_path: Path, memory_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """memory_show, the search hit and the expanded top hit flag the row
-    and name the cause; memory_admin's health counts it under `unread`,
-    with the cause and the id, and lists no row for it."""
+    and name the cause."""
     import bettermemory._handlers as handlers_module
     from bettermemory.config import Config, StorageConfig
     from bettermemory.events import Recorder
@@ -230,37 +216,6 @@ async def test_every_surface_names_the_cause(
     for row in rows:
         assert row["staleness_verdict"] == "spot_check_required"
         assert row["reason"] == unread_recommendation(why)
-    report = await call_tool(
-        server, "memory_admin", {"action": "health", "section": "commit_drift_debt"}
-    )
-    debt = report["commit_drift_debt"]
-    assert (debt["rows"], debt["unread"]) == ([], 1)
-    assert debt["unread_causes"] == {why.value: 1}
-    assert debt["unread_ids"] == [memory_id]
-    summary = await call_tool(server, "memory_admin", {"action": "health"})
-    (spot,) = [line for line in summary["attention"] if "spot_check_unread" in line]
-    assert spot.startswith("spot_check_unread 1: ")
-    assert spot.endswith(f"[{memory_id}]")
-    recommendations = await call_tool(
-        server, "memory_admin", {"action": "health", "section": "recommendations"}
-    )
-    (full,) = [
-        r
-        for r in recommendations["recommendations"]
-        if r["kind"] == "spot_check_unread"
-    ]
-    assert f"({why.value} 1)" in full["summary"]
-
-
-def _stats(memory_id: str) -> MemoryStats:
-    return MemoryStats(
-        id=memory_id,
-        scopes=[],
-        summary="s",
-        created=_V1,
-        updated=_V1,
-        last_verified_at=_V1,
-    )
 
 
 class _At:
@@ -277,16 +232,11 @@ class _At:
 
 
 @pytest.mark.parametrize("cause", _CAUSES)
-def test_the_show_count_and_every_rollup_read_the_cause(
+def test_the_show_count_reads_the_cause(
     cause: str, tmp_path: Path, memory_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """`compute_commit_drift` returns the cause for m, and None for x, whose
-    one anchor is outside the repository. The health rollups give m no row
-    and count it under `unread`, with its cause: `commit_drift_debt`, a root
-    its cited commit resolves at (`_drift_rows_by_root`), and the estate
-    check's groups at a live view and at a recorded worktree; the text
-    report names the cause. A root where no history applies (a folder that
-    is no repository) leaves its candidates unconfirmed, not unread."""
+    one anchor is outside the repository."""
     repo, _, _, _, _ = _scenario(tmp_path, memory_dir, monkeypatch)
     why = _unread(cause, repo, monkeypatch)
     anchor = ClaimAnchor(root=str(repo), rule="home_checkout")
@@ -296,59 +246,6 @@ def test_the_show_count_and_every_rollup_read_the_cause(
             _V1, _URL, caller_origin=None, body=f"widget rule {body}", anchor=anchor
         )
         assert got is want
-    candidates = [_stats("m"), _stats("x")]
-    legs: dict[str, Any] = {
-        "anchor_paths_by_id": {"m": (str(repo / "notes0.md"),), "x": (_OUTSIDE,)},
-        "claims_by_id": None,
-        "verified_head_by_id": None,
-    }
-    debt = health._compute_commit_drift_debt(
-        by_id={stats.id: stats for stats in candidates},
-        origin_repo_by_id={"m": _URL, "x": _URL},
-        caller_origin=Origin(cwd=str(repo), repo=_URL, branch=None),
-        **legs,
-    )
-    assert debt is not None
-    unread = {"unread": 1, "unread_causes": {why.value: 1}, "unread_ids": ["m"]}
-    assert debt.rows == [] and debt.to_dict().items() >= unread.items()
-    rows, unconfirmed, by_id = health._drift_rows_by_root(
-        candidates,
-        cwd_path=repo,
-        timestamps=why,
-        toplevel=None,
-        head=None,
-        anchoring=cast(Any, _At(repo)),
-        **legs,
-    )
-    assert (rows, unconfirmed, by_id) == ([], 0, {"m": why})
-    nowhere = tmp_path / "nowhere"
-    nowhere.mkdir()
-    rows, unconfirmed, by_id = health._drift_rows_by_root(
-        candidates,
-        cwd_path=repo,
-        timestamps=why,
-        toplevel=None,
-        head=None,
-        anchoring=cast(Any, _At(nowhere)),
-        **legs,
-    )
-    assert (rows, unconfirmed, by_id) == ([], 2, {})
-    live = health._cross_repo_group(_URL, str(repo), candidates, **legs)
-    skipped: list[dict[str, str]] = []
-    recorded = health._recorded_root_group(
-        _URL, str(repo), repo, candidates, skipped, **legs
-    )
-    assert skipped == []
-    for group in (live, recorded):
-        assert group is not None and group.rows == []
-        assert group.to_dict().items() >= unread.items()
-    assert live is not None
-    report = SimpleNamespace(
-        commit_drift_debt=debt, cross_repo_drift=CrossRepoDrift(groups=[live])
-    )
-    text = "\n".join(health_render._drift_lines(cast(Any, report)))
-    assert f"unread (1: {why.value} 1)" in text and "caught up" not in text
-    assert "0 drifted, 1 unread of 2 candidate(s)" in text
 
 
 def test_no_git_and_no_repository_read_not_applicable_never_unread(
@@ -356,8 +253,7 @@ def test_no_git_and_no_repository_read_not_applicable_never_unread(
 ) -> None:
     """Not applicable stays as it was. With no git binary, the history
     reads None at a head the files name by its hash, and nothing is
-    flagged: the search hit carries no count and no flag, and the health
-    rollup has no debt. A folder that is no repository reads None too."""
+    flagged: the search hit carries no count and no flag. A folder that is no repository reads None too."""
     repo, caller, cited, outside, memories = _scenario(
         tmp_path, memory_dir, monkeypatch
     )
@@ -380,15 +276,6 @@ def test_no_git_and_no_repository_read_not_applicable_never_unread(
         assert "commit_drift_unread" not in hit and "commit_drift_count" not in hit
         recommendation = hit["verification"].get("recommendation")
         assert recommendation not in UNREAD_RECOMMENDATIONS
-    debt = health._compute_commit_drift_debt(
-        by_id={"m": _stats("m")},
-        origin_repo_by_id={"m": _URL},
-        caller_origin=Origin(cwd=str(repo), repo=_URL, branch=None),
-        anchor_paths_by_id={"m": (str(repo / "notes0.md"),)},
-        claims_by_id=None,
-        verified_head_by_id=None,
-    )
-    assert debt is None
 
 
 def test_where_no_key_is_read_a_shallow_clone_reads_unread_too(
@@ -414,58 +301,6 @@ def test_where_no_key_is_read_a_shallow_clone_reads_unread_too(
     nowhere = tmp_path / "nowhere"
     nowhere.mkdir()
     assert origin_dates.commit_author_timestamps(nowhere) is None
-
-
-def _unread_report(
-    caller: dict[str, CommitDriftUnread], groups: list[dict[str, CommitDriftUnread]]
-) -> Any:
-    """A report whose only buckets are the caller's checkout's commit drift
-    and the estate's groups, with `caller` and each group unread."""
-    debt = CommitDriftDebt(current_repo=_URL, current_cwd="/w", **unread_fields(caller))
-    estate = CrossRepoDrift(
-        groups=[
-            CrossRepoDriftGroup(
-                repo=f"git@example.com:g/{n}.git",
-                worktree_root=f"/g{n}",
-                candidates=len(unread),
-                **unread_fields(unread),
-            )
-            for n, unread in enumerate(groups)
-        ]
-    )
-    return SimpleNamespace(
-        dead_weight=[],
-        contradicted=[],
-        cold_endorsement_memories=SimpleNamespace(total=0, rows=[]),
-        commit_drift_debt=debt,
-        cross_repo_drift=estate,
-        provenance=None,
-        rare_scopes=[],
-    )
-
-
-def test_health_recommends_a_spot_check_of_every_unread_memory() -> None:
-    """One unread memory is enough: the recommendation counts the caller's
-    checkout and each estate group, names each cause and how many, and its
-    action names the spot-check, the re-stamp and each present cause's
-    remedy, a shallow clone's fetch among them; its ids are capped at 10.
-    Nothing unread, no recommendation."""
-    timeout, shallow = CommitDriftUnread.TIMEOUT, CommitDriftUnread.SHALLOW
-    assert _compute_recommendations(_unread_report({}, [{}])) == []
-    (one,) = _compute_recommendations(_unread_report({"m": shallow}, []))
-    assert (one.kind, one.count, one.memory_ids) == ("spot_check_unread", 1, ["m"])
-    assert "(shallow 1)" in one.summary and "git fetch --unshallow" in one.action
-    assert "memory_update(id, verified=True)" in one.action
-    assert "timeout" not in one.action
-    caller = {f"c{n}": timeout for n in range(8)}
-    groups = [{f"g{n}": shallow for n in range(4)}, {"e": CommitDriftUnread.ERROR}]
-    (many,) = _compute_recommendations(_unread_report(caller, groups))
-    assert many.count == 13 and len(many.memory_ids) == 10
-    assert many.memory_ids == [*caller, "g0", "g1"]
-    assert "(error 1, shallow 4, timeout 8)" in many.summary
-    for remedy in ("git log", "git fetch --unshallow", "run health again"):
-        assert remedy in many.action
-    assert "longer than" not in many.action
 
 
 #: What the read from HEAD answers under GIT_DIR, and how many plumbing
@@ -749,7 +584,7 @@ def test_a_ref_git_cannot_read_reads_unread_on_every_surface(
 ) -> None:
     """The branch's loose ref holds garbage or NULs. Its history applies and
     was not read: the search hit is flagged and reads spot_check_required,
-    memory_show's count and the health rollup read `error`, whether the
+    and memory_show's count reads `error`, whether the
     files or git's answer would key the rows (ENG-220's review, round F)."""
     repo, caller, cited, _, memories = _scenario(tmp_path, memory_dir, monkeypatch)
     before, _ = _attach(memories, caller, monkeypatch)
@@ -772,18 +607,6 @@ def test_a_ref_git_cannot_read_reads_unread_on_every_surface(
         anchor=ClaimAnchor(root=str(repo), rule="home_checkout"),
     )
     assert shown is why
-    _caches.clear_all()
-    debt = health._compute_commit_drift_debt(
-        by_id={"m": _stats("m")},
-        origin_repo_by_id={"m": _URL},
-        caller_origin=Origin(cwd=str(repo), repo=_URL, branch=None),
-        anchor_paths_by_id={"m": (str(repo / "notes0.md"),)},
-        claims_by_id=None,
-        verified_head_by_id=None,
-    )
-    assert debt is not None and debt.rows == []
-    unread = {"unread": 1, "unread_causes": {why.value: 1}, "unread_ids": ["m"]}
-    assert debt.to_dict().items() >= unread.items()
 
 
 #: Damage to a ``packed-refs`` file that holds the branch alone, each of
@@ -892,8 +715,8 @@ def test_a_packed_branch_git_cannot_find_reads_unread_on_every_surface(
 ) -> None:
     """The branch's packed line is one git's search steps past or dies on
     (`_pack_and_damage`). Its history applies and was not read: the search
-    hit is flagged and reads spot_check_required, memory_show's count and
-    the health rollup read `error`, whether the files or git's answer
+    hit is flagged and reads spot_check_required, and memory_show's count
+    reads `error`, whether the files or git's answer
     would key the rows; none reads the memory fresh (ENG-220's final
     review, finding 1)."""
     repo, caller, cited, _, memories = _scenario(tmp_path, memory_dir, monkeypatch)
@@ -916,18 +739,6 @@ def test_a_packed_branch_git_cannot_find_reads_unread_on_every_surface(
         anchor=ClaimAnchor(root=str(repo), rule="home_checkout"),
     )
     assert shown is why
-    _caches.clear_all()
-    debt = health._compute_commit_drift_debt(
-        by_id={"m": _stats("m")},
-        origin_repo_by_id={"m": _URL},
-        caller_origin=Origin(cwd=str(repo), repo=_URL, branch=None),
-        anchor_paths_by_id={"m": (str(repo / "notes0.md"),)},
-        claims_by_id=None,
-        verified_head_by_id=None,
-    )
-    assert debt is not None and debt.rows == []
-    unread = {"unread": 1, "unread_causes": {why.value: 1}, "unread_ids": ["m"]}
-    assert debt.to_dict().items() >= unread.items()
 
 
 @pytest.mark.skipif(os.name != "posix", reason="a directory's search bit is POSIX's")
@@ -943,9 +754,7 @@ def test_a_repository_nothing_reads_reads_unread_never_not_applicable(
     git directory, and so does `githead`'s. Git would have stopped at its
     `.git` but for that (`githead.entry_above`), so its history applies
     and was not read: it reads `error`, never not applicable (ENG-220's
-    review, round F), on the search hit, memory_show's count, the health
-    rollup and the estate check's live view of the home checkout, which
-    skipped the root as git unreachable there (round G), whether the files
+    review, round F), on the search hit and memory_show's count, whether the files
     or git's answer would key the rows; with no root read, so does the hit
     citing only an outside path. A folder git's walk passes no repository
     in still reads None."""
@@ -978,29 +787,6 @@ def test_a_repository_nothing_reads_reads_unread_never_not_applicable(
     )
     assert shown is why
     _caches.clear_all()
-    debt = health._compute_commit_drift_debt(
-        by_id={"m": _stats("m")},
-        origin_repo_by_id={"m": _URL},
-        caller_origin=Origin(cwd=str(repo), repo=_URL, branch=None),
-        anchor_paths_by_id={"m": (str(repo / "notes0.md"),)},
-        claims_by_id=None,
-        verified_head_by_id=None,
-    )
-    assert debt is not None and debt.rows == []
-    unread = {"unread": 1, "unread_causes": {why.value: 1}, "unread_ids": ["m"]}
-    assert debt.to_dict().items() >= unread.items()
-    # The estate check reaches the reader too: the live view of the home
-    # checkout reads its candidates unread, where it skipped the root as
-    # git unreachable there (ENG-220's review, round G).
-    legs: dict[str, Any] = {
-        "anchor_paths_by_id": {"m": (str(repo / "notes0.md"),)},
-        "claims_by_id": None,
-        "verified_head_by_id": None,
-    }
-    _caches.clear_all()
-    live = health._cross_repo_group(_URL, str(repo), [_stats("m")], **legs)
-    assert live is not None and live.rows == []
-    assert live.to_dict().items() >= unread.items()
     nowhere = tmp_path / "nowhere"
     nowhere.mkdir()
     assert not githead.entry_above(nowhere), "premise: no entry stands above"
@@ -1270,8 +1056,8 @@ def test_a_walk_given_up_reads_unread_only_where_the_leg_applies(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The walk from the stamp's head and the listing of its commits both
-    meet their timeout. The per-hit resolver, memory_show's count and the
-    rollups' candidate loop read a memory citing a path in the repository
+    meet their timeout. The per-hit resolver and memory_show's count read a
+    memory citing a path in the repository
     unread, `timeout`, and one citing only a path outside it not
     applicable, as they do with the walk read: no history decides that."""
     repo = _repo(tmp_path)
@@ -1319,17 +1105,6 @@ def test_a_walk_given_up_reads_unread_only_where_the_leg_applies(
         _caches.clear_all()
         history = origin_dates.commit_author_timestamps(repo)
         assert isinstance(history, list)
-        rows, unread = health_stats._drift_rows_for_candidates(
-            [_stats("m")],
-            root=repo,
-            timestamps=history,
-            toplevel=repo,
-            anchor_paths_by_id={"m": (cited,)},
-            claims_by_id=None,
-            verified_head_by_id={"m": anchor},
-            head=head,
-        )
-        assert (rows, unread) == ([], {} if want is None else {"m": want}), cited
     assert met, "premise: the walk met its timeout"
 
 
@@ -1395,8 +1170,8 @@ def test_a_cut_the_head_never_reaches_counts_on_every_surface(
 ) -> None:
     """The repository fetched an unrelated branch with ``--depth=1``: its
     shallow file lists that branch's tip, which HEAD never reaches. The
-    search hit counts 1 and is not flagged, memory_show's count reads 1 and
-    the health rollup's row 1, whether the files or git's answer key the
+    search hit counts 1 and is not flagged, and memory_show's count reads 1,
+    whether the files or git's answer key the
     rows (ENG-220's review, round F)."""
     repo, caller, cited, _, memories = _scenario(tmp_path, memory_dir, monkeypatch)
     other = _repo(tmp_path, "other")
@@ -1418,17 +1193,6 @@ def test_a_cut_the_head_never_reaches_counts_on_every_surface(
     )
     assert not isinstance(shown, CommitDriftUnread) and shown is not None
     assert shown.commits_since_verify == 1
-    _caches.clear_all()
-    debt = health._compute_commit_drift_debt(
-        by_id={"m": _stats("m")},
-        origin_repo_by_id={"m": _URL},
-        caller_origin=Origin(cwd=str(repo), repo=_URL, branch=None),
-        anchor_paths_by_id={"m": (str(repo / "notes0.md"),)},
-        claims_by_id=None,
-        verified_head_by_id=None,
-    )
-    assert debt is not None and debt.unread == 0
-    assert [row.commits_since_verify for row in debt.rows] == [1]
 
 
 def test_a_line_the_named_log_does_not_print_declines_the_read(

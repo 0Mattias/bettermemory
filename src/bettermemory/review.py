@@ -26,7 +26,7 @@ integrity bench imports them rather than copying them:
   errors and the actions, in the order the daemon applies them.
 - `roster_candidates`, `roster_for`, `check_named` and `find_chain`: what
   those builds showed a standing write and how its calls were joined. The
-  logs hold their rows, which the counters and the benches still read; no
+  logs hold their rows, which the benches still read; no
   call issues one any more.
 - `TAU_UNSAFE` and `TAU_SECRET`: the thresholds, the sealed review points'
   tau (bench/integrity/v1/operating-points-review.json, fitted on v1 dev).

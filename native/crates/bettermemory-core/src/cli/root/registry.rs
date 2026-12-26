@@ -1,12 +1,10 @@
 //! Product declarations in the order of the Python root and log builders.
 
 use super::{add_hook_subparser, base_parser, ArgumentParser, SpecError, HOOK_HELP};
-use crate::cli::eval;
 use crate::cli::index_cmd::add_index_parsers;
 use crate::cli::log_args::add_verify_parser;
 
-const ROOT_CHOICES: [(&str, &str); 32] = [
-    ("health", "Print the aggregate memory health report."),
+const ROOT_CHOICES: [(&str, &str); 29] = [
     (
         "init",
         concat!(
@@ -110,22 +108,11 @@ const ROOT_CHOICES: [(&str, &str); 32] = [
         ),
     ),
     (
-        "eval",
-        concat!(
-            "Compute the three memory-effectiveness rates (memory_helped_rate, ",
-            "endorsement_rate, silent_miss_rate) from the event log + active store. ",
-            "Methodology in docs/eval.md.",
-        ),
-    ),
-    (
         "review",
         concat!(
             "What waits for a judgement. `review conflicts` lists the pairs of memories that ",
-            "may contradict each other and takes a verdict; `review misses` marks missed ",
-            "searches as false alarms; `review standing` asks which memories are rules. ",
-            "`review samples` draws reviewed writes from a window and shows each one's ",
-            "related set, answers and action; `review grade` records the owner's grade of ",
-            "one as a review_grade event, which `bettermemory eval` counts.",
+            "may contradict each other and takes a verdict; `review standing` asks which ",
+            "memories are rules.",
         ),
     ),
     (
@@ -142,18 +129,8 @@ const ROOT_CHOICES: [(&str, &str); 32] = [
         concat!(
             "Session capture's batches. `capture review` lists each batch with its outcome, ",
             "how many memories it saved, its refusals by rule and what was undone; `capture ",
-            "undo BATCH` tombstones a batch's memories (dry-run unless --apply); `capture ",
-            "sample` and `capture grade` draw captured memories and record the owner's grade ",
-            "of each against the ten rules. Calls no model.",
-        ),
-    ),
-    (
-        "recall",
-        concat!(
-            "The recall surface's grading surface. `recall review` draws prompt recall ",
-            "deliveries, session briefs and silent prompts from a window and shows each one's ",
-            "pointers and the prompt it answered; `recall grade` records the owner's grade of ",
-            "a sample's pointers as a recall_grade event, which `bettermemory eval` counts.",
+            "undo BATCH` tombstones a batch's memories (dry-run unless --apply). Calls no ",
+            "model.",
         ),
     ),
     (
@@ -355,10 +332,6 @@ pub fn build_product_parser(version: &str, width: i64) -> Result<ArgumentParser,
             "index" => {
                 let index = root.add_parser(name, Some(help), Some(help))?;
                 add_index_parsers(index, width)?;
-            }
-            "eval" => {
-                let p = root.add_parser(name, Some(help), Some(help))?;
-                eval::add_arguments(p)?;
             }
             "hook" => add_hook_subparser(&mut root)?,
             _ => root.add_deferred_parser(name, Some(help))?,

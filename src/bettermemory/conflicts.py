@@ -1001,7 +1001,7 @@ def split_judgeable(
 def conflicts_pending_count(store: Store) -> int:
     try:
         return len(ConflictQueue(store).pending())
-    except Exception:  # noqa: BLE001 - a corrupt queue must not break health
+    except Exception:  # noqa: BLE001 - a corrupt queue must not break its readers
         log.warning("conflict queue unreadable in %s", store.path, exc_info=True)
         return 0
 

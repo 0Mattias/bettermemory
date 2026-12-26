@@ -1534,11 +1534,9 @@ def test_load_one_raises_the_v8_errors(store: Store) -> None:
         store.record_corroboration(memory.id)
 
 
-def test_summaries_and_tombstone_listings(store: Store) -> None:
+def test_record_and_tombstone_listings(store: Store) -> None:
     a = store.write(content="Alpha fact. More detail.", scopes=["tools"])
     b = store.write(content="Beta fact", scopes=["infrastructure"])
-    summaries = store.list_summaries(scopes=["tools"])
-    assert [(s.id, s.summary) for s in summaries] == [(a.id, "Alpha fact")]
     assert store.load_all() == [a, b]
     assert list(store.iter_active()) == [a, b]
     assert store.load_many([b.id, generate_ulid(), a.id]) == [b, a]
@@ -1822,7 +1820,6 @@ def test_the_journal_writes_lists_prunes_and_measures(store: Store) -> None:
     with pytest.raises(ValueError):
         store.write_episode(session_id="sess_new", body="   ")
     assert [e.id for e in store.episodes_by_session("sess_new")] == [floor.id, fresh.id]
-    assert [e.id for e in store.episodes_by_swarm("coord")] == [fresh.id]
     assert store.episode_session_ids() == ["sess_old", "sess_new"]
     volume = store.episode_volume(now=_NOW)
     assert volume.sessions == 2 and volume.episodes == 3

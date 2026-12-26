@@ -3,10 +3,8 @@
 One read-only program over a copy of a store and the local Claude Code
 transcripts. It prints and writes one receipt of aggregates:
 
-  eval        the helped rate (Y1), the endorsement and silent-miss rates,
-              the write review's calls and characters per committed write
-              (Y6) and the recall surfaces, as `bettermemory eval` computes
-              them (`store_side.eval_section`).
+  surfaces    of the memories the session brief and the prompt recall
+              showed, how many were opened and used (`surface_use.measure`).
   verdicts    Y5: of the served shows whose verdict asked for a check, the
               share whose check found drift (`store_side.verdict_section`).
   pointers    the brief's and the recall's settled pointers by rank,
@@ -142,27 +140,11 @@ def render(receipt: dict[str, Any]) -> str:
     """A short text reading of the receipt."""
     lines: list[str] = []
     store = receipt.get("store") or {}
-    ev = store.get("eval") or {}
-    if ev:
-        helped = ev["memory_helped_rate"]
+    for name, surface in (store.get("surfaces") or {}).items():
         lines.append(
-            f"helped rate {_pct(helped)}, 95% CI {helped.get('ci95_lower', 0):.3f} to "
-            f"{helped.get('ci95_upper', 0):.3f}; endorsement {_pct(ev['endorsement_rate'])}; "
-            f"silent miss {_pct(ev['silent_miss_rate'])}"
+            f"{name}: {surface['shown']} memories shown, {surface['opened']} opened, "
+            f"{surface['used']} used"
         )
-        review = ev.get("review") or {}
-        lines.append(
-            f"write review: {review.get('calls_per_committed_write')} calls per committed "
-            f"write, response p50 {review.get('response_chars_p50')} chars"
-        )
-        for name in ("brief", "recall"):
-            surface = (ev.get("surfaces") or {}).get(name) or {}
-            if surface:
-                lines.append(
-                    f"{name}: {surface.get('shown')} pointers shown, opened "
-                    f"{_pct(surface.get('shown_opened_rate'))}, used "
-                    f"{_pct(surface.get('shown_used_rate'))}, chars p50 {surface.get('chars_p50')}"
-                )
     verdicts = store.get("verdicts") or {}
     if verdicts:
         flagged, fresh = verdicts["flagged"], verdicts["fresh"]

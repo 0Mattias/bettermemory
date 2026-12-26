@@ -9,7 +9,6 @@ use crate::fsdata::realpath::{realpath, Unresolved};
 use crate::fsdata::{Flavour, Fs, Kind, PyErr};
 use crate::git_calls::{self, RunRaised, Tally};
 use crate::git_read_budget::Scope;
-pub use crate::git_run::subcommand_of as log_subcommand;
 use crate::git_run::{self, Call, GitProcess, Out};
 use crate::gitfile_rule::bounded::Answers;
 use crate::gitfile_rule::discovery::{self, Reading, Rule};

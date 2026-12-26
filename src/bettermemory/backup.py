@@ -1206,20 +1206,6 @@ def _store_facts(store_file: Path) -> tuple[str | None, int | None]:
     return store_id, end
 
 
-def _log_end(store_file: Path) -> int | None:
-    """The last seq of the log in the store file at `store_file`, rows
-    still only in a ``-wal`` a crash left behind included (`_store_facts`);
-    None when there is no store, its log is empty or it does not read.
-
-    Recorded beside the head checkpoint the restore replaced. A head that
-    was missing (deleted in the `origin_mismatch` recovery, or a keys
-    directory put back from a copy that held only the key) or behind the
-    log left the range the restore rewound unknown to
-    `audit_export.rewinds_across`, and an export cursor inside it was not
-    warned about."""
-    return _store_facts(store_file)[1]
-
-
 def _current_store_id(store_file: Path) -> str | None:
     """The id of the store at `store_file`, a ``-wal`` a crash left behind
     included (`_store_facts`); None when there is no store or its meta does

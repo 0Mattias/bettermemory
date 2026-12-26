@@ -2,7 +2,7 @@
 //! the ranking front of `memory_search`: [`front`] (the request
 //! through the hits' dicts, with `_prior_session_boundary`,
 //! `_candidate_pool` and `_rank_pool`), [`prior`]
-//! (`health_stats.find_prior_session_boundary`) and [`event`]
+//! (`sessions.find_prior_session_boundary`) and [`event`]
 //! (`_record_search`), and the top-hit expansion ([`expand`]).
 
 pub mod event;

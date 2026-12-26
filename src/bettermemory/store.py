@@ -82,8 +82,8 @@ is a function of `self: Store` that `Store` binds by name
   to one store file.
 - `store_records`: the methods that write and read records, standing
   answers and tombstones, and the corroboration check.
-- `store_journal`: the episode journal's methods, its TTL prune and the
-  health report's gauge.
+- `store_journal`: the episode journal's methods, its TTL prune and its
+  gauge.
 - `store_tables`: verifications, conflicts, imports and quarantine: a put,
   a list and a delete each.
 - `store_membership`: the rows of the membership tables, their control
@@ -169,7 +169,6 @@ from .store_schema import (
     PAGE_SIZE as PAGE_SIZE,
     PROPOSALS_INDEX_SCHEMA,
     SESSION_INDEX_SCHEMA,
-    PROVENANCE_LABELS,
     SCHEMA,
     SCHEMA_VERSION,
     SYNCED,
@@ -1791,7 +1790,6 @@ class Store:
     standing_candidate_ids = _records.standing_candidate_ids
     load_all = _records.load_all
     iter_active = _records.iter_active
-    list_summaries = _records.list_summaries
     load_tombstones = _records.load_tombstones
     list_tombstones = _records.list_tombstones
     load_tombstone = _records.load_tombstone
@@ -1828,7 +1826,6 @@ class Store:
     write_episode = _journal.write_episode
     write_floor = _journal.write_floor
     episodes_by_session = _journal.episodes_by_session
-    episodes_by_swarm = _journal.episodes_by_swarm
     episode_session_ids = _journal.episode_session_ids
     prunable_episode_sessions = _journal.prunable_episode_sessions
     prune_episode_sessions = _journal.prune_episode_sessions
@@ -2337,11 +2334,6 @@ class DefaultStoreSource:
     def for_request(self, ctx: Any | None) -> Store:
         return self._store
 
-    def principal_of(self, ctx: Any | None) -> str | None:
-        from . import identity
-
-        return identity.bind(ctx).actor.principal
-
 
 __all__ = [
     "Store",
@@ -2360,7 +2352,6 @@ __all__ = [
     "MUTATION_KINDS",
     "RecordHome",
     "StandingAnswer",
-    "PROVENANCE_LABELS",
     "SCHEMA",
     "SCHEMA_VERSION",
     "STORE_FILENAME",

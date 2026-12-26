@@ -288,12 +288,6 @@ async def test_claims_only_memory_drift_agrees_across_surfaces(
     }
     assert shown["staleness_verdict"] == "spot_check_recommended"
 
-    report = await _call(
-        server, "memory_admin", action="health", section="commit_drift_debt"
-    )
-    row = next(r for r in report["commit_drift_debt"]["rows"] if r["id"] == memory_id)
-    assert row["commits_since_verify"] == 1
-
 
 @pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
 async def test_claims_only_stale_memory_with_clean_claims_demotes_on_search(
