@@ -556,6 +556,10 @@ at the default it had.
   every package it needs held to one version and its hashes, before
   anything else is installed on the machine.
 
+- "Yesterday" and "last month" in a search are those of your computer's clock,
+  no longer of UTC, and "between march and may" is three months, not March
+  alone. A question with a date in it ranks long and short memories as every
+  other question does.
 - `bettermemory rollback --since` with a time and no zone suggests a time it
   takes, instead of one that isn't any.
 - `bettermemory tombstones list` also shows the facts held because what

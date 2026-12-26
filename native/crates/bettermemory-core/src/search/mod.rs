@@ -220,7 +220,8 @@ struct Prepared {
     scope_set: Vec<u32>,
     /// The content stream's length.
     content_len: u64,
-    anchor: i64,
+    /// The day the body names, if it names one.
+    dated: Option<i64>,
 }
 
 impl Prepared {
@@ -396,7 +397,7 @@ impl Corpus {
                 body_tf,
                 scope_set,
                 content_len,
-                anchor: lane::anchor_day(&r.body, &r.created),
+                dated: lane::dated_day(&r.body),
             });
         }
         let df_all = (0..stop.len())
@@ -1092,14 +1093,14 @@ impl Query<'_> {
         mut legs: Option<&mut Legs>,
     ) -> Result<Vec<Scored>, SearchError> {
         // `_conversational_gates`.
-        let mut reading: Option<TemporalReading> = None;
+        let mut temporal: Option<TemporalReading> = None;
         if opts.conversational && opts.mode == Mode::Hybrid && !fallback {
             let r = lane::temporal_reading(query, now)?;
             if r.is_temporal() {
-                reading = Some(r);
+                temporal = Some(r);
             }
         }
-        let conv_pricing = reading.is_some();
+        let conv_pricing = temporal.is_some();
         // `_fetch_corpus_stats`.
         let mut corpus_stats = None;
         if let Some(provider) = opts.corpus_stats_provider {
@@ -1150,8 +1151,8 @@ impl Query<'_> {
                 scored
             }
         };
-        if let Some(reading) = reading {
-            scored = self.rerank(scored, &reading);
+        if let Some(temporal) = temporal {
+            scored = self.rerank(scored, &temporal, now);
         }
         Ok(scored)
     }
@@ -1223,7 +1224,12 @@ impl Query<'_> {
     }
 
     /// `_conversational_rerank`.
-    fn rerank(&self, scored: Vec<Scored>, reading: &TemporalReading) -> Vec<Scored> {
+    fn rerank(
+        &self,
+        scored: Vec<Scored>,
+        reading: &TemporalReading,
+        now: &DateTime,
+    ) -> Vec<Scored> {
         let Some(top) = scored.first().map(|s| s.1) else {
             return scored;
         };
@@ -1246,7 +1252,10 @@ impl Query<'_> {
         };
         let mut adjusted = scored;
         for &i in &banded {
-            let anchor = self.corpus.records[adjusted[i].0 as usize].anchor;
+            let rec = &self.corpus.records[adjusted[i].0 as usize];
+            let anchor = rec
+                .dated
+                .unwrap_or_else(|| lane::written_day(rec.created_us, now));
             let factor = if lo <= anchor && anchor <= hi {
                 1.0 + CONV_WINDOW_BOOST
             } else {

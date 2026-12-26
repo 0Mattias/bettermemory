@@ -40,7 +40,7 @@ import threading
 from bisect import bisect_left
 from collections import OrderedDict
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import datetime, tzinfo
 from typing import TYPE_CHECKING, Callable, Literal, NamedTuple
 
 from .attestation_paths import absent_paths, record_paths
@@ -460,6 +460,7 @@ def _conversational_rerank(
     scored: list[tuple[Memory, float, list[str]]],
     *,
     reading: _TemporalReading,
+    zone: tzinfo | None = None,
 ) -> list[tuple[Memory, float, list[str]]]:
     """L1-T: date-anchor selection inside the near-tie band.
 
@@ -477,7 +478,7 @@ def _conversational_rerank(
     banded = [i for i, (_, s, _m) in enumerate(scored) if s >= threshold]
     if len(banded) <= 1:
         return scored
-    anchors = {i: _memory_anchor_day(scored[i][0]) for i in banded}
+    anchors = {i: _memory_anchor_day(scored[i][0], zone) for i in banded}
 
     factors: dict[int, float] = {}
     if reading.window is not None:
@@ -1735,7 +1736,7 @@ def _rank_candidates(
     # joined or declined the fusion — so a lane-on query reorders the
     # ranking the caller would otherwise have received, before the trim.
     if conv_reading is not None:
-        scored = _conversational_rerank(scored, reading=conv_reading)
+        scored = _conversational_rerank(scored, reading=conv_reading, zone=now.tzinfo)
 
     return scored, lexical_ids, expansion_ids
 
@@ -1885,7 +1886,8 @@ def search(
     """
     _check_mode(mode)
 
-    now = now or datetime.now(timezone.utc)
+    # In this machine's zone: "yesterday" is the asker's day, not UTC's.
+    now = now or datetime.now().astimezone()
     query_tokens, stopword_fallback = _query_tokens(
         query, allow_empty_query, keep_filler=rescue_expansion
     )
@@ -1956,7 +1958,7 @@ def rank(
     and drift report are most of what a search of a few hundred records
     costs. Empty for a query with no token."""
     _check_mode(mode)
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now().astimezone()
     query_tokens, stopword_fallback = _query_tokens(query, False)
     if not query_tokens:
         return []

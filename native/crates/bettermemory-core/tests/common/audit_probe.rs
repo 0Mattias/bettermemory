@@ -109,6 +109,8 @@ impl ProbeSearch for FakeRanker {
             v.sort();
             v
         });
+        // The moment, not the zone, as the generator records it.
+        let now = now.to_utc().expect("aware").expect("in range");
         self.calls.push(json!({
             "pool": pool.iter().map(|m| s(&m.fields.id)).collect::<Vec<_>>(),
             "msg": s(message), "now": now.isoformat(), "mode": s(&k.mode), "ex": ex,

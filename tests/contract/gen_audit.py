@@ -511,7 +511,8 @@ def _probe_row(
             {
                 "pool": [m.id for m in pool],
                 "msg": message,
-                "now": k["now"].isoformat(),
+                # The moment, not the zone: the probe passes this machine's.
+                "now": k["now"].astimezone(timezone.utc).isoformat(),
                 "mode": k["mode"],
                 "ex": sorted(k["excluded_scopes"])
                 if k["excluded_scopes"] is not None
