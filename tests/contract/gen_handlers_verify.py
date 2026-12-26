@@ -231,7 +231,10 @@ def generate_args_unicode() -> dict[str, bytes]:
 def _anchor(spec: dict[str, Any] | None, at: Any) -> Any:
     if spec is None:
         return None
-    return types.SimpleNamespace(root=at(spec["root"]), convicting=spec["convicting"])
+    root, convicting = at(spec["root"]), spec["convicting"]
+    return types.SimpleNamespace(
+        root=root, convicting=convicting, declared_root=root if convicting else None
+    )
 
 
 A_LIVE = {"root": "@/tree", "convicting": True}

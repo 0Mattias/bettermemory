@@ -343,3 +343,25 @@ def test_a_check_in_a_linked_worktree_stands_on_its_files(shop: Shop) -> None:
     shop.stand(tree)
     shop.call("memory_verify", id=id, claims=["limits.py"])
     assert shop.verdict(id) == FRESH
+
+
+def test_a_memory_of_a_removed_worktree_can_be_checked_again(shop: Shop) -> None:
+    shop.commit({"README.md": "shop\n", "limits.py": "MAX = 45\n"})
+    shop.git("remote", "add", "origin", "https://example.com/shop.git")
+    tree = shop.root.parent / "feature"
+    shop.git("worktree", "add", "-q", "-b", "feature", str(tree))
+    shop.stand(tree)
+    (tree / "promo.py").write_text("CAP = 10\n")
+    shop.git("add", "-A", at=tree)
+    shop.git("commit", "-q", "-m", "vouchers", at=tree)
+    held = shop.write("`limits.py` holds the cap of a basket.", "limits.py")
+    lost = shop.write("`promo.py` holds the cap of a voucher.", "promo.py")
+    shop.stand(shop.root)
+    shop.git("worktree", "remove", "--force", str(tree))
+    head = shop.git("rev-parse", "HEAD")
+    assert shop.call("memory_verify", id=held)["verified_head"] == head
+    assert shop.verdict(held) == FRESH
+    # A file only that branch had is not here to be looked at.
+    assert shop.call("memory_verify", id=lost)["verified_head"] is None
+    shop.commit({"limits.py": "MAX = 60\n"})
+    assert shop.verdict(held) == RECOMMENDED

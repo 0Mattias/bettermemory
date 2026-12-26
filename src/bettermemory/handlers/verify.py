@@ -18,6 +18,7 @@ the caller's project, in the transaction that writes the stamp (design
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -556,9 +557,7 @@ def _refuse_unseen_attestations(
             else unverifiable_attestations(verified_paths, worktree_root=live_root)
         )
         if unseen:
-            where = (
-                "cannot be seen" if any(map(_unread, unseen)) else "do not exist"
-            )
+            where = "cannot be seen" if any(map(_unread, unseen)) else "do not exist"
             raise ValueError(
                 f"cannot attest {len(unseen)} path(s) that {where} on this "
                 f"machine: {', '.join(unseen)}. "
@@ -619,13 +618,36 @@ def _verify_claims(
     return normalized_claims
 
 
+def _all_here(
+    memory: Memory,
+    anchor: ClaimAnchor,
+    *,
+    paths: tuple[str, ...],
+    absent: tuple[str, ...],
+    claims: list[str],
+) -> bool:
+    """Whether the checkout at `anchor` has every file the record names and
+    holds every claim. A stand-in's absence convicts nobody, so nothing else
+    says that a file named here was not seen by this check."""
+    report = detect_path_drift(
+        memory.body, verified_paths=paths, absent_paths=absent, anchor=anchor
+    )
+    if report.failed or report.missing or report.unconfirmed or anchor.root is None:
+        return False
+    root = Path(anchor.root)
+    return all(check_claim(claim, root) is None for claim in load_claims(claims))
+
+
 def _verified_head(
     snapshot: Memory,
     anchoring: Anchoring | None,
     anchor: ClaimAnchor | None,
     origin_root: str | None,
+    all_here: Callable[[], bool] = lambda: False,
 ) -> str | None:
-    """Take the snapshot and where it was read; return the HEAD the stamp names, or None."""
+    """Take the snapshot and where it was read; return the HEAD the stamp
+    names, or None. `all_here` answers for the caller's own checkout of the
+    project, where the home's is gone (`_all_here`)."""
     # The stamp's anchor: the commit the tree the checks above read stands
     # at, so the record says which tree state it was verified at and the
     # commit-drift leg can count from there in reachability space. None
@@ -635,18 +657,22 @@ def _verified_head(
     # zero cannot establish a verification cut and reads unconfirmed.
     # The basis stays the record's: under an anchor, a record whose origin
     # names a repository and a tree is stamped at the home checkout's live
-    # view, and a read that does not convict stamps nothing.
+    # view. Where that checkout has none here (a worktree since removed),
+    # it is stamped at the caller's checkout of the project, the tree the
+    # check read and the one its commits are counted in from then on, when
+    # everything the record names is there.
+    # Any other stand-in stamps nothing.
     if anchor is not None:
         return (
             head_sha(Path(anchor.root))
-            if anchor.convicting
-            and anchor.root is not None
+            if anchor.root is not None
             and snapshot.origin is not None
             and (
                 snapshot.origin.repo is not None
                 or snapshot.origin.worktree_root is not None
             )
             and _record_root(snapshot, anchoring) is not None
+            and (anchor.convicting or (anchor.declared_root is not None and all_here()))
             else None
         )
     return (
@@ -888,7 +914,30 @@ async def memory_verify(
     symbol_drift = check_symbol_citations(
         snapshot.body, worktree_root=origin_root, anchor=anchor
     )
-    verified_head = _verified_head(snapshot, anchoring, seen, origin_root)
+    verified_head = _verified_head(
+        snapshot,
+        anchoring,
+        seen,
+        origin_root,
+        lambda: (
+            seen is not None
+            and _all_here(
+                snapshot,
+                seen,
+                paths=record_paths(snapshot)
+                if checked_paths is None
+                else checked_paths,
+                absent=(
+                    record_paths(snapshot, absent=True)
+                    if absent_targets is None
+                    else LiteralPaths(path for path in absent_targets.values() if path)
+                ),
+                claims=snapshot.claims
+                if normalized_claims is None
+                else normalized_claims,
+            )
+        ),
+    )
     outcome = _stamp_or_stale(
         deps,
         id,

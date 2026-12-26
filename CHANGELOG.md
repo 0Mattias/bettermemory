@@ -1662,6 +1662,8 @@ Fixed:
   as `1e999`, which could never be read back, is refused.
 - A checked memory asks for a new check as soon as a file it claims is
   deleted, not only once the deletion is committed.
+- A memory saved in a worktree that is gone can be checked again from the main
+  folder and reads `fresh` after it.
 
 Changed:
 
