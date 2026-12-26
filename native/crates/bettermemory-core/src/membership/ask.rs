@@ -267,6 +267,8 @@ impl<S: MembershipLog> Membership<S> {
                 previous.push(x);
             }
         }
+        // The latest last (`line_new`).
+        previous.sort_by(|a, b| a.registered.cmp(&b.registered));
         let name = self.display_name(loc);
         let p = self.mint_project(&name, &cps("new"), None, None, false)?;
         let k = self.register(loc, &p.id, &cps("new"))?;

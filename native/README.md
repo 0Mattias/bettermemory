@@ -4116,11 +4116,10 @@ constructor of the legs' `DriftPasses` over the host.
 - The host's `ScopedCountGit` is `drift_host::HostCountGit` (unit
   countgit, the next section); the golden rows here run the legs over
   scripted passes, not over a git repository.
-- Known defects are reproduced, not corrected: ENG-305 (on POSIX,
-  `origin_to_dict` raises UnicodeEncodeError for an origin holding a
-  lone surrogate, after the use token is issued; on Windows
-  `os.fsencode` encodes it and the show answers), ENG-401 (in `render_show`), and
-  ENG-274 and ENG-283, which pass up from the legs as their errors.
+- Known defects are reproduced, not corrected: ENG-401 (in
+  `render_show`), and ENG-274 and ENG-283, which pass up from the legs as
+  their errors. An origin holding a lone surrogate no file system spells
+  shows that field empty, with no bytes beside it, in both.
 - No regular expression is used here; claims are read by
   `claims::literal::parse_claim`.
 
@@ -6636,8 +6635,7 @@ Decisions:
 
 - The carried error. Every method but `tombstone_links` has no error
   slot. Where the reference raises out of a read (a `sqlite3` error,
-  JSONDecodeError or ValidationError of a row reader, ENG-322's corrupt
-  `links_json` among them; `held_ids`' NotFoundError,
+  JSONDecodeError or ValidationError of a row reader; `held_ids`' NotFoundError,
   UnicodeEncodeError, the membership model's class, the date's
   OverflowError; OverflowError and IndexError out of `digest_mark`; any
   other class `digest_mark` lets out, `DigestMarkError::Raised`), the
@@ -14342,10 +14340,8 @@ Outputs by tier (UNIT RULE of 2026-11-27):
   store id, and their order against the open's other writes and refusals;
   the prune's `episode_delete` rows, the episodes deleted and each chunk's
   begin and commit. Compared byte for byte as whole states; the only
-  outcome rows are a `schema_steps` or a key ring binding nested past the
-  reader's depth (RecursionError, Linear ENG-306 for the first, in
-  `store_open_python.jsonl`) and `KeyUnreadableError`, whose text names
-  the host's error (class only).
+  outcome row is `KeyUnreadableError`, whose text names the host's error
+  (class only).
 - T2: the barrier's two refusal texts; the pruned session ids.
 - T3: the line a failed record logs; the step numbers `run_steps`
   returns; the prune's OverflowError text.
@@ -14371,18 +14367,6 @@ Decisions:
 
 Reference findings, reproduced:
 
-- Linear ENG-306: a `schema_steps` nested past `json.loads`' depth is
-  RecursionError out of `_step_entries` (which catches ValueError only),
-  after the step's apply: its DDL stays, unrecorded, and every writing
-  open fails the same way (`steps_list_nested`, 100,000 deep, in
-  `store_open_python.jsonl`: the depth where `json.loads` stops is the
-  interpreter's and the system's).
-- Linear ENG-434: a key ring binding nested past `json.loads`' depth is
-  RecursionError out of `key_state` (`read_binding` reads a binding that
-  is not JSON as none, and lets RecursionError through), after the steps,
-  `_record_engine` and step 1 have written, at every writing open
-  (`binding_nested_steps`, `binding_nested_barrier` and
-  `binding_nested_engine`, in `store_open_python.jsonl`).
 - Linear ENG-389: `wanted` finds `checkouts.unresolved_json` by a
   case-sensitive word search and the ALTER set comes from `PRAGMA
   table_info`, so a column renamed `Unresolved_JSON` fails the membership
@@ -33738,10 +33722,9 @@ the model's `path_max`, and declined under `Flavour::Windows`).
 
 Decisions:
 
-- `spelled_as_git` opens the root with `Fs::open_waiting`, the
-  reference's `os.open(root, O_RDONLY | O_CLOEXEC)` without
-  `O_NONBLOCK`: a FIFO named as the root waits for a writer in both.
-  `Fs::open_waiting` is `Fs::open` by default; `StdFs` drops the flag.
+- `spelled_as_git` opens the root with `Fs::open`, the reference's
+  `os.open(root, O_RDONLY | O_CLOEXEC | O_NONBLOCK)`: a FIFO that takes
+  the root's place in a race holds neither.
 - `MemFs` reads `Node::Endless` by allocating the length asked in one
   read, so a length near `usize::MAX` aborts in the model where CPython's
   `os.read` raises `MemoryError` and `StdFs` reads in steps. No caller
@@ -43838,14 +43821,12 @@ membership_migrate-2's. No tool answer reads them (no T2 output).
   absent and blank texts give no key, and so do non-text values. The
   Windows flavour resolves no path (ENG-124), so a local key declines
   there with `Unresolved::NotPorted`, at the first record that has one;
-  hosted keys answer under both flavours. Three reference defects reach
+  hosted keys answer under both flavours. Two reference defects reach
   this leaf through the built key and are reproduced: a record whose
   origin names no repository gives no key, which `_Run`'s settlement
   then reads as all the evidence (ENG-265); an scp form with a port-like
   first segment (`github.com:22/acme/app`) keys `github.com/22/acme/app`
-  where the URL form keys `github.com/acme/app` (ENG-346); a scheme
-  starting with U+017F or U+212A reads as a scheme under `IGNORECASE`
-  (ENG-355).
+  where the URL form keys `github.com/acme/app` (ENG-346).
 - Set order. The two sets `_Run` iterates where a value reaches a row
   are read sorted there: `sorted(keys - carried)` for `project_remote`
   (membership_migrate.py 1236), `sorted(set(remotes))` for the legacy
@@ -50049,14 +50030,18 @@ changed: `registered` still decides trust in `common_of` and
 
 **`gitdir_pin::read_file`** opens with `Fs::open` (`O_NONBLOCK`) and reads
 only a regular file (`fstat`); a FIFO, socket or device is no record, as
-an unreadable file is. A regular file reads as before. The other
-`open_waiting` callers (location_cache, origin_history, origin_gitfiles,
-origin_match, machine facts, location leaves) are origin's and
-location's reads and stay (ENG-397's family).
+an unreadable file is. A regular file reads as before. Every other read
+of a repository's file goes through `fsdata::read_leading`
+(`_fsutil.read_leading`), which opens without waiting and reads a regular
+file only.
 
 The Windows flavour stays declined whole (ENG-124).
 
 #### Stated differences
+
+None stands: the reference has since taken over both corrections below
+(`_commondir` over `_git_common`, and every read of a repository's file
+through `_fsutil.read_leading`), and the fixtures pin one answer for both.
 
 **D1** (ENG-342). Input: a worktree's `commondir` that git reads as
 naming a directory the reference does not name: a link before `..`

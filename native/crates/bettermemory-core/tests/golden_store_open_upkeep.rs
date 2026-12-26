@@ -439,9 +439,9 @@ fn every_case_upkeeps_as_the_reference() {
 }
 
 #[test]
-fn every_nested_case_ends_as_the_reference() {
+fn every_nested_case_answers_as_the_reference() {
     every_case(
         "store_open_upkeep_python.jsonl",
-        "every_nested_case_ends_as_the_reference",
+        "every_nested_case_answers_as_the_reference",
     );
 }

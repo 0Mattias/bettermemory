@@ -10,7 +10,7 @@ use crate::fsutil::fsdecode;
 use crate::log::ring::binding_path::{BindingError, BindingPath, HOST};
 use crate::log::ring::{validated_store_id, BadId, KeyFiles};
 use crate::log::{check_origin_with_keys, fingerprint, Head, Key, KeyRing};
-use crate::pyvalue::{PyError, PyStr, PyValue};
+use crate::pyvalue::{PyStr, PyValue};
 use crate::unicode::{self, cps};
 use diagnostic::{os_cause, read_failure};
 pub use diagnostic::{KeyLog, LogCause, LogLevel};
@@ -21,41 +21,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-fn ring_json_error(error: PyError, file: Option<&[u8]>) -> StateError {
-    let message = match error {
-        PyError::OverflowError => "cannot convert float infinity to integer",
-        PyError::RecursionError => {
-            let text = std::str::from_utf8(file.unwrap_or_default()).unwrap_or_default();
-            crate::json::reading_recursion_message(&cps(&text
-                .replace("\r\n", "\n")
-                .replace('\r', "\n")))
-        }
-        _ => error.name(),
-    };
-    StateError::Raised {
-        class: error.name(),
-        message: cps(message),
-    }
-}
-
-fn read_origin(ring: &KeyFiles) -> Result<Option<crate::log::HistoryOrigin>, StateError> {
-    let files = KeyRing {
+fn read_origin(ring: &KeyFiles) -> Option<crate::log::HistoryOrigin> {
+    KeyRing {
         origin_file: fs::read(ring.origin_path()).ok(),
         ..KeyRing::default()
-    };
-    files
-        .read_origin()
-        .map_err(|e| ring_json_error(e, files.origin_file.as_deref()))
+    }
+    .read_origin()
 }
 
-pub(super) fn read_head(ring: &KeyFiles) -> Result<Option<Head>, StateError> {
-    let files = KeyRing {
+pub(super) fn read_head(ring: &KeyFiles) -> Option<Head> {
+    KeyRing {
         head_file: fs::read(ring.head_path()).ok(),
         ..KeyRing::default()
-    };
-    files
-        .read_head()
-        .map_err(|e| ring_json_error(e, files.head_file.as_deref()))
+    }
+    .read_head()
 }
 
 fn held_keys(ring: &KeyFiles, supplied: Option<&Key>) -> Vec<Key> {
@@ -100,7 +79,7 @@ pub fn ring_fit(
     ring: &KeyFiles,
     current_key: Option<&Key>,
 ) -> Result<RingFit, StateError> {
-    let origin = read_origin(ring)?;
+    let origin = read_origin(ring);
     let row = match &origin {
         Some(anchor) => first_log_row(conn, "WHERE seq = ?", &[&anchor.seq])?,
         None => None,
@@ -116,7 +95,7 @@ pub fn ring_fit(
         keys,
         crate::log::row_verifies,
     );
-    let head = read_head(ring)?;
+    let head = read_head(ring);
     let head_status = head_status(head.as_ref(), conn)?;
     let log_end = first_log_row(conn, "ORDER BY seq DESC LIMIT 1", &[])?;
     Ok(RingFit {
@@ -340,10 +319,6 @@ impl PhysicalKeyState {
 
 fn binding_failure(e: BindingError) -> StateError {
     match e {
-        BindingError::Recursion(m) => StateError::Raised {
-            class: "RecursionError",
-            message: cps(m),
-        },
         BindingError::Value => StateError::Raised {
             class: "ValueError",
             message: cps("embedded null byte"),
@@ -363,7 +338,7 @@ impl ReaderRing {
             Ok(None) => {}
             Err(e) => return Err(binding_failure(e)),
         }
-        if read_origin(ring)?.is_none() && read_head(ring)?.is_none() {
+        if read_origin(ring).is_none() && read_head(ring).is_none() {
             return Ok(None);
         }
         match ring_fit(conn, ring, key) {

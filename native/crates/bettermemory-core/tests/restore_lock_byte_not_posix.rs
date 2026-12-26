@@ -62,14 +62,14 @@ fn the_marker_reads_while_a_restore_holds_and_after_release() {
     let hold = acquire(&store, Duration::ZERO)
         .expect("acquire")
         .expect("taken");
-    has_record(read_marker(&store).expect("read"));
+    has_record(read_marker(&store));
     // A second handle's take is refused while the first holds.
-    let (state, record) = restore_state(&store, Duration::ZERO, nobody).expect("state");
+    let (state, record) = restore_state(&store, Duration::ZERO, nobody);
     assert_eq!(state, State::Running);
     has_record(record);
     hold.release(false);
-    has_record(read_marker(&store).expect("read"));
-    let (state, record) = restore_state(&store, Duration::ZERO, nobody).expect("state");
+    has_record(read_marker(&store));
+    let (state, record) = restore_state(&store, Duration::ZERO, nobody);
     assert_eq!(state, State::Unfinished);
     has_record(record);
     let _ = std::fs::remove_dir_all(store.parent().unwrap());

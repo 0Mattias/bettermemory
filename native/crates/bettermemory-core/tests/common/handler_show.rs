@@ -436,7 +436,6 @@ pub fn raised(e: &ShowError<&'static str, &'static str, &'static str>) -> Value 
         }
         .to_owned(),
         ShowError::Drift(_) => "ValueError".to_owned(),
-        ShowError::Origin(_) => "UnicodeEncodeError".to_owned(),
         ShowError::Render(f) => format!("{f:?}"),
         ShowError::Recorder(e) => e.exception.class.clone(),
         other => format!("{other:?}"),

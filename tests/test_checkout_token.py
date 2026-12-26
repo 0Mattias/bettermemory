@@ -822,6 +822,64 @@ def test_a_claim_no_read_can_name_is_never_broken(
     assert read(git_dir).token == was.token
 
 
+def test_a_claim_first_read_late_in_the_wait_is_not_broken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first look at the claim refused, a later one read: the claim may
+    have been made in between, so it did not stand through the wait and is
+    no killed holder's. It is left."""
+    monkeypatch.setattr(checkout_token, "_CLAIM_WAIT_SECONDS", 0.05)
+    git_dir = _repo(tmp_path / "proj")
+    was = _lineage_of(git_dir)
+    claim = git_dir / "info" / checkout_token._CLAIM_NAME
+    claim.write_bytes(b"LIVEHOLDER00")
+    real, looks = checkout_token._holder, []
+
+    def holder(path: Path) -> str | None:
+        looks.append(path)
+        return None if len(looks) == 1 else real(path)
+
+    monkeypatch.setattr(checkout_token, "_holder", holder)
+    held = remint(git_dir, policy=True, bare=False, replacing=was)
+
+    assert held.status == checkout_token.CONTENDED and held.token is None
+    assert claim.read_bytes() == b"LIVEHOLDER00"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege")
+def test_a_token_name_that_links_to_nothing_answers_at_once(tmp_path: Path) -> None:
+    """It reads as no file and no writer can take the name. The write went
+    round for its whole wait, then blamed another writer."""
+    git_dir = _repo(tmp_path / "proj")
+    token = token_path(git_dir)
+    token.parent.mkdir(exist_ok=True)
+    token.symlink_to(tmp_path / "nowhere")
+
+    started = time.monotonic()
+    written = write(git_dir, policy=True, bare=False)
+
+    assert (written.status, written.detail) == ("malformed", "a link to nothing")
+    assert time.monotonic() - started < 1
+    assert token.is_symlink() and not (tmp_path / "nowhere").exists()
+
+
+def test_a_close_that_fails_keeps_what_was_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git_dir = _repo(tmp_path / "proj")
+    was = write(git_dir, policy=True, bare=False).token
+    real = os.close
+
+    def close(fd: int) -> None:
+        real(fd)
+        raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+    with monkeypatch.context() as m:
+        m.setattr(os, "close", close)
+        found = read(git_dir)
+    assert found.token == was
+
+
 class _ClaimInHand:
     """The SMB client's view of the claim's name, for two re-mints, a
     holder `H` and a waiter `W` (thread names): each open, stat and link of

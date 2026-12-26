@@ -241,7 +241,7 @@ def _whole(raw: str | None) -> int:
 def _step_entries(raw: str | None) -> list[object]:
     try:
         entries = json.loads(raw) if raw is not None else []
-    except ValueError:
+    except (ValueError, RecursionError):
         return []
     return entries if isinstance(entries, list) else []
 

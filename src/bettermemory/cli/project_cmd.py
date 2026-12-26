@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, NoReturn, TypeVar
 
 from .._printable import printable, quoted
 from .._paths import basename
+from ..native_text import utf8_text
 
 _T = TypeVar("_T")
 
@@ -1234,7 +1235,8 @@ def _init(*, new: bool, rebind: bool, name: str | None) -> None:
     model = open_model(ctx)
     directory = Path(cwd)
     path = directory / project_file.PROJECT_FILE_NAME
-    display = name or directory.name or cwd
+    # The file is UTF-8, and so is the name in it: a folder's own may not be.
+    display = utf8_text(name or directory.name or cwd)
     existing = project_file.parse(path) if path.exists() else None
     if isinstance(existing, project_file.ProjectFile):
         names = f" (it names {quoted(existing.name)}, {existing.id})"

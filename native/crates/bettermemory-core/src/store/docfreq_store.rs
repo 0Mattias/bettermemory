@@ -298,7 +298,6 @@ pub(super) fn caught_class(conn: &Connection, e: &DigestError) -> (&'static str,
             (payload_class(conn).unwrap_or(unreadable_class(what)), None)
         }
         DigestError::Unreadable(what) => (unreadable_class(what), None),
-        DigestError::Overflow => ("OverflowError", None),
     }
 }
 
@@ -470,7 +469,6 @@ impl<'c> StoreDocFreq<'c> {
         };
         let ((class, code), text) = match attempt() {
             Ok(mark) => return Ok(mark),
-            Err(DigestError::Overflow) => return Err(DocFreqError::Py(PyError::OverflowError)),
             // sqlite3.Row's IndexError, which `digest_mark` does not catch.
             Err(DigestError::Unreadable("a record column")) => return Err(source("IndexError")),
             Err(e) => (caught_class(conn, &e), e.to_string()),

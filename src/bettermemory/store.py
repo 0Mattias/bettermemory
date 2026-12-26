@@ -1007,7 +1007,17 @@ class Store:
         close; the write lock only when there is."""
         assert self._key is not None
         own = fingerprint(self._key)
-        named = last_rekey_name(self._conn)
+        try:
+            named = last_rekey_name(self._conn)
+        except (sqlite3.Error, TypeError, ValueError) as exc:
+            # A row a text of which is not UTF-8, or whose seq is no number.
+            log.warning(
+                "store %s: the log's last rekey row could not be read (%s); the "
+                "store opens, and `bettermemory log verify` reports the row",
+                self._path,
+                exc,
+            )
+            return
         if named is None or named == own:
             return
         row: LogRow | None = None

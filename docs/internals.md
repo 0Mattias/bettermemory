@@ -944,7 +944,11 @@ absolute or relative to the git directory as git takes it, makes git
 read that folder as the toplevel, and git writes no pointer back from
 it, so a planted config could move a checkout's root to any folder; one
 naming nothing and a `core.bare` of true (git reads no working tree)
-are refused with it. A walk started inside a git directory reads it as
+are refused with it. One layout is read, not refused: a `.git` file
+naming a bare repository inside its own folder, as `git clone --bare URL
+.bare` with worktrees beside it is set up. That folder is read as the bare
+repository, as a session inside it is, so its memories are the project's
+and not every project's. A walk started inside a git directory reads it as
 its parent's `.git`, or as a bare repository, only where its config
 names no working tree or names that parent
 (`gitfile_rule.inside_reading`); otherwise (a submodule's git directory

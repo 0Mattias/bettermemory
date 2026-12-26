@@ -1,5 +1,5 @@
 //! Hostile markers for `restore_lock.admit` and `restore_state`: nested
-//! far past the decoder's depth (RecursionError, as the reference), a
+//! far past the decoder's depth (a record that does not read), a
 //! 4 MiB marker (only 64 KiB read), code points past U+10FFFF in UTF-32,
 //! a lone surrogate in UTF-8, thousands of keys, every byte value; no
 //! panic, and the time to read a marker does not grow with the file past
@@ -30,7 +30,7 @@ fn store_with(marker: &[u8]) -> (Scratch, PathBuf) {
 }
 
 #[test]
-fn deep_nesting_is_recursion_error() {
+fn deep_nesting_is_a_record_that_does_not_read() {
     for open in [b'[', b'{'] {
         let bytes = if open == b'[' {
             vec![b'['; 200_000]
@@ -40,12 +40,11 @@ fn deep_nesting_is_recursion_error() {
         let (_root, store) = store_with(&bytes);
         assert!(matches!(
             admit(&store, WAIT, |_| false),
-            Err(AdmitError::Recursion)
+            Err(AdmitError::Locked(refusal)) if !refusal.running
         ));
-        assert!(matches!(
-            restore_state(&store, WAIT, |_| false),
-            Err(AdmitError::Recursion)
-        ));
+        let (state, marker) = restore_state(&store, WAIT, |_| false);
+        assert_eq!(state, State::Unfinished);
+        assert_eq!(marker.map(|m| m.len()), Some(0));
     }
 }
 
@@ -60,7 +59,7 @@ fn odd_encodings_read_as_an_empty_marker() {
     ];
     for bytes in cases {
         let (_root, store) = store_with(bytes);
-        let got = read_marker(&store).expect("no recursion");
+        let got = read_marker(&store);
         assert_eq!(got.map(|m| m.len()), Some(0), "{bytes:?}");
     }
 }
@@ -76,7 +75,7 @@ fn every_byte_and_many_keys_do_not_panic() {
     }
     many.extend_from_slice(b"\"pid\": -1}");
     let (_root, store) = store_with(&many);
-    let (state, marker) = restore_state(&store, WAIT, |_| false).expect("state");
+    let (state, marker) = restore_state(&store, WAIT, |_| false);
     assert_eq!(state, State::Unfinished);
     assert_eq!(marker.expect("marker").len(), 3001);
 }
@@ -96,7 +95,7 @@ fn a_huge_marker_costs_what_64_kib_does() {
     timing::grows_within(
         "marker read",
         3,
-        &mut || timing::wall(|| read_marker(&small_store).expect("read")),
-        &mut || timing::wall(|| read_marker(&large_store).expect("read")),
+        &mut || timing::wall(|| read_marker(&small_store)),
+        &mut || timing::wall(|| read_marker(&large_store)),
     );
 }

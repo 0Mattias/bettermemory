@@ -108,7 +108,6 @@ fn cps(t: &str) -> PyStr {
 
 fn raised(e: &ScopeError) -> Value {
     match e {
-        ScopeError::Home(_) => json!({"raise": "RuntimeError"}),
         ScopeError::Index => json!({"raise": "IndexError"}),
         other => panic!("not an answer of the reference: {other:?}"),
     }

@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use bettermemory_core::store::open::open_for_writing;
 use bettermemory_core::store::restore_lock::{
-    admit, admit_in_record_mode, lock_path, record_file_taken, restore_state, Admission,
+    admit, admit_in_record_mode, lock_path, real_file, record_file_taken, restore_state, Admission,
     AdmitError, State, Try,
 };
 use common::opened;
@@ -37,7 +37,6 @@ fn store_with(marker: Option<&[u8]>) -> (Scratch, PathBuf) {
 fn refused_text(got: Result<Admission, AdmitError>) -> String {
     match got {
         Err(AdmitError::Locked(l)) => l.to_string(),
-        Err(AdmitError::Recursion) => "RecursionError".to_owned(),
         Ok(_) => "admitted".to_owned(),
     }
 }
@@ -117,10 +116,7 @@ fn only_the_first_64_kib_is_read() {
         admit(&store, WAIT, |_| false),
         Ok(Admission::Shared(_))
     ));
-    assert_eq!(
-        restore_state(&store, WAIT, |_| false).expect("state").0,
-        State::Clear
-    );
+    assert_eq!(restore_state(&store, WAIT, |_| false).0, State::Clear);
 }
 
 #[test]
@@ -133,7 +129,7 @@ fn a_held_lock_with_a_marker_is_running_not_unfinished() {
         text.contains("a restore of it is running (its record is "),
         "{text}"
     );
-    let (state, marker) = restore_state(&store, WAIT, |_| false).expect("state");
+    let (state, marker) = restore_state(&store, WAIT, |_| false);
     assert_eq!(state, State::Running);
     assert!(marker.is_some());
 }
@@ -193,4 +189,30 @@ fn unlockable_record_file_counts_as_taken() {
     assert!(record_file_taken(Try::Unlockable));
     assert!(record_file_taken(Try::Taken));
     assert!(!record_file_taken(Try::Held));
+}
+
+/// A store reached by a link in another folder: a restore of the file it
+/// leads to holds that file's folder, so the open looks at each.
+#[test]
+fn a_store_that_is_a_link_is_refused_as_the_file_it_leads_to() {
+    let (root, _) = store_with(None);
+    let real = root.0.join("real");
+    fs::create_dir(&real).expect("dir");
+    let file = real.join("memory.sqlite");
+    fs::write(&file, b"").expect("store");
+    let link = root.0.join("linked.sqlite");
+    std::os::unix::fs::symlink("real/memory.sqlite", &link).expect("link");
+    assert_eq!(real_file(&link), file);
+    let hold = admit(&link, WAIT, |_| false).expect("admitted");
+    assert!(matches!(hold, Admission::Each(_)));
+    drop(hold);
+
+    let helper = File::open(&real).expect("dir");
+    helper.try_lock().expect("helper");
+    let text = refused_text(admit(&link, WAIT, |_| false));
+    assert!(text.contains("a restore of it is running"), "{text}");
+    drop(helper);
+    fs::write(lock_path(&file), b"{\"stage\": \"x\"}").expect("marker");
+    let text = refused_text(admit(&link, WAIT, |_| false));
+    assert!(text.contains("a restore of it did not finish"), "{text}");
 }

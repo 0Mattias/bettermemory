@@ -48,6 +48,7 @@ if TYPE_CHECKING:
 from . import managed as _managed
 from ._fsutil import atomic_write_bytes
 from ._paths import (
+    below_home,
     KEPT_THERE,
     PathRefusedError,
     names_a_variable,
@@ -545,12 +546,13 @@ class Config:
         env_override = os.environ.get(ENV_DIR_OVERRIDE)
         if env_override:
             refuse_a_variable(ENV_DIR_OVERRIDE, env_override)
-            resolved = Path(env_override).expanduser().resolve()
+            resolved = below_home(Path(env_override), ENV_DIR_OVERRIDE).resolve()
             _warn_on_system_dir(ENV_DIR_OVERRIDE, resolved)
             return resolved
 
         if self.storage.directory:
-            resolved = Path(self.storage.directory).expanduser().resolve()
+            directory = Path(self.storage.directory)
+            resolved = below_home(directory, "[storage] directory").resolve()
             _warn_on_system_dir("[storage] directory", resolved)
             return resolved
 
@@ -561,7 +563,7 @@ class Config:
         # this method (`_daemon_client.resolved_store_path`, `shim.py`), so
         # they follow the switch with no code of their own.
         if not self.storage.cwd_store:
-            return (Path.home() / GLOBAL_DIR_NAME).resolve()
+            return _home_default()
 
         # `Path.cwd()` raises FileNotFoundError when the process's working
         # directory has been deleted out from under it — a real failure mode
@@ -591,7 +593,12 @@ class Config:
             if os.path.isdir(project_dir):
                 return project_dir.resolve()
 
-        return (Path.home() / GLOBAL_DIR_NAME).resolve()
+        return _home_default()
+
+
+def _home_default() -> Path:
+    """The store's place where nothing names another."""
+    return below_home(Path("~") / GLOBAL_DIR_NAME, "the store's own place").resolve()
 
 
 # Path prefixes that almost certainly indicate a misconfigured env var

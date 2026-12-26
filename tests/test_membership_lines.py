@@ -261,6 +261,21 @@ def test_every_line_writer_keeps_a_hostile_value_on_its_line(writer: str) -> Non
     assert _one_line(line), line
 
 
+def test_a_folder_made_again_and_again_names_its_last_two_former_selves() -> None:
+    """Each earlier one was named with a command of its own: the fourteenth
+    time the first line of a session was a thousand characters long."""
+    former = [(f"K{i:03}", "app", f"P{i:03}") for i in range(14)]
+    line = membership_lines.line_new("/tmp/app", "app", "P099", previous=former)
+    assert '; 12 earlier and checkout K012 of "app" (P012), checkout K013' in line
+    assert line.endswith(
+        "if it is: bettermemory project join P012 | bettermemory project join P013"
+    )
+    assert len(line) < 400
+    assert "earlier" not in membership_lines.line_new(
+        "/tmp/app", "app", "P099", previous=former[:2]
+    )
+
+
 def _spelled(name: str) -> str:
     """A project as a caller composing an evidence list spells it."""
     return membership_lines._named(name, "P002")

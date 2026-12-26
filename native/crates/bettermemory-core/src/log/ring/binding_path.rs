@@ -26,7 +26,6 @@ pub struct BindingPath(PyStr);
 #[derive(Debug)]
 pub enum BindingError {
     Os(io::Error),
-    Recursion(&'static str),
     Value,
 }
 
@@ -40,7 +39,6 @@ impl From<BindingError> for super::RingError {
     fn from(err: BindingError) -> Self {
         match err {
             BindingError::Os(err) => Self::Os(err),
-            BindingError::Recursion(_) => Self::Py(PyError::RecursionError),
             BindingError::Value => Self::Py(PyError::ValueError),
         }
     }
@@ -197,9 +195,8 @@ pub(crate) fn same_identity(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Read the binding's contents. Only a missing file or a ValueError from
-/// decoding is absent; other OS errors and the decoder's recursion error
-/// retain their separate meanings for each caller.
+/// Read the binding's contents. A missing file, or one that does not read
+/// as a binding, is absent; other OS errors are told to each caller.
 pub fn read(path: &Path, flavour: Flavour) -> Result<Option<BindingPath>, BindingError> {
     let bytes = match fs::read(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -214,9 +211,6 @@ pub fn read(path: &Path, flavour: Flavour) -> Result<Option<BindingPath>, Bindin
             Some(PyValue::Str(s)) => BindingPath::parse(flavour, s),
             _ => None,
         }),
-        Err(PyError::RecursionError) => Err(BindingError::Recursion(
-            json::reading_recursion_message(&text),
-        )),
         Err(_) => Ok(None),
     }
 }

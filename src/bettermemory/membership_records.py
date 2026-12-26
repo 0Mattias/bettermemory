@@ -1185,7 +1185,10 @@ def _flavour(path: str) -> _PathModule:
     written on Windows is read on macOS and the reverse, and a view on
     one machine is extended by a path recorded on another), so the
     spelling of the path decides, never the platform this runs on: a
-    POSIX path extended on Windows stays a POSIX path."""
+    POSIX path extended on Windows stays a POSIX path. One that starts at
+    ``/`` is a POSIX path, whatever its names hold (`_paths`)."""
+    if path.startswith("/"):
+        return posixpath
     if "\\" in path or _DRIVE_PATH.match(path):
         return ntpath
     return posixpath

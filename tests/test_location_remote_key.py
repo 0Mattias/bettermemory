@@ -53,6 +53,37 @@ def test_a_localhost_file_url_keys_as_the_path(tmp_path: Path) -> None:
     assert remote_key(url) == remote_key(str(repo))
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ssh://git@ssh.github.com:443/acme/queue.git",
+        "git@ssh.github.com:acme/queue.git",
+        "https://www.github.com/acme/queue",
+        "https://GitHub.com/acme/queue.git",
+    ],
+)
+def test_a_hosts_other_names_key_as_the_host(url: str) -> None:
+    """The addresses GitHub documents for SSH over the HTTPS port and its
+    site's own: one repository, and one project."""
+    assert remote_key(url) == "github.com/acme/queue"
+
+
+def test_a_host_that_only_looks_like_another_name_keeps_its_own() -> None:
+    assert remote_key("https://ssh.github.com.example/acme/queue") == (
+        "ssh.github.com.example/acme/queue"
+    )
+    assert remote_key("git@altssh.gitlab.com:acme/queue") == "gitlab.com/acme/queue"
+    assert remote_key("git@altssh.bitbucket.org:acme/queue") == (
+        "bitbucket.org/acme/queue"
+    )
+
+
+def test_a_scheme_past_ascii_is_no_scheme() -> None:
+    """``\u017fsh`` folds onto ``ssh`` where case is ignored; git takes it
+    for no URL."""
+    assert remote_key("\u017fsh://git@github.com/acme/queue") != "github.com/acme/queue"
+
+
 def test_a_file_url_through_a_symbolic_link_keys_as_the_resolved_path(
     tmp_path: Path,
 ) -> None:

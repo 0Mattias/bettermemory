@@ -193,7 +193,6 @@ fn a_clock_can_raise_the_original_object_before_or_after_the_durable_row() {
                 )
                 .unwrap()
                 .read_head()
-                .unwrap()
                 .unwrap();
                 assert_eq!(head.seq, bettermemory_core::pyvalue::PyValue::int(1));
             }

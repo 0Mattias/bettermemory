@@ -31,7 +31,7 @@ use crate::pyre::tree::{IGNORECASE, UNICODE};
 use crate::pyvalue::PyStr;
 use crate::unicode::{is_alnum, is_space, lower, py_strip};
 use crate::verify_candidates::keys::home_ignores_case;
-use crate::verify_candidates::scan::{normalize_for_compare, CompareError, HomeError, UserHome};
+use crate::verify_candidates::scan::{normalize_for_compare, CompareError, UserHome};
 use crate::verify_candidates::validate::fold_altsep;
 
 pub mod detect;
@@ -111,9 +111,6 @@ impl ScopeMismatchReport {
 /// What a leaf answers instead of a value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScopeError {
-    /// `Path.home()`'s `RuntimeError`: no home is known, or it expands to
-    /// a text that starts with `~`.
-    Home(HomeError),
     /// `IndexError` out of `counter.most_common(1)[0]` for an empty count.
     Index,
     /// The engine does not build a needle's pattern: a root or alias of
@@ -152,14 +149,15 @@ fn slice(text: &[u32], from: usize, to: usize) -> &[u32] {
     &text[from.min(to)..to]
 }
 
-/// `_fold_altsep(str(Path.home()), os.sep, os.altsep)`: `PosixPath`'s
-/// `expanduser` of `~` spelled as `str` spells it.
+/// `_folded_home()`: `PosixPath`'s `expanduser` of `~` spelled as `str`
+/// spells it, folded; empty where no home is known, or it expands to a text
+/// that starts with `~`.
 pub fn folded_home(home: Option<&[u32]>) -> Result<PyStr, ScopeError> {
     posix()?;
     let mut unknown = |_: &[u32]| UserHome::Unknown;
     match normalize_for_compare(&[TILDE], home, &mut unknown) {
         Ok(spelled) => Ok(fold(&spelled)),
-        Err(CompareError::Home(e)) => Err(ScopeError::Home(e)),
+        Err(CompareError::Home(_)) => Ok(PyStr::new()),
         Err(CompareError::NotPorted) => Err(ScopeError::NotPorted),
     }
 }
@@ -182,8 +180,7 @@ fn most_common(counter: &[(PyStr, u64)]) -> Option<&[u32]> {
 /// volume folds case (probed once, and only when such a root appears);
 /// then [`drop_ancestor_roots`]. `by_scope` is the dict's items in
 /// insertion order, each count a `Counter`'s items in insertion order
-/// (distinct keys). The home is read first, so an unknown one raises
-/// even for no scopes.
+/// (distinct keys). No root is an unknown home.
 pub fn roots_of(
     by_scope: &[(PyStr, Vec<(PyStr, u64)>)],
     home: Option<&[u32]>,
@@ -269,6 +266,9 @@ pub fn home_alias(
     probe: &mut Probe<'_>,
 ) -> Result<Option<PyStr>, ScopeError> {
     let home = folded_home(home)?;
+    if home.is_empty() {
+        return Ok(None);
+    }
     let folded = fold(path);
     let mut prefix = home.clone();
     prefix.push(SLASH);

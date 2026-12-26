@@ -168,12 +168,16 @@ def line_new(
     unwritten: str | None = None,
 ) -> str:
     """L2. `previous` are (checkout, project name, project id) of the
-    checkouts seen at this path before; `unwritten` the token's status
-    when it could not be written, one of the capture's own words."""
+    checkouts seen at this path before, the latest last: the last two are
+    named and the rest counted, for a folder made again and again (a
+    tutorial's, a scaffold's). `unwritten` is the token's status when it
+    could not be written, one of the capture's own words."""
     line = f"bettermemory: {quoted(root)} is a new project {_named(name, project_id)}"
+    more, previous = len(previous[:-2]), previous[-2:]
     if previous:
         line += (
             "; "
+            + (f"{more} earlier and " if more else "")
             + ", ".join(
                 f"checkout {printable(k)} of {_named(n, p)}" for k, n, p in previous
             )

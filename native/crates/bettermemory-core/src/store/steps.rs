@@ -18,12 +18,12 @@ use rusqlite::Connection;
 
 use super::create::{Provider, System};
 use super::open::OpenError;
-use super::restore_lock::{self, HoldError};
+use super::restore_lock;
 use super::schema::{self, StepError};
 use super::upgrade::{self, UpgradeError, TRANSACTION_WRITER_REVISION};
 use super::versions::{legacy_text, path_text};
 use super::{sql_value, sqlite_text_error, StoreVersionError};
-use crate::json::{self, DumpOptions, LoadError};
+use crate::json::{self, DumpOptions};
 use crate::printable::quoted;
 use crate::pyvalue::PyValue;
 use crate::unicode::cps;
@@ -154,24 +154,12 @@ fn set(meta: &mut Vec<(String, String)>, key: &str, value: &str) {
     }
 }
 
-/// `_step_entries`: the list meta holds; any text `json.loads` refuses
-/// with ValueError, or a value that is not a list, reads as none.
-/// RecursionError is not caught (Linear ENG-306): it leaves the open.
-pub fn step_entries(raw: Option<&str>) -> Result<Vec<PyValue>, OpenError> {
-    let Some(raw) = raw else {
-        return Ok(Vec::new());
-    };
-    let text = cps(raw);
-    match json::loads_detailed(&text) {
-        Ok(mut value) => Ok(match &mut value {
-            PyValue::List(items) => std::mem::take(items),
-            _ => Vec::new(),
-        }),
-        Err(LoadError::Recursion) => Err(OpenError::Recursion {
-            text: json::reading_recursion_message(&text),
-            logged: Vec::new(),
-        }),
-        Err(_) => Ok(Vec::new()),
+/// `_step_entries`: the list meta holds; a text that is no JSON, one nested
+/// past the parser's depth, or a value that is not a list reads as none.
+pub fn step_entries(raw: Option<&str>) -> Vec<PyValue> {
+    match raw.map(|raw| json::loads(&cps(raw))) {
+        Some(Ok(PyValue::List(ref mut items))) => std::mem::take(items),
+        _ => Vec::new(),
     }
 }
 
@@ -226,7 +214,7 @@ fn record(
     current: &[(String, String)],
     provider: &mut dyn Provider,
 ) -> Result<(), Failed> {
-    let mut entries = step_entries(get(current, SCHEMA_STEPS_KEY)).map_err(Failed::Raised)?;
+    let mut entries = step_entries(get(current, SCHEMA_STEPS_KEY));
     let applied = provider.wall_now().map_err(|error| {
         Failed::Raised(OpenError::Io {
             step: "read the clock",
@@ -487,24 +475,13 @@ pub fn quiescent<T>(
         step: "take the restore lock",
         error,
     };
+    // The store file itself: a link's folder keeps nobody off it.
+    let file = &restore_lock::real_file(file);
     let held =
         if restore_lock::held_here(file).map_err(os)? {
             None
         } else {
-            let taken =
-                restore_lock::acquire(file, restore_lock::RESTORE_WAIT).map_err(|e| match e {
-                    HoldError::Os(error) => os(error),
-                    HoldError::Recursion => OpenError::MarkerRecursion,
-                    HoldError::Locked(l) => OpenError::RestoreLocked(l.to_string()),
-                    HoldError::Type(e) => OpenError::Raised {
-                        class: e.name(),
-                        message: Vec::new(),
-                    },
-                    HoldError::Clock(e) => OpenError::Raised {
-                        class: e.name(),
-                        message: Vec::new(),
-                    },
-                })?;
+            let taken = restore_lock::acquire(file, restore_lock::RESTORE_WAIT).map_err(os)?;
             match taken {
                 Some(held) => Some(held),
                 None => return Err(refusal(

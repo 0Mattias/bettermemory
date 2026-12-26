@@ -92,7 +92,7 @@ print("cleared")
 "#;
 
 fn stage(path: &Path, value: &str) {
-    let marker = read_marker(path).unwrap().expect("restore marker");
+    let marker = read_marker(path).expect("restore marker");
     assert!(marker.contains(&(PyValue::str("stage"), PyValue::str(value))));
 }
 
@@ -173,7 +173,7 @@ fn a_real_python_restore_and_native_reader_observe_each_others_lock_and_marker()
         record.release(false);
         send("record-released");
         expect("cleared");
-        assert!(read_marker(&path).unwrap().is_none());
+        assert!(read_marker(&path).is_none());
     }));
     if let Err(failure) = result {
         let _ = child.kill();

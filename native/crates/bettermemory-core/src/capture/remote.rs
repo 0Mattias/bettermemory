@@ -31,14 +31,12 @@ fn is(c: u32, b: u8) -> bool {
     c == u32::from(b)
 }
 
-/// `[a-z]` under `re.IGNORECASE`: ASCII letters and the four characters
-/// whose case maps reach them (U+0130, U+0131, U+017F, U+212A).
+/// A letter of a scheme: an ASCII one, in either case.
 fn letter(c: u32) -> bool {
     char::from_u32(c).is_some_and(|ch| ch.is_ascii_alphabetic())
-        || matches!(c, 0x130 | 0x131 | 0x17F | 0x212A)
 }
 
-/// `[a-z0-9+.-]` under `re.IGNORECASE`.
+/// Any other character of a scheme (`[a-z0-9+.-]` in either case).
 fn scheme_char(c: u32) -> bool {
     letter(c)
         || char::from_u32(c).is_some_and(|ch| ch.is_ascii_digit())
@@ -118,6 +116,17 @@ fn scp_url(t: &[u32]) -> Option<(usize, usize, usize)> {
     from(0)
 }
 
+/// `_OTHER_NAMES`: the other names a hosting service documents for its one
+/// host.
+const OTHER_NAMES: [(&str, &str); 6] = [
+    ("ssh.github.com", "github.com"),
+    ("www.github.com", "github.com"),
+    ("altssh.gitlab.com", "gitlab.com"),
+    ("www.gitlab.com", "gitlab.com"),
+    ("altssh.bitbucket.org", "bitbucket.org"),
+    ("www.bitbucket.org", "bitbucket.org"),
+];
+
 /// `remote_key(url)`: None for no URL or a blank one.
 pub fn remote_key(url: Option<&[u32]>) -> Option<RemoteKey> {
     let text = py_strip(url?);
@@ -166,6 +175,12 @@ pub fn remote_key(url: Option<&[u32]>) -> Option<RemoteKey> {
         rest = &rest[..rest.len() - 4];
     }
     let mut key = unicode::lower(host);
+    if let Some((_, name)) = OTHER_NAMES
+        .iter()
+        .find(|(other, _)| key == unicode::cps(other))
+    {
+        key = unicode::cps(name);
+    }
     key.push(u32::from(b'/'));
     key.extend(unicode::lower(rest));
     Some(RemoteKey::Hosted(key))

@@ -55,6 +55,7 @@ from typing import TypeAlias
 
 from . import _git as _git_runner
 from . import _caches, githead, gitfile_rule, identity, origin_history
+from ._fsutil import read_leading
 from ._location_probe import path_gone
 from .location_git import (  # the config the cache is kept against
     legacy_remote_stamps,
@@ -643,11 +644,10 @@ def _primary_root_of(worktree: str) -> str | None:
     `worktrees_match` reads it for the rc3_admitted shadow column."""
     gitfile = Path(worktree) / ".git"
     try:
-        if not gitfile.is_file():
-            return None
-        content = gitfile.read_text(encoding="utf-8", errors="replace")
+        data = read_leading(gitfile, gitfile_rule._GITFILE_LIMIT)
     except OSError:
         return None
+    content = data.decode("utf-8", errors="replace")
     m = re.search(r"^gitdir:\s*(.+)$", content, re.MULTILINE)
     if m is None:
         return None

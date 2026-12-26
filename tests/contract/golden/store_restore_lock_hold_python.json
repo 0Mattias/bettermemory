@@ -40,23 +40,41 @@
    ],
    "record_mode": false,
    "results": [
-    {
-     "error": "RecursionError"
-    },
+    [
+     "unfinished",
+     "writes are refused: a restore did not finish (no record of it reads)",
+     "run `bettermemory backup unlock --yes` after checking the store, or re-run the restore (`bettermemory backup restore BUNDLE --yes`)",
+     {
+      "record": "<lock>",
+      "restore": {},
+      "state": "unfinished"
+     }
+    ],
     false,
     {
-     "error": "RecursionError"
-    },
-    null,
-    {
-     "error": "RecursionError"
-    },
-    {
-     "error": "RecursionError"
+     "held": true,
+     "mode": "0o644",
+     "previous": {},
+     "record": false
     },
     [
      "memory.sqlite",
      "memory.sqlite.restore-lock"
+    ],
+    {
+     "holder": null,
+     "lock": "<lock>",
+     "marker": {},
+     "status": "planned"
+    },
+    {
+     "holder": null,
+     "lock": "<lock>",
+     "marker": {},
+     "status": "cleared"
+    },
+    [
+     "memory.sqlite"
     ]
    ]
   }

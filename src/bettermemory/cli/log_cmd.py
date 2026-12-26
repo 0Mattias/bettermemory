@@ -446,14 +446,14 @@ def _open_read_only(parser: argparse.ArgumentParser, *, exit_code: int = 2) -> S
     return open_read_only(parser, path, exit_code=exit_code)
 
 
-def _cli_log_verify(
-    *,
-    json_out: bool,
 #: `log verify`'s exit codes, by its report's status. A script can tell a
 #: log that was changed from one that nothing here can judge.
 VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
 
 
+def _cli_log_verify(
+    *,
+    json_out: bool,
     parser: argparse.ArgumentParser,
     anchor_files: Sequence[str] = (),
 ) -> None:
@@ -465,6 +465,7 @@ VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
         merge_into_report,
     )
     from ..history import history_replaced
+    from ..store_fold import StoreKeptChangingError
 
     # Read every anchor before the store: a file that is not one is a
     # usage error, reported before any work and never as a verdict.
@@ -482,7 +483,6 @@ VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
         report = store.log_verify()
         # The rows that say the history was replaced, each kind in its
         # words (`log.HISTORY_REPLACED`): what a head or anchor that moved
-    from ..store_fold import StoreKeptChangingError
         # back, or a range of seqs used twice, comes from. Present only
         # when there is one, so any other report is as before.
         replaced = history_replaced(store)
@@ -500,6 +500,8 @@ VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
             "`bettermemory backup restore BUNDLE --yes` puts a backup in its "
             "place\n",
         )
+    except StoreKeptChangingError as exc:
+        parser.exit(unverifiable, f"{parser.prog}: {exc}\n")
     finally:
         store.close()
     if json_out:
@@ -508,8 +510,6 @@ VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
         sys.stdout.write(render_report(report))
     raise SystemExit(VERIFY_EXIT[report["status"]])
 
-    except StoreKeptChangingError as exc:
-        parser.exit(unverifiable, f"{parser.prog}: {exc}\n")
 
 def _output_path(parser: argparse.ArgumentParser, name: str) -> Path:
     """``--out``'s path, its directory required to exist: a mistyped

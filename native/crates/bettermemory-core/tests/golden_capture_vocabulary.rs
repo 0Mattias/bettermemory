@@ -242,9 +242,8 @@ fn check_order(token: &PyValue, order: &[PyStr]) {
 
 fn answer(input: &PyValue, order: &[PyStr]) -> PyValue {
     match Capture::from_token(input) {
-        Err(e) => PyValue::Dict(vec![(PyValue::str("raise"), PyValue::str(e.name()))]),
-        Ok(None) => PyValue::None,
-        Ok(Some(cap)) => {
+        None => PyValue::None,
+        Some(cap) => {
             let back = cap.to_token();
             check_order(&back, order);
             let PyValue::Dict(items) = &back else {
@@ -276,9 +275,7 @@ fn key_value(k: &Option<ObjectKey>) -> PyValue {
 }
 
 fn location_value(record: &PyValue, bases: &[PyValue]) -> PyValue {
-    let cap = Capture::from_token(&bases[n(field(record, "b"))])
-        .expect("no raise")
-        .expect("a capture");
+    let cap = Capture::from_token(&bases[n(field(record, "b"))]).expect("a capture");
     let session = opt_s(field(record, "x"));
     let l = to_location(&cap, &s(field(record, "m")), session.as_deref());
     let st = |t: &PyStr| PyValue::Str(t.clone());

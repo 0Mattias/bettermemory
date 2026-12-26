@@ -111,7 +111,7 @@ from . import _caches
 from . import _git as _git_runner
 from . import _programs
 from . import gitversion
-from ._fsutil import atomic_write_bytes, ensure_owner_only_dir
+from ._fsutil import atomic_write_bytes, ensure_owner_only_dir, read_leading
 from .gitconfig import _UNSTATED, Stamp, file_stamp
 
 #: Whether a path names one file wherever it is read from.
@@ -782,9 +782,8 @@ def _probe_holds(root: str) -> bool:
         path = os.path.join(root, name)
         if not stat.S_ISREG(os.lstat(path).st_mode):
             return False
-        with open(path, "rb") as f:
-            if f.read(len(data) + 1) != data:
-                return False
+        if read_leading(path, len(data)) != data:
+            return False
     return True
 
 
@@ -844,8 +843,7 @@ def _entries() -> list[dict[str, Any]]:
     """The record's entries as written, each a mapping; none where there
     is no record, it is past `_MAX_BYTES` or is not one."""
     try:
-        with open(_record_path(), "rb") as f:
-            data = f.read(_MAX_BYTES + 1)
+        data = read_leading(_record_path(), _MAX_BYTES)
         raw = json.loads(data) if len(data) <= _MAX_BYTES else None
     except (OSError, ValueError, RecursionError):
         return []

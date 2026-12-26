@@ -1382,8 +1382,13 @@
   },
   {
    "admit": {
-    "admission": "none",
-    "refused": false
+    "error": "RestoreLockedError",
+    "marker_keys": [
+     "unreadable"
+    ],
+    "message": "<store> is not opened: a restore of it did not finish (no record of it reads; <lock> keeps its record), and the store may be part restored. Run the restore again to finish it (`bettermemory backup restore BUNDLE --yes`), or open the store as it stands after `bettermemory backup unlock --yes`",
+    "refused": true,
+    "running": false
    },
    "helper": null,
    "lock_dir": true,
@@ -1393,9 +1398,11 @@
    "name": "record_lock_dir",
    "record_mode": true,
    "restore_state": {
-    "described": null,
-    "marker_keys": null,
-    "state": "clear"
+    "described": "no record of it reads",
+    "marker_keys": [
+     "unreadable"
+    ],
+    "state": "unfinished"
    },
    "swap": false
   },
@@ -1615,11 +1622,11 @@
    "refused": true
   },
   {
-   "holds": true,
+   "error": "RestoreRunningError",
    "name": "symlinked_file",
    "path": "linkdir/memory.sqlite",
    "real_dir_held": true,
-   "refused": false
+   "refused": true
   },
   {
    "error": "RestoreRunningError",

@@ -243,6 +243,10 @@ def test_t16_e27_import_maps_by_file_history_and_remote_one_or_none(
     proposals = scene.store.membership_rows("proposals")
     bm(monkeypatch, "membership", "import", str(exported))
     assert "homed 0 records; 5 already homed" in capsys.readouterr().out
+    # Nor does the same one as `>` in Windows PowerShell writes it.
+    exported.write_bytes(exported.read_text(encoding="utf-8").encode("utf-16"))
+    bm(monkeypatch, "membership", "import", str(exported))
+    assert "homed 0 records; 5 already homed" in capsys.readouterr().out
     assert scene.store.membership_rows("projects") == projects
     assert scene.store.membership_rows("proposals") == proposals
 

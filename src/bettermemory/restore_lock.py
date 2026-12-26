@@ -253,6 +253,33 @@ def lock_path(store_file: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
+class _NoRecordFile(OSError):
+    """A folder stands at the record file's name. No restore made it, and
+    none can lock or read there: it is what a record that does not read is,
+    so writers are refused, as they are where the lock is the directory."""
+
+
+def _leads_to(store_file: Path) -> list[Path]:
+    """`store_file` and, where it is a symbolic link, each file it leads to
+    in turn. A restore of any of them replaces what an open of `store_file`
+    reads, and locks the folder of the one it was given: an open or a read
+    has to look at each."""
+    files = [Path(store_file)]
+    # A chain the system would follow is shorter than this; a circle is not.
+    for _ in range(40):
+        try:
+            target = os.readlink(files[-1])
+        except (OSError, ValueError):
+            break
+        files.append(files[-1].parent / target)
+    return files
+
+
+def real_file(store_file: Path) -> Path:
+    """The file `store_file` is, or leads to where it is a link."""
+    return _leads_to(store_file)[-1]
+
+
 class _Unlockable(Exception):
     """``flock`` does not lock this file where it lives: an errno other
     than the ones for a lock another holds (ENOTSUP or EOPNOTSUPP on a
@@ -344,6 +371,11 @@ def _open_record(store_file: Path, *, create: bool) -> _Target | None:
         if create:
             raise
         return None
+    except OSError as exc:
+        # Windows refuses to open a folder with PermissionError.
+        if os.path.isdir(lock_path(store_file)):
+            raise _NoRecordFile(exc.errno, exc.strerror) from exc
+        raise
     try:
         return _Target(fd, _file_key(fd), record=True)
     except BaseException:
@@ -445,7 +477,7 @@ def _read_marker(fd: int) -> dict[str, Any] | None:
         return None
     try:
         document = json.loads(data)
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return document if isinstance(document, dict) else {}
 
@@ -558,6 +590,44 @@ class Closeable(Protocol):
     (`_SharedHold`, `_RecordCheck`)."""
 
     def close(self) -> None: ...
+
+
+class _Holds:
+    """The holds on each file a linked store leads through (`_leads_to`),
+    as one."""
+
+    __slots__ = ("_holds",)
+
+    def __init__(self, holds: list[_SharedHold | _RecordCheck]) -> None:
+        self._holds = holds
+
+    def confirm(self) -> None:
+        for hold in self._holds:
+            hold.confirm()
+
+    def close(self) -> None:
+        for hold in self._holds:
+            hold.close()
+
+
+def _on_each(
+    store_file: Path, take: Callable[[Path], _SharedHold | _RecordCheck | None]
+) -> _SharedHold | _RecordCheck | _Holds | None:
+    """What `take` holds of `store_file`, and of each file it leads to where
+    it is a link; what was held is given back where one refuses."""
+    files = _leads_to(store_file)
+    if len(files) == 1:
+        return take(files[0])
+    holds: list[_SharedHold | _RecordCheck] = []
+    try:
+        for file in files:
+            hold = take(file)
+            if hold is not None:
+                holds.append(hold)
+    except BaseException:
+        _Holds(holds).close()
+        raise
+    return _Holds(holds) if holds else None
 
 
 class _SharedHold:
@@ -804,7 +874,7 @@ def _record_admission(store_file: Path) -> _RecordCheck:
     return check
 
 
-def admit(store_file: Path) -> _SharedHold | _RecordCheck | None:
+def admit(store_file: Path) -> _SharedHold | _RecordCheck | _Holds | None:
     """Admit a writing open of the store file `store_file`: the first thing
     `store._connect` does, before SQLite opens the file. Makes nothing.
     Returns what keeps a restore off the open, which the caller confirms
@@ -820,7 +890,12 @@ def admit(store_file: Path) -> _SharedHold | _RecordCheck | None:
 
     Raises `RestoreLockedError` when a restore holds the lock past
     `OPEN_WAIT_SECONDS`, or when a restore that did not finish left its
-    marker."""
+    marker, of `store_file` or of a file it leads to (`_leads_to`)."""
+    return _on_each(store_file, _admit_one)
+
+
+def _admit_one(store_file: Path) -> _SharedHold | _RecordCheck | None:
+    """`admit`, of the one file `store_file`."""
     lock = lock_path(store_file)
     try:
         target = _take(
@@ -830,6 +905,10 @@ def admit(store_file: Path) -> _SharedHold | _RecordCheck | None:
             wait=OPEN_WAIT_SECONDS,
             mine=_this_thread_holds,
         )
+    except _NoRecordFile as exc:
+        raise RestoreLockedError(
+            Path(store_file), lock, {"unreadable": str(exc)}, running=False
+        ) from exc
     except OSError:
         return None
     if target is None:
@@ -859,7 +938,7 @@ def admit(store_file: Path) -> _SharedHold | _RecordCheck | None:
     return _SharedHold(target.fd)
 
 
-def reading(store_file: Path) -> _SharedHold | None:
+def reading(store_file: Path) -> _SharedHold | _RecordCheck | _Holds | None:
     """Keep every restore of the store file `store_file` off a read of it
     for the read's length: `store.Store.open` with ``read_only`` takes it
     before it connects, and the store gives it back as it closes. Makes
@@ -888,6 +967,11 @@ def reading(store_file: Path) -> _SharedHold | None:
     `OPEN_WAIT_SECONDS`. A record left by a restore that did not finish
     refuses no read: the store is read as it stands, which is what an
     operator checks before `backup unlock --yes`."""
+    return _on_each(store_file, _reading_one)
+
+
+def _reading_one(store_file: Path) -> _SharedHold | None:
+    """`reading`, of the one file `store_file`."""
     try:
         target = _take(
             store_file,
@@ -967,15 +1051,17 @@ class RestoreLock:
         killed before the write (or met a disk error in it) was an empty
         file, which says that no restore is unfinished, and the part-restored
         store opened for writing."""
-        if not self._marker:
-            self._marker = {
-                "format": MARKER_FORMAT,
-                "pid": os.getpid(),
-                "started_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "store": str(self.store_file),
-            }
-        self._marker.update(fields)
-        data = (json.dumps(self._marker, sort_keys=True) + "\n").encode("utf-8")
+        marker = self._marker or {
+            "format": MARKER_FORMAT,
+            "pid": os.getpid(),
+            "started_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "store": str(self.store_file),
+        }
+        marker = {**marker, **fields}
+        data = (json.dumps(marker, sort_keys=True) + "\n").encode("utf-8")
+        # Kept only once it is spelled: a field JSON does not take fails this
+        # mark and no later one.
+        self._marker = marker
         before = os.fstat(self._fd).st_size
         os.lseek(self._fd, 0, os.SEEK_SET)
         view = memoryview(data.ljust(before))
@@ -1175,7 +1261,11 @@ def unlock(store_file: Path, *, apply: bool) -> dict[str, Any]:
     by whom, `_holder`: a restore, or a read-only command reading the
     store or an open opening it, which a dead restore's marker must not
     be blamed for), ``planned`` (a marker, `apply` false: nothing done)
-    or ``cleared``. ``holder`` is None unless ``held``."""
+    or ``cleared``. ``holder`` is None unless ``held``. Where the store is a
+    link, the marker is the first one found beside it or beside a file it
+    leads to (`_leads_to`), the one an open is refused for."""
+    marked = (f for f in _leads_to(store_file) if lock_path(f).exists())
+    store_file = next(marked, store_file)
     lock = lock_path(store_file)
     report: dict[str, Any] = {
         "status": CLEAR,
@@ -1234,6 +1324,8 @@ def restore_state(
         target = _take(
             store_file, create=False, shared=True, wait=wait, mine=_this_thread_holds
         )
+    except _NoRecordFile as exc:
+        return UNFINISHED, {"unreadable": str(exc)}
     except OSError:
         return CLEAR, None
     if target is None:
@@ -1256,7 +1348,12 @@ def state_finding(store_file: Path) -> tuple[str, str, str | None, dict[str, Any
     that did not finish."""
     from .history import printable
 
-    state, record = restore_state(store_file)
+    state, record = CLEAR, None
+    for file in _leads_to(store_file):
+        state, record = restore_state(file)
+        if state != CLEAR:
+            store_file = file
+            break
     details: dict[str, Any] = {"state": state, "record": str(lock_path(store_file))}
     if state == UNFINISHED:
         details["restore"] = record
@@ -1308,6 +1405,7 @@ __all__ = [
     "probe",
     "read_marker",
     "reading",
+    "real_file",
     "restore_state",
     "state_finding",
     "unlock",

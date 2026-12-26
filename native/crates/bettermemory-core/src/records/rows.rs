@@ -335,38 +335,40 @@ fn native_origin(row: &Row, attestation: &SqlValue) -> Result<Option<Origin>, Re
     }
 }
 
-/// `store_rows._signed_only`: the [`super::SIGNED_ONLY_FIELDS`] the signed
-/// payload carries for this row's record.
-fn signed_only(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> {
-    let Some(attestation) = row.get("attestation_payload") else {
-        return Ok(Vec::new());
-    };
-    let payload = match attestation {
-        SqlValue::Null => return Ok(Vec::new()),
-        SqlValue::Integer(_) | SqlValue::Real(_) => return Err(RecordError::Raised("TypeError")),
-        other => match json_loads(other) {
-            Ok(p) => p,
-            Err(_) => return Ok(Vec::new()),
+/// `store_rows._signed_record`: `read` of the record the signed payload
+/// beside a row carries for it, None where there is none to read.
+fn signed_record<T>(row: &Row, read: impl FnOnce(&PyValue) -> T) -> Result<Option<T>, RecordError> {
+    let payload = match row.get("attestation_payload") {
+        None | Some(SqlValue::Null) => return Ok(None),
+        Some(column) => match json_loads(column) {
+            Ok(payload) => payload,
+            Err(_) => return Ok(None),
         },
     };
     if !matches!(payload, PyValue::Dict(_)) {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let record = dict_get(&payload, "memory")
         .or_else(|| dict_get(&payload, "tombstone"))
         .unwrap_or(&payload);
     if !matches!(record, PyValue::Dict(_)) {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let none = PyValue::None;
     let id = dict_get(record, "id").unwrap_or(&none);
-    if !py_eq(id, row.at("id")?) {
-        return Ok(Vec::new());
-    }
-    Ok(super::SIGNED_ONLY_FIELDS
-        .into_iter()
-        .filter_map(|name| dict_get(record, name).map(|v| (name, shallow(v))))
-        .collect())
+    Ok(py_eq(id, row.at("id")?).then(|| read(record)))
+}
+
+/// `store_rows._signed_only`: the [`super::SIGNED_ONLY_FIELDS`] the signed
+/// payload carries for this row's record.
+fn signed_only(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> {
+    let fields = signed_record(row, |record| {
+        super::SIGNED_ONLY_FIELDS
+            .into_iter()
+            .filter_map(|name| dict_get(record, name).map(|v| (name, shallow(v))))
+            .collect()
+    })?;
+    Ok(fields.unwrap_or_default())
 }
 
 /// A target map with every container below its values replaced by an
@@ -436,22 +438,28 @@ fn actor(row: &Row) -> Result<Owned, RecordError> {
     }
 }
 
-/// The links column: each entry through `MemoryLink.model_validate`, the
-/// first that fails raising its ValidationError; iterating a value that
-/// is not a container is TypeError.
+/// `store_rows._row_links`: the links column; where it cannot be read, the
+/// links the signed record beside it carries, or none. The reference warns
+/// there; the native reads have no log.
 fn links(row: &Row) -> Result<Owned, RecordError> {
-    let mut value = load_json(row.at("links_json")?, PyValue::List(Vec::new()))?;
-    // Taken, not cloned: a deep value is never walked recursively.
-    let entries: Vec<PyValue> = match &mut value {
-        PyValue::List(items) => std::mem::take(items),
-        PyValue::Dict(items) => std::mem::take(items).into_iter().map(|(k, _)| k).collect(),
-        PyValue::Str(s) => s.iter().map(|&c| PyValue::Str(vec![c])).collect(),
-        _ => return Err(RecordError::Raised("TypeError")),
+    let none = || PyValue::List(Vec::new());
+    let sound = |value: &PyValue| match value {
+        PyValue::List(entries) => entries
+            .iter()
+            .all(|entry| super::MemoryLink::from_value(entry).is_ok()),
+        _ => false,
     };
-    for entry in &entries {
-        super::MemoryLink::from_value(entry)?;
+    // Cloned only once every entry is a link: a deep value is never walked.
+    let column = load_json(row.at("links_json")?, none()).ok();
+    if let Some(value) = column.filter(|value| sound(value)) {
+        return Ok(Owned::Py(value));
     }
-    Ok(Owned::Py(PyValue::List(entries)))
+    let signed = signed_record(row, |record| {
+        dict_get(record, "links")
+            .filter(|value| sound(value))
+            .cloned()
+    })?;
+    Ok(Owned::Py(signed.flatten().unwrap_or_else(none)))
 }
 
 fn origin_value(origin: Option<Origin>) -> PyValue {

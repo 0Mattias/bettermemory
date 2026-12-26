@@ -130,16 +130,20 @@ fn kind_of(linked: bool) -> Kind {
 }
 
 /// `_from_env(start, refused)`: the repository `GIT_DIR` names, None
-/// where it is unset or empty.
+/// where it is unset. An empty one is git's death.
 pub fn from_env<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     rule: &Rule<'_, F, A, R>,
     env: &Env<'_>,
     start: &[u8],
     mut refused: Option<&mut Vec<Refused>>,
 ) -> Result<Option<Git>, Raised> {
-    let Some(raw) = truthy(env.git_dir) else {
+    let Some(raw) = env.git_dir else {
         return Ok(None);
     };
+    if raw.is_empty() {
+        let why = b"GIT_DIR is set to nothing: git finds no repository with it";
+        return Err(Raised::Dies(Dies::Git(why.to_vec())));
+    }
     posix(rule.ctx.flavour)?;
     let git_dir = pnorm(&pjoin(start, raw));
     let (common, linked) = common_of(rule.ctx, &git_dir, rule.env)?;
@@ -194,7 +198,7 @@ pub fn from_env<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
 
 /// `_discover(start, refused, read_head=...)`: the repository git would
 /// find from `start`. `across` is `githead.across_filesystems()`, read
-/// only where `GIT_DIR` is unset or empty; `probed` is `githead.probed`,
+/// only where `GIT_DIR` is unset; `probed` is `githead.probed`,
 /// given the normalized start and its device (None where `across`).
 #[allow(clippy::too_many_arguments)]
 pub fn discover<F, A, R, P, I>(
@@ -213,7 +217,7 @@ where
     P: FnOnce(&[u8], Option<u64>) -> Result<I, Failure>,
     I: Iterator<Item = Result<Vec<u8>, Failure>>,
 {
-    if truthy(env.git_dir).is_some() {
+    if env.git_dir.is_some() {
         return from_env(rule, env, start, refused);
     }
     let Some(across) = across else {
@@ -322,6 +326,17 @@ pub fn at_dotgit<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
         }));
     }
     let (common, linked) = common_of(rule.ctx, &seen.git_dir, rule.env)?;
+    if seen.bare {
+        // The folder around a bare repository and its worktrees: the place
+        // is that repository, as from inside it.
+        return Ok(Some(Git {
+            dotgit: None,
+            git_dir: seen.git_dir,
+            common_dir: common,
+            root: None,
+            kind: Kind::Bare,
+        }));
+    }
     Ok(Some(Git {
         dotgit: Some(dotgit.to_vec()),
         git_dir: seen.git_dir,

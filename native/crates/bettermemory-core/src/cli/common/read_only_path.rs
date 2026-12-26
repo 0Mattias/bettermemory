@@ -132,14 +132,40 @@ fn load(user: &Path, managed: &Path, ctx: &mut dyn Notices) -> Result<Config<PyS
     config::overlay(&mut data, &labels(user), pins, || labels(managed), ctx)
 }
 
+/// `_paths.below_home(path, source)`.
+fn below_home<E>(
+    parser: &impl UsageError,
+    code: i32,
+    p: &Path,
+    source: &str,
+) -> Result<PathBuf, PathError<E>> {
+    expanded(p).map_err(|e| match e.class {
+        "RuntimeError" => refused(
+            parser,
+            code,
+            &config::no_home_below(&p.to_string_lossy(), source),
+        ),
+        _ => PathError::Raised(e),
+    })
+}
+
+/// The `PathRefusedError` a configured path ends the command with.
+fn refused<E>(parser: &impl UsageError, code: i32, why: &config::Raised) -> PathError<E> {
+    PathError::Exit(refuse(parser, &cps(&why.message), code))
+}
+
 fn named<E>(
+    parser: &impl UsageError,
+    code: i32,
     source: &'static str,
     p: PathBuf,
     warn: &mut impl FnMut(PathWarning<'_>) -> Result<(), WarningError<E>>,
 ) -> Result<PathBuf, PathError<E>> {
-    let directory = expanded(&p)
-        .and_then(|p| resolved(&p))
-        .map_err(PathError::Raised)?;
+    if let Err(why) = config::refuse_a_variable(source, &p.to_string_lossy()) {
+        return Err(refused(parser, code, &why));
+    }
+    let whole = below_home(parser, code, &p, source)?;
+    let directory = resolved(&whole).map_err(PathError::Raised)?;
     for raw in [
         "/etc", "/usr", "/bin", "/sbin", "/boot", "/dev", "/proc", "/sys",
     ] {
@@ -210,7 +236,7 @@ pub fn read_only_store_path_at<E>(
         &config,
         environment,
         |p| PathBuf::from(p),
-        |s, p| named(s, p, warn),
+        |s, p| named(parser, code, s, p, warn),
         || {
             let Ok(cwd) = env::current_dir() else {
                 return Ok(None);
@@ -226,7 +252,7 @@ pub fn read_only_store_path_at<E>(
             }
         },
         || {
-            let h = expanded(Path::new("~")).map_err(PathError::Raised)?;
+            let h = below_home(parser, code, Path::new("~"), config::OWN_PLACE)?;
             resolved(&h.join(config::GLOBAL_DIR_NAME)).map_err(PathError::Raised)
         },
     )?;

@@ -97,6 +97,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import gitconfig, gitfile_rule
+from ._fsutil import read_leading as _read
 from ._location_probe import path_missing
 from .gitfile_rule import (
     _HEADREF_READ,
@@ -105,7 +106,6 @@ from .gitfile_rule import (
     _git_common,
     _git_directory,
     _headref_content,
-    _read,
     _real,
     _Unsettled,
     _valid_headref,
@@ -162,7 +162,7 @@ _BAD_REF_BYTES = frozenset(range(0x20)) | frozenset(b"\x7f ~^:?*[\\")
 
 # git refuses a .git file over 1 MiB (read_gitfile_gently). packed-refs
 # past its bound is read faster by git than here. A ref file's bound is
-# `gitfile_rule`'s, whose reader (`_read`) this module shares.
+# `gitfile_rule`'s, whose reader this module shares (`_fsutil.read_leading`).
 _GITFILE_LIMIT = 1 << 20
 _PACKED_LIMIT = 1 << 26
 

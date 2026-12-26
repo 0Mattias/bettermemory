@@ -2,8 +2,11 @@
  "admit": [
   {
    "admit": {
-    "error": "RecursionError",
-    "refused": true
+    "error": "RestoreLockedError",
+    "marker_keys": [],
+    "message": "<store> is not opened: a restore of it did not finish (no record of it reads; <lock> keeps its record), and the store may be part restored. Run the restore again to finish it (`bettermemory backup restore BUNDLE --yes`), or open the store as it stands after `bettermemory backup unlock --yes`",
+    "refused": true,
+    "running": false
    },
    "helper": null,
    "lock_dir": false,
@@ -18,7 +21,9 @@
    "name": "deep",
    "record_mode": false,
    "restore_state": {
-    "error": "RecursionError"
+    "described": "no record of it reads",
+    "marker_keys": [],
+    "state": "unfinished"
    },
    "swap": false
   }

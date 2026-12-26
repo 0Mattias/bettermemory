@@ -35,13 +35,14 @@ import stat
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from . import _caches, githead, gitobjects, gitsystem, project_file
 from . import _git as _git_runner
+from ._fsutil import read_leading
 from ._paths import basename
 from ._location_probe import INDETERMINATE, TOKEN_VERSION
 from .gitconfig import (
@@ -1058,11 +1059,14 @@ def _from_env(
     ``setup_explicit_git_dir`` places it: GIT_WORK_TREE, else none where
     the format git reads (`gitfile_rule.tree_format`) sets ``core.bare``,
     else its ``core.worktree`` taken from the git directory, else the
-    directory git runs in. `GitDies` where git dies on that format, or on
-    an empty ``core.worktree``, the refusal to `refused` first."""
+    directory git runs in. `GitDies` where git dies: on an empty GIT_DIR, on
+    that format, or on an empty ``core.worktree``, the refusal of either to
+    `refused` first."""
     raw = os.environ.get("GIT_DIR")
-    if not raw:
+    if raw is None:
         return None
+    if not raw:
+        raise GitDies("GIT_DIR is set to nothing: git finds no repository with it")
     git_dir = os.path.normpath(os.path.join(start, raw))
     common, linked = _common_of(git_dir)
     found = tree_format(git_dir)
@@ -1122,7 +1126,7 @@ def _discover(
     `location.signature` does. `GitDies` where git dies on the format of
     a git directory the walk reaches (`gitfile_rule.FormatUnknown`), its
     refusal to `refused` first: git stops there, reading nothing."""
-    if os.environ.get("GIT_DIR"):
+    if "GIT_DIR" in os.environ:
         return _from_env(start, refused)
     across = githead.across_filesystems()
     if across is None:
@@ -1195,6 +1199,10 @@ def _at_dotgit(
         return _Git(dotgit, dotgit, dotgit, directory, PRIMARY)
     target = seen.git_dir
     common, linked = _common_of(target)
+    if seen.bare:
+        # The folder around a bare repository and its worktrees: the place
+        # is that repository, as from inside it.
+        return _Git(None, target, common, None, BARE)
     # A ``.git`` file names a linked worktree's git directory (it has a
     # ``commondir``) or a git directory kept elsewhere (``--separate-git-
     # dir``, a submodule's): the latter is the primary checkout of its
@@ -1415,7 +1423,14 @@ class Capture:
                 hostname=_opt_text(raw.get("hostname")),
                 main_tree=raw.get("main_tree") is True,
             )
-        except (KeyError, TypeError, ValueError, IndexError):
+        except (
+            KeyError,
+            TypeError,
+            ValueError,
+            IndexError,
+            OverflowError,  # an infinite number
+            RecursionError,  # a key nested past `str`'s depth
+        ):
             return None
 
 
@@ -1500,6 +1515,22 @@ def _resolve_head(git: _Git) -> tuple[str | None, str | None]:
     return (sha.lower() if sha else None), branch
 
 
+def _tip_lines(data: bytes) -> Iterator[bytes]:
+    """The lines of the ``packed-refs`` bytes `data` that hold the start of a
+    branch's or remote-tracking ref's name, in order. Every other line, of a
+    million tags or of anything else, is passed over by the search."""
+    names = (b"refs/heads/", b"refs/remotes/")
+    found = [data.find(name) for name in names]
+    while (at := min((i for i in found if i >= 0), default=-1)) >= 0:
+        end = data.find(b"\n", at)
+        end = len(data) if end < 0 else end + 1
+        yield data[data.rfind(b"\n", 0, at) + 1 : end]
+        found = [
+            data.find(name, end) if 0 <= i < end else i
+            for name, i in zip(names, found, strict=True)
+        ]
+
+
 def _ref_tips(git: _Git) -> tuple[str, ...]:
     """Up to `REF_TIPS_MAX` commit ids the branch and remote-tracking refs
     point at (loose refs, then packed-refs), sorted: with HEAD, what
@@ -1511,28 +1542,32 @@ def _ref_tips(git: _Git) -> tuple[str, ...]:
             dirs.sort()
             for name in sorted(files):
                 try:
-                    with open(os.path.join(directory, name), "rb") as fh:
-                        value = fh.read(128).decode("ascii", errors="replace").strip()
+                    data = read_leading(os.path.join(directory, name), 127)
                 except OSError:
                     continue
+                value = data.decode("ascii", errors="replace").strip()
                 if _FULL_HASH.fullmatch(value):
                     tips.add(value)
                 if len(tips) >= REF_TIPS_MAX:
                     return tuple(sorted(tips))
     try:
-        with open(os.path.join(git.common_dir, "packed-refs"), "rb") as fh:
-            for raw in fh:
-                parts = raw.decode("ascii", errors="replace").split()
-                if (
-                    len(parts) == 2
-                    and parts[1].startswith(("refs/heads/", "refs/remotes/"))
-                    and _FULL_HASH.fullmatch(parts[0])
-                ):
-                    tips.add(parts[0])
-                    if len(tips) >= REF_TIPS_MAX:
-                        break
+        data = read_leading(
+            os.path.join(git.common_dir, "packed-refs"), githead._PACKED_LIMIT
+        )
     except OSError:
-        pass
+        data = b""
+    if len(data) > githead._PACKED_LIMIT:
+        data = data[: data.rfind(b"\n", 0, githead._PACKED_LIMIT) + 1]
+    for raw in _tip_lines(data):
+        parts = raw.decode("ascii", errors="replace").split()
+        if (
+            len(parts) == 2
+            and parts[1].startswith(("refs/heads/", "refs/remotes/"))
+            and _FULL_HASH.fullmatch(parts[0])
+        ):
+            tips.add(parts[0])
+            if len(tips) >= REF_TIPS_MAX:
+                break
     return tuple(sorted(tips))
 
 

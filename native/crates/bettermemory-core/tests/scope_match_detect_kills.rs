@@ -111,7 +111,7 @@ fn an_empty_body_reads_no_home() {
     );
     assert_eq!(got, Ok(ScopeMismatchReport::default()));
     assert!(log.is_empty());
-    // A non-empty body that needs the home raises; one that does not answers.
+    // A body whose declared root has no `~` spelling answers as any other.
     let (got, _) = detect(
         "x",
         &["projects:a"],
@@ -120,7 +120,7 @@ fn an_empty_body_reads_no_home() {
         None,
         &[],
     );
-    assert!(matches!(got, Err(ScopeError::Home(_))), "{got:?}");
+    assert_eq!(got, Ok(ScopeMismatchReport::default()));
     let (got, _) = detect("see foo", &[], &["projects:foo"], &[], None, &[]);
     assert_eq!(got.unwrap().matches.len(), 1);
 }

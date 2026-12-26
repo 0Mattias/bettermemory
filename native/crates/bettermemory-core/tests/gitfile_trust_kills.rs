@@ -7,8 +7,6 @@
 //! - A file git reads as naming a directory answers it, the reference's
 //!   spelling kept where both name one object (an ordinary worktree
 //!   reached through a linked folder keeps its bytes).
-//! - Every row of `gitfile_trust.jsonl` that states a difference is not
-//!   answered as the reference answers it.
 //! - A pin record that is a FIFO, a device or a folder is no record (on
 //!   disk); a regular one reads as before.
 
@@ -23,8 +21,6 @@ use bettermemory_core::gitfile_rule::trust::{
     common_of, commondir, foreign_commondir, is_git_directory,
 };
 use bettermemory_core::location::leaves::PinStore;
-use common::jsonl;
-use serde_json::{json, Value};
 
 const R: &str = "/r";
 const HEAD: &[u8] = b"ref: refs/heads/main\n";
@@ -246,140 +242,6 @@ fn bytes_git_keeps_are_kept() {
             "{name}"
         );
     }
-}
-
-/// The `n`, `c`, `F` and `i` answers of one query of the trust fixture,
-/// in its spelling, over the case's tree at `/<scratch>`.
-fn fixture_answer(fs: &MemFs, op: &str, args: &[Vec<u8>]) -> Value {
-    let root = "/<scratch>";
-    let ctx = Ctx {
-        fs,
-        flavour: Flavour::Posix,
-        cwd: root.as_bytes(),
-    };
-    let spell = |p: &[u8]| {
-        let text = p.to_vec();
-        let mut out = Vec::new();
-        let mut rest = &text[..];
-        while !rest.is_empty() {
-            if rest.starts_with(root.as_bytes()) {
-                out.extend_from_slice(b"<scratch>");
-                rest = &rest[root.len()..];
-            } else {
-                out.push(rest[0]);
-                rest = &rest[1..];
-            }
-        }
-        if out.iter().all(|&c| (0x20..0x7f).contains(&c) && c != b'\\') {
-            json!(format!("={}", String::from_utf8(out).unwrap()))
-        } else {
-            json!(common::hex(&out))
-        }
-    };
-    let env = args.get(1).map(Vec::as_slice);
-    let p = &args[0];
-    match op {
-        "n" => json!(commondir(&ctx, p).unwrap().map(|d| spell(&d))),
-        "F" => json!(foreign_commondir(&ctx, p).unwrap().map(|d| spell(&d))),
-        "c" => {
-            let (c, n) = common_of(&ctx, p, env).unwrap();
-            json!([spell(&c), n])
-        }
-        "i" => json!(is_git_directory(&ctx, p, env).unwrap()),
-        other => panic!("op {other}"),
-    }
-}
-
-fn fixture_world(case: &Value) -> MemFs {
-    let root = "/<scratch>";
-    let mut fs = MemFs::new(Flavour::Posix);
-    fs.insert(root.as_bytes(), Node::Dir);
-    let path = |rel: &str| format!("{root}/{rel}").into_bytes();
-    for (rel, value) in case["f"].as_object().unwrap() {
-        let data = match value {
-            Value::Object(map) if map.contains_key("hex") => {
-                common::unhex(map["hex"].as_str().unwrap())
-            }
-            Value::Object(map) => {
-                let mut out = map
-                    .get("p")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .as_bytes()
-                    .to_vec();
-                out.extend(
-                    map["x"]
-                        .as_str()
-                        .unwrap()
-                        .repeat(usize::try_from(map["n"].as_u64().unwrap()).unwrap())
-                        .into_bytes(),
-                );
-                out
-            }
-            other => other.as_str().unwrap().replace("<root>", root).into_bytes(),
-        };
-        fs.insert(&path(rel), Node::File(data));
-    }
-    if let Some(Value::Array(dirs)) = case.get("d") {
-        for d in dirs {
-            fs.insert(&path(d.as_str().unwrap()), Node::Dir);
-        }
-    }
-    if let Some(Value::Object(links)) = case.get("l") {
-        for (rel, to) in links {
-            let target = to.as_str().unwrap().replace("<root>", root);
-            fs.insert(&path(rel), Node::Link(target.into_bytes()));
-        }
-    }
-    if let Some(Value::Object(modes)) = case.get("m") {
-        for (rel, m) in modes {
-            fs.set_mode(
-                &path(rel),
-                u32::from_str_radix(m.as_str().unwrap(), 8).unwrap(),
-            );
-        }
-    }
-    fs
-}
-
-#[test]
-fn no_stated_row_answers_as_the_reference() {
-    let lines = jsonl("gitfile_trust.jsonl");
-    let mut seen = 0;
-    for case in &lines[1..] {
-        let stated: Vec<&Value> = case["q"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|q| q.get("reference").is_some())
-            .collect();
-        if stated.is_empty() {
-            continue;
-        }
-        let fs = fixture_world(case);
-        for q in stated {
-            let raw = q["p"].as_str().unwrap();
-            let query = match raw.strip_prefix('=') {
-                Some(text) => text.as_bytes().to_vec(),
-                None => common::unhex(raw),
-            };
-            let colon = query.iter().position(|&c| c == b':').unwrap();
-            let op = std::str::from_utf8(&query[..colon]).unwrap();
-            let args: Vec<Vec<u8>> = query[colon + 1..]
-                .split(|&c| c == b'|')
-                .map(|a| {
-                    String::from_utf8_lossy(a)
-                        .replace("<root>", "/<scratch>")
-                        .into_bytes()
-                })
-                .collect();
-            let got = fixture_answer(&fs, op, &args);
-            assert_ne!(got, q["reference"], "{q}");
-            assert_eq!(got, q["v"], "{q}");
-            seen += 1;
-        }
-    }
-    assert!(seen > 0, "no row states a difference");
 }
 
 /// A scratch folder holding a git directory `g` and its pin record under

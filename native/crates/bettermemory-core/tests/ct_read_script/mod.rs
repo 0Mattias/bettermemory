@@ -224,8 +224,10 @@ impl Fs for Script {
     fn open_no_follow(&self, _path: &[u8]) -> Result<(), OsError> {
         unreachable!("the reads follow links")
     }
+    /// The one a write asks of a name that read as no file: no link stands
+    /// there.
     fn lstat(&self, _path: &[u8]) -> Result<Kind, PyErr> {
-        unreachable!("the reads make no lstat")
+        Err(PyErr::FileNotFound)
     }
     fn readlink(&self, _path: &[u8]) -> Result<Vec<u8>, PyErr> {
         unreachable!("the reads read no link")

@@ -26,8 +26,8 @@ use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::restore_lock::{
     acquire, acquire_in_record_mode, held_here, held_here_in_record_mode, lock_path, probe,
-    state_finding, state_finding_in_record_mode, unlock, unlock_in_record_mode, AdmitError,
-    Finding, HoldError, Holder, Marker, RestoreLock, UnlockStatus, MARKER_FORMAT, RESTORE_WAIT,
+    state_finding, state_finding_in_record_mode, unlock, unlock_in_record_mode, Finding, HoldError,
+    Holder, Marker, RestoreLock, UnlockStatus, MARKER_FORMAT, RESTORE_WAIT,
 };
 use common::parity::Ledger;
 use common::stores::scratch;
@@ -123,21 +123,17 @@ fn os_class(e: &io::Error) -> String {
 fn hold_error(e: &HoldError) -> Value {
     match e {
         HoldError::Os(e) => json!({"error": os_class(e)}),
-        HoldError::Recursion => json!({"error": "RecursionError"}),
         other => json!({"error": format!("{other:?}")}),
     }
 }
 
-fn finding(got: Result<Finding, AdmitError>, scrub: &Scrub) -> Value {
-    match got {
-        Err(_) => json!({"error": "RecursionError"}),
-        Ok(f) => json!([
-            f.state.name(),
-            scrub.text(&s(&f.summary)),
-            f.remedy.as_ref().map(|r| s(r)),
-            scrub.marker(&f.details),
-        ]),
-    }
+fn finding(f: Finding, scrub: &Scrub) -> Value {
+    json!([
+        f.state.name(),
+        scrub.text(&s(&f.summary)),
+        f.remedy.as_ref().map(|r| s(r)),
+        scrub.marker(&f.details),
+    ])
 }
 
 fn names(dir: &Path) -> Value {
@@ -208,7 +204,7 @@ impl Run<'_> {
                     acquire(self.store, WAIT)
                 };
                 match got {
-                    Err(e) => hold_error(&e),
+                    Err(e) => json!({"error": os_class(&e)}),
                     Ok(None) => json!({"held": false}),
                     Ok(Some(held)) if kind == "acquire_again" => {
                         held.release(false);

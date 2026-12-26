@@ -1377,7 +1377,9 @@ def test_a_shallow_clone_reads_unread_until_it_is_unshallowed(
         1,
         "reachability",
     )
-    assert all(key[6][0] == held for key in _response._DRIFT_MEMO), "the walked row only"
+    assert all(key[6][0] == held for key in _response._DRIFT_MEMO), (
+        "the walked row only"
+    )
     _git(clone, "fetch", "-q", "--unshallow")
     assert not shallow.exists(), "premise: unshallowed"
     out, _ = _attach(memories, caller, monkeypatch)

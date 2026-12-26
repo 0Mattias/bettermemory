@@ -838,7 +838,7 @@ def _failing(monkeypatch: pytest.MonkeyPatch, folders: set[str], code: int) -> N
 
     monkeypatch.setattr(os, "stat", raising(os.stat))
     monkeypatch.setattr(os, "lstat", raising(os.lstat))
-    monkeypatch.setattr(gitfile_rule, "open", raising(open), raising=False)
+    monkeypatch.setattr(os, "open", raising(os.open))
 
 
 def _evicted(monkeypatch: pytest.MonkeyPatch, entry: Path) -> list[str]:
@@ -848,21 +848,21 @@ def _evicted(monkeypatch: pytest.MonkeyPatch, entry: Path) -> list[str]:
     holds on every platform): the opens of it `gitfile_rule` makes, each a
     download it would wait on."""
     held = os.stat(entry)
-    real = gitfile_rule._placeholder
+    real, real_open = gitfile_rule._placeholder, os.open
     opened: list[str] = []
     under = _under({str(entry), os.path.realpath(entry)})
 
     def opening(path: Any, *args: Any, **kwargs: Any) -> Any:
         if under(path):
             opened.append(os.fspath(path))
-        return open(path, *args, **kwargs)
+        return real_open(path, *args, **kwargs)
 
     monkeypatch.setattr(
         gitfile_rule,
         "_placeholder",
         lambda st: os.path.samestat(st, held) or real(st),
     )
-    monkeypatch.setattr(gitfile_rule, "open", opening, raising=False)
+    monkeypatch.setattr(os, "open", opening)
     return opened
 
 
@@ -1086,7 +1086,7 @@ def test_only_an_answer_that_nothing_is_there_reads_as_gone(
     reads: dict[str, Callable[..., Any]] = {
         "lstat": os.lstat,
         "stat": os.stat,
-        "open": open,
+        "open": os.open,
     }
     real = reads[call]
 
@@ -1095,10 +1095,7 @@ def test_only_an_answer_that_nothing_is_there_reads_as_gone(
             raise error
         return real(path, *args, **kwargs)
 
-    if call == "open":
-        monkeypatch.setattr(gitfile_rule, "open", failing, raising=False)
-    else:
-        monkeypatch.setattr(os, call, failing)
+    monkeypatch.setattr(os, call, failing)
     assert gitfile_rule._entry_names(entry, str(sep)) == verdict
 
 

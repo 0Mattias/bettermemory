@@ -42,7 +42,9 @@ use super::gitdir::{git_read, git_reads, Ctx, Failure, GitRead};
 use super::gitfile_target;
 use super::hostpath;
 use super::identity::{is_link, same_folder, working_tree_of};
-use super::trust::{foreign_commondir, inside_reading, not_registered, own_refusal, Refusal};
+use super::trust::{
+    commondir, foreign_commondir, inside_reading, not_registered, own_refusal, tree_format, Refusal,
+};
 
 /// What the rule reads besides the paths it is asked about, each as data.
 pub struct Rule<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> {
@@ -69,6 +71,9 @@ pub struct Entry {
     /// A follow of a git directory kept apart that no record names this
     /// folder for.
     pub provisional: bool,
+    /// A bare repository inside the folder (`_bare_within`): followed, and
+    /// no working tree is the folder's.
+    pub bare: bool,
 }
 
 /// `Reading`: what one folder gives git's discovery, by membership's rule.
@@ -144,6 +149,7 @@ fn unfollowed<F: Fs>(
         why: plain(why),
         own: false,
         provisional: false,
+        bare: false,
     }))
 }
 
@@ -201,6 +207,7 @@ pub fn judge<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
                 why: own_refusal(ctx, dotgit, directory, common, rule.git)?,
                 own: true,
                 provisional: false,
+                bare: false,
             }));
         }
         // A link to a git directory is a pointer to it.
@@ -224,16 +231,40 @@ pub fn judge<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
         rule.records,
         directory,
         &target,
-        common,
+        common.clone(),
         rule.env,
         rule.git,
     )?;
+    let bare = why.is_some() && bare_within(ctx, directory, &target, common, rule.git)?;
     Ok(Some(Entry {
         git_dir: target,
-        why,
+        why: why.filter(|_| !bare),
         own: false,
         provisional,
+        bare,
     }))
+}
+
+/// `_bare_within(directory, target, common)`: whether the git directory
+/// `target`, which the `.git` of `directory` names, is a bare repository
+/// inside that folder.
+fn bare_within<F: Fs>(
+    ctx: &Ctx<'_, F>,
+    directory: &[u8],
+    target: &[u8],
+    common: Option<(Vec<u8>, bool)>,
+    git: &GitFacts,
+) -> Result<bool, Failure> {
+    let name = target.rsplit(|&b| b == b'/').next();
+    if commondir(ctx, target)?.is_some() || name == Some(b".git") {
+        return Ok(false);
+    }
+    let found = tree_format(ctx, target, common, git)?;
+    if found.why.is_some() || !found.bare {
+        return Ok(false);
+    }
+    let (inner, outer) = (real(ctx, target)?, real(ctx, directory)?);
+    Ok(inner.starts_with(&join(&outer, b"")))
 }
 
 /// `_entry_reading(directory, dotgit, st)`: [`reading_at`] of the `.git`
@@ -263,7 +294,7 @@ pub fn entry_reading<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     }
     // `None if seen.why else directory`: a reason is never the empty
     // text, so its truth is whether there is one.
-    let root = seen.why.is_none().then(|| directory.to_vec());
+    let root = (seen.why.is_none() && !seen.bare).then(|| directory.to_vec());
     Ok(Some(Reading {
         why: seen.why,
         provisional: seen.provisional,

@@ -334,9 +334,7 @@ class _RowVerifier:
         self._keyring = keyring
         self._segments = segments
         self._keys: dict[str, bytes | None] = {}
-        self._erasures = erasures_from(
-            conn, lambda row: self._key_for(row.seq)[1]
-        )
+        self._erasures = erasures_from(conn, lambda row: self._key_for(row.seq)[1])
 
     def _key_for(self, seq: int) -> tuple[str | None, bytes | None]:
         """The fingerprint of the key the row at `seq` is signed with and

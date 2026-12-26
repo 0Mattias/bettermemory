@@ -7,8 +7,8 @@
 mod timing;
 
 use bettermemory_core::log::ring::KeyFiles;
-use bettermemory_core::log::{self, Key, KeyRing, LogRow, VerifyError, REKEY};
-use bettermemory_core::pyvalue::{PyError, PyValue};
+use bettermemory_core::log::{self, Key, KeyRing, LogRow, REKEY};
+use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::key_read::open_reader::reader_keys;
 use bettermemory_core::store::key_state::{KeyState, KeyStatus};
 use bettermemory_core::unicode::cps;
@@ -99,18 +99,18 @@ fn twenty_thousand_rekey_rows_grow_linearly() {
 }
 
 #[test]
-fn a_rekey_payload_nested_deep_is_a_recursion_error() {
+fn a_rekey_payload_nested_deep_names_no_key() {
     let (ours, theirs) = (key(1), key(2));
     let rows = vec![
         row(1, "store_created", "{}".to_owned(), &theirs),
         row(2, REKEY, deep(), &theirs),
     ];
     let got = reader_keys(rows.as_slice(), &ring(&ours), &foreign(&ours, &fp(&theirs)));
-    assert!(matches!(got, Err(VerifyError::Py(PyError::RecursionError))));
+    assert_eq!(got.unwrap().read_key(), None);
 }
 
 #[test]
-fn an_origin_file_nested_deep_is_a_recursion_error() {
+fn an_origin_file_nested_deep_is_no_anchor() {
     let (ours, theirs) = (key(1), key(2));
     let rows = vec![row(1, "store_created", "{}".to_owned(), &ours)];
     let mut st = foreign(&ours, &fp(&theirs));
@@ -122,7 +122,7 @@ fn an_origin_file_nested_deep_is_a_recursion_error() {
     fs::write(st.keyring.origin_path(), deep()).unwrap();
     let got = reader_keys(rows.as_slice(), &ring(&ours), &st);
     let _ = fs::remove_dir_all(&dir);
-    assert!(matches!(got, Err(VerifyError::Py(PyError::RecursionError))));
+    assert_eq!(got.unwrap().read_key(), Some(&ours));
 }
 
 #[test]

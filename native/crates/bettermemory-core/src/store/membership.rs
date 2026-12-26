@@ -207,11 +207,15 @@ fn surrogates_within(value: &PyValue, frame: usize) -> Result<bool, WriteError> 
     }
 }
 
+/// `store_native._READABLE`: the text columns a row says something in, kept
+/// readable where the text has a byte UTF-8 does not.
+const READABLE: [&str; 6] = ["name", "line", "reason", "evidence", "source", "principal"];
+
 /// `store_native.legacy_row`, as `put_membership` calls it: None when a
 /// key column's value holds a surrogate; else the row in its order with
 /// each value that holds one replaced: a `_json` column's by `[]` for a
-/// list or tuple and `{}` for anything else, a `name`, `line` or `reason`
-/// str by its `utf8_text`, any other by None. Its walk counts frames as
+/// list or tuple and `{}` for anything else, a [`READABLE`] column's str
+/// by its `utf8_text`, any other by None. Its walk counts frames as
 /// [`SURROGATE_FRAMES`] does, `legacy_row` beside `has_surrogates(row)`
 /// at frame 1 (each value at 2, a key column's at 3 under its generator),
 /// so a value the put's own walk never reached (a surrogate in an earlier
@@ -248,7 +252,7 @@ pub fn legacy_row(spec: &Spec, row: &PyValue) -> Result<Option<PyValue>, WriteEr
                 PyValue::List(Vec::new())
             }
             _ if name.ends_with("_json") => PyValue::Dict(Vec::new()),
-            PyValue::Str(text) if ["name", "line", "reason"].contains(&name.as_str()) => {
+            PyValue::Str(text) if READABLE.contains(&name.as_str()) => {
                 PyValue::str(&utf8_text(text))
             }
             _ => PyValue::None,

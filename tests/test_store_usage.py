@@ -113,7 +113,7 @@ def test_only_a_signed_row_can_say_that_rows_were_emptied(store: Store) -> None:
     said = store.log_rows()[-1]
     assert said.kind == EMPTIED and _problems(store) == []
     store.conn.execute(
-        "UPDATE log SET payload = replace(payload, '\"use\"', '\"use\",\"write\"') "
+        'UPDATE log SET payload = replace(payload, \'"use"\', \'"use","write"\') '
         "WHERE seq = ?",
         (said.seq,),
     )
@@ -136,7 +136,13 @@ def test_a_check_and_a_repetition_do_not_keep_the_text_once_more(store: Store) -
 
     assert empty_old(store, now=_late()).repeats == 6
     puts = _payloads(store, "memory_put")
-    assert [ERASED_PAYLOAD == p for p in puts] == [False, *[True] * 5, False, True, False]
+    assert [ERASED_PAYLOAD == p for p in puts] == [
+        False,
+        *[True] * 5,
+        False,
+        True,
+        False,
+    ]
     assert store.load_one(id) == record
     assert store.log_verify()["status"] == "ok"
     kept = [row for row in record_history(store, id).rows if row.kind == "memory_put"]

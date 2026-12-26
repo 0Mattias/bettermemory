@@ -29,13 +29,13 @@ use std::sync::{Mutex, PoisonError};
 use rusqlite::{Connection, OptionalExtension};
 
 use super::{
-    admitted, checks, connect_pragmas, not_ported, stored_tokenizer, upkeep, DigestOutcome,
-    NotPorted, OpenDiagnostics, OpenError, WritableStore,
+    admitted, checks, connect_pragmas, not_ported, stored_tokenizer, DigestOutcome, NotPorted,
+    OpenDiagnostics, OpenError, WritableStore,
 };
 use crate::fsutil::fsdecode;
 use crate::lexicon;
+use crate::log::fingerprint;
 use crate::log::ring::KeyFiles;
-use crate::log::{fingerprint, VerifyError};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::store::create::Provider;
 use crate::store::key_read::open_reader::{binding, reader_keys, Binding, ReaderKeys};
@@ -312,19 +312,7 @@ fn open_not_owning(
         Binding::Reader | Binding::Owner => {
             let ring = keys::load_key_ring(keys_dir, &checked.store_id)
                 .map_err(|_| not_ported(NotPorted::Unreadable("the key ring")))?;
-            // What `_open_reader` lets through: RecursionError out of
-            // `keyring.read_origin()` (the anchor) or out of
-            // `chain_segments` (a rekey payload), worded as `json.loads`
-            // words it for the text that raised, as the owner's
-            // dispatch words it (`rekey::decide`).
-            let keys =
-                reader_keys(&ConnSource(&conn), &ring, &state.state).map_err(|e| match e {
-                    VerifyError::Py(_) => match files.read_origin() {
-                        Err(_) => upkeep::anchor_recursion(keys_dir, &checked.store_id),
-                        Ok(_) => upkeep::segments_recursion(&conn),
-                    },
-                    VerifyError::Source(e) => e.into(),
-                })?;
+            let keys = reader_keys(&ConnSource(&conn), &ring, &state.state)?;
             Reopened::Reader(ReopenedReader {
                 conn,
                 path: file.to_path_buf(),

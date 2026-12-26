@@ -74,10 +74,33 @@ pub fn lock_path(store_file: &Path) -> PathBuf {
     store_file.with_file_name(name)
 }
 
-/// What a read holds while it lasts: dropped after the connection.
+/// `_leads_to`: `store_file` and, where it is a symbolic link, each file it
+/// leads to in turn. A restore of any of them replaces what an open of
+/// `store_file` reads, and locks the folder of the one it was given.
+pub(crate) fn leads_to(store_file: &Path) -> Vec<PathBuf> {
+    let mut files = vec![store_file.to_path_buf()];
+    // A chain the system would follow is shorter than this; a circle is not.
+    for _ in 0..40 {
+        let last = &files[files.len() - 1];
+        let Ok(target) = std::fs::read_link(last) else {
+            break;
+        };
+        let next = last.with_file_name(target);
+        files.push(next);
+    }
+    files
+}
+
+/// `real_file`: the file `store_file` is, or leads to where it is a link.
+pub fn real_file(store_file: &Path) -> PathBuf {
+    leads_to(store_file).pop().unwrap_or_default()
+}
+
+/// What a read holds while it lasts, one for each file a linked store leads
+/// through: dropped after the connection.
 #[derive(Debug)]
 pub struct ReadHold {
-    _file: File,
+    _files: Vec<File>,
 }
 
 /// Why `reading` refused or failed.
@@ -190,13 +213,22 @@ fn record_options() -> std::fs::OpenOptions {
 /// `restore_lock.reading(store_file)` with `wait` for the reference's
 /// `OPEN_WAIT_SECONDS` (a parameter for tests).
 pub fn reading(store_file: &Path, wait: Duration) -> Result<Option<ReadHold>, Refused> {
+    let mut files = Vec::new();
+    for file in leads_to(store_file) {
+        files.extend(reading_one(&file, wait)?);
+    }
+    Ok((!files.is_empty()).then_some(ReadHold { _files: files }))
+}
+
+/// `_reading_one`: [`reading`], of the one file `store_file`.
+fn reading_one(store_file: &Path, wait: Duration) -> Result<Option<File>, Refused> {
     #[cfg(not(windows))]
     {
         let Ok(dir) = File::open(parent_of(store_file)) else {
             return Ok(None);
         };
         match lock_within(&dir, true, wait) {
-            Try::Taken => Ok(Some(ReadHold { _file: dir })),
+            Try::Taken => Ok(Some(dir)),
             Try::Held => Err(Refused::Running),
             Try::Unlockable => {
                 drop(dir);
@@ -216,7 +248,7 @@ pub fn reading(store_file: &Path, wait: Duration) -> Result<Option<ReadHold>, Re
 /// only on Windows). Public so a test can run it on a directory that
 /// does lock (no local file system here refuses `flock`).
 #[doc(hidden)]
-pub fn record_mode_reading(store_file: &Path, wait: Duration) -> Result<Option<ReadHold>, Refused> {
+pub fn record_mode_reading(store_file: &Path, wait: Duration) -> Result<Option<File>, Refused> {
     let Some(record) = open_record(store_file) else {
         return Ok(None);
     };
@@ -255,7 +287,7 @@ fn store_handle(store_file: &Path) -> Option<File> {
 }
 
 #[cfg(windows)]
-fn windows_reading(store_file: &Path, wait: Duration) -> Result<Option<ReadHold>, Refused> {
+fn windows_reading(store_file: &Path, wait: Duration) -> Result<Option<File>, Refused> {
     if record_running(store_file, wait) {
         return Err(Refused::Running);
     }
@@ -412,10 +444,6 @@ fn take(
     Ok(Some(t))
 }
 
-/// The text of the RecursionError a deeply nested marker raises (the
-/// reference's own text names the decoder and is not pinned).
-pub const RECURSION_TEXT: &str = "maximum recursion depth exceeded";
-
 /// A marker as the reference's dict: the parsed object's items, or
 /// `{"unreadable": str(exc)}` when the read failed.
 pub type Marker = Vec<(PyValue, PyValue)>;
@@ -425,9 +453,6 @@ pub type Marker = Vec<(PyValue, PyValue)>;
 pub enum AdmitError {
     /// `RestoreLockedError`.
     Locked(RestoreLocked),
-    /// RecursionError out of `json.loads` of a deeply nested marker: the
-    /// reference lets it through `admit` and `restore_state`.
-    Recursion,
 }
 
 /// `json.loads(data)` for bytes: `json.detect_encoding` and a
@@ -438,16 +463,13 @@ fn loads_bytes(data: &[u8]) -> Result<PyValue, json::LoadError> {
 }
 
 /// `_read_marker` on an open file: one read of at most 64 KiB.
-fn marker_of(file: &mut File) -> Result<Option<Marker>, AdmitError> {
+fn marker_of(file: &mut File) -> Option<Marker> {
     use std::io::Read;
     let mut buf = vec![0u8; MARKER_CAP];
     let n = match file.read(&mut buf) {
         Ok(n) => n,
         Err(e) => {
-            return Ok(Some(vec![(
-                PyValue::str("unreadable"),
-                PyValue::str(&os_error_text(&e)),
-            )]))
+            return Some(unreadable(&e));
         }
     };
     let data = &buf[..n];
@@ -455,14 +477,17 @@ fn marker_of(file: &mut File) -> Result<Option<Marker>, AdmitError> {
         .iter()
         .all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c))
     {
-        return Ok(None);
+        return None;
     }
-    match &loads_bytes(data) {
-        Ok(PyValue::Dict(items)) => Ok(Some(items.clone())),
-        Ok(_) => Ok(Some(Vec::new())),
-        Err(json::LoadError::Recursion) => Err(AdmitError::Recursion),
-        Err(_) => Ok(Some(Vec::new())),
-    }
+    Some(match &loads_bytes(data) {
+        Ok(PyValue::Dict(items)) => items.clone(),
+        _ => Vec::new(),
+    })
+}
+
+/// The marker where nothing at its name can be read.
+fn unreadable(e: &io::Error) -> Marker {
+    vec![(PyValue::str("unreadable"), PyValue::str(&os_error_text(e)))]
 }
 
 /// `str(OSError)`: `[Errno n] text`.
@@ -482,11 +507,13 @@ pub(super) fn os_error_text(e: &io::Error) -> String {
 
 /// `read_marker`: the marker beside the store, None when there is none,
 /// it cannot be opened, or it is blank.
-pub fn read_marker(store_file: &Path) -> Result<Option<Marker>, AdmitError> {
-    match record_options().read(true).open(lock_path(store_file)) {
-        Ok(mut f) => marker_of(&mut f),
-        Err(_) => Ok(None),
-    }
+pub fn read_marker(store_file: &Path) -> Option<Marker> {
+    marker_of(
+        &mut record_options()
+            .read(true)
+            .open(lock_path(store_file))
+            .ok()?,
+    )
 }
 
 fn get<'a>(marker: &'a Marker, key: &str) -> Option<&'a PyValue> {
@@ -612,11 +639,7 @@ impl State {
 
 /// `restore_state(store_file, wait=wait)`, with `mine` for
 /// `_this_thread_holds`.
-pub fn restore_state(
-    store_file: &Path,
-    wait: Duration,
-    mine: Mine,
-) -> Result<(State, Option<Marker>), AdmitError> {
+pub fn restore_state(store_file: &Path, wait: Duration, mine: Mine) -> (State, Option<Marker>) {
     state_in(store_file, wait, mine, false)
 }
 
@@ -628,7 +651,7 @@ pub fn restore_state_in_record_mode(
     store_file: &Path,
     wait: Duration,
     mine: Mine,
-) -> Result<(State, Option<Marker>), AdmitError> {
+) -> (State, Option<Marker>) {
     state_in(store_file, wait, mine, true)
 }
 
@@ -637,23 +660,36 @@ fn state_in(
     wait: Duration,
     mine: Mine,
     record_mode: bool,
-) -> Result<(State, Option<Marker>), AdmitError> {
+) -> (State, Option<Marker>) {
     let target = match take(store_file, false, true, wait, mine, record_mode) {
         Ok(Some(t)) => t,
-        Ok(None) | Err(_) => return Ok((State::Clear, None)),
+        Ok(None) => return (State::Clear, None),
+        Err(e) => return state_untaken(store_file, &e),
     };
     if target.mine {
-        return Ok((State::Clear, None));
+        return (State::Clear, None);
     }
     if !target.taken {
-        return Ok((State::Running, read_marker(store_file)?));
+        return (State::Running, read_marker(store_file));
     }
     unlock_file(&target.file);
     drop(target);
-    Ok(match read_marker(store_file)? {
+    match read_marker(store_file) {
         None => (State::Clear, None),
         Some(m) => (State::Unfinished, Some(m)),
-    })
+    }
+}
+
+/// The state where the lock could not be opened. A folder at the record
+/// file's name (`_NoRecordFile`) is no restore's: it is what a record that
+/// does not read is, and writers are refused, as they are where the lock is
+/// the store's directory. Anything else keeps nobody off.
+fn state_untaken(store_file: &Path, e: &io::Error) -> (State, Option<Marker>) {
+    if lock_path(store_file).is_dir() {
+        (State::Unfinished, Some(unreadable(e)))
+    } else {
+        (State::Clear, None)
+    }
 }
 
 /// `_identity`: the file at `path` by device and inode, None when there
@@ -697,26 +733,30 @@ pub enum Admission {
     Record(RecordCheck),
     /// Nothing to keep off.
     None,
+    /// `_Holds`: one for each file a linked store leads through.
+    Each(Vec<Admission>),
 }
 
 impl Admission {
     /// `confirm`, once the connection has read the store.
     pub fn confirm(&self) -> Result<(), AdmitError> {
-        let Admission::Record(check) = self else {
-            return Ok(());
+        let check = match self {
+            Admission::Record(check) => check,
+            Admission::Each(all) => return all.iter().try_for_each(Admission::confirm),
+            Admission::Shared(_) | Admission::None => return Ok(()),
         };
         let file = &check.store_file;
         if check.handle.is_some() {
             #[cfg(windows)]
             {
-                let (state, record) = behind_handle(file, check.wait, check.mine)?;
+                let (state, record) = behind_handle(file, check.wait, check.mine);
                 if state != State::Clear {
                     return Err(locked(file, state, record));
                 }
             }
             return Ok(());
         }
-        let (state, record) = restore_state(file, check.wait, check.mine)?;
+        let (state, record) = restore_state(file, check.wait, check.mine);
         if state != State::Clear {
             return Err(locked(file, state, record));
         }
@@ -741,16 +781,12 @@ fn locked(store_file: &Path, state: State, record: Option<Marker>) -> AdmitError
 }
 
 #[cfg(windows)]
-fn behind_handle(
-    store_file: &Path,
-    wait: Duration,
-    mine: Mine,
-) -> Result<(State, Option<Marker>), AdmitError> {
+fn behind_handle(store_file: &Path, wait: Duration, mine: Mine) -> (State, Option<Marker>) {
     let deadline = Instant::now() + wait;
     loop {
-        let (state, record) = restore_state(store_file, Duration::ZERO, mine)?;
+        let (state, record) = restore_state(store_file, Duration::ZERO, mine);
         if state != State::Running || Instant::now() >= deadline {
-            return Ok((state, record));
+            return (state, record);
         }
         std::thread::sleep(POLL);
     }
@@ -768,7 +804,7 @@ fn record_admission(
     let handle = match store_handle(store_file) {
         Some(h) => Some(h),
         None => {
-            let (state, record) = behind_handle(store_file, wait, mine)?;
+            let (state, record) = behind_handle(store_file, wait, mine);
             if state != State::Clear {
                 return Err(locked(store_file, state, record));
             }
@@ -784,7 +820,7 @@ fn record_admission(
     };
     #[cfg(windows)]
     if handle.is_some() {
-        let (state, record) = behind_handle(store_file, wait, mine)?;
+        let (state, record) = behind_handle(store_file, wait, mine);
         if state != State::Clear {
             return Err(locked(store_file, state, record));
         }
@@ -821,9 +857,32 @@ fn admit_in(
     mine: Mine,
     record_mode: bool,
 ) -> Result<Admission, AdmitError> {
+    let mut each = leads_to(store_file)
+        .iter()
+        .map(|file| admit_one(file, wait, mine, record_mode))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(if each.len() == 1 {
+        each.remove(0)
+    } else {
+        Admission::Each(each)
+    })
+}
+
+/// `_admit_one`: `admit`, of the one file `store_file`.
+fn admit_one(
+    store_file: &Path,
+    wait: Duration,
+    mine: Mine,
+    record_mode: bool,
+) -> Result<Admission, AdmitError> {
     let target = match take(store_file, false, true, wait, mine, record_mode) {
         Ok(t) => t,
-        Err(_) => return Ok(Admission::None),
+        Err(e) => {
+            return match state_untaken(store_file, &e) {
+                (State::Clear, _) => Ok(Admission::None),
+                (state, record) => Err(locked(store_file, state, record)),
+            }
+        }
     };
     let Some(target) = target else {
         return record_admission(store_file, wait, mine);
@@ -832,9 +891,9 @@ fn admit_in(
         return Ok(Admission::None);
     }
     if !target.taken {
-        return Err(locked(store_file, State::Running, read_marker(store_file)?));
+        return Err(locked(store_file, State::Running, read_marker(store_file)));
     }
-    if let Some(marker) = read_marker(store_file)? {
+    if let Some(marker) = read_marker(store_file) {
         unlock_file(&target.file);
         return Err(locked(store_file, State::Unfinished, Some(marker)));
     }
@@ -902,19 +961,16 @@ pub(super) fn path_text(path: &Path) -> PyStr {
     }
 }
 
-/// What `acquire`, `unlock` and `mark` raise.
+/// What `unlock` and `mark` raise.
 #[derive(Debug)]
 pub enum HoldError {
     /// OSError: the lock or the marker cannot be opened or written.
     Os(io::Error),
-    /// RecursionError out of `json.loads` of a deeply nested marker, or
-    /// out of `json.dumps` of a deeply nested field.
+    /// RecursionError out of `json.dumps` of a deeply nested field.
     Recursion,
     /// What else `json.dumps` of a field raises (TypeError for a value
     /// JSON has no spelling for, ValueError, OverflowError).
     Type(crate::pyvalue::PyError),
-    /// `RestoreLockedError` out of a look at the marker.
-    Locked(RestoreLocked),
     /// The clock's time does not format (`strftime`).
     Clock(crate::datetime::DateError),
 }
@@ -922,13 +978,6 @@ pub enum HoldError {
 impl From<io::Error> for HoldError {
     fn from(e: io::Error) -> Self {
         HoldError::Os(e)
-    }
-}
-
-fn from_admit(e: AdmitError) -> HoldError {
-    match e {
-        AdmitError::Recursion => HoldError::Recursion,
-        AdmitError::Locked(l) => HoldError::Locked(l),
     }
 }
 
@@ -966,11 +1015,12 @@ impl RestoreLock {
         now: &crate::datetime::DateTime,
     ) -> Result<(), HoldError> {
         use std::io::{Seek, Write};
-        if self.marker.is_empty() {
+        let mut marker = self.marker.clone();
+        if marker.is_empty() {
             let started = now
                 .strftime("%Y-%m-%dT%H:%M:%SZ")
                 .map_err(HoldError::Clock)?;
-            self.marker = vec![
+            marker = vec![
                 (PyValue::str("format"), PyValue::str(MARKER_FORMAT)),
                 (
                     PyValue::str("pid"),
@@ -985,18 +1035,21 @@ impl RestoreLock {
         }
         for (name, value) in fields {
             let key = PyValue::str(name);
-            match self.marker.iter_mut().find(|(k, _)| *k == key) {
+            match marker.iter_mut().find(|(k, _)| *k == key) {
                 Some(slot) => slot.1 = value.clone(),
-                None => self.marker.push((key, value.clone())),
+                None => marker.push((key, value.clone())),
             }
         }
-        let doc = PyValue::Dict(self.marker.clone());
+        let doc = PyValue::Dict(marker.clone());
         let mut data = text(
             &json::dumps(&doc, json::DumpOptions::SORTED_ASCII_SPACED).map_err(|e| match e {
                 crate::pyvalue::PyError::RecursionError => HoldError::Recursion,
                 other => HoldError::Type(other),
             })?,
         );
+        // Kept only once it is spelled: a field JSON does not take fails
+        // this mark and no later one.
+        self.marker = marker;
         data.push('\n');
         let Some(file) = self.marker_file.as_mut() else {
             return Err(HoldError::Os(io::ErrorKind::NotFound.into()));
@@ -1084,7 +1137,7 @@ fn held_here_in(store_file: &Path, record_mode: bool) -> io::Result<bool> {
 /// `acquire(store_file, wait=wait)`: the lock held exclusively and the
 /// marker file made (owner-only) when missing; None when another holds
 /// it past `wait` or a restore in this process holds it.
-pub fn acquire(store_file: &Path, wait: Duration) -> Result<Option<RestoreLock>, HoldError> {
+pub fn acquire(store_file: &Path, wait: Duration) -> io::Result<Option<RestoreLock>> {
     acquire_in(store_file, wait, false)
 }
 
@@ -1093,7 +1146,7 @@ pub fn acquire(store_file: &Path, wait: Duration) -> Result<Option<RestoreLock>,
 pub fn acquire_in_record_mode(
     store_file: &Path,
     wait: Duration,
-) -> Result<Option<RestoreLock>, HoldError> {
+) -> io::Result<Option<RestoreLock>> {
     acquire_in(store_file, wait, true)
 }
 
@@ -1101,11 +1154,11 @@ fn acquire_in(
     store_file: &Path,
     wait: Duration,
     record_mode: bool,
-) -> Result<Option<RestoreLock>, HoldError> {
+) -> io::Result<Option<RestoreLock>> {
     let lock = lock_path(store_file);
     let Some(target) = take(store_file, true, false, wait, held_anywhere, record_mode)? else {
         let why = format!("{} could not be made", text(&path_text(&lock)));
-        return Err(HoldError::Os(io::Error::new(io::ErrorKind::NotFound, why)));
+        return Err(io::Error::new(io::ErrorKind::NotFound, why));
     };
     if target.mine || !target.taken {
         return Ok(None);
@@ -1117,18 +1170,15 @@ fn acquire_in(
             Ok(f) => (f, Some(target.file)),
             Err(e) => {
                 unlock_file(&target.file);
-                return Err(HoldError::Os(e));
+                return Err(e);
             }
         }
     };
     let previous = {
         use std::io::Seek;
         match marker_file.seek(io::SeekFrom::Start(0)) {
-            Ok(_) => marker_of(&mut marker_file).map_err(from_admit)?,
-            Err(e) => Some(vec![(
-                PyValue::str("unreadable"),
-                PyValue::str(&os_error_text(&e)),
-            )]),
+            Ok(_) => marker_of(&mut marker_file),
+            Err(e) => Some(unreadable(&e)),
         }
     };
     if let Some(key) = target.key {
@@ -1295,6 +1345,10 @@ fn unlock_in(
     wait: Duration,
     record_mode: bool,
 ) -> Result<UnlockReport, HoldError> {
+    let marked = leads_to(store_file)
+        .into_iter()
+        .find(|file| lock_path(file).exists());
+    let store_file = marked.as_deref().unwrap_or(store_file);
     let lock = lock_path(store_file);
     let mut report = UnlockReport {
         status: UnlockStatus::Clear,
@@ -1307,7 +1361,7 @@ fn unlock_in(
     }
     let Some(held) = acquire_in(store_file, wait, record_mode)? else {
         report.status = UnlockStatus::Held;
-        report.marker = read_marker(store_file).map_err(from_admit)?;
+        report.marker = read_marker(store_file);
         report.holder = Some(holder(store_file, record_mode));
         return Ok(report);
     };
@@ -1335,23 +1389,31 @@ pub struct Finding {
 }
 
 /// `state_finding(store_file)`: `restore_state` in `doctor`'s terms.
-pub fn state_finding(store_file: &Path) -> Result<Finding, AdmitError> {
+pub fn state_finding(store_file: &Path) -> Finding {
     finding_in(store_file, false)
 }
 
 /// [`state_finding`] with the directory in record mode.
 #[doc(hidden)]
-pub fn state_finding_in_record_mode(store_file: &Path) -> Result<Finding, AdmitError> {
+pub fn state_finding_in_record_mode(store_file: &Path) -> Finding {
     finding_in(store_file, true)
 }
 
-fn finding_in(store_file: &Path, record_mode: bool) -> Result<Finding, AdmitError> {
-    let (state, record) = state_in(store_file, Duration::ZERO, this_thread_holds, record_mode)?;
+fn finding_in(store_file: &Path, record_mode: bool) -> Finding {
+    let mut file = store_file.to_path_buf();
+    let (mut state, mut record) = (State::Clear, None);
+    for next in leads_to(store_file) {
+        (state, record) = state_in(&next, Duration::ZERO, this_thread_holds, record_mode);
+        if state != State::Clear {
+            file = next;
+            break;
+        }
+    }
     let mut details = vec![
         (PyValue::str("state"), PyValue::str(state.name())),
         (
             PyValue::str("record"),
-            PyValue::Str(path_text(&lock_path(store_file))),
+            PyValue::Str(path_text(&lock_path(&file))),
         ),
     ];
     let restore = record.clone().map_or(PyValue::None, PyValue::Dict);
@@ -1369,7 +1431,7 @@ fn finding_in(store_file: &Path, record_mode: bool) -> Result<Finding, AdmitErro
                 .concat(),
                 _ => cps("bettermemory backup restore BUNDLE --yes"),
             };
-            Ok(Finding {
+            Finding {
                 state,
                 summary: [
                     cps("writes are refused: a restore did not finish ("),
@@ -1386,25 +1448,25 @@ fn finding_in(store_file: &Path, record_mode: bool) -> Result<Finding, AdmitErro
                     .concat(),
                 ),
                 details,
-            })
+            }
         }
         State::Running => {
             details.push((PyValue::str("restore"), restore));
-            Ok(Finding {
+            Finding {
                 state,
                 summary: cps("writes are refused while a restore runs"),
                 remedy: Some(cps(
                     "run `bettermemory doctor` again when the restore has finished",
                 )),
                 details,
-            })
+            }
         }
-        State::Clear => Ok(Finding {
+        State::Clear => Finding {
             state,
             summary: cps("no restore is running or left unfinished"),
             remedy: None,
             details,
-        }),
+        },
     }
 }
 

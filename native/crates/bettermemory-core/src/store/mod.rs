@@ -1662,7 +1662,7 @@ impl StoreFile {
         if !Self::only_the_head_is_ahead(report) {
             return Ok(false);
         }
-        let Some(head) = ring.read_head()? else {
+        let Some(head) = ring.read_head() else {
             return Ok(false);
         };
         let PyValue::Int(text) = &head.seq else {

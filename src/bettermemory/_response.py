@@ -1354,9 +1354,11 @@ class ResponseBuilder:
             value = payload.get(field)
             if isinstance(value, str) and has_surrogates(value):
                 payload[field] = None
-                payload[field + "_bytes_base64"] = base64.b64encode(
-                    os.fsencode(value)
-                ).decode("ascii")
+                try:
+                    raw = os.fsencode(value)
+                except UnicodeEncodeError:
+                    continue  # no file system spells it: there are no bytes to give
+                payload[field + "_bytes_base64"] = base64.b64encode(raw).decode("ascii")
         return payload
 
     def actor_to_dict(self, actor: Actor | None) -> dict[str, Any] | None:

@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use super::journal::{count_episodes, JournalError};
-use super::key_state::StateError;
 use super::open::WritableStore;
 use super::record_reads::{count_memories, ReadError};
 use super::tombstone_reads::count_tombstones;
@@ -43,8 +42,6 @@ pub struct Status {
 /// What `Store.status` raised.
 #[derive(Debug)]
 pub enum StatusError {
-    /// The head checkpoint's read (`KeyRing.read_head`).
-    Head(StateError),
     /// SQLite, or a meta cell that is not UTF-8.
     Store(StoreError),
     Read(ReadError),
@@ -94,7 +91,7 @@ pub fn status(
         .filter_map(|sibling| fs::metadata(sibling).ok())
         .map(|m| m.len())
         .sum();
-    let head = super::key_read::read_head(ring).map_err(StatusError::Head)?;
+    let head = super::key_read::read_head(ring);
     let meta = meta(conn).map_err(StatusError::Store)?;
     let get = |key: &str| meta.get(key).cloned();
     let schema_version = unicode::cps(&get("schema_version").unwrap_or_else(|| "0".to_owned()));

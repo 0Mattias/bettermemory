@@ -48,9 +48,9 @@ and sha256, and a key ring text that long as its sha256 (``text_sha256``).
 The header holds `store_steps.STEPS` (``steps``: each step's number,
 name, additive flag, minimums and apply's name).
 `generate_python` writes ``store_open_python.jsonl``, gated
-on the Python release: a ``schema_steps`` (Linear ENG-306) or a key ring
-binding nested past where `json.loads` stops (RecursionError, its class
-alone), a depth the interpreter and the system decide.
+on the Python release: a ``schema_steps`` or a key ring binding nested
+past where `json.loads` stops, a depth the interpreter and the system
+decide, reads as none.
 
 Gates. Unicode: the bytes depend on the tokenizer's fingerprint (a store
 whose index another tokenizer spelled is re-spelled at this open) and the
@@ -586,7 +586,6 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 ),
                 bind,
             ],
-            "raises",
         ),
         # A refusal with a writer's sidecars beside the file: a live WAL is
         # left as it is; a hot journal is rolled back, as any connection
@@ -641,13 +640,12 @@ def _meta_sql(key: str, value: str | None) -> dict[str, Any]:
 def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
     """The cases whose answer the interpreter decides: ``schema_steps``
     nested 100,000 deep, which `_step_entries` reads with `json.loads`
-    after step 6's apply and does not catch (Linear ENG-306); and a key
-    ring binding nested as deep (``nested_binding``), which `key_state`
-    reads with `json.loads` (ValueError caught, RecursionError not) once
+    after step 6's apply and takes for none; and a key ring binding nested
+    as deep (``nested_binding``), which `key_state` reads so too once
     the steps, `_record_engine` and the membership step have written:
     with a step pending, with the barrier's three, with only
     ``engine_version`` and a membership index due, and after a record a
-    writer keeps from being written (the line logged before the raise)."""
+    writer keeps from being written."""
     del bases
     deep = 100_000
     nested = {
@@ -657,20 +655,19 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
     }
     binding = {"nested_binding": deep}
 
-    def raises(
+    def opens(
         name: str, recipe: list[dict[str, Any]], base: str = "intact", **kw: Any
     ) -> dict[str, Any]:
         return {
             "case": name,
             "base": base,
             "recipe": recipe,
-            "native": "raises",
-            "class_only": True,
+            "native": "same",
             **kw,
         }
 
     return [
-        raises(
+        opens(
             "steps_list_nested",
             [
                 _meta_sql("schema_revision", "5"),
@@ -679,7 +676,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 {"bind": "memory.sqlite"},
             ],
         ),
-        raises(
+        opens(
             "binding_nested_steps",
             [
                 _meta_sql("schema_revision", "5"),
@@ -687,7 +684,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 binding,
             ],
         ),
-        raises(
+        opens(
             "binding_nested_barrier",
             [
                 _meta_sql("schema_revision", "3"),
@@ -695,7 +692,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 binding,
             ],
         ),
-        raises(
+        opens(
             "binding_nested_engine",
             [
                 _meta_sql("engine_version", "8.0.0"),
@@ -703,7 +700,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 binding,
             ],
         ),
-        raises(
+        opens(
             "binding_nested_record_busy",
             [_meta_sql("schema_revision", "4"), binding],
             "created",

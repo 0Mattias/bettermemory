@@ -78,6 +78,40 @@ def test_native_byte_repository_captures_and_persists_its_actual_home(
         assert store.refold()["status"] == "ok"
 
 
+async def test_a_folder_with_a_project_file_saves_and_searches(tmp_path: Path) -> None:
+    """A project file whose folder's name is not UTF-8: its row says in words
+    where it was seen, and those words may not be missing."""
+    folder = _repository(tmp_path)
+    env = shielded_child_env()
+    env["BETTERMEMORY_DIR"] = str(tmp_path / "store")
+    made = subprocess.run(
+        [sys.executable, "-m", "bettermemory", "project", "init"],
+        cwd=os.fsencode(folder),
+        env=env,
+        capture_output=True,
+        timeout=60,
+    )
+    assert made.returncode == 0, made.stderr.decode(errors="replace")
+    assert (Path(folder) / "bettermemory.toml").is_file()
+
+    server, store = _server(tmp_path / "other")
+    ctx = fake_ctx(headers={identity.HEADER_WORKSPACE_JSON: json.dumps(folder)})
+    try:
+        written = await _call(
+            server,
+            "memory_write",
+            content="The loader reads its settings once at startup.",
+            scopes=["tools"],
+            ctx=ctx,
+        )
+        assert written["status"] == "committed", written
+        found = await _call(server, "memory_search", query="loader settings", ctx=ctx)
+        assert [row["id"] for row in found] == [written["id"]]
+        assert store.log_verify()["status"] == "ok"
+    finally:
+        store.close()
+
+
 def test_native_byte_cli_declaration_succeeds(tmp_path: Path) -> None:
     folder = _repository(tmp_path)
     env = shielded_child_env()

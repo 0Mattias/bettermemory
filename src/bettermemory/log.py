@@ -433,6 +433,13 @@ class HistoryOrigin:
         return out
 
 
+#: What reading a document raises that does not hold what it should: not
+#: UTF-8, not JSON, nested deeper than the parser goes, another shape, or a
+#: number that is no integer. It is read as none, so one damaged file or row
+#: never keeps a store from opening.
+_NOT_ONE = (ValueError, KeyError, TypeError, OverflowError, RecursionError)
+
+
 def parse_origin(raw: Any) -> HistoryOrigin | None:
     """The anchor ``raw`` describes, or None when it is not one: an object
     with a positive integer ``seq`` that SQLite can hold and a ``mac`` of
@@ -740,14 +747,7 @@ class KeyRing:
             return Head(
                 seq=int(raw["seq"]), mac=str(raw["mac"]), ts=str(raw.get("ts", ""))
             )
-        except (
-            OSError,
-            ValueError,
-            KeyError,
-            TypeError,
-            OverflowError,
-            RecursionError,
-        ):
+        except (OSError, *_NOT_ONE):
             return None
 
     def write_head(self, *, seq: int, mac: str) -> None:
@@ -769,7 +769,7 @@ class KeyRing:
         not read as one (`parse_origin`)."""
         try:
             raw = json.loads(self.origin_path().read_text(encoding="utf-8"))
-        except (OSError, ValueError, RecursionError):
+        except (OSError, *_NOT_ONE):
             return None
         return parse_origin(raw)
 
@@ -861,7 +861,7 @@ class KeyRing:
             raw = json.loads(self.binding_path().read_text(encoding="utf-8"))
         except FileNotFoundError:
             return None
-        except ValueError:
+        except _NOT_ONE:
             # Not UTF-8, or not JSON: what is there is no binding.
             return None
         value = raw.get("path") if isinstance(raw, dict) else None
@@ -1096,7 +1096,7 @@ def _rekey_fingerprints(row: LogRow) -> tuple[str, str] | None:
         payload = json.loads(row.payload)
         old = payload["old_fingerprint"]
         new = payload["new_fingerprint"]
-    except (ValueError, KeyError, TypeError, RecursionError):
+    except _NOT_ONE:
         return None
     if not isinstance(old, str) or not isinstance(new, str):
         return None
@@ -1148,7 +1148,7 @@ class Erasures:
             return named.by
         blocks = self.blocks.get(row.kind)
         if blocks:
-            at = bisect.bisect_right(blocks, (row.seq, _MAX_SEQ)) - 1
+            at = bisect.bisect_right(blocks, (row.seq, MAX_SEQ)) - 1
             if at >= 0 and row.seq <= blocks[at][1]:
                 return EMPTIED
         return None

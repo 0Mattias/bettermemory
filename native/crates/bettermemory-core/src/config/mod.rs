@@ -1052,7 +1052,7 @@ const KEPT_THERE: &str = "an earlier version made a folder of this very name in 
 
 /// `_paths.refuse_a_variable`: the PathRefusedError for a path variable's value
 /// that [`names_a_variable`].
-fn refuse_a_variable(source: &str, path: &str) -> Result<(), Raised> {
+pub(crate) fn refuse_a_variable(source: &str, path: &str) -> Result<(), Raised> {
     if names_a_variable(path) {
         return Err(Raised::path_refused(format!(
             "{source} is set to {path}, and nothing expands a variable there: write the whole \
@@ -1061,6 +1061,25 @@ fn refuse_a_variable(source: &str, path: &str) -> Result<(), Raised> {
     }
     Ok(())
 }
+
+/// `_paths.below_home`'s PathRefusedError for the path `path`, which the
+/// setting `source` names, where the home its `~` needs is not known.
+pub(crate) fn no_home_below(path: &str, source: &str) -> Raised {
+    Raised::path_refused(if path == "~" || path.starts_with("~/") {
+        format!(
+            "no home folder is known for this account, and {source} needs one: set HOME, or set \
+             BETTERMEMORY_DIR to a whole path"
+        )
+    } else {
+        format!(
+            "{source} is {path}, and there is no such home folder: write the whole path, or ~ \
+             alone for your own home folder"
+        )
+    })
+}
+
+/// What the store's own place is called where it has no home to be in.
+pub(crate) const OWN_PLACE: &str = "the store's own place";
 
 /// `_coerce_store_directory`: `[storage] directory`, refused where it
 /// [`names_a_variable`].
