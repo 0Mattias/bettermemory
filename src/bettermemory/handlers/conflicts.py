@@ -131,9 +131,7 @@ def _disagreeing(
         a, b = homes.get(a_id), homes.get(b_id)
         if a is None or b is None or GLOBAL in (a.project, b.project):
             return False
-        return a.tenant != b.tenant or not (
-            a.project in b.chain or b.project in a.chain
-        )
+        return not (a.project in b.chain or b.project in a.chain)
 
     return claims, apart
 

@@ -156,11 +156,7 @@ def _view(store: Store, model: Membership, project: str) -> RecordView:
     holder in ``supersedes`` leaves it in force here."""
     here = Resolution(outcome=SILENT, project=project, checkout=None, rule="")
     if project != GLOBAL:
-        here = replace(
-            here,
-            chain=tuple(model.chain_of(project)),
-            tenant=model.project(project).tenant,
-        )
+        here = replace(here, chain=tuple(model.chain_of(project)))
     return _rules.RuleView(Admission(REVIEW_STRATA, here, model), store)
 
 

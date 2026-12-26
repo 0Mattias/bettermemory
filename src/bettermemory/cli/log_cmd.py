@@ -342,14 +342,14 @@ def _cli_log_shrink(*, json_out: bool, parser: argparse.ArgumentParser) -> None:
         "usage_rows": emptied.usage,
         "repeated_texts": emptied.repeats,
         "bytes_before": before,
-        "bytes_after": path.stat().st_size,
+        "bytes_after": (after := path.stat().st_size),
     }
     if json_out:
         sys.stdout.write(json.dumps(report, indent=2) + "\n")
     else:
         sys.stdout.write(
             f"bettermemory log shrink: {_bytes(before)} before, "
-            f"{_bytes(report['bytes_after'])} now\n"
+            f"{_bytes(after)} now\n"
             f"  emptied {emptied.usage} old usage rows and {emptied.repeats} "
             "repeated texts\n"
         )

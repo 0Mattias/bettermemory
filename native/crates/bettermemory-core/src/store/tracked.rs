@@ -36,7 +36,7 @@ use super::writers::{provenance_failed, RecordWriteError};
 use super::SqlValue;
 use crate::json;
 use crate::log::erased::{erasures_from, row_stands};
-use crate::log::{chain_trust, verify_chain_from, KeyRing, LogRow, LogSource};
+use crate::log::{chain_trust, verify_chain_from, KeyRing, LogRow};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, MemoryLink, Tombstone};
 use crate::sync::content::{self, Outside, Record};

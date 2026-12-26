@@ -33,7 +33,7 @@ use rusqlite::Connection;
 
 use crate::json;
 use crate::log::erased::{erasures_from, row_stands, Erasures};
-use crate::log::{chain_trust, Key, KeyRing, LogRow, LogSource, TrustSegment, VerifyError};
+use crate::log::{chain_trust, Key, KeyRing, LogRow, TrustSegment, VerifyError};
 use crate::pyvalue::{py_str, repr, PyError, PyStr, PyValue};
 use crate::store::{log_row, StoreError, LOG_SELECT};
 use crate::unicode;
