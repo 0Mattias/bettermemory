@@ -286,6 +286,8 @@ class Membership:
         self._now = now
         self._session = session
         self._projects: dict[str, Project] | None = None
+        #: `Store.taken_back` when `_projects` was read.
+        self._taken_back = store.taken_back
         #: The members of every project, built from `_projects` in one pass
         #: (`_members_index`, ENG-159), with the projects it was built from.
         self._index: tuple[dict[str, Project], dict[str, tuple[str, ...]]] | None = None
@@ -335,17 +337,20 @@ class Membership:
 
     @contextlib.contextmanager
     def _call(self) -> Iterator[None]:
-        """One public call: one store transaction (the batch's, when the
-        caller holds one), a fresh read of the projects, and the rows it
-        writes collected."""
+        """One public call: one store transaction, a fresh read of the
+        projects, and the rows it writes collected. Inside a batch the caller
+        holds it is a part of that one, so a call that fails takes back what
+        it wrote and nothing else, also where the caller goes on."""
         self._projects = None
         self._rows = []
         self._remint = None
-        if self._store.in_batch:
-            yield
-            return
-        with self._store.batch():
-            yield
+        try:
+            with self._store.batch():
+                yield
+        except BaseException:
+            self._rows = []
+            self._remint = None
+            raise
 
     def _stamp(self) -> str:
         return isoformat_utc(self._now().astimezone(timezone.utc))
@@ -422,7 +427,9 @@ class Membership:
     # -- projects --------------------------------------------------------------
 
     def _all_projects(self) -> dict[str, Project]:
-        if self._projects is None:
+        if self._projects is None or self._taken_back != self._store.taken_back:
+            # Kept rows may name a project of a transaction taken back since.
+            self._taken_back = self._store.taken_back
             self._projects = {
                 str(r["id"]): _project_from(r)
                 for r in self._store.membership_rows("projects")

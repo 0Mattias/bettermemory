@@ -37,7 +37,11 @@ after `last_verified_at` (`basis: "author-date"`). Beside either count
 `verify_trees.py` compares the cited files in the tree of `verified_head`
 with HEAD's, read from the object files: a file that differs without a
 counted commit is drift, and files that are the same in both are none
-(`basis: "content"`). The difference between the two counts is a
+(`basis: "content"`). A file that was not committed when it was checked is
+compared as it was then: the stamp keeps the id git gives its text
+(`verified_blobs`), so the usual order, edit, check, commit, leaves the
+memory fresh. A filter of the repository's own is not run for that id;
+such a file asks for one more check. The difference between the two counts is a
 merge: a branch authored before the stamp and merged after it is inside
 the range and outside the author-date window, so the author-date count
 reads zero on exactly the work that landed. `bench/rot`'s two basis
@@ -261,6 +265,19 @@ memory verify --claim`.
   synced, so two devices may differ on what has lapsed. When lapsed
   memories fill the pool, one wider draw of 800 rows is read for the live
   ones below them, and no more.
+- What the log says of old usage is emptied (`store_usage.py`): a payload of
+  `USAGE_KINDS` past 180 days, and a put that only repeats the one before
+  it. The rows stay, as a forget leaves them, and an `emptied` control row
+  signs for them in blocks (`log.py`, "Emptied rows"). A product module that
+  comes to read one of those kinds further back than that needs it taken out
+  of the list first.
+- A memory can say the last day it holds (`Memory.valid_until`,
+  `store_ends.py`), which then stands in for its lifetime. After that
+  day, by this machine's clock, it has lapsed whatever used it, a rule
+  is no longer standing (`standing.standing_ids`, `rules.rule_ids`), and
+  a search says `ended`. The day is in the record's signed row and in no
+  column; meta's `valid_until_since` names the first row that holds one,
+  so a store without any reads nothing for it.
 - A record written or updated in a session that called an outside tool
   (WebFetch, WebSearch, an MCP resource or another server's MCP tool)
   carries the outside-input label: an `outside_input` state row on the
@@ -2889,10 +2906,16 @@ could leave the head naming a row the log no longer held, read as
 plain `fsync`. On macOS that does not force the drive's own cache
 (neither `F_FULLFSYNC` nor `PRAGMA fullfsync` is used), so a drive that
 loses or reorders its cache on power loss is outside the promise, the
-same level the head file and the key ring already have. A store whose
-WAL switch failed and that runs a rollback journal is also outside it:
-there the commit point is the journal's removal, which SQLite syncs
-into its directory only at `synchronous = EXTRA`.
+same level the head file and the key ring already have. On a file system
+without WAL the store runs a rollback journal, where the commit point is
+the journal's removal: that SQLite syncs into its directory only at
+`synchronous = EXTRA`, so the connection is set to that there.
+
+A step that fails takes back all it wrote and nothing else. The outermost
+call owns the transaction and each call inside it is a savepoint, the
+membership model's too, so a caller that catches a failure and goes on
+commits no part of what failed. An error that made SQLite end the whole
+transaction ends the caller's as well: every later write in it is refused.
 
 The `meta` table also says which builds may read and write the store
 (ENG-107; CONTRIBUTING.md has the contract): `schema_version`, the major

@@ -333,7 +333,8 @@ def _register_tools(
 
 def _strip_titles(node: object) -> None:
     """Delete pydantic's auto-generated `title` annotations and the
-    information-free `default: null` entries, in place.
+    information-free `default: null` and `additionalProperties: true`
+    entries, in place.
 
     `title` in JSON Schema is a display annotation: nothing validates
     against it, and no client behaviour depends on it. Pydantic emits one
@@ -359,6 +360,9 @@ def _strip_titles(node: object) -> None:
         # value, such as `false` or `30`, stays.
         if "default" in node and node["default"] is None:
             del node["default"]
+        # What JSON Schema reads where nothing is said.
+        if node.get("additionalProperties") is True:
+            del node["additionalProperties"]
         for key, value in node.items():
             if key in ("properties", "$defs", "definitions") and isinstance(
                 value, dict

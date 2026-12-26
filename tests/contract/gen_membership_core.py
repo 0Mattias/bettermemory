@@ -77,6 +77,7 @@ class _Stub:
         self.log: list[Any] = []
         self.seq = 0
         self.depth = 0
+        self.taken_back = 0
         self.outer = outer
         self.fail = fail
         self.calls: dict[str, int] = {}
@@ -101,6 +102,7 @@ class _Stub:
         except BaseException:
             self.tables, self.seq = snapshot
             self.log.append(["rollback"])
+            self.taken_back += 1
             raise
         else:
             self.log.append(["commit"])

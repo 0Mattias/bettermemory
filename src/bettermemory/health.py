@@ -209,6 +209,7 @@ def _census_memories(memories: Iterable[Memory], cutoff: datetime) -> _HealthCen
             last_verified_at=m.last_verified_at,
             last_corroborated=m.last_corroborated,
             category=m.category,
+            verified_blobs=m.verified_blobs,
         )
         # Per-actor census, keyed on the declared `client` with None
         # for "declared nothing on this axis". `m.actor` is absent on

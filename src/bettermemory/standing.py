@@ -547,7 +547,8 @@ def standing_ids(
     left out unless `held`, which only the guard passes. With no `ids`
     the rows read are those that can be standing
     (`Store.standing_candidate_ids`), each decided here as before; every
-    record's row where the digest does not answer."""
+    record's row where the digest does not answer. One whose last day is
+    over (`store_ends`) directs nothing any more."""
     if ids is not None and not ids:
         return []
     if ids is None:
@@ -567,10 +568,13 @@ def standing_ids(
     if not candidates:
         return []
     resolved = in_force(store, candidates, admission)
+    ended = store.ended_ids(candidates)
     return [
         rid
         for rid in candidates
-        if not resolved[rid].history and (held or not resolved[rid].held)
+        if rid not in ended
+        and not resolved[rid].history
+        and (held or not resolved[rid].held)
     ]
 
 

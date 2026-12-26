@@ -797,6 +797,36 @@ def _open_questions_plan(s: Store) -> str:
     )
 
 
+def test_a_call_that_fails_inside_a_batch_leaves_nothing_in_it(store: Store) -> None:
+    """A caller that catches a membership call's failure and goes on commits
+    none of what the call wrote, and the model answers no project of it."""
+    model = Membership(store, "M1")
+    with store.batch():
+        with model._call():
+            kept = model._mint_project("kept", reason="test")
+        with pytest.raises(ValueError, match="half way"):
+            with model._call():
+                lost = model._mint_project("lost", reason="test")
+                raise ValueError("half way")
+        assert model._rows == []
+        assert [p.id for p in model.projects()] == [kept.id]
+    assert [r["id"] for r in store.membership_rows("projects")] == [kept.id]
+    assert kept.id != lost.id and store.log_verify()["status"] == "ok"
+
+
+def test_a_project_of_a_batch_taken_back_later_is_not_answered(store: Store) -> None:
+    model = Membership(store, "M1")
+    with pytest.raises(ValueError, match="after the call"):
+        with store.batch():
+            with model._call():
+                lost = model._mint_project("lost", reason="test")
+            assert model.project(lost.id).name == "lost"
+            raise ValueError("after the call")
+    with pytest.raises(KeyError):
+        model.project(lost.id)
+    assert model.projects() == []
+
+
 def test_the_open_questions_are_read_through_their_index(tmp_path: Path) -> None:
     """ENG-215, reviews R8 2 and R9 A: every sighting reads the open
     questions of the kinds about another project, which walked every
@@ -816,7 +846,7 @@ def test_the_open_questions_are_read_through_their_index(tmp_path: Path) -> None
         made = s.meta()
         rows = len(s.log_rows())
         assert "USING INDEX proposals_by_state" in _open_questions_plan(s)
-    assert made["schema_revision"] == "8"
+    assert made["schema_revision"] == "9"
     assert index in _master(path)
     assert store_admission._PLAIN_INDEX.fullmatch(text)
     conn = sqlite3.connect(str(path))

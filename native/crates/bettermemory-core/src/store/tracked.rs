@@ -585,7 +585,7 @@ pub(super) fn broken_rows(
         let mut of = of.filter(|segment| segment.first_seq <= row.seq);
         of.next().and_then(|segment| segment.key.clone())
     };
-    let erasures = erasures_from(&source.erased().map_err(log_failed)?, key);
+    let erasures = erasures_from(&source, key).map_err(log_failed)?;
     let broken = rows
         .iter()
         .filter(|row| key(row).is_some_and(|key| !row_stands(key.bytes(), row, &erasures)));

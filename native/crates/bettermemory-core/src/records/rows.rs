@@ -335,9 +335,9 @@ fn native_origin(row: &Row, attestation: &SqlValue) -> Result<Option<Origin>, Re
     }
 }
 
-/// `store_rows._path_targets`: the target maps the signed payload
-/// carries for this row's record.
-fn path_targets(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> {
+/// `store_rows._signed_only`: the [`super::SIGNED_ONLY_FIELDS`] the signed
+/// payload carries for this row's record.
+fn signed_only(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> {
     let Some(attestation) = row.get("attestation_payload") else {
         return Ok(Vec::new());
     };
@@ -363,7 +363,7 @@ fn path_targets(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> 
     if !py_eq(id, row.at("id")?) {
         return Ok(Vec::new());
     }
-    Ok(["verified_path_targets", "verified_absent_path_targets"]
+    Ok(super::SIGNED_ONLY_FIELDS
         .into_iter()
         .filter_map(|name| dict_get(record, name).map(|v| (name, shallow(v))))
         .collect())
@@ -501,7 +501,7 @@ fn record_kwargs(row: &Row, tombstone: bool) -> Result<Vec<(&'static str, Owned)
             Owned::Py(load_json(row.at(column)?, PyValue::List(Vec::new()))?),
         ));
     }
-    for (name, value) in path_targets(row)? {
+    for (name, value) in signed_only(row)? {
         kw.push((name, Owned::Py(value)));
     }
     kw.push((

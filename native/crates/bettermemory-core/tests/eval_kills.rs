@@ -87,6 +87,8 @@ fn memory(id: &str, scope: &str) -> Memory {
             verified_absent_path_targets: None,
             claims: Vec::new(),
             verified_head: None,
+            verified_blobs: None,
+            valid_until: None,
         },
         links: Vec::new(),
         corroborations: "0".to_owned(),

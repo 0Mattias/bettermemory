@@ -308,11 +308,13 @@ class TransientGate(WriteGate):
 
     A body filed under a ``key:<name>`` scope passes: a slot is where work
     in progress goes, and a stale value cannot stay beside the next one. Not
-    for every category (`slot_lifts`).
+    for every category (`slot_lifts`). So does one that says when it ends.
     """
 
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
-        if slot_lifts(gc.payload["scopes"], gc.payload["category"]):
+        if gc.payload.get("valid_until") or slot_lifts(
+            gc.payload["scopes"], gc.payload["category"]
+        ):
             return Continue()
         gc.transient_hits = find_transient_markers(gc.payload["content"])
         if not gc.transient_hits or gc.acknowledge_transient:

@@ -29,6 +29,7 @@ pub struct State {
     pub outer: bool,
     pub fail: Option<(String, usize)>,
     pub calls: HashMap<String, usize>,
+    pub taken_back: u64,
 }
 
 /// `_Stub`.
@@ -144,10 +145,15 @@ impl MembershipStore for Fake {
                 st.tables = snapshot.0;
                 st.seq = snapshot.1;
                 st.log.push(PyValue::List(vec![s("rollback")]));
+                st.taken_back += 1;
             }
         }
         st.depth -= 1;
         got
+    }
+
+    fn taken_back(&self) -> u64 {
+        self.0.borrow().taken_back
     }
 
     fn put_membership(

@@ -724,6 +724,26 @@ def test_a_nested_failure_takes_back_only_what_it_wrote(store: Store) -> None:
     assert store.log_verify()["status"] == "ok"
 
 
+def test_a_write_after_sqlite_ended_the_transaction_is_refused(store: Store) -> None:
+    """A full disk or an I/O error can end the whole transaction inside a
+    nested step. A caller that catches it and writes on would write outside
+    any transaction, a row at a time, and then be told that nothing was
+    kept."""
+    kept = store.write(content="the release runs from the tag", scopes=["alpha"])
+    rows = len(store.log_rows())
+    with pytest.raises(sqlite3.OperationalError, match="nothing it wrote was kept"):
+        with store.batch():
+            with pytest.raises(sqlite3.OperationalError, match="disk I/O"):
+                with store.batch():
+                    store.conn.execute("ROLLBACK")
+                    raise _io_error()
+            store._mutate(
+                store.conn, "memory_delete", {"memory_id": kept.id}, session=None
+            )
+    assert len(store.log_rows()) == rows and store.has_memory(kept.id)
+    assert store.log_verify()["status"] == "ok"
+
+
 # ---------------------------------------------------------------------------
 # Long runs commit in chunks
 # ---------------------------------------------------------------------------

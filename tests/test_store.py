@@ -14,6 +14,7 @@ import json
 import re
 from collections.abc import Iterator
 import sqlite3
+import threading
 import sys
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -204,6 +205,62 @@ def test_the_writing_connection_syncs_every_commit(
         assert conn.execute("PRAGMA synchronous").fetchone()[0] == 2
     finally:
         opened.close()
+
+
+def _copied_in(directory: Path, keys_dir: Path) -> sqlite3.Connection:
+    """Another program's connection to a new store put back to a rollback
+    journal, as a store file copied in by hand may be."""
+    Store.create(directory, keys_dir=keys_dir).close()
+    other = sqlite3.connect(
+        str(directory / STORE_FILENAME), isolation_level=None, check_same_thread=False
+    )
+    assert other.execute("PRAGMA journal_mode = DELETE").fetchone()[0] == "delete"
+    return other
+
+
+def test_a_store_copied_in_waits_for_a_busy_writer(
+    tmp_path: Path, keys_dir: Path
+) -> None:
+    """SQLite refuses the switch to WAL at once while another connection
+    writes, whatever the busy timeout: the open waits for it as every other
+    statement does, where it failed "database is locked"."""
+    other = _copied_in(tmp_path / "s", keys_dir)
+    other.execute("BEGIN IMMEDIATE")
+    writer = threading.Timer(0.4, lambda: other.execute("COMMIT"))
+    writer.start()
+    try:
+        with Store.open(tmp_path / "s", keys_dir=keys_dir) as opened:
+            assert opened.conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+            assert opened.conn.execute("PRAGMA synchronous").fetchone()[0] == 2
+    finally:
+        writer.join()
+        other.close()
+
+
+def test_a_store_that_stays_busy_fails_as_busy(
+    tmp_path: Path, keys_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store_module, "CLI_BUSY_TIMEOUT_SECONDS", 0.2)
+    other = _copied_in(tmp_path / "s", keys_dir)
+    other.execute("BEGIN IMMEDIATE")
+    try:
+        with pytest.raises(sqlite3.OperationalError) as busy:
+            Store.open(tmp_path / "s", keys_dir=keys_dir)
+        assert store_module.retryable_code(busy.value) == store_module.STORE_BUSY
+    finally:
+        other.close()
+
+
+def test_a_store_that_cannot_have_a_wal_syncs_its_journal(
+    tmp_path: Path, keys_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A file system with no shared memory leaves the store on a rollback
+    journal, where FULL can lose the last commit in a power loss and leave
+    the head naming a row the log lacks: EXTRA (3) there."""
+    _copied_in(tmp_path / "s", keys_dir).close()
+    monkeypatch.setattr(store_module, "_switch_to_wal", lambda conn: "delete")
+    with Store.open(tmp_path / "s", keys_dir=keys_dir) as opened:
+        assert opened.conn.execute("PRAGMA synchronous").fetchone()[0] == 3
 
 
 def test_a_readers_connection_keeps_the_default(tmp_path: Path, keys_dir: Path) -> None:

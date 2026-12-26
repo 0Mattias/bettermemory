@@ -28,9 +28,10 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use rusqlite::config::DbConfig;
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 use zeroize::Zeroizing;
 
 use super::admission::{self, AdmitError};
@@ -1891,16 +1892,42 @@ fn tokenizer_raised(conn: &Connection) -> (&'static str, &'static str) {
     )
 }
 
+/// `_switch_to_wal` and the setting that goes with the mode it left the
+/// file in. SQLite refuses the switch at once, its busy timeout not used,
+/// while another connection writes: it is tried again for as long as any
+/// other statement waits. FULL: every COMMIT syncs the WAL before the head
+/// that names it is written (ENG-328); NORMAL left the WAL to the next
+/// checkpoint. A file system without WAL keeps the rollback journal, which
+/// needs EXTRA for the same: FULL does not sync the journal's directory.
+pub(super) fn synced_wal(conn: &Connection) -> rusqlite::Result<()> {
+    let until = Instant::now() + BUSY_TIMEOUT;
+    let mode: String = loop {
+        match conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0)) {
+            Err(e)
+                if matches!(
+                    e.sqlite_error_code(),
+                    Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+                ) && Instant::now() < until =>
+            {
+                std::thread::sleep(WAL_POLL);
+            }
+            mode => break mode?,
+        }
+    };
+    conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
+    let level = if mode == "wal" { "FULL" } else { "EXTRA" };
+    conn.execute_batch(&format!("PRAGMA synchronous = {level}"))
+}
+
+/// How often a switch to WAL another writer keeps out is tried.
+const WAL_POLL: Duration = Duration::from_millis(50);
+
 /// `_connect`'s pragmas, in its order, then owner-only modes on the file
 /// and its WAL siblings.
 fn connect_pragmas(conn: &Connection, file: &Path) -> Result<(), OpenError> {
     conn.execute_batch(&format!("PRAGMA page_size = {PAGE_SIZE}"))?;
     conn.execute_batch("PRAGMA foreign_keys = ON")?;
-    conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
-    // FULL: every COMMIT syncs the WAL before the head that names it is
-    // written (ENG-328); NORMAL left the WAL to the next checkpoint.
-    conn.execute_batch("PRAGMA synchronous = FULL")?;
+    synced_wal(conn)?;
     // What a delete frees is overwritten, so a forgotten memory's words do
     // not wait in a free page for the next write to need it.
     conn.execute_batch("PRAGMA secure_delete = ON")?;

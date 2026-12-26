@@ -161,7 +161,21 @@ impl LogSource for ConnSource<'_> {
             .collect())
     }
     fn erased(&self) -> Result<Vec<LogRow>, StoreError> {
-        self.log_rows("WHERE seq > ? AND kind = 'erased' ORDER BY seq", 0, false)
+        self.log_rows(
+            "WHERE seq > ? AND kind IN ('erased', 'emptied') ORDER BY seq",
+            0,
+            false,
+        )
+    }
+    fn between(&self, first: i64, last: i64) -> Result<Vec<LogRow>, StoreError> {
+        let tail = "WHERE seq BETWEEN ? AND ? ORDER BY seq";
+        let mut statement = self.0.prepare(&format!("{} {tail}", super::LOG_SELECT))?;
+        let mut rows = statement.query([first, last])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(super::log_row(row)?);
+        }
+        Ok(out)
     }
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {
         if seq <= 0 {

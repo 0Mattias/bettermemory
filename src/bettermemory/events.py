@@ -10,7 +10,8 @@ false`) makes every measurement call a no-op, so handlers call
 unconditionally. A row is one of two classes by its kind (`RowClass`,
 read off the one table `STATE_FIELDS` by the writer and a pruning):
 measurement, opt-out and prunable; or state, recorded whatever the switch
-says and never pruned. State is every kind a product module reads back
+says. The old rows of some kinds of either class are emptied
+(`store_usage`). State is every kind a product module reads back
 (the shows, searches, writes, updates and verifies, the uses, the Stop's
 audit and its misses, the recall's, the review's and the journal's rows)
 and the audit trail SECURITY.md promises (`is_audit_row`: the standing
@@ -545,10 +546,9 @@ def row_class(kind: str) -> RowClass:
 
 
 def prunable(kind: str) -> bool:
-    """Whether a pruning of the event log may drop a `kind` row: a
-    measurement row may, at any age; a state row may not, at any age.
-    The pruning (ENG-82) is not on this branch; this is the rule it
-    reads, so no row a product module reads back is the one it drops."""
+    """Whether a pruning of the event log may drop a `kind` row at any age:
+    a measurement row, which no product module reads back. The rows
+    `store_usage` empties have an age, past which none of them is read."""
     return row_class(kind) is RowClass.MEASUREMENT
 
 

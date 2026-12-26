@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import secrets
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Annotated, Any
 
@@ -316,6 +316,14 @@ class MemoryLink(BaseModel):
 ScopesField = Annotated[list[str], Field(min_length=1)]
 
 
+def check_day(text: str) -> str:
+    """`text` when it is one day of the calendar as ``YYYY-MM-DD``, the one
+    spelling a record keeps; ValueError for anything else."""
+    if len(text) != 10 or date.fromisoformat(text).isoformat() != text:
+        raise ValueError(f"not a day as YYYY-MM-DD: {text!r}")
+    return text
+
+
 def _validate_verified_head(v: str | None) -> str | None:
     """`verified_head` is handed to git as a revision by the commit-drift
     leg, so the record admits one shape only: a full lowercase commit
@@ -411,6 +419,18 @@ class Memory(BaseModel):
     `Store.mark_verified`, whole on every stamp; cleared with
     `last_verified_at` on a body edit.
 
+    `valid_until` is the last day the memory holds, ``YYYY-MM-DD``, for one
+    that ends by itself ("no merges until Friday"); None for one that holds
+    until it is changed (`store_ends`). An edit of the text keeps it.
+
+    `verified_blobs` belongs to `verified_head`: the cited and claimed
+    files that differed from that commit when they were checked, by their
+    path from the repository's root, each with the id git gives the text
+    that was checked (null for a file that was gone). So the commit of what
+    was checked says nothing against the memory
+    (`verify_trees.settle`). None, and absent from the signed record, where
+    the files were as committed.
+
     `corroborations` / `last_corroborated` are the recurrence rollup:
     bumped by `Store.record_corroboration` when a `memory_write` is
     dedup-rejected against this memory — the stored claim re-entered a
@@ -445,6 +465,8 @@ class Memory(BaseModel):
     verified_absent_path_targets: dict[str, str | None] | None = None
     claims: list[str] = Field(default_factory=list)
     verified_head: str | None = None
+    verified_blobs: dict[str, str | None] | None = None
+    valid_until: str | None = None
     links: list[MemoryLink] = Field(default_factory=list)
     corroborations: int = Field(default=0, ge=0)
     last_corroborated: datetime | None = None
@@ -461,7 +483,9 @@ class Memory(BaseModel):
             raise ValueError(f"invalid ULID: {v!r}")
         return v
 
-    @field_validator("verified_path_targets", "verified_absent_path_targets")
+    @field_validator(
+        "verified_path_targets", "verified_absent_path_targets", "verified_blobs"
+    )
     @classmethod
     def _cap_path_targets(
         cls, value: dict[str, str | None] | None
@@ -474,6 +498,11 @@ class Memory(BaseModel):
     @classmethod
     def _check_verified_head(cls, v: str | None) -> str | None:
         return _validate_verified_head(v)
+
+    @field_validator("valid_until")
+    @classmethod
+    def _check_valid_until(cls, v: str | None) -> str | None:
+        return None if v is None else check_day(v)
 
     @field_validator(
         "verified_paths",
@@ -662,6 +691,8 @@ class TombstonedMemory(BaseModel):
     verified_absent_path_targets: dict[str, str | None] | None = None
     claims: list[str] = Field(default_factory=list)
     verified_head: str | None = None
+    verified_blobs: dict[str, str | None] | None = None
+    valid_until: str | None = None
 
     # Removal metadata. `removed` and `removed_reason` are required —
     # a tombstone without them is malformed and won't load.
@@ -681,7 +712,9 @@ class TombstonedMemory(BaseModel):
             raise ValueError(f"invalid ULID: {v!r}")
         return v
 
-    @field_validator("verified_path_targets", "verified_absent_path_targets")
+    @field_validator(
+        "verified_path_targets", "verified_absent_path_targets", "verified_blobs"
+    )
     @classmethod
     def _cap_path_targets(
         cls, value: dict[str, str | None] | None
@@ -694,6 +727,11 @@ class TombstonedMemory(BaseModel):
     @classmethod
     def _check_verified_head(cls, v: str | None) -> str | None:
         return _validate_verified_head(v)
+
+    @field_validator("valid_until")
+    @classmethod
+    def _check_valid_until(cls, v: str | None) -> str | None:
+        return None if v is None else check_day(v)
 
     @field_validator(
         "verified_paths",
@@ -1164,6 +1202,10 @@ __all__ = [
 
 PATH_TARGET_FIELDS = ("verified_path_targets", "verified_absent_path_targets")
 
+#: The fields a signed record names only where they are set, and no column
+#: holds: readers take them from the record's log row.
+SIGNED_ONLY_FIELDS = (*PATH_TARGET_FIELDS, "verified_blobs", "valid_until")
+
 
 def validate_path_targets(record: Memory | TombstonedMemory) -> None:
     """A target map covers its legacy input subset; None means legacy.
@@ -1187,15 +1229,15 @@ def validate_path_targets(record: Memory | TombstonedMemory) -> None:
 
 
 def record_payload(record: Memory | TombstonedMemory) -> dict[str, Any]:
-    """The signed record, omitting optional target metadata while unset.
+    """The signed record, less the `SIGNED_ONLY_FIELDS` that are unset.
 
     Ordinary records remain writable by an older build. A record carrying
-    targets uses the existing unknown-field guard on that build instead
-    of allowing it to discard the stamp's interpretation on a later edit.
+    one of them uses the existing unknown-field guard on that build instead
+    of allowing it to discard what the field says on a later edit.
     """
     validate_path_targets(record)
     payload = record.model_dump(mode="json")
-    for field in PATH_TARGET_FIELDS:
+    for field in SIGNED_ONLY_FIELDS:
         if payload[field] is None:
             del payload[field]
     return payload

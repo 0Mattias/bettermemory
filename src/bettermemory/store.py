@@ -241,6 +241,7 @@ from . import store_index as _index
 from . import store_returned as _returned
 from . import store_digest as _digest
 from . import store_forget as _forget
+from . import store_ends as _ends
 from .store_index import (
     _ADMISSION_INPUTS,
     _DOC_FREQS as _DOC_FREQS,
@@ -339,6 +340,8 @@ _RETRYABLE_CODES: dict[int, str] = {
 #: store (`Store.open_or_create`), and how often it looks again.
 CREATE_WAIT_SECONDS = 10.0
 _CREATE_POLL_SECONDS = 0.05
+#: How often a switch to WAL another writer keeps out is tried (`_switch_to_wal`).
+_WAL_POLL_SECONDS = 0.05
 
 _T = TypeVar("_T")
 
@@ -392,11 +395,27 @@ def retryable_code(exc: BaseException) -> str | None:
     return _RETRYABLE_CODES.get(code & 0xFF)
 
 
+def _switch_to_wal(conn: sqlite3.Connection) -> str:
+    """Put the file in WAL mode and return the mode it is in. A file still in
+    another mode (one copied in by hand) is switched here, and SQLite refuses
+    that at once, its busy timeout not used, while another connection writes:
+    the switch is tried again for as long as any other statement waits."""
+    deadline = time.monotonic() + CLI_BUSY_TIMEOUT_SECONDS
+    while True:
+        try:
+            return str(conn.execute("PRAGMA journal_mode = WAL").fetchone()[0])
+        except sqlite3.OperationalError as exc:
+            if retryable_code(exc) != STORE_BUSY or time.monotonic() >= deadline:
+                raise
+        time.sleep(_WAL_POLL_SECONDS)
+
+
 def _connect(path: Path) -> sqlite3.Connection:
     """The one way a store file is opened for writing: admitted first
     (`store_schema.admit_store`, which refuses a file whose schema this
     build did not write before anything is written to it), then the page
-    size for a new file, WAL, synchronous FULL, the CLI's busy timeout (a
+    size for a new file, WAL, synchronous FULL (EXTRA where the file cannot
+    be in WAL mode), the CLI's busy timeout (a
     connection opened for another role sets its own,
     `Store.set_busy_timeout`), foreign keys on, autocommit off so every
     write is an explicit transaction, and owner-only modes on the file and
@@ -414,12 +433,17 @@ def _connect(path: Path) -> sqlite3.Connection:
             # file holds a table, and WAL mode fixes it for good.
             conn.execute(f"PRAGMA page_size = {PAGE_SIZE}")
             conn.execute("PRAGMA foreign_keys = ON")
-            conn.executescript("PRAGMA journal_mode = WAL; PRAGMA schema_version")
+            mode = _switch_to_wal(conn)
+            conn.execute("PRAGMA schema_version").fetchone()
             # FULL, not NORMAL: in WAL mode NORMAL does not sync the WAL at
             # a COMMIT, while the head checkpoint written after each commit
             # is synced; a power loss could then leave the head naming a
-            # row the log lost, read as a deleted tail (ENG-328).
-            conn.execute("PRAGMA synchronous = FULL")
+            # row the log lost, read as a deleted tail (ENG-328). Where the
+            # file system has no WAL the store stays on a rollback journal,
+            # which needs EXTRA for the same: FULL does not sync the
+            # directory the journal is deleted from, so a power loss could
+            # bring the journal, and with it the state before, back.
+            conn.execute(f"PRAGMA synchronous = {'FULL' if mode == 'wal' else 'EXTRA'}")
             # What a delete or a shorter update frees is overwritten, so a
             # forgotten memory's words do not wait in a free page for the
             # next write to need it (`store_forget`).
@@ -505,6 +529,13 @@ class Store:
     # (`_handlers._kept_or_retryable`): a store error after the count moved
     # is one the call met after its write was kept.
     commits: int
+    # How many write transactions, and nested parts of one, this connection
+    # has taken back. A reader that keeps rows it read inside one compares it
+    # (`membership.Membership._all_projects`).
+    taken_back: int
+    # The seq up to which `store_ends` read the log on this connection, and
+    # the ids it found.
+    _dated: tuple[int, set[str]]
     # The busy timeout this connection was opened or last set with, in
     # seconds (`set_busy_timeout`): kept beside the connection so `reopen`,
     # which runs on another thread, reads it without touching a connection
@@ -580,6 +611,8 @@ class Store:
         self._tx_records = False
         self._tx_returns = {}
         self.commits = 0
+        self.taken_back = 0
+        self._dated = (0, set())
         # What `_connect` opened every connection with.
         self._busy_timeout = CLI_BUSY_TIMEOUT_SECONDS
         self._unaccounted_memory_ids = set()
@@ -1385,6 +1418,7 @@ class Store:
             self._flush_returns(conn)
             conn.execute("COMMIT")
         except BaseException:
+            self.taken_back += 1
             self._roll_back(conn)
             raise
         finally:
@@ -1420,6 +1454,7 @@ class Store:
             yield conn
             conn.execute(f"RELEASE {name}")
         except BaseException:
+            self.taken_back += 1
             self._last_appended, self._tx_first_seq = appended, first
             self._tx_records = records
             self._tx_returns = returns
@@ -1541,6 +1576,9 @@ class Store:
             return append_row(
                 conn, key=b"", kind=kind, payload=payload, session=session, ts=ts
             )
+        if self._tx_depth:
+            # A caller may have caught the error that ended the transaction.
+            self._require_open(conn)
         # Meta read again under the write lock: a rekey another connection
         # committed since this one opened names the key to sign with.
         key = _signing_key(conn, self._keyring, self._path, self._key)
@@ -1579,6 +1617,8 @@ class Store:
         _apply_mutation(conn, kind, payload, log_mac=row.mac)
         if kind in RECORD_MUTATION_KINDS:
             self._tx_records = True
+        if kind == "memory_put":
+            _ends.note_end(conn, payload, row.seq)
         if state is not None:
             for record_id in _returned.candidates(conn, kind, state):
                 self._tx_returns.setdefault(record_id, (state.record_id, session))
@@ -1839,6 +1879,9 @@ class Store:
     # The outside-input label's read (outside_input.py): the records of
     # `ids` whose ``outside_input`` row has no confirmation after it.
     outside_withheld = _outside.withheld
+    # The last day a memory holds (store_ends.py).
+    ends_of = _ends.ends_of
+    ended_ids = _ends.ended_ids
     session_events_of_kinds = _events.session_events_of_kinds
     events_known_to = _events.events_known_to
     events_after = _events.events_after

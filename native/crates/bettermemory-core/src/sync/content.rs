@@ -115,7 +115,7 @@ impl Record {
     }
 }
 
-const FIELDS: [&str; 9] = [
+const FIELDS: [&str; 10] = [
     "body",
     "category",
     "claims",
@@ -124,6 +124,7 @@ const FIELDS: [&str; 9] = [
     "scopes",
     "source",
     "updated",
+    "valid_until",
     "links",
 ];
 

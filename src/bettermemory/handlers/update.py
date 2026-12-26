@@ -55,6 +55,7 @@ from ..models import (
     _PROPOSABLE_CATEGORIES,
     looks_truncated,
     snippet_for,
+    utcnow,
     validate_scope,
 )
 from ..recall import (
@@ -168,7 +169,8 @@ DESC_MEMORY_UPDATE = (
     "verification. verified=True, alone: checked, still holds. "
     "`links` replaces all edges (supersedes, contradicts, extends, "
     "depends_on). `everywhere`: True for every project, False for this one. "
-    "`said`: the user's words, for a standing rule."
+    "`until`: its last day, or none. "
+    "`said`: the user's words, for a rule."
 )
 
 
@@ -180,14 +182,15 @@ def _guarded_change(
     new_scopes: list[str],
     new_category: Category | None,
     new_links: list[MemoryLink],
+    new_until: str | None,
     standing_answer: StandingAnswer | None,
 ) -> tuple[list[str], list[str]]:
     """The memories on which this edit rests on the user's words: the
     standing memories it changes (`standing.guarded_anywhere`, unit RS-F7 part
     5), and the ones rule S guards (ENG-113). The first are the record
     itself when its body is edited, a scope is dropped from it (a global
-    record's scopes name the projects it is delivered in) or it is left
-    not standing (a lower answer, or a category that is not standing);
+    record's scopes name the projects it is delivered in), it is given an
+    end or an earlier one, or it is left not standing (a lower answer, or a category that is not standing);
     and every standing memory a ``supersedes`` link added here takes out
     of force. The second are every memory such a link takes out of force
     when the record is standing after the edit: a standing record's
@@ -214,7 +217,8 @@ def _guarded_change(
     out: list[str] = []
     if existing.id in guarded:
         lost = set(existing.scopes) - set(new_scopes)
-        if edited or lost or not stands:
+        ends = new_until is not None and new_until < (existing.valid_until or "9999")
+        if edited or lost or ends or not stands:
             out.append(existing.id)
     out += [target for target in added if target in guarded]
     # A link to a memory the store does not hold takes nothing out of force.
@@ -243,10 +247,16 @@ async def memory_update(
     verified: bool = False,
     review: dict[str, Any] | None = None,
     everywhere: bool | None = None,
+    until: str | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
+    # An empty text sets nothing: some clients send every argument.
+    until = until or None
     if verified:
-        changes = (content, scopes, confidence, category, links, standing, everywhere)
+        changes = (
+            *(content, scopes, confidence, category, links, standing),
+            *(everywhere, until),
+        )
         if any(change is not None for change in changes):
             raise ValueError(
                 "verified=True says the memory holds as it stands, so it takes "
@@ -288,7 +298,8 @@ async def memory_update(
     answers = _review.parse_update_answers(review)
     if standing is None and answers is not None:
         standing = answers.standing
-    edits = (content, scopes, confidence, category, links, standing)
+    _lifetimes.read_until(until, stored=None, now=utcnow())
+    edits = (content, scopes, confidence, category, links, standing, until)
     metadata_only, standing_answer = (
         # A move alone (`handlers.everywhere`) edits nothing of the memory.
         (True, None)
@@ -301,6 +312,7 @@ async def memory_update(
             category=category,
             links=links,
             standing=standing,
+            until=until,
         )
     )
 
@@ -328,6 +340,7 @@ async def memory_update(
             links=links,
             judged=standing is not None
             or category is not None
+            or until is not None
             or everywhere is not None,
         )
         if stale_hint is not None:
@@ -356,6 +369,7 @@ async def memory_update(
             review=review,
             disabled=disabled,
             everywhere=everywhere,
+            until=until,
         )
 
     decided = _settle.decided(deps, DECISIONS, decide)
@@ -388,6 +402,7 @@ def _decide_update(
     review: dict[str, Any] | None,
     disabled: frozenset[str],
     everywhere: bool | None,
+    until: str | None,
 ) -> dict[str, Any]:
     """One decision over the memories as they stand at `read_at`, and its
     commit. Raises `write_settle.Overtaken`, nothing
@@ -408,6 +423,7 @@ def _decide_update(
     new_scopes = _new_scopes(deps, existing, scopes)
     new_confidence = _new_confidence(existing, confidence)
     new_category = _new_category(existing, category)
+    new_until = _lifetimes.read_until(until, stored=existing.valid_until, now=utcnow())
     if content is not None and content.strip() != existing.body.strip():
         _check_slot_edit(deps, existing)
     if everywhere:
@@ -433,6 +449,7 @@ def _decide_update(
         content,
         new_scopes,
         new_category,
+        new_until,
         acknowledge_credential=acknowledge_credential,
         acknowledge_transient=acknowledge_transient,
         acknowledge_user_claim=acknowledge_user_claim,
@@ -476,6 +493,7 @@ def _decide_update(
         new_scopes=new_scopes,
         new_category=new_category,
         new_links=new_links,
+        new_until=new_until,
         standing_answer=standing_answer,
         said=said,
     )
@@ -540,6 +558,7 @@ def _decide_update(
         new_confidence=new_confidence,
         new_category=new_category,
         new_links=settled_links,
+        new_until=new_until,
     )
     merged = existing.model_copy(update=update_fields)
     # A move alone writes the memory's home and leaves its record, its last
@@ -589,6 +608,7 @@ def _decide_update(
             standing_answer=standing_answer,
             rule_linked=settled_links != list(new_links),
             everywhere=everywhere,
+            until=until,
         )
         label(updated)
         # Named in the reply first: what it leaves filed is closed after it.
@@ -1129,6 +1149,7 @@ def _check_update_request(
     category: str | None,
     links: list[dict[str, Any]] | None,
     standing: float | None,
+    until: str | None,
 ) -> tuple[bool, StandingAnswer | None]:
     """Take the call's arguments; return whether it is metadata-only and its answer."""
     metadata_only = (
@@ -1137,11 +1158,12 @@ def _check_update_request(
         and confidence is None
         and category is None
         and links is None
+        and until is None
     )
     if metadata_only and standing is None:
         raise ValueError(
             "memory_update needs at least one of content, scopes, "
-            "confidence, category, links, standing, everywhere, or verified"
+            "confidence, category, links, standing, everywhere, until, or verified"
         )
     # The standing answer (unit RS-F7 part 1): for the body this call
     # leaves, read before anything else so a malformed one writes nothing.
@@ -1183,6 +1205,7 @@ def _answer_standing_only(
         new_scopes=list(existing.scopes),
         new_category=existing.category,
         new_links=list(existing.links),
+        new_until=existing.valid_until,
         standing_answer=standing_answer,
     )
     refusal, held = _guard.check(deps, "memory_update", records, said)
@@ -1346,6 +1369,7 @@ def _gate_body_edit(
     content: str | None,
     new_scopes: Sequence[str],
     new_category: Category | None,
+    new_until: str | None,
     *,
     acknowledge_credential: bool,
     acknowledge_transient: bool,
@@ -1378,6 +1402,8 @@ def _gate_body_edit(
     markers_acknowledged: list[str] = []
     refusal: dict[str, Any] | None = None
     category = new_category or existing.category
+    # What says when it ends may say what holds only until then, as a slot may.
+    lifted = bool(new_until) or slot_lifts(new_scopes, category)
     if content is not None:
         new_body = content.strip() + "\n"
         refusal, credentials_acknowledged = _credential_gate(
@@ -1385,9 +1411,9 @@ def _gate_body_edit(
         )
         if refusal is None:
             refusal = _control_token_gate(deps, id, new_body)
-        if refusal is None:
+        if refusal is None and not lifted:
             refusal, markers_acknowledged = _transient_gate(
-                deps, id, new_body, new_scopes, category, acknowledge_transient
+                deps, id, new_body, acknowledge_transient
             )
         if refusal is None:
             refusal, user_claims_acknowledged = _user_claim_gate(
@@ -1397,13 +1423,13 @@ def _gate_body_edit(
             refusal, truncation_acknowledged = _truncation_gate(
                 deps, id, existing, new_body, acknowledge_truncation
             )
-    elif slot_lifts(existing.scopes, existing.category) and not slot_lifts(
-        new_scopes, category
+    elif not lifted and (
+        existing.valid_until or slot_lifts(existing.scopes, existing.category)
     ):
-        # The value leaves its slot, or becomes a rule, so it lasts from
-        # here on and meets the check its slot had lifted.
+        # The value leaves its slot, becomes a rule or loses its end date, so
+        # it lasts from here on and meets the check that was lifted.
         refusal, markers_acknowledged = _transient_gate(
-            deps, id, new_body, new_scopes, category, acknowledge_transient
+            deps, id, new_body, acknowledge_transient
         )
     return _BodyEdit(
         body=new_body,
@@ -1490,14 +1516,9 @@ def _transient_gate(
     deps: ToolHandlers,
     id: str,
     new_body: str,
-    new_scopes: Sequence[str],
-    category: Category | None,
     acknowledge_transient: bool,
 ) -> tuple[dict[str, Any] | None, list[str]]:
-    """Take the edited body and the scopes the edit leaves; return the gate's refusal, or None, and the markers waved through."""
-    # A slot (a ``key:`` scope) holds work in progress, as at a write.
-    if slot_lifts(new_scopes, category):
-        return None, []
+    """Take the edited body; return the gate's refusal, or None, and the markers waved through."""
     # Transient-marker gate — mirror `TransientGate`: a body the write
     # path hard-refuses as transient state ("currently", "as of
     # <date>") could otherwise be committed by EDITING an existing
@@ -1789,6 +1810,7 @@ def _guard_change(
     new_scopes: list[str],
     new_category: Category | None,
     new_links: list[MemoryLink],
+    new_until: str | None,
     standing_answer: StandingAnswer | None,
     said: str | None,
 ) -> tuple[dict[str, Any] | None, _guard.Held | None]:
@@ -1804,6 +1826,7 @@ def _guard_change(
         new_scopes=list(new_scopes),
         new_category=new_category,
         new_links=list(new_links),
+        new_until=new_until,
         standing_answer=standing_answer,
     )
     refusal, held = _guard.check(deps, "memory_update", records, said, rule_s=rule_s)
@@ -1835,6 +1858,7 @@ def _update_fields(
     new_confidence: Confidence,
     new_category: Category | None,
     new_links: list[MemoryLink],
+    new_until: str | None,
 ) -> dict[str, Any]:
     """Take the resolved edit; return the fields the merged record takes."""
     # When `content` changes, the prior verification was for prose
@@ -1856,12 +1880,14 @@ def _update_fields(
         "confidence": new_confidence,
         "category": new_category,
         "links": new_links,
+        "valid_until": new_until,
     }
     if content is not None:
         update_fields["last_verified_at"] = None
         # The stamp's commit anchor goes with the stamp: it named the
         # tree state the OLD prose was checked against.
         update_fields["verified_head"] = None
+        update_fields["verified_blobs"] = None
         update_fields["verified_paths"] = []
         update_fields["verified_commits"] = []
         update_fields["verified_versions"] = []
@@ -1971,6 +1997,7 @@ def _record_update(
     standing_answer: StandingAnswer | None,
     rule_linked: bool,
     everywhere: bool | None = None,
+    until: str | None = None,
 ) -> None:
     """Take the committed record and the call; record the `update` success
     row (``links`` among the fields when the change replaced a rule)."""
@@ -1984,6 +2011,7 @@ def _record_update(
             ("links", links),
             ("standing", standing),
             ("everywhere", everywhere),
+            ("until", until),
         )
         if value is not None
     ]

@@ -430,6 +430,40 @@ fn path_targets(arg: Arg<'_>) -> Result<Option<Targets>, Vec<LineError>> {
     Ok(Some(v))
 }
 
+/// `models.check_day`: one day of the calendar as `YYYY-MM-DD`, the one
+/// spelling a record keeps.
+pub fn is_day(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let number = |at: std::ops::Range<usize>| -> Option<i64> {
+        let digits = bytes.get(at)?;
+        digits.iter().try_fold(0, |n, b| {
+            b.is_ascii_digit().then(|| n * 10 + i64::from(b - b'0'))
+        })
+    };
+    let (Some(year), Some(month), Some(day)) = (number(0..4), number(5..7), number(8..10)) else {
+        return false;
+    };
+    bytes.len() == 10
+        && (bytes[4], bytes[7]) == (b'-', b'-')
+        && year >= 1
+        && u32::try_from(month).is_ok_and(|month| {
+            (1..=12).contains(&month)
+                && (1..=i64::from(crate::datetime::days_in_month(year, month))).contains(&day)
+        })
+}
+
+fn last_day(arg: Arg<'_>) -> Result<Option<PyStr>, Vec<LineError>> {
+    let day = opt_s(arg)?;
+    let known = day
+        .as_ref()
+        .is_none_or(|day| unicode::to_string(day).is_some_and(|day| is_day(&day)));
+    if known {
+        Ok(day)
+    } else {
+        Err(value_error())
+    }
+}
+
 fn verified_head(arg: Arg<'_>) -> Result<Option<PyStr>, Vec<LineError>> {
     match opt_s(arg)? {
         None => Ok(None),
@@ -747,6 +781,11 @@ pub struct RecordFields {
     pub verified_absent_path_targets: Option<Targets>,
     pub claims: Vec<PyStr>,
     pub verified_head: Option<PyStr>,
+    /// The id of the text each checked file held, for those that differed
+    /// from `verified_head` (`Memory.verified_blobs`).
+    pub verified_blobs: Option<Targets>,
+    /// The last day the memory holds, `YYYY-MM-DD` (`Memory.valid_until`).
+    pub valid_until: Option<PyStr>,
 }
 
 /// `models.Memory`.
@@ -809,6 +848,8 @@ fn shared(c: &mut Check<'_, '_>) -> Option<RecordFields> {
         c.field("verified_absent_path_targets", Some(|| None), path_targets);
     let claims = c.field("claims", Some(Vec::new), capped_list);
     let verified_head = c.field("verified_head", Some(|| None), verified_head);
+    let verified_blobs = c.field("verified_blobs", Some(|| None), path_targets);
+    let valid_until = c.field("valid_until", Some(|| None), last_day);
     Some(RecordFields {
         id: id?,
         created: created?,
@@ -829,6 +870,8 @@ fn shared(c: &mut Check<'_, '_>) -> Option<RecordFields> {
         verified_absent_path_targets: verified_absent_path_targets?,
         claims: claims?,
         verified_head: verified_head?,
+        verified_blobs: verified_blobs?,
+        valid_until: valid_until?,
     })
 }
 
@@ -885,11 +928,11 @@ impl Memory {
         PyValue::Dict(items)
     }
 
-    /// `models.record_payload`: the dump with unset target maps left out;
+    /// `models.record_payload`: the dump less the unset [`SIGNED_ONLY_FIELDS`];
     /// ValueError where `validate_path_targets` refuses the record.
     pub fn record_payload(&self) -> Result<PyValue, PyError> {
         self.fields.check_path_targets()?;
-        Ok(drop_unset_targets(self.dump()))
+        Ok(drop_unset_fields(self.dump()))
     }
 
     /// `log.canonical_payload(record_payload(memory))`.
@@ -973,7 +1016,7 @@ impl Tombstone {
     /// `models.record_payload`.
     pub fn record_payload(&self) -> Result<PyValue, PyError> {
         self.fields.check_path_targets()?;
-        Ok(drop_unset_targets(self.dump()))
+        Ok(drop_unset_fields(self.dump()))
     }
 
     /// `log.canonical_payload(record_payload(tombstone))`.
@@ -1042,7 +1085,16 @@ pub const EPISODE_ROW_COLUMNS: [&str; 9] = [
     "swarm_id",
 ];
 
-fn drop_unset_targets(dump: PyValue) -> PyValue {
+/// `models.SIGNED_ONLY_FIELDS`: the fields a signed record names only where
+/// they are set, and no column holds.
+pub const SIGNED_ONLY_FIELDS: [&str; 4] = [
+    "verified_path_targets",
+    "verified_absent_path_targets",
+    "verified_blobs",
+    "valid_until",
+];
+
+fn drop_unset_fields(dump: PyValue) -> PyValue {
     let PyValue::Dict(items) = &dump else {
         return dump;
     };
@@ -1050,9 +1102,10 @@ fn drop_unset_targets(dump: PyValue) -> PyValue {
         items
             .iter()
             .filter(|(k, v)| {
-                let target = *k == PyValue::str("verified_path_targets")
-                    || *k == PyValue::str("verified_absent_path_targets");
-                !(target && *v == PyValue::None)
+                *v != PyValue::None
+                    || !SIGNED_ONLY_FIELDS
+                        .iter()
+                        .any(|name| *k == PyValue::str(name))
             })
             .cloned()
             .collect(),
@@ -1227,6 +1280,14 @@ impl RecordFields {
             (
                 PyValue::str("verified_head"),
                 opt_str_value(&self.verified_head),
+            ),
+            (
+                PyValue::str("verified_blobs"),
+                targets_value(&self.verified_blobs),
+            ),
+            (
+                PyValue::str("valid_until"),
+                opt_str_value(&self.valid_until),
             ),
         ]
     }

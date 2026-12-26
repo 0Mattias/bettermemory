@@ -348,6 +348,85 @@ def test_the_commit_of_the_checked_value_is_no_drift(shop: Shop) -> None:
     assert shop.verdict(id) == RECOMMENDED
 
 
+@pytest.mark.parametrize("claims", [(), ("src/cart.ts",), ("src/app.py::expire",)])
+def test_the_commit_of_a_checked_file_is_no_drift(
+    shop: Shop, claims: tuple[str, ...]
+) -> None:
+    """The usual order of work: edit, check, then commit."""
+    old = {"src/cart.ts": "ttl = 48\n", "src/app.py": "def expire():\n    return 48\n"}
+    new = {"src/cart.ts": "ttl = 6\n", "src/app.py": "def expire():\n    return 6\n"}
+    shop.commit(old)
+    shop.put(new)
+    id = shop.checked("Carts expire after 6 hours, see src/cart.ts.", *claims)
+    assert shop.verdict(id) == FRESH
+    shop.put({"notes.md": "other work\n"})
+    shop.git("add", "notes.md")
+    shop.git("commit", "-q", "-m", "something else first")
+    assert shop.verdict(id) == FRESH
+    shop.commit(says="six hours")
+    assert shop.verdict(id) == FRESH
+    shop.commit({name: text.replace("6", "7") for name, text in new.items()})
+    assert shop.verdict(id) == RECOMMENDED
+
+
+def test_a_checked_file_committed_with_another_text_asks_for_a_check(
+    shop: Shop,
+) -> None:
+    shop.commit({"src/cart.ts": "ttl = 48\n"})
+    shop.put({"src/cart.ts": "ttl = 6\n"})
+    id = shop.checked("Carts expire after 6 hours, see src/cart.ts.")
+    shop.commit({"src/cart.ts": "ttl = 12\n"})
+    assert shop.verdict(id) == RECOMMENDED
+    shop.commit({"src/cart.ts": "ttl = 48\n"})
+    # Back at the text the stamp's commit holds, which is not what was checked.
+    assert shop.verdict(id) == RECOMMENDED
+
+
+def test_a_new_and_a_deleted_file_are_compared_as_they_were_checked(
+    shop: Shop,
+) -> None:
+    shop.commit({"src/old.py": "A = 1\n", "src/app.py": "B = 1\n"})
+    shop.put({"src/new.py": "A = 1\n"})
+    (shop.root / "src/old.py").unlink()
+    id = shop.checked("src/old.py became src/new.py.")
+    assert shop.store.load_one(id).verified_blobs == {
+        "src/old.py": None,
+        "src/new.py": shop.git("hash-object", "src/new.py"),
+    }
+    shop.commit(says="move it")
+    assert shop.verdict(id) == FRESH
+    shop.commit({"src/new.py": "A = 2\n"})
+    assert shop.verdict(id) == RECOMMENDED
+
+
+def test_a_check_of_committed_files_keeps_nothing_more(shop: Shop) -> None:
+    shop.commit({"src/cart.ts": "ttl = 48\n"})
+    id = shop.checked("Carts expire after 48 hours, see src/cart.ts.")
+    assert shop.store.load_one(id).verified_blobs is None
+    assert '"verified_blobs"' not in shop.store.log_rows()[-1].payload
+    shop.put({"src/cart.ts": "ttl = 6\n"})
+    shop.check(id)
+    assert shop.store.load_one(id).verified_blobs is not None
+    shop.call("memory_update", id=id, content="Carts expire, see src/cart.ts.")
+    assert shop.store.load_one(id).verified_blobs is None
+
+
+def test_the_next_value_of_a_key_starts_unchecked(shop: Shop) -> None:
+    shop.commit({"src/cart.ts": "ttl = 48\n"})
+    shop.put({"src/cart.ts": "ttl = 6\n"})
+    slot = ["projects:shop", "key:cart-ttl"]
+    first = shop.call(
+        "memory_write", content="Six hours, see src/cart.ts.", scopes=slot, force=True
+    )
+    shop.check(first["id"])
+    assert shop.store.load_one(first["id"]).verified_blobs is not None
+    shop.call(
+        "memory_write", content="Nine hours, see src/cart.ts.", scopes=slot, force=True
+    )
+    (held,) = [m for m in shop.store.load_all() if "key:cart-ttl" in m.scopes]
+    assert held.verified_head is None and held.verified_blobs is None
+
+
 def test_a_change_taken_back_is_no_drift(shop: Shop) -> None:
     shop.commit({"src/app.py": "PORT = 1\n"})
     id = shop.checked("The port is set in src/app.py.")

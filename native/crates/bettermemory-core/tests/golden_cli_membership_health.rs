@@ -46,9 +46,10 @@ fn real_signed_membership_is_read_without_writes() {
         }
         fn batch<T>(
             &self,
-            _: &mut dyn FnMut() -> Result<T, Error<String>>,
+            f: &mut dyn FnMut() -> Result<T, Error<String>>,
         ) -> Result<T, Error<String>> {
-            panic!("unexpected transaction")
+            assert!(self.in_batch(), "unexpected transaction");
+            f()
         }
         fn put_membership(
             &self,

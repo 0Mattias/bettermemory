@@ -261,7 +261,8 @@ fn kettle() -> Value {
         "actor": {"client": "c", "model": "o", "session": "secret-session",
             "principal": "secret-person"},
         "last_verified_at": "2001-01-03T00:00:00+00:00", "verified_paths": ["secret-path"],
-        "verified_commits": [], "verified_head": null, "corroborations": 5})
+        "verified_commits": [], "verified_head": null, "corroborations": 5,
+        "valid_until": "2001-02-28"})
 }
 
 /// The one form of what travels. It is signed for, so a change to it is a
@@ -279,7 +280,7 @@ fn what_travels_is_spelled_one_way() {
         "links": [{"note": null, "target_id": m(2), "type": "supersedes"}],
         "outside": {"owner_lines": LINES, "tools": ["WebFetch"]}, "removed": null,
         "scopes": ["global", "home"], "source": "explicit-statement",
-        "updated": "2001-01-02T00:00:00Z"});
+        "updated": "2001-01-02T00:00:00Z", "valid_until": "2001-02-28"});
     assert_eq!(canonical_payload(&sent).expect("json"), want.to_string());
 }
 
@@ -337,6 +338,9 @@ fn a_text_this_build_would_not_write_is_refused() {
         ),
         // A time without a zone.
         set("updated", json!("2001-01-02T00:00:00")),
+        // No day of the calendar, and one spelled another way.
+        set("valid_until", json!("2001-02-29")),
+        set("valid_until", json!("20010228")),
         // Of a line the body does not have.
         set("outside", json!({"tools": [], "owner_lines": ["a"]})),
         set("removed", json!({"at": "2001-01-03T00:00:00Z"})),
@@ -350,6 +354,49 @@ fn a_text_this_build_would_not_write_is_refused() {
     }
     let removed = json!({"at": "2001-01-03T00:00:00Z", "reason": "stale"});
     assert_eq!(read(&set("removed", removed)), Ok(()));
+    assert_eq!(read(&set("valid_until", json!(null))), Ok(()));
+}
+
+/// The day a memory ends goes with it, and both stores say where the first
+/// such row is (`store_ends`). Another day is another version.
+#[test]
+fn the_last_day_of_a_memory_travels() {
+    let mut d = common::owner::owner("tk-day", 2);
+    d[0].write(1, "a memory without one");
+    let since = |d: &Paired| -> Option<String> {
+        let sql = "SELECT (SELECT value FROM meta WHERE key = 'valid_until_since')";
+        d.store
+            .connection()
+            .query_row(sql, [], |row| row.get(0))
+            .expect("read")
+    };
+    assert_eq!(since(&d[0]), None);
+    for day in ["2001-02-28", "2001-03-01"] {
+        let mut record = kettle();
+        record["valid_until"] = json!(day);
+        record["updated"] = json!(format!("{day}T00:00:00+00:00"));
+        d[0].store
+            .put_memory(&mut provider(), &bulk::memory(&record), Put::default())
+            .expect("put");
+        let sent = d[0].gives(&BTreeMap::new());
+        d[1].takes(&sent);
+        let kept = d[1].store.connection().query_row(
+            "SELECT count(*), max(json_extract(l.payload, '$.memory.valid_until')) \
+             FROM memories m JOIN log l ON l.mac = m.log_mac WHERE m.id = ?",
+            [m(1)],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?)),
+        );
+        assert_eq!(kept.expect("read"), (1, Some(day.to_owned())));
+    }
+    for store in &d {
+        let row: i64 = since(store).expect("said").parse().expect("a seq");
+        let first = "SELECT min(seq) FROM log WHERE payload LIKE '%\"valid_until\"%' \
+                     AND kind = 'memory_put'";
+        let first: i64 = (store.store.connection())
+            .query_row(first, [], |row| row.get(0))
+            .expect("read");
+        assert_eq!(row, first);
+    }
 }
 
 /// Whoever can write the file can change a memory in it, and the log then

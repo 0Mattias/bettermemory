@@ -15,7 +15,9 @@ file and the commits part ways:
   there and says whether the cited files are HEAD's.
 - A commit that touched a cited file or a claimed value may leave it as it
   was: a change that was taken back, a merge that joined two edits elsewhere
-  in the file, the commit of the very value that was checked.
+  in the file, the commit of the very text that was checked. The stamp's
+  commit does not hold that text, so the check keeps the id git gives it
+  (`uncommitted`, `Memory.verified_blobs`).
 
 `settle` takes a measurement and reads the two trees where they can say more:
 a file that differs and no commit was counted for is drift, and files that are
@@ -29,19 +31,20 @@ clone's) settles nothing, and the measurement stands.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import stat
 import struct
 import unicodedata
 from collections import deque
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
 from .claims import Claim, claim_false_in, path_key
 from .commit_anchors import relative_under
 from .githead import locate
-from .gitobjects import Commit, ObjectReader, TreeEntry
+from .gitobjects import Commit, ObjectReader, TreeEntry, read_regular
 from .origin import commits_since_anchor
 from .origin_history import Walked
 from .verify import (
@@ -52,7 +55,7 @@ from .verify import (
 )
 from .verify_basis import BASIS_CONTENT, BASIS_REACHABILITY, CommitDriftUnread
 
-__all__ = ["Trees", "settle"]
+__all__ = ["Trees", "settle", "uncommitted"]
 
 #: How many links one path may cross, as the kernel's own bound.
 _MAX_LINKS = 40
@@ -69,6 +72,11 @@ _FAILED = (OSError, ValueError, LookupError, OverflowError, struct.error)
 
 class _Unread(Exception):
     """An object the answer needs is not here, or could not be read."""
+
+
+#: `Memory.verified_blobs`: the id of the text each file held when it was
+#: checked, for those that differed from the stamp's commit.
+Blobs = Mapping[str, str | None]
 
 
 class Held(NamedTuple):
@@ -185,10 +193,26 @@ class Trees:
                 return Held("blob", entry.sha), folder
         return Held("tree", above[-1]), folder
 
+    def text(self, commit: str, path: str) -> bytes | None:
+        """The file `path` leads to in the tree of `commit`."""
+        found = self._follow(commit, path)
+        if found is None or found[0].kind != "blob":
+            return None
+        read = self._reader(found[1]).read(found[0].sha)
+        return None if read is None else read[1]
+
     def moved(self, before: str, after: str, path: str) -> bool:
         """Whether `path` leads to something else in `after` than it did in
         `before`."""
         return self.at(before, path) != self.at(after, path)
+
+    def checked(self, before: str, path: str, blobs: Blobs) -> Held | None:
+        """What `path` led to when it was checked: the text in `blobs`,
+        where it was not yet committed, else what `before` holds."""
+        if path not in blobs:
+            return self.at(before, path)
+        blob = blobs[path]
+        return None if blob is None else Held("blob", blob)
 
     def false_at(self, commit: str, claim: Claim) -> bool:
         """Whether the tree of `commit` contradicts `claim`. A file that does
@@ -216,6 +240,7 @@ def settle(
     anchors: Sequence[str],
     claims: Sequence[Claim],
     walked: Walked | None = None,
+    blobs: Blobs | None = None,
 ) -> ResolvedCommitDrift | CommitDriftUnread | None:
     """`resolved`, a memory's commit leg as it was counted, or what the trees
     of the stamp's commit and HEAD say in its place (the module docstring).
@@ -233,9 +258,36 @@ def settle(
     ):
         return resolved
     claims = _gated_claims(claims)
-    legs = _claim_legs(cwd, anchors, claims, toplevel)
+    legs = _compared(cwd, anchors, claims, toplevel)
     if legs is None:
         return resolved
+    cited, asked = legs
+    blobs = blobs or {}
+    try:
+        if resolved is None or (
+            isinstance(resolved, ResolvedCommitDrift)
+            and resolved.basis == BASIS_REACHABILITY
+            and not resolved.count
+        ):
+            return _unseen(
+                trees, resolved, cwd, toplevel, head, verified_head, cited, asked,
+                len(claims), walked, blobs,
+            )  # fmt: skip
+        if _the_same(trees, verified_head, head, cited, asked, blobs):
+            return ResolvedCommitDrift(0, len(claims), (), BASIS_CONTENT)
+    except (_Unread, *_FAILED):
+        pass
+    return resolved
+
+
+def _compared(
+    cwd: Path, anchors: Sequence[str], claims: Sequence[Claim], toplevel: Path
+) -> tuple[list[str], list[Claim]] | None:
+    """The paths of a memory to compare, from the repository's root, and its
+    claims on a name to ask again; None where git places none of them."""
+    legs = _claim_legs(cwd, anchors, claims, toplevel)
+    if legs is None:
+        return None
     ungoverned, governed = legs
     named = [claim for claim in claims if claim.kind != "path"]
     narrowed = {path_key(path) for path in governed} & {
@@ -248,22 +300,71 @@ def settle(
         for path in dict.fromkeys((*ungoverned, *_as_spelled(anchors, toplevel)))
         if path_key(path) not in narrowed
     ]
-    asked = [claim for claim in named if path_key(claim.rel_path) in narrowed]
+    return cited, [c for c in named if path_key(c.rel_path) in narrowed]
+
+
+def uncommitted(
+    toplevel: Path, head: str, anchors: Sequence[str], claims: Sequence[Claim]
+) -> dict[str, str | None] | None:
+    """`Memory.verified_blobs` for a check made now in the working tree at
+    `toplevel`, whose HEAD is `head`: what the files the memory names hold,
+    for those that differ from that commit; None where none does, or where
+    the commit cannot be read to tell.
+
+    The id is that of the text as it is on the disk, which is what git
+    commits, but for a filter the repository sets, which is not run here:
+    such a file asks for a check once more. Line ends are the one conversion
+    git makes by itself."""
+    claims = _gated_claims(claims)
     try:
-        if resolved is None or (
-            isinstance(resolved, ResolvedCommitDrift)
-            and resolved.basis == BASIS_REACHABILITY
-            and not resolved.count
-        ):
-            return _unseen(
-                trees, resolved, cwd, toplevel, head, verified_head, cited, asked,
-                len(claims), walked,
-            )  # fmt: skip
-        if _the_same(trees, verified_head, head, cited, asked):
-            return ResolvedCommitDrift(0, len(claims), (), BASIS_CONTENT)
+        legs = _compared(toplevel, anchors, claims, toplevel)
+        if legs is None:
+            return None
+        cited, asked = legs
+        trees = Trees(toplevel)
+        found: dict[str, str | None] = {}
+        for path in dict.fromkeys((*cited, *(claim.rel_path for claim in asked))):
+            before = trees.at(head, path)
+            if before is not None and before.kind != "blob":
+                continue
+            old = None if before is None else before.sha
+            try:
+                os.stat(toplevel / path)
+            except (FileNotFoundError, NotADirectoryError):
+                if old is not None:
+                    found[path] = None
+                continue
+            if (toplevel / path).is_dir():
+                continue
+            text = read_regular(toplevel / path)
+            if text is None:
+                continue
+            ids = [_blob_id(text, head), _blob_id(text.replace(b"\r\n", b"\n"), head)]
+            if old in ids:
+                continue
+            # A file git has not seen, or one it holds with other line ends.
+            crlf = b"\r\n" in text and _holds_no_crlf(trees, head, path)
+            found[path] = ids[1 if crlf else 0]
+            if len(found) == _MAX_BLOBS:
+                break
     except (_Unread, *_FAILED):
-        pass
-    return resolved
+        return None
+    return found or None
+
+
+#: How many files a check keeps the text's id of.
+_MAX_BLOBS = 64
+
+
+def _blob_id(text: bytes, commit: str) -> str:
+    """The name git gives a file of `text`, in the format of `commit`'s."""
+    kind = hashlib.sha256 if len(commit) == 64 else hashlib.sha1
+    return kind(b"blob %d\0" % len(text) + text, usedforsecurity=False).hexdigest()
+
+
+def _holds_no_crlf(trees: Trees, commit: str, path: str) -> bool:
+    text = trees.text(commit, path)
+    return text is not None and b"\r\n" not in text
 
 
 def _as_spelled(anchors: Sequence[str], toplevel: Path) -> Iterable[str]:
@@ -279,14 +380,19 @@ def _as_spelled(anchors: Sequence[str], toplevel: Path) -> Iterable[str]:
 
 
 def _the_same(
-    trees: Trees, before: str, head: str, cited: Sequence[str], asked: Sequence[Claim]
+    trees: Trees,
+    before: str,
+    head: str,
+    cited: Sequence[str],
+    asked: Sequence[Claim],
+    blobs: Blobs,
 ) -> bool:
-    """Whether every cited file is the same at the stamp's commit and at HEAD,
-    and every claim on a name reads there as it did. At least one of them must
-    be in the trees: a path neither knows says nothing."""
+    """Whether every cited file is at HEAD as it was checked, and every claim
+    on a name reads there as it did. At least one of them must be in the
+    trees: a path neither knows says nothing."""
     known = False
     for path in cited:
-        if trees.moved(before, head, path):
+        if trees.checked(before, path, blobs) != trees.at(head, path):
             return False
         known = known or trees.at(head, path) is not None
     for claim in asked:
@@ -295,7 +401,9 @@ def _the_same(
         # Of a file that changed, only a value that still reads as claimed is
         # known to be untouched: a function of the same name may do another
         # thing.
-        if claim.kind == "symbol" and trees.moved(before, head, claim.rel_path):
+        if claim.kind == "symbol" and trees.at(head, claim.rel_path) != trees.checked(
+            before, claim.rel_path, blobs
+        ):
             return False
         known = True
     return known
@@ -312,15 +420,25 @@ def _unseen(
     asked: Sequence[Claim],
     checked: int,
     walked: Walked | None,
+    blobs: Blobs,
 ) -> ResolvedCommitDrift | CommitDriftUnread | None:
     """`resolved`, which counted no commit, or the drift no commit showed: a
     cited path that leads to another text at HEAD, or a claim HEAD's text
     contradicts, on a file that differs."""
-    moved = [path for path in cited if trees.moved(before, head, path)]
+
+    def differs(path: str) -> bool:
+        # The stamp's text is still at HEAD while what was checked waits to
+        # be committed.
+        return trees.moved(before, head, path) and (
+            path not in blobs
+            or trees.checked(before, path, blobs) != trees.at(head, path)
+        )
+
+    moved = [path for path in cited if differs(path)]
     drifted = [
         claim
         for claim in asked
-        if trees.moved(before, head, claim.rel_path) and trees.false_at(head, claim)
+        if differs(claim.rel_path) and trees.false_at(head, claim)
     ]
     if not moved and not drifted:
         return resolved

@@ -975,11 +975,15 @@ def _attach_hit_relations(
         # ENG-200, or a fact whose replacement was removed) is flagged, so
         # a search is not read as putting it back in force.
         from ..standing import out_of_force
+        from ..store_ends import end_fields
 
         held = out_of_force(deps.store, [str(row["id"]) for row in out])
+        ends = deps.store.ends_of(str(row["id"]) for row in out)
         for row in out:
             if row["id"] in held:
                 row["held"] = True
+            if row["id"] in ends:
+                row.update(end_fields(ends[row["id"]]))
 
 
 def _leave_out_exceptions(row: dict[str, Any], links: Admission | None) -> None:

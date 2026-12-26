@@ -717,6 +717,16 @@ def _rewrite(self: Store, last: int) -> None:
     _put_seq(conn, RESIDUE_REWRITTEN_KEY, last)
 
 
+def rewrite(self: Store) -> bool:
+    """Rewrite the file from the rows it holds, whatever it was cleared of
+    before: False where another connection still reads it as it was."""
+    conn = self._conn
+    if not _cut_log(conn):
+        return False
+    _rewrite(self, _last_erased(conn))
+    return _cut_log(conn)
+
+
 def _cut_log(conn: sqlite3.Connection) -> bool:
     """Copy the write-ahead log into the file and cut it to nothing: False
     where another connection keeps it for longer than this one waits."""
@@ -767,4 +777,5 @@ __all__ = [
     "has_residue",
     "leftover_ids",
     "look",
+    "rewrite",
 ]

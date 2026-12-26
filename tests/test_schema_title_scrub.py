@@ -89,6 +89,8 @@ def _without_titles(node: Any) -> Any:
                 continue
             if key == "default" and value is None:
                 continue
+            if key == "additionalProperties" and value is True:
+                continue
             if key in ("properties", "$defs", "definitions") and isinstance(
                 value, dict
             ):
@@ -141,7 +143,7 @@ def _folded(node: Any) -> Any:
 
 def _expected(node: Any) -> Any:
     """What the scrub is declared to serve: the pydantic schema minus its
-    titles and null defaults, its optional parameters folded."""
+    titles, null defaults and `additionalProperties: true`, its optional parameters folded."""
     return _folded(_without_titles(node))
 
 

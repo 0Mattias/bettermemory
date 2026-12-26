@@ -53,10 +53,15 @@ every step, and the way back.
     Network" permission. From Terminal it needs none.
 
   [How to pair](https://github.com/0Mattias/bettermemory/blob/main/docs/sync.md).
+- **A memory can end by itself.** "No merges until Friday" is saved with its last
+  day. After it nothing brings the memory up, and a search says that it ended. It
+  is never deleted.
 - **Rules about where plans go are shown in time.** With the plugin, a rule like
   "Plans live in Linear, never in a file" is shown to the agent once, before it
   writes a document. It only knows rules that name plans or notes and a file,
   folder or store.
+- **The store stops growing.** What was searched and shown is kept for half a
+  year. `bettermemory log shrink` makes the file of an old store smaller.
 - **You can check the store.** Each change is signed with a key kept outside the
   file, and `bettermemory log verify` says when something else changed it.
 - **New commands:** `backup`, `project`, `stats`, `config`, `security` and
@@ -109,6 +114,19 @@ at the default it had.
 
 #### Added
 
+- **A store that keeps its size.** Every prompt, search and session left a row
+  that nothing ever cleaned up, and every check of a memory stored its whole
+  text once more: 440 of the 780 MB of a store with a year of heavy use. After
+  180 days those rows are emptied, a piece at each start, and `bettermemory
+  log shrink` does all of it and gives the room back to the disk. No memory and
+  no change of one is lost, and `log verify` still answers for every row.
+- **A last day (`until`).** "The staging cluster is frozen until Friday"
+  came up on Monday as if it still held, and a rule with an end had to be
+  taken back by hand. `memory_write(until="2026-03-06")` and
+  `memory_update(id, until=...)` keep the last day a memory holds. After
+  it no session and no prompt brings the memory up and it directs nothing,
+  while a search returns it with `ended`. Another day, or `until="none"`,
+  brings it back.
 - **A rule for all your work (`everywhere`).** "Always use British
   spelling" or "never commit without asking, in any repo" was saved in
   the project it was said in, and the next project did not know it.
@@ -550,6 +568,12 @@ at the default it had.
 
 #### Fixed
 
+- Checking a memory before you commit the files it names no longer makes it
+  doubtful at the commit. The check now remembers what those files held.
+- A step of a save that fails half way leaves nothing of itself in the store. A
+  project it had begun to record could stay behind and be answered.
+- A store file copied in from elsewhere waits for a program that is writing to
+  it, where the first start failed with "database is locked".
 - **The fixes of 8.0.4 are in version 9 too.** `git`, and the
   `bettermemory` that `init` writes into a client's config, are looked for
   only in the folders PATH names by an absolute path. The login in a git

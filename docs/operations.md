@@ -217,13 +217,15 @@ every other connection to the store has closed: stop the old daemon and
 its sessions first, and an open that finds one refuses, naming it,
 without running a step.
 
-9.0.0rc20 runs schema steps 7 and 8 at the owner's first open: the
-erased rows of forgotten memories, and the tables sync signs into, which
-stay empty until a device is paired. The revision is then 8 and the
+9.0.0rc20 runs schema steps 7, 8 and 9 at the owner's first open: the
+erased rows of forgotten memories, the tables sync signs into, which
+stay empty until a device is paired, and what a record says in its signed
+row alone. The revision is then 9 and the
 minimums stay 1 and 5, so 9.0.0rc19 still opens the store. The first
 `memory_remove` without `restorable=True`, or `tombstones prune`, raises
 both minimums to 7: 9.0.0rc19 and earlier then refuse the store, and the
-only way back is a backup taken before.
+only way back is a backup taken before. So does the first usage row older
+than 180 days, which is emptied at a start and raises them to 9.
 
 ### Running it as a service
 
@@ -1262,8 +1264,9 @@ one table the writer and a pruning read).
 
 **State** is every kind a product module reads back to decide what it
 does next, and the audit trail. A state row is recorded whatever
-`[telemetry] enabled` says and is never pruned (`events.prunable`). With
-telemetry on it keeps its whole payload. With telemetry off it keeps only
+`[telemetry] enabled` says. The rows that say what was searched, shown and
+audited are emptied after 180 days, when nothing reads them any more
+([`log shrink`](api.md#bettermemory-log-shrink---json)). With telemetry on it keeps its whole payload. With telemetry off it keeps only
 the fields its readers read, listed below, and the stamps every state
 row keeps: the session column, the actor block, and `session_id`,
 `attribution`, `triggered_from`, `worktree_root` and `harness_session`

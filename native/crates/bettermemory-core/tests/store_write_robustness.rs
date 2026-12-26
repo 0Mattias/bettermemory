@@ -269,6 +269,45 @@ fn the_writing_connection_is_synchronous_full() {
     store.close().expect("close");
 }
 
+/// The store file put back to a rollback journal, as one copied in by hand
+/// may be, and a connection of another program that has begun to write.
+fn copied_in_and_busy(name: &str) -> (common::stores::Scratch, rusqlite::Connection) {
+    let dir = scratch(name);
+    let c = dir.0.join("c");
+    create::create(&c, &c.join("keys"), &mut fixed(&fixture())).expect("create");
+    let other = rusqlite::Connection::open(c.join("memory.sqlite")).expect("open");
+    let mode: String = other
+        .query_row("PRAGMA journal_mode = DELETE", [], |r| r.get(0))
+        .expect("mode");
+    assert_eq!(mode, "delete");
+    other.execute_batch("BEGIN IMMEDIATE").expect("begin");
+    (dir, other)
+}
+
+/// SQLite refuses the switch to WAL at once while another connection
+/// writes, whatever the busy timeout: the open waits as any statement does.
+#[test]
+fn a_store_copied_in_waits_for_a_busy_writer_to_switch_to_wal() {
+    let (dir, other) = copied_in_and_busy("write-wal-waits");
+    let c = dir.0.join("c");
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        other.execute_batch("COMMIT").expect("commit");
+    });
+    let store = open_for_writing(
+        &c.join("memory.sqlite"),
+        &c.join("keys"),
+        &opened::engine_provider(),
+    )
+    .expect("the open waits");
+    writer.join().expect("writer");
+    let journal: String = store
+        .connection()
+        .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+        .expect("journal_mode");
+    assert_eq!((journal.as_str(), synchronous(store.connection())), ("wal", 2));
+}
+
 /// A reader's connection keeps SQLite's default: the setting is the
 /// writing connection's alone.
 #[test]

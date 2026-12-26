@@ -151,6 +151,9 @@ impl Report {
         if chain.erased > 0 {
             document.push(("erased", PyValue::int(chain.erased as i128)));
         }
+        if chain.emptied > 0 {
+            document.push(("emptied", PyValue::int(chain.emptied as i128)));
+        }
         document.extend([
             (
                 "segments",

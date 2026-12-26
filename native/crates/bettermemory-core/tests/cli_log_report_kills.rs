@@ -14,6 +14,7 @@ fn sample(labels: Vec<Label>, missing: Vec<Label>) -> Report {
             status: "ok",
             rows: 0,
             erased: 0,
+            emptied: 0,
             segments: vec![],
             problems: vec![],
             head: status(),

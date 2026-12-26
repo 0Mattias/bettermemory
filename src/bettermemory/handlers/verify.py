@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from ..attestation_paths import (
     LiteralPaths,
     PathMode,
+    commit_paths,
     compile_targets,
     interpret_path,
     joined_path,
@@ -33,6 +34,7 @@ from ..attestation_paths import (
 )
 from .._response import isoformat, isoformat_optional
 from ..claims import check_claim, claim_reason_is_indeterminate, load_claims
+from ..commit_anchors import project_commit_anchors
 from ..control_tokens import refuse_control_tokens
 from ..githead import locate
 from ..models import Memory
@@ -44,6 +46,7 @@ from ..verify import (
     Anchoring,
     ClaimAnchor,
     _worktree_root_is_live,
+    commit_drift_anchor_paths,
     detect_path_drift,
     unverifiable_attestations,
 )
@@ -60,6 +63,7 @@ from ._shared import (
 
 from ..verify_anchoring import _is_absolute_attestation
 from ..verify_candidates import _claim_key
+from ..verify_trees import uncommitted
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -351,6 +355,7 @@ def _stamp(
     verified_absent_path_targets: dict[str, str | None] | None,
     claims: list[str] | None,
     verified_head: str | None,
+    verified_blobs: dict[str, str | None] | None,
 ) -> Memory:
     """Write the stamp, the record's home when `home_it` and it still has
     none, and the caller's HEAD as a witness of the caller's project, in
@@ -372,6 +377,7 @@ def _stamp(
             verified_absent_path_targets=verified_absent_path_targets,
             claims=claims,
             verified_head=verified_head,
+            verified_blobs=verified_blobs,
             expected_last_verified_at=snapshot.last_verified_at,
             # Both snapshot fields ride the CAS: `last_verified_at`
             # alone is None == None on a never-verified memory, so a
@@ -702,6 +708,7 @@ def _stamp_or_stale(
     verified_absent_path_targets: dict[str, str | None] | None,
     claims: list[str] | None,
     verified_head: str | None,
+    verified_blobs: dict[str, str | None] | None,
 ) -> tuple[Memory, None] | tuple[None, dict[str, Any]]:
     """Take the stamp's inputs; return `(stamped, None)`, or `(None, stale payload)` on a lost CAS."""
     # A record another writer removed after the snapshot was read raises
@@ -723,6 +730,7 @@ def _stamp_or_stale(
             verified_absent_path_targets=verified_absent_path_targets,
             claims=claims,
             verified_head=verified_head,
+            verified_blobs=verified_blobs,
         )
     except ConcurrentUpdateError as exc:
         # W8: another agent landed a verify between this handler's
@@ -758,6 +766,27 @@ def _stamp_or_stale(
         # OSError — mirrors remove.py/restore.py.
         raise ValueError(f"failed to verify memory {memory_id}: {exc}") from exc
     return stamped, None
+
+
+def _uncommitted(
+    checked: Memory,
+    anchor: ClaimAnchor | None,
+    origin_root: str | None,
+    head: str | None,
+) -> dict[str, str | None] | None:
+    """`Memory.verified_blobs` of `checked`, the memory as this check leaves
+    it, in the tree whose HEAD the stamp names. The files are those the
+    commit count will ask about (`commit_legs.CommitLegs.lookup`)."""
+    root = anchor.root if anchor is not None else origin_root
+    if head is None or root is None:
+        return None
+    attested = commit_paths(checked)
+    anchors = project_commit_anchors(
+        commit_drift_anchor_paths(checked.body, attested), anchor, attested=attested
+    )
+    if anchors.unmapped:
+        return None
+    return uncommitted(Path(root), head, anchors.paths, load_claims(checked.claims))
 
 
 def _verify_response(
@@ -928,6 +957,22 @@ async def memory_verify(
         verified_absent_path_targets=absent_targets,
         claims=normalized_claims,
         verified_head=verified_head,
+        verified_blobs=_uncommitted(
+            snapshot.model_copy(
+                update={
+                    field: value
+                    for field, value in (
+                        ("verified_paths", legacy_paths),
+                        ("verified_path_targets", path_targets),
+                        ("claims", normalized_claims),
+                    )
+                    if value is not None
+                }
+            ),
+            seen,
+            origin_root,
+            verified_head,
+        ),
     )
     if outcome[1] is not None:
         return outcome[1]

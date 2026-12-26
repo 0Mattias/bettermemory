@@ -931,6 +931,7 @@ fn update_in(
         n.verified_absent_path_targets = c.verified_absent_path_targets.clone();
         n.claims = c.claims.clone();
         n.verified_head = c.verified_head.clone();
+        n.verified_blobs = c.verified_blobs.clone();
     }
     // An edit made from what was read before a forget would bring the link's
     // note back.
@@ -1361,6 +1362,8 @@ fn mark_verified_in(
         set("claims", PyValue::List(py_list(v)?));
     }
     set("verified_head", head.clone());
+    // They belong to the stamp's commit, and no caller here reads the files.
+    set("verified_blobs", PyValue::None);
     let new = Memory::from_payload(&PyValue::Dict(items))
         .map_err(|e| write_error(home::record_refusal(e)))?;
     let row = one_row(
@@ -2052,6 +2055,7 @@ fn restore_trimmed_in(
         }
         if trim.drop_verified_head.is_some_and(home::truthy) {
             set_field(items, "verified_head", PyValue::None);
+            set_field(items, "verified_blobs", PyValue::None);
         }
         Ok(())
     })?;
