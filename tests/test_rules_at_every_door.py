@@ -3,16 +3,19 @@ against a save."""
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from bettermemory import standing
+from bettermemory import cli, standing
+from bettermemory.location import resolve_caller
 from bettermemory.models import Category, LinkType
 
 from ._mcp import call_tool
 from ._review_rows import NO_SCORES, Harness, fix_origin_and_identity, set_tau
+from .test_membership_security import checkout
 
 RULE = "Never deploy on Fridays."
 AGAINST = "Deploys run on Fridays."
@@ -28,6 +31,7 @@ def h(
 ) -> Harness:
     fix_origin_and_identity(monkeypatch, tmp_path_factory.mktemp("cwd"))
     set_tau(monkeypatch)
+    monkeypatch.setenv("BETTERMEMORY_DIR", str(tmp_path / "store"))
     return Harness(tmp_path / "store", monkeypatch)
 
 
@@ -102,3 +106,62 @@ async def test_a_guess_breaks_no_rule_until_it_is_made_a_fact(h: Harness) -> Non
     refused = await _update(h, guess, category="fact")
     assert refused["status"] == "refused_standing"
     assert h.store.load_one(guess).category == Category.HUNCH
+
+
+async def test_a_restore_an_agent_asks_for_is_read_against_the_rules(
+    h: Harness,
+) -> None:
+    old = h.seed(AGAINST)
+    await call_tool(
+        h.server, "memory_remove", {"id": old, "reason": "wrong", "restorable": True}
+    )
+    rule = h.seed_rule(RULE)
+    ask = {"action": "restore", "id": old}
+    refused = await call_tool(h.server, "memory_admin", ask)
+    assert refused["status"] == "refused_standing"
+    assert [(r["id"], r["text"]) for r in refused["standing"]] == [(rule, RULE)]
+    assert not h.store.has_memory(old)
+    done = await call_tool(h.server, "memory_admin", {**ask, "said": SAID})
+    assert done["status"] == "committed" and h.store.has_memory(old)
+    # The words brought it back and named no rule, so both stand, and it says so.
+    assert [r["id"] for r in done["standing"]] == [rule]
+    assert "still in force" in done["hint"]
+    assert standing.guarded_ids(h.store, [rule]) == [rule]
+    assert h.events("standing_guard")[-1]["said"] == SAID
+
+
+async def test_a_restore_the_rules_allow_says_nothing_of_them(h: Harness) -> None:
+    old = h.seed(FACT)
+    await call_tool(
+        h.server, "memory_remove", {"id": old, "reason": "wrong", "restorable": True}
+    )
+    h.seed_rule(RULE)
+    ask = {"action": "restore", "id": old}
+    done = await call_tool(h.server, "memory_admin", ask)
+    assert done["status"] == "committed" and "standing" not in done
+
+
+async def test_the_users_own_commands_do_as_told_and_name_the_rule(
+    h: Harness,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def bettermemory(*argv: str) -> str:
+        monkeypatch.setattr(sys, "argv", ["bettermemory", *argv])
+        cli.main()
+        return capsys.readouterr().out
+
+    rule, old = h.seed_rule(RULE), h.seed(AGAINST)
+    h.store.tombstone(old, reason="no longer so")
+    out = bettermemory("tombstones", "restore", old)
+    assert h.store.has_memory(old)
+    assert f'the opposite of the rule {rule}: "{RULE}"' in out
+    there = resolve_caller(h.store, h.config, str(checkout(tmp_path / "other"))).home()
+    moved = h.store.write(content=AGAINST, scopes=["tools"], home=there).id
+    fine = h.store.write(content=FACT, scopes=["tools"], home=there).id
+    to = ("--project", str(h.home.project))
+    assert f"the opposite of the rule {rule}" in bettermemory(
+        "memory", "move", moved, *to
+    )
+    assert "the opposite" not in bettermemory("memory", "move", fine, *to)

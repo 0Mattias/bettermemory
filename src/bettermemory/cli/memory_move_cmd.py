@@ -152,6 +152,7 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
 
 def _move(record_id: str, project_id: str) -> None:
     from ..membership import GLOBAL, Declaration
+    from ..handlers.rules_broken import command_lines, rules_broken
     from ..handlers.slots import check_move
     from .project_cmd import (
         context,
@@ -189,6 +190,9 @@ def _move(record_id: str, project_id: str) -> None:
     if target == GLOBAL:
         print(f"  {_who_sees_it(ctx.store, record_id)}")
     for line in _left_behind(ctx.store, model, record_id, home):
+        print(f"  {line}")
+    memory = ctx.store.load_one(record_id)
+    for line in command_lines(rules_broken(ctx.store, ctx.config, model, memory)):
         print(f"  {line}")
 
 

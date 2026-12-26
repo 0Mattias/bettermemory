@@ -220,12 +220,14 @@ def _cli_tombstones_restore(
 
     from .. import standing as _standing
     from ..handlers.restore import TrustStrip, restore_with_trust_check
+    from ..handlers.rules_broken import command_lines, rules_broken
     from ..handlers.slots import check_restore
     from .project_cmd import read_model
 
     ctx = cli_context()
     store = ctx.store
-    check = partial(check_restore, store, read_model(ctx))
+    model = read_model(ctx)
+    check = partial(check_restore, store, model)
     try:
         if _standing.uncovered_ids(store, [memory_id]):
             # Active, and held because its replacement was removed: nothing
@@ -260,12 +262,15 @@ def _cli_tombstones_restore(
     # A standing memory restored with nothing replacing it is held out of
     # force until an agent's memory_update reads it (ENG-200).
     held = bool(_standing.held_ids(store, [memory.id]))
+    broken = rules_broken(store, ctx.config, model, memory, restored=True)
     if json_out:
         payload: dict[str, Any] = {"id": memory.id, "scopes": memory.scopes}
         if strip.any:
             payload["trust_stripped"] = strip.to_dict()
         if held:
             payload["held"] = True
+        if broken:
+            payload["standing"] = broken
         sys.stdout.write(_json.dumps(payload, indent=2) + "\n")
         return
     sys.stdout.write(f"Restored {memory.id} [{','.join(memory.scopes)}]\n")
@@ -274,6 +279,8 @@ def _cli_tombstones_restore(
             "  held out of force until an agent reads it against the rules in "
             f'force: memory_update(id="{memory.id}", standing=<0 to 1>)\n'
         )
+    for line in command_lines(broken):
+        sys.stdout.write(f"  {line}\n")
     if strip.any:
         sys.stdout.write(
             f"  dropped {len(strip.claims)} claim(s) and "
