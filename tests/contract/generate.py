@@ -32,8 +32,12 @@ from contextlib import contextmanager
 from contextvars import Context, copy_context
 from copy import deepcopy
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
+from unittest.mock import patch
+
+from bettermemory import store_usage
 
 from . import (
     gen_argparse,
@@ -255,6 +259,7 @@ from . import (
     gen_store_schema,
     gen_store_journal,
     gen_store_upgrade,
+    gen_store_usage,
     gen_store_version_diagnostics,
     gen_store_open_reasons,
     gen_membership_records,
@@ -749,6 +754,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "store_open": gen_store_open.generate,
     "store_open_python": gen_store_open.generate_python,
     "store_respell": gen_store_respell.generate,
+    "store_usage": gen_store_usage.generate,
     "store_open_upkeep": gen_store_open_upkeep.generate,
     "store_open_upkeep_python": gen_store_open_upkeep.generate_python,
     "store_open_rekey": gen_store_open_rekey.generate,
@@ -1832,6 +1838,7 @@ PLATFORM_GATED = frozenset(
 #: ``store_open_restore`` and its sibling after a restore's rows settled,
 #: ``store_reopen`` and its sibling after a second connection opened,
 #: ``store_respell`` after the owner's open re-spelled the index;
+#: ``store_usage`` after it emptied old usage;
 #: ``store_open_rekey`` and its sibling after a reclaim or a rekey, and
 #: ``store_orphans`` names files by POSIX rules); ``store_write`` records the
 #: same state after each write, ``store_tx`` after each transaction,
@@ -2132,6 +2139,7 @@ POSIX_ONLY = frozenset(
         "settings_create_posix",
         "store_open",
         "store_respell",
+        "store_usage",
         "store_open_python",
         "store_open_upkeep",
         "store_open_upkeep_python",
@@ -2351,6 +2359,10 @@ def drift(name: str) -> list[str]:
     return out
 
 
+#: What `run_generator` lets `store_usage` read as now.
+_BEFORE_ANY_ROW = datetime(2001, 1, 1, tzinfo=timezone.utc)
+
+
 class LeftStateError(RuntimeError):
     """A generator left process-wide state of the reference other than it
     found it, which a later generator in the same process would read."""
@@ -2494,6 +2506,10 @@ def run_generator(
 
     A leak on success raises LeftStateError. A generator that raises retains
     its original error and gets a diagnostic note if it also leaked state.
+
+    The stores a generator opens carry rows of fixed days, which an open on
+    today's clock may find old enough to empty: the clock of `store_usage`
+    stands before them unless the generator fixes it itself (`_fixed.fixed`).
     """
     if generate is None:
         generate = GENERATORS[name]
@@ -2504,7 +2520,8 @@ def run_generator(
     with _cwd_handle() as fd:
         failure: BaseException | None = None
         try:
-            return context.run(generate)
+            with patch.object(store_usage, "utcnow", lambda: _BEFORE_ANY_ROW):
+                return context.run(generate)
         except BaseException as exc:
             failure = exc
             raise

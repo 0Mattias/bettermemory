@@ -88,6 +88,7 @@ pub mod tracked;
 pub mod tx;
 mod unused;
 pub mod upgrade;
+mod usage;
 pub mod versions;
 pub use versions::{
     check_versions, check_versions_points, DiagnosticError, StoreVersionError, Verdict,

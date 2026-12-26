@@ -285,7 +285,7 @@ def _has_home_rows(bases: dict[str, Any]) -> list[dict[str, Any]]:
                         )
                 finally:
                     store.close()
-            assert not log.read and not wall.read, "the open stamps nothing here"
+            assert not log.read, "the open writes no row here"
     return rows
 
 

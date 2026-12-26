@@ -210,7 +210,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `credentials::prefixed` | unit 1 of `credentials.py`: `_PREFIXED_DETECTORS` (the twelve vendor-prefixed shapes, each by a hand-written matcher), `_is_masked_token`, `_is_spent_run`, `_MIN_BODY_DIVERSITY` | `credentials_prefixed.jsonl`, `credentials_prefixed_unicode.jsonl` |
 | `credentials::gate` | unit 2 of `credentials.py`: `_is_placeholder`, `_looks_like_secret`, `_NUMBER_SUFFIX_RE`, `_DATETIME_SHAPE_RE`, `_PLACEHOLDER_VALUES`, `_PLACEHOLDER_WORDS` and the six patterns the two functions spell inline, each by a hand-written matcher | `credentials_gate.jsonl`, `credentials_gate_unicode.jsonl` |
 | `credentials::spans` | units 3 and 4 of `credentials.py`: `_GENERIC_KEYWORD_RE` and `_URI_USERINFO_RE` (built by the engine from their own text and flags), `CredentialMatch`, `_CONTEXT_CHARS`, `_merged_secret_spans`, `secret_spans`, `_redact_all`, `_safe_snippet`, `find_credential_markers` | `credentials_spans.jsonl`, `credentials_spans_unicode.jsonl` |
-| `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable`; the served surface (`builder::surface`): `INSTRUCTIONS`, the server name, the five tools `_register_tools` registers with the schemas `_strip_schema_titles` leaves, the `initialize` result with mcp 2.3.0's `_negotiate_initialize`, the empty prompt and resource lists | `builder_schema.jsonl`, `mcp_surface_served.jsonl`, `tool_surface.json` |
+| `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_types`; the served surface (`builder::surface`): `INSTRUCTIONS`, the server name, the five tools `_register_tools` registers with the schemas `_strip_schema_titles` leaves, the `initialize` result with mcp 2.3.0's `_negotiate_initialize`, the empty prompt and resource lists | `builder_schema.jsonl`, `mcp_surface_served.jsonl`, `tool_surface.json` |
 | `jiter` | pydantic-core 2.50.1's `from_json` with its defaults (jiter 0.16.0's `PythonParse`, `Parser`, `NumberAny`, `StringDecoder`, `LinePosition`), as the MCP SDK's streamable HTTP transport reads a request body: the same values (ints of any size, floats to the bit, `NaN` and the infinities, a repeated key in its first place with its last value), the same `ValueError` messages with their byte line and column, the 200 levels below the top value, the 4,300-byte integer part | `jiter.jsonl` |
 | `mcp_call` | the MCP request kernel for the handshake era (`runner.py` `_on_request`, `_on_notify`, `_serialize`, `_negotiate_initialize`; the dispatcher's error data) and the tool call (`_handle_call_tool`, `ToolManager.call_tool`, `Tool.run`, `convert_result`, `_convert_to_content` with pydantic-core's `to_json`, `_Served.call_tool`); the params models, the argument models, the middleware and the tools are arguments | `mcp_call.jsonl`, `mcp_call_platform.jsonl`, the `owner: mcp_call` rows of `mcp_surface_served.jsonl` |
 | `mcp_params` | the params models of the handshake surface (`methods.validate_client_request`, `validate_client_notification`, the `_v2025_11_25` wire models; the handlers' `mcp_types._types` params models and `_negotiate_initialize`) under pydantic-core's lax validation, `FileUrl` over the `url` crate's host rules; `SdkParams` is the kernel's `Params` | `mcp_params.jsonl` (gated on pydantic-core) |
@@ -28669,6 +28669,20 @@ re-spells. `store_respell_kills` holds the wrong ports, and
 `store_respell_robustness` 100,000 memories, a 10 MB body and scopes
 nested 100,000 deep. `store_respell_not_posix` records the Windows gap.
 
+## Emptying old usage at the open
+
+`src/store/usage.rs` is `store_usage.empty_some`: after the digest, the
+owner's open empties up to 20,000 rows of the log that nothing reads after
+180 days, and signs one `emptied` row for them. Like the re-spelling it runs
+only on the entries that draw on the log's clock (`Given::Owned`); a store
+opened by the others waits for the next open that does. It waits for no
+other connection, and what stops it is said nowhere.
+
+Fixtures and tests: `store_usage.jsonl` (`gen_store_usage`, POSIX only) and
+`golden_store_usage`: rows of usage, a use that says a memory was wrong,
+checks and repetitions of a memory, a row too young, a block and one row
+more, and a put that is no JSON, each opened twice.
+
 ## Writing a record mutation
 
 `WritableStore::mutate(kind, payload, session, provider)` (`src/store/write.rs`)
@@ -42280,12 +42294,12 @@ built; they read nothing from the machine.
 | function | lines | needs from the machine | status |
 | --- | --- | --- | --- |
 | `_strip_titles` | 294-332 | nothing | built |
-| `_fold_nullable` | 335-378 | nothing | built |
+| `_fold_types` | 335-378 | nothing | built |
 | `INSTRUCTIONS` | 70-86 | nothing | built (surface) |
 | `_Served.call_tool` | 89-107 | the SDK's call path | built (`mcp_call`) |
 | `build_server`, `_register_tools`, `_strip_schema_titles` | 110-291, 381-453 | the MCP server, the tool table, pydantic | surface built (surface); the wiring of config, store, sessions, recorder and middleware is serve_stdio's, daemon_min's and identity_wire's |
 
-`builder::strip_titles` and `builder::fold_nullable` walk a
+`builder::strip_titles` and `builder::fold_types` walk a
 `pyvalue::PyValue` tree in place with an explicit stack: each node's edit
 reads only that node, and the walk then visits what the node holds after
 the edit, so the order of visits does not change the answer. Both descend
@@ -42293,7 +42307,7 @@ into a dict held under `properties`, `$defs` or `definitions` by value
 only, and into every other value and list item.
 
 - `strip_titles`: `title` popped, `default` deleted when it is `None`.
-- `fold_nullable`: `{"type": "null"} in branches` and `branches[1] ==
+- `fold_types`: `{"type": "null"} in branches` and `branches[1] ==
   {"type": "null"}` are true exactly when the branch is a dict of the one
   pair `("type", "null")` (one pair makes key order moot, a `str` value
   makes numeric equality across types moot), so that predicate is written
@@ -42341,7 +42355,7 @@ the `prompts/list`, `resources/list`, `resources/templates/list` and
   one compact JSON text constant in the order it is served, parsed by
   `json::loads` into an ordered `PyValue`: the schema pydantic writes
   for the handler's signature after `_strip_titles` and
-  `_fold_nullable`. The output schema is `{"type":"object",
+  `_fold_types`. The output schema is `{"type":"object",
   "additionalProperties":true}` for the eight tools that return a dict,
   and memory_search's `list[dict]` wrapped as `result`.
 - Key order is the wire's. The SDK passes every result of a spec method

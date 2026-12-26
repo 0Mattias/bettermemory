@@ -1235,6 +1235,9 @@ fn written(
     if let DigestOutcome::Left(text) = &outcome {
         digest_reason.get_or_insert_with(|| unicode::cps(text));
     }
+    if let (true, Some(clock)) = (may_write, provider.clock()) {
+        store.empty_some(clock);
+    }
     store.head = store
         .conn
         .query_row(

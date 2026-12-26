@@ -48,7 +48,6 @@ from .log import (
     LogRow,
     block_sha256,
     canonical_payload,
-    is_erased,
 )
 from .models import utcnow
 from .store_records import CORROBORATION_MARK
@@ -111,6 +110,10 @@ _CHECK_FIELDS = (
 
 #: Ids per ``IN (...)`` list, under SQLite's oldest default variable limit.
 _IN_CHUNK = 500
+
+#: The id of the memory a put holds, None for a payload that is no JSON: one
+#: such row must not keep the others from being emptied.
+_PUT_ID = "CASE WHEN json_valid(payload) THEN json_extract(payload, '$.memory.id') END"
 
 
 @dataclass(frozen=True)
@@ -223,10 +226,11 @@ def _repeats(tx: sqlite3.Connection, after: int, last: int) -> list[list[Any]]:
     ids = [
         str(row[0])
         for row in tx.execute(
-            "SELECT DISTINCT json_extract(payload, '$.memory.id') FROM log "
+            f"SELECT DISTINCT {_PUT_ID} FROM log "
             "WHERE kind = 'memory_put' AND seq > ? AND seq <= ?",
             (after, last),
         )
+        if row[0] is not None
     ]
     out: list[list[Any]] = []
     for start in range(0, len(ids), _IN_CHUNK):
@@ -242,11 +246,9 @@ def _repeats_of(
     out: list[list[Any]] = []
     for seq, payload, mac in tx.execute(
         "SELECT seq, payload, mac FROM log WHERE kind = 'memory_put' AND seq <= ? "
-        f"AND json_extract(payload, '$.memory.id') IN ({marks}) ORDER BY seq",
+        f"AND {_PUT_ID} IN ({marks}) ORDER BY seq",
         (last, *ids),
     ):
-        if is_erased(str(payload)):
-            continue
         whole = json.loads(payload)
         whole.pop(CORROBORATION_MARK, None)
         memory_id = str(whole["memory"]["id"])
@@ -271,7 +273,7 @@ def empty_some(self: Store) -> None:
     self.set_busy_timeout(0.0)
     try:
         empty_old(self, turns=1)
-    except sqlite3.Error as exc:
+    except (sqlite3.Error, ValueError) as exc:
         log.info("store %s: old usage rows not emptied yet (%s)", self._path, exc)
     finally:
         self.set_busy_timeout(waits)
