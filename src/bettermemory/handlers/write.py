@@ -49,9 +49,11 @@ from ..conflicts import ConflictCandidate, ConflictQueue, _pair_id
 from ..models import (
     PATH_TARGET_FIELDS,
     Category,
+    Confidence,
     Memory,
     MemoryLink,
     SimilarHit,
+    Source,
     generate_ulid,
     is_valid_ulid,
     snippet_for,
@@ -1859,7 +1861,9 @@ def _persist(
         )
 
     replaced = (
-        _settle.replaced_value(deps.store, holder, payload["content"])
+        _settle.replaced_value(
+            deps.store, holder, payload["content"], payload["scopes"]
+        )
         if holder is not None and captured is None and not turn.beside
         else None
     )
@@ -1955,13 +1959,18 @@ def _persist(
     )
 
 
+#: What a write that does not name these gets (`memory_write`'s defaults).
+_UNSAID = {"confidence": Confidence.MEDIUM, "source": Source.INFERRED, "claims": []}
+
+
 def _rewritten(
     holder: Memory, payload: dict[str, Any], links: list[dict[str, Any]]
 ) -> Memory:
     """`holder` with this write's words: the record that holds a slot keeps
     its id, its home, when it was created and its links, takes everything
     the call gives, and loses what was verified of the old words. The old
-    value stays in the log."""
+    value stays in the log. The same words sent again say only that it still
+    holds: what the call leaves out, or at its default, stays as it was."""
     kept = list(holder.links)
     have = {(link.type, link.target_id) for link in kept}
     for entry in links:
@@ -1975,6 +1984,18 @@ def _rewritten(
             f"the memory that holds its key {len(kept)}; nothing was written. "
             "Drop links it no longer needs with memory_update(links=[...])."
         )
+    if payload["content"].strip() == holder.body.strip():
+        given = {
+            "scopes": list(dict.fromkeys([*holder.scopes, *payload["scopes"]])),
+            "links": kept,
+            "origin": payload.get("origin"),
+            "actor": payload.get("actor"),
+            "category": payload["category"],
+        }
+        for name, default in _UNSAID.items():
+            if payload.get(name) not in (None, [], default):
+                given[name] = payload[name]
+        return holder.model_copy(update=given)
     return holder.model_copy(
         update={
             "body": payload["content"].strip() + "\n",

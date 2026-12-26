@@ -1487,6 +1487,9 @@ Fixed:
 - A rule under a `key:` that is changed after the web was read stays in force
   until you confirm the new one. Changed before already, its first wording came
   back.
+- A value saved again word for word under its key keeps the labels, the source
+  and the check it had, and a new one names the labels it drops. A rule sent
+  again there is a duplicate, and no longer asks for your words.
 - What a session writes down about a memory forgotten meanwhile, such as the
   paths it checked, no longer stays in the log.
 - `bettermemory memory move` of a memory that a merge brought along keeps it in

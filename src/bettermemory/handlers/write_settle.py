@@ -889,16 +889,20 @@ def check_slot_free(
 _REPLACED_CHARS = 200
 
 
-def replaced_value(store: Store, holder: Memory, body: str) -> dict[str, Any] | None:
-    """What the reply says of the value that `body` takes the place of: the
-    call that writes a slot was shown nothing of it, so one that meant
-    another thing under the same key learns here what it overwrote. None for
-    the same words."""
+def replaced_value(
+    store: Store, holder: Memory, body: str, scopes: Sequence[str]
+) -> dict[str, Any] | None:
+    """What the reply says of the value that `body` with `scopes` takes the
+    place of: the call that writes a slot was shown nothing of it, so one that
+    meant another thing under the same key learns here what it overwrote, and
+    one that left out a label it had, which. None for the same words."""
     if body.strip() == holder.body.strip():
         return None
+    lost = [scope for scope in holder.scopes if scope not in scopes]
     return {
         "text": first_words(store, [holder.id])[holder.id],
         "updated": isoformat_utc(holder.updated),
+        **({"scopes_dropped": lost} if lost else {}),
     }
 
 
