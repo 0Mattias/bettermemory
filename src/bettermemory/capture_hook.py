@@ -36,6 +36,11 @@ since the watermark holds `checkpoint_tokens` of human prompts and
 assistant text. The file must first have grown by that many tokens'
 bytes, so nothing is parsed until a checkpoint could be due.
 
+Until it holds that much, each Stop reads on from where the last one ended
+(`_STRETCHES`, in this process): a session whose transcript is mostly tool
+results stays under the threshold for hours, and every turn would read all
+of it again.
+
 THE REPLY. Claude Code may run the Stop hook before the turn's last reply
 reaches the transcript; the payload's `last_assistant_message` carries
 its text. When the stretch read from the file does not already hold that
@@ -48,11 +53,13 @@ from __future__ import annotations
 import json
 import os
 import stat
+import threading
+from collections import OrderedDict
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from . import capture as cap
 from .models import utcnow
@@ -142,19 +149,69 @@ def _session_transcript(session_id: object, transcript: object) -> Path | None:
     return path if path.stem == session_id else None
 
 
+class _ReadSoFar(NamedTuple):
+    """A stretch read up to a line's start, and what says that the file still
+    holds what was read: its identity and the bytes before that point."""
+
+    offset: int
+    end: int
+    file: tuple[int, int]
+    before: bytes
+    stretch: Stretch
+
+
+#: The stretches not yet long enough for a checkpoint, by transcript.
+_STRETCHES: OrderedDict[str, _ReadSoFar] = OrderedDict()
+_STRETCHES_KEPT = 200
+_STRETCHES_LOCK = threading.Lock()
+_BEFORE_BYTES = 256
+
+
+def _copied(stretch: Stretch) -> Stretch:
+    return replace(stretch, prompt_times=list(stretch.prompt_times))
+
+
 def read_stretch(path: Path, offset: int) -> Stretch:
     """The characters of owner prompts and assistant text past `offset`,
     the UTC times of the prompts, where the stretch starts, and whether a
     compact_boundary row lies in it. A prompt is the owner's as the one
     definition reads it (`owner_prompt.owner_prompt`: envelope blocks
     removed), and counts its words whole: the probe's cut at 2,000
-    characters is the probe's, not a measure of what was said."""
+    characters is the probe's, not a measure of what was said. What an
+    earlier call read of the same stretch is not read again
+    (`_STRETCHES`)."""
+    key = str(path)
+    with _STRETCHES_LOCK:
+        held = _STRETCHES.get(key)
+    with path.open("rb") as handle:
+        stat_now = os.fstat(handle.fileno())
+        file = (stat_now.st_dev, stat_now.st_ino)
+        out, start = Stretch(), offset
+        if held is not None and held.offset == offset and held.file == file:
+            handle.seek(held.end - len(held.before))
+            if handle.read(len(held.before)) == held.before:
+                out, start = _copied(held.stretch), held.end
+        handle.seek(start)
+        data = handle.read()
+    whole = data.rfind(b"\n") + 1
+    _take_rows(out, data[:whole])
+    if whole:
+        before = data[max(0, whole - _BEFORE_BYTES) : whole]
+        read = _ReadSoFar(offset, start + whole, file, before, _copied(out))
+        with _STRETCHES_LOCK:
+            _STRETCHES[key] = read
+            _STRETCHES.move_to_end(key)
+            while len(_STRETCHES) > _STRETCHES_KEPT:
+                _STRETCHES.popitem(last=False)
+    # A last line that is still being written is read again the next time.
+    _take_rows(out, data[whole:])
+    return out
+
+
+def _take_rows(out: Stretch, data: bytes) -> None:
+    """Add the transcript rows of `data` to the stretch."""
     from .owner_prompt import owner_prompt, text_blocks
 
-    out = Stretch()
-    with path.open("rb") as handle:
-        handle.seek(offset)
-        data = handle.read()
     for line in data.splitlines():
         # A tool result is never the human's text nor the assistant's, and
         # tool results are most of a transcript's bytes: not parsed.
@@ -186,7 +243,6 @@ def read_stretch(path: Path, offset: int) -> Stretch:
             out.tail = ""
             if isinstance(stamp, str):
                 out.prompt_times.append(stamp)
-    return out
 
 
 def _reply_of(payload: Mapping[str, Any]) -> str:
@@ -322,6 +378,8 @@ def on_stop(
     stretch = read_stretch(path, offset)
     if stretch.chars + unflushed_reply(stretch, reply) < threshold:
         return None
+    with _STRETCHES_LOCK:
+        _STRETCHES.pop(str(path), None)
     from .hook import _origin_for
 
     raw_cwd = payload.get("cwd")
