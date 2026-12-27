@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ._fsutil import atomic_write_bytes
+from ._fsutil import atomic_write_bytes, parse_json, read_sidecar
 
 log = logging.getLogger("bettermemory.quarantine")
 
@@ -117,14 +117,14 @@ def load_quarantine(root: Path) -> dict[str, QuarantineEntry]:
     separator, `..`) are dropped on read."""
     path = quarantine_path(root)
     try:
-        text = path.read_text(encoding="utf-8")
+        text = read_sidecar(path)
     except FileNotFoundError:
         return {}
     except OSError as exc:
         log.warning("quarantine sidecar %s is unreadable: %s", path, exc)
         return {}
     try:
-        payload = json.loads(text)
+        payload = parse_json(text)
     except ValueError as exc:
         log.warning("quarantine sidecar %s is not valid JSON: %s", path, exc)
         return {}
@@ -150,7 +150,7 @@ def sidecar_unreadable(root: Path) -> str | None:
     if not path.exists():
         return None
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = parse_json(read_sidecar(path))
     except (OSError, ValueError) as exc:
         return f"{type(exc).__name__}: {exc}"
     if not isinstance(payload, dict) or not isinstance(payload.get("files"), dict):

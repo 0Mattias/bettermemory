@@ -65,7 +65,6 @@ write time) is a different question; `groundedness_check` and
 from __future__ import annotations
 
 import logging
-import shutil
 import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -73,6 +72,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from . import _programs
 from .events import iter_all_events
 from .time_utils import ensure_utc, parse_event_ts
 
@@ -110,7 +110,7 @@ def creation_id(event: Mapping[str, Any]) -> str | None:
     """
     kind = event.get("kind")
     if kind == "write":
-        if event.get("status") in _WRITE_STATUSES:
+        if _id_field(event, "status") in _WRITE_STATUSES:
             return _id_field(event, "id")
         return None
     if kind in _CREATION_KINDS:
@@ -317,14 +317,15 @@ def _tracked_files(root: Path) -> tuple[frozenset[str] | None, bool]:
     through then labelled every uncommitted file hand-planted."""
     if not is_sync_repo(root):
         return None, False
-    binary = shutil.which("git")
+    binary = _programs.find("git")
     if binary is None:
         log.warning("provenance: store %s is a sync repo but git is not on PATH", root)
         return None, True
     try:
         result = subprocess.run(
-            [binary, "ls-files", "-z"],
+            [binary, *_programs.STORE_GIT_CONFIG, "ls-files", "-z"],
             cwd=root,
+            env=_programs.environment(),
             capture_output=True,
             text=True,
             encoding="utf-8",

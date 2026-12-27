@@ -146,6 +146,7 @@ def test_prunable_sessions_predicts_exactly_what_prune_collects(
     # An empty session directory — `prune_old_sessions` reclaims these
     # regardless of mtime, so the gauge has to count them too.
     (store.episodes_dir / "sess_empty").mkdir()
+    (store.episodes_dir / ".session-sess_empty.lock").touch()
 
     predicted_ids = set(store.prunable_session_ids())
     predicted_count = store.volume().prunable_sessions

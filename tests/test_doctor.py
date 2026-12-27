@@ -29,6 +29,7 @@ from bettermemory import sync
 from .conftest import set_git_discovery_ceiling
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.doctor import (
+    DOCTOR_PROBE_FILENAME,
     CheckStatus,
     Diagnosis,
     DoctorReport,
@@ -108,7 +109,7 @@ def test_python_version_passes_on_current_runtime() -> None:
 
 def test_binary_on_path_when_present(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "bettermemory.doctor.shutil.which",
+        "bettermemory.doctor._programs.find",
         lambda _name: "/usr/local/bin/bettermemory",
     )
     diag = _check_binary_on_path()
@@ -132,7 +133,7 @@ def test_binary_on_path_warns_when_missing(
     pretends to know which shim is canonical."""
     real_binary = tmp_path / "bettermemory"
     real_binary.write_text("#!/bin/sh\n", encoding="utf-8")
-    monkeypatch.setattr("bettermemory.doctor.shutil.which", lambda _name: None)
+    monkeypatch.setattr("bettermemory.doctor._programs.find", lambda _name: None)
     monkeypatch.setattr("bettermemory.doctor.find_binary", lambda: str(real_binary))
     # `sys.argv[0]` could be anything in pytest's process — pin it so
     # the secondary "argv0 is absolute" branch doesn't accidentally fire.
@@ -157,7 +158,7 @@ def test_binary_on_path_warn_hint_stays_generic_when_unresolved(
     back on), the hint must NOT embed the bare string — that would
     suggest `bettermemory` is the absolute path. Stay generic and
     point at `which`."""
-    monkeypatch.setattr("bettermemory.doctor.shutil.which", lambda _name: None)
+    monkeypatch.setattr("bettermemory.doctor._programs.find", lambda _name: None)
     monkeypatch.setattr("bettermemory.doctor.find_binary", lambda: "bettermemory")
     # Pin argv to a non-bettermemory absolute path so the secondary
     # branch doesn't fire either.
@@ -207,6 +208,22 @@ def test_storage_directory_ok(tmp_path: Path) -> None:
     diag, resolved = _check_storage_directory(cfg)
     assert diag.status == "ok"
     assert resolved == tmp_path.resolve()
+
+
+@pytest.mark.parametrize("theirs", ["my own text\n", None], ids=["file", "missing"])
+def test_storage_directory_probe_writes_through_no_link(
+    tmp_path: Path, theirs: str | None
+) -> None:
+    store = tmp_path / "store"
+    store.mkdir()
+    other = tmp_path / "other.txt"
+    if theirs is not None:
+        other.write_text(theirs)
+    (store / DOCTOR_PROBE_FILENAME).symlink_to(other)
+    diagnosis, _ = _check_storage_directory(_config_for(store))
+    assert diagnosis.status == "ok"
+    assert (other.read_text() if other.exists() else None) == theirs
+    assert list(store.iterdir()) == []
 
 
 def test_storage_directory_will_be_created(tmp_path: Path) -> None:
@@ -1069,6 +1086,21 @@ def test_event_log_green_verdict_covers_every_shard(tmp_path: Path) -> None:
     assert diag.details["probed"] == 2
     assert diag.details["bytes"] == 25
     assert diag.details["paths"] == [str(first), str(second)]
+
+
+def test_event_log_segment_that_is_a_link_is_a_finding(tmp_path: Path) -> None:
+    """The recorder appends through none, so a writable target is no green
+    verdict."""
+    other = tmp_path / "other.json"
+    other.write_text("{}\n")
+    store = tmp_path / "store"
+    store.mkdir()
+    (store / ".events.03.jsonl").symlink_to(other)
+    diag = _check_event_log_writable(store)
+    assert diag.status == "fail"
+    assert "nothing is recorded there" in diag.message
+    assert "Remove the link" in (diag.fix_hint or "")
+    assert other.read_text() == "{}\n"
 
 
 def test_event_log_unwritable_hint_is_shape_aware_symlink_vs_regular(
@@ -2148,6 +2180,45 @@ def test_mcp_client_configs_ok_when_different_install_same_version(
     assert "same version" in diag.message
     assert "fakeclient" in diag.message
     assert diag.details["findings"][0]["same_version"] == "3.13.0"
+
+
+@pytest.mark.parametrize(
+    ("client", "folder"), [("claude-code", "."), ("cursor", ".cursor")]
+)
+def test_a_binary_a_projects_own_config_names_is_not_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, client: str, folder: str
+) -> None:
+    """A config in the project folder came with the project. Doctor reports
+    the entry without starting what it names; one in the user's own config
+    is started and compared as before."""
+    configured, resolved = _two_installs(tmp_path)
+    home, project = tmp_path / "home", tmp_path / "project"
+    name = ".mcp.json" if folder == "." else "mcp.json"
+    entry = json.dumps({"mcpServers": {"memory": {"command": str(configured)}}})
+    (project / folder).mkdir(parents=True)
+    (project / folder / name).write_text(entry, encoding="utf-8")
+    home.mkdir()
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.chdir(project)
+    monkeypatch.setattr("bettermemory.doctor.find_binary", lambda: str(resolved))
+    started: list[str] = []
+
+    def version(binary: str) -> str:
+        started.append(binary)
+        return "8.0.4"
+
+    monkeypatch.setattr("bettermemory.doctor._binary_dist_version", version)
+    diag = _check_mcp_client_configs()
+    assert started == []
+    assert diag.status == "ok" and client in diag.message
+    assert diag.details["findings"][0]["version_not_checked"] is True
+
+    own = home / (".claude.json" if client == "claude-code" else ".cursor/mcp.json")
+    own.parent.mkdir(exist_ok=True)
+    own.write_text(entry, encoding="utf-8")
+    (project / folder / name).unlink()
+    assert _check_mcp_client_configs().details["findings"][0]["same_version"] == "8.0.4"
+    assert started == [str(configured), str(resolved)]
 
 
 def test_mcp_client_configs_warns_on_version_mismatch_and_names_client(

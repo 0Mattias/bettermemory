@@ -76,7 +76,7 @@ from typing import Any, Literal
 
 from . import _frontmatter as fm
 from ._decorators import best_effort
-from ._fsutil import atomic_write_bytes
+from ._fsutil import atomic_write_bytes, parse_json, read_sidecar
 from .config import BehaviorConfig, Config
 from .handlers._shared import (
     _validate_content_floor,
@@ -1226,11 +1226,11 @@ def _load_watermark_sources(storage_dir: Path) -> dict[str, dict[str, Any]]:
     to "no provenance recorded" so a read-only caller can't be broken by a
     hand-mangled sidecar."""
     try:
-        raw = _watermark_path(storage_dir).read_text(encoding="utf-8")
+        raw = read_sidecar(_watermark_path(storage_dir))
     except OSError:
         return {}
     try:
-        data = json.loads(raw)
+        data = parse_json(raw)
     except ValueError:
         return {}
     if not isinstance(data, dict):

@@ -1196,10 +1196,27 @@ def test_patch_read_pins_git_programs_and_pathspecs(
         assert {"--no-textconv", "--no-ext-diff", "--no-color"} <= set(argv)
         assert kwargs["env"]["GIT_LITERAL_PATHSPECS"] == "1"
         assert kwargs["env"]["GIT_NO_LAZY_FETCH"] == "1"
-        assert "GIT_GLOB_PATHSPECS" not in kwargs["env"]
+        assert kwargs["env"]["GIT_ALLOW_PROTOCOL"] == ""
+        assert kwargs["env"]["GIT_NO_REPLACE_OBJECTS"] == "1"
+        assert kwargs["env"]["GIT_GRAFT_FILE"] == os.devnull
+        for key in (
+            "GIT_GLOB_PATHSPECS",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_SHALLOW_FILE",
+        ):
+            assert key not in kwargs["env"]
+        pins = argv[1 : argv.index("log")]
+        for pin in (
+            "core.useReplaceRefs=false",
+            "diff.submodule=short",
+            "core.fsmonitor=false",
+        ):
+            assert pin in pins
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     monkeypatch.setenv("GIT_GLOB_PATHSPECS", "1")
+    monkeypatch.setenv("GIT_ALTERNATE_OBJECT_DIRECTORIES", str(tmp_path))
+    monkeypatch.setenv("GIT_SHALLOW_FILE", str(tmp_path / "shallow"))
     monkeypatch.setattr(subprocess, "run", check_run)
     assert commit_patch_stream(tmp_path, ["a" * 40], ["file"], toplevel=tmp_path) == ""
 

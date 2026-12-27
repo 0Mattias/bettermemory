@@ -20,8 +20,8 @@ spells out exactly what's stable.
   tree at run time.
 
 - **Stored owner rules restated at the tool call (`bettermemory
-  rule-check`, ENG-430).** A new PreToolUse hook in the plugin looks at
-  Write, Edit, MultiEdit, NotebookEdit and Bash calls. When a call would
+  rule-check`, ENG-430).** A new PreToolUse hook, which the plugin binds
+  from the release that ships the command, looks at Write, Edit, MultiEdit, NotebookEdit and Bash calls. When a call would
   write a prose file (`.md`, `.txt` and kin) anywhere, or any file
   outside the current worktree (for Bash, only the redirect and `tee`
   targets of a heredoc, `echo` or `printf`), it scans the memories in
@@ -182,6 +182,98 @@ spells out exactly what's stable.
   `capture_run`, one summary per run. Capture records no `write`
   event, so `bettermemory eval --tool-usage` and the write telemetry in
   `memory_health` count only the model's own writes.
+
+## 8.0.7 - 2026-12-26
+
+A security release. Update if you use version 8, 8.0.5 included. There is no
+8.0.6 to install: its tag is on GitHub, but a check stopped it before it was
+published. 8.0.7 is the same code, with that check mended. (`74178556`)
+
+### Security
+
+- `bettermemory doctor` and `bettermemory sync`, run in a project you
+  cloned, could start a program that came with that project. They no longer
+  run git in a memory folder that brings git settings of its own.
+- A memory folder that came with a cloned project could make bettermemory
+  delete old folders of yours outside it, write new files there, or take
+  other users' rights to them away. 8.0.5 closed this for single files; now
+  it holds for every file and folder in a memory folder. bettermemory
+  follows no link in there, and the clean-up of old session notes deletes
+  only notes that bettermemory wrote itself.
+- A memory folder made for it could also keep a session start waiting for
+  ever or use up the memory of your computer. What is in it is now read up
+  to a limit, and an index that holds anything bettermemory doesn't make is
+  not used, nor is a damaged one; `bettermemory reindex` makes a new one, and
+  the memories stay.
+- `bettermemory sync pull` brings nothing in when the other side holds such
+  links or another computer's index, and names them. (`7a35620a`)
+
+### Changed
+
+- If you linked something inside your memory folder to another place on
+  purpose (the session notes, the removed memories, the event log), it is
+  not used any more, and `bettermemory doctor` names it. Move the folder
+  back, or keep the whole memory folder in the other place: a link to the
+  whole folder still works, if a memory folder is there already.
+
+## 8.0.5 - 2026-12-26
+
+A security release with one fix. Update if you use version 8.
+
+### Security
+
+- A memory folder that came with a cloned project, or with `bettermemory
+  sync pull`, could make bettermemory delete or change one of your own
+  files outside that folder, as soon as a session started. In the worst
+  case that could make a program run later. bettermemory now writes to no
+  file outside the folder that something in it leads to. It refuses a
+  search index that does, and `bettermemory reindex` repairs that one; the
+  memories stay. If you linked your own index or event log to another
+  place, nothing is written there any more: run `bettermemory reindex` for
+  the index, and remove the link for the event log. Until you have updated,
+  don't open a project you don't trust with bettermemory on. (`a93907e3`)
+
+## 8.0.4 - 2026-12-25
+
+A security release. Update if you use version 8, above all on Windows or if
+a project you work in was cloned with a login in its address.
+
+### Security
+
+- `git`, and the `bettermemory` that `bettermemory init` writes into a
+  client's config, are looked for only in the absolute PATH folders. Before,
+  a program of that name that came with a project could be the one that
+  ran: on Windows in every session opened in the project's folder, on
+  macOS and Linux only where PATH has an empty or relative entry. Git
+  itself gets a PATH of those folders too. On Windows, check that the
+  `command` for bettermemory in your clients' configs is not a file inside
+  a project; `bettermemory init --client <name>` writes it again.
+- `bettermemory doctor` starts no program that a project's own config
+  (`.mcp.json`, `.cursor/mcp.json`) names. It reports the entry and says
+  that its version was not checked.
+- A login in a git remote's address (`https://user:token@host/...`) is no
+  longer kept with what a memory records about where it was written. It
+  was saved in memories, episodes and the event log, shown to the model,
+  exported, and pushed by `bettermemory sync`. Memories saved by an
+  earlier version are read without it, but the files keep it until they
+  are saved again, the event log keeps it, and a sync repository keeps it
+  in its history. If you use such an address, **replace that token or
+  password.** These two find the files that hold one:
+
+      grep -rlE '://[^/ ]*:[^/ ]*@|https?://[^/ ]*@' ~/.claude-memory
+      zgrep -lE '://[^/ ]*:[^/ ]*@|https?://[^/ ]*@' ~/.claude-memory/.events-*.gz
+- The git calls that check a memory against a project's history take that
+  history as stored: they fetch nothing and start no other program,
+  whatever the project's own git settings say. (`ffbec5ae`)
+- A release is built with the build backend and every package it needs
+  held to one version and its hashes, before the development packages are
+  installed on the machine. The files of 8.0.3 on PyPI were built again
+  from its tag and hold the same content.
+
+### Changed
+
+- A relative or empty entry on PATH no longer leads bettermemory to `git`.
+  If yours is found only that way, name its folder by an absolute path.
 
 ## 8.0.3 - 2026-12-09
 

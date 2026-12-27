@@ -63,17 +63,21 @@ without changing the result shape.
 from __future__ import annotations
 
 import contextlib
+import functools
+import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
+import stat
 import time
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
-from ._fsutil import flock_excl
+from ._fsutil import flock_excl, open_own_file, parse_json
 from .identity import Actor
 from .models import Memory
 from .origin import Origin
@@ -378,6 +382,211 @@ def index_path(root: Path) -> Path:
     return Path(root) / INDEX_FILENAME
 
 
+_JOURNAL_MAGIC = bytes.fromhex("d9d505f920a163d7")
+
+
+def _journal_names_another_file(path: Path) -> bool:
+    """Whether the `-journal` beside the index names another file. This
+    index never writes one that does: it attaches no second database."""
+    journal = f"{path}-journal"
+    # A device or a pipe is no journal, and reading one might never end.
+    if not os.path.isfile(journal):
+        return False
+    try:
+        with open(journal, "rb") as handle:
+            handle.seek(-len(_JOURNAL_MAGIC), os.SEEK_END)
+            return handle.read(len(_JOURNAL_MAGIC)) == _JOURNAL_MAGIC
+    except OSError:
+        return False
+
+
+def _is_no_file(path: str | Path) -> bool:
+    """Whether something is there that is not a regular file of its own. One
+    look, not two: SQLite takes a `-wal` and a `-shm` away with its last
+    connection, and one that is gone by a second look is not foreign."""
+    try:
+        return not stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _foreign_siblings(path: Path) -> list[str]:
+    """The files beside the index that lead to another file: a `-journal`,
+    `-wal` or `-shm` that is a link or no file at all (a pipe, whose end a
+    read would wait for), and a `-journal` that names one."""
+    foreign = [
+        sibling
+        for sibling in (f"{path}-journal", f"{path}-wal", f"{path}-shm")
+        if _is_no_file(sibling)
+    ]
+    if _journal_names_another_file(path):
+        foreign.append(f"{path}-journal")
+    return foreign
+
+
+def refuse_foreign_files(path: Path) -> None:
+    """Raise `sqlite3.DatabaseError` for an index that leads to another
+    file: a link, or one with such a file beside it (`_foreign_siblings`).
+    Neither SQLite nor this module makes any of these. They came with the
+    store, from a cloned project or a `sync pull`, and nothing here is to
+    act on the other file. `rebuild` puts an index in the link's place; a
+    file beside the index it drops, and keeps the index. Every open of the
+    index file comes through here first, doctor's read-only ones too."""
+    if os.path.islink(path):
+        raise sqlite3.DatabaseError("the index is a link to another file")
+    if _is_no_file(path):
+        raise sqlite3.DatabaseError("the index is not a regular file")
+    for sibling in _foreign_siblings(path):
+        name = os.path.basename(sibling)
+        raise sqlite3.DatabaseError(f"{name} leads to another file")
+
+
+#: No value in the index comes near it: a memory's file is at most 1 MB.
+_MAX_VALUE_BYTES = 64 * 1024 * 1024
+#: The statements that made the index in earlier releases, as `_statement`
+#: hashes them: what `_SCHEMA` held from 2.0.0 on (schema versions 1 to 10)
+#: and holds no more. `_ensure_schema` moves such an index to this version.
+_EARLIER_STATEMENTS = frozenset(
+    {
+        # memories
+        "55d3291ff3551411cd0e4ffc0f66fb92",
+        "23192c4ba27caa748dbe43f6ba8b2f42",
+        "c217ef56f4362949fbbddebe50686f33",
+        "0e183cb9106e8e3a6daaffebf3b1ff92",
+        "eb686acbcfcb13d6c3f084c4fa90e77e",
+        "db9e913d106ba2ddc18437b056507398",
+        "007799bbe941c99039989f098628206f",
+        "71cf98fb56fef3c99f52a547c447367d",
+        # memories_fts
+        "a72fc340caf198f2d6412f20131330da",
+        # memories_ai, memories_ad, memories_au
+        "d57bd9c14c4ad16b6e1d51e6b4bdce68",
+        "bfa8308efd8246fe0193c121e0d4de4f",
+        "91d3bcd7d51f19e9a1cbcf996c3cad77",
+        # memory_links
+        "61eb9ba76ea8c4b882ca2933eac2abd7",
+        # memories_fts_data, _idx, _docsize and _config, as FTS5 makes them
+        "9b4e1512628b633382cb600b6c714060",
+        "c6d4a4af69d3c60e4d50a2587139f2a8",
+        "b64a973843c6a19a62e965f6b1a821c1",
+        "a9e6a69212b46aa51448df2d90f4771a",
+    }
+)
+
+
+def _statement(sql: str) -> str:
+    """The hash of a statement without its comments and line breaks."""
+    text = re.sub(r"--[^\n]*", "", sql)
+    return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()[:32]
+
+
+@functools.cache
+def _own_statements() -> frozenset[str]:
+    """Every statement an index of this package may hold, with the tables
+    that this SQLite's own FTS5 makes for one."""
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.executescript(_SCHEMA)
+        rows = conn.execute("SELECT sql FROM sqlite_master WHERE sql NOT NULL")
+        return _EARLIER_STATEMENTS | {_statement(sql) for (sql,) in rows}
+    finally:
+        conn.close()
+
+
+#: How often SQLite asks, in its own steps, and what one connection may spend
+#: on statements that long: about ten times what a scan of every row takes.
+_STEPS_PER_CHECK = 100_000
+_FREE_STEPS = 5_000_000
+_STEPS_PER_BYTE = 5
+
+
+def _bound_reads(conn: sqlite3.Connection, path: Path) -> None:
+    """Have a read end that goes on for longer than the file has rows. The
+    pages of a damaged or made-up index can point at one another so that a
+    table of a few pages seems to have no end. The read then fails with
+    `sqlite3.OperationalError` ("interrupted"), and a rebuild starts over
+    with a new file."""
+    spent = 0
+
+    def over() -> bool:
+        nonlocal spent
+        spent += _STEPS_PER_CHECK
+        if spent <= _FREE_STEPS:
+            return False
+        size = 0
+        for name in (path, f"{path}-wal"):
+            with contextlib.suppress(OSError):
+                size += os.path.getsize(name)
+        return spent > _FREE_STEPS + size * _STEPS_PER_BYTE
+
+    conn.set_progress_handler(over, _STEPS_PER_CHECK)
+
+
+#: The index files whose pages this process has looked through, by device
+#: and inode.
+_SOUND: set[tuple[int, int]] = set()
+
+
+def _refuse_unsound_pages(conn: sqlite3.Connection, path: Path) -> None:
+    """Raise `sqlite3.DatabaseError` for an index with pages that are named
+    twice or hold no rows. Few of them can stand for any number of rows, and
+    no count of steps bounds what is read or copied then. One look for each
+    file and process: a tenth of a second or so for 20 MB. A file that took
+    the inode of one looked at has only `_bound_reads` against it."""
+    try:
+        made = os.stat(path)
+    except OSError:
+        return
+    if (made.st_dev, made.st_ino) in _SOUND:
+        return
+    found = conn.execute("PRAGMA quick_check(1)").fetchone()
+    if found is None or found[0] != "ok":
+        what = " ".join(str(found and found[0]).split())
+        raise sqlite3.DatabaseError(f"database disk image is malformed: {what[:200]}")
+    _SOUND.add((made.st_dev, made.st_ino))
+
+
+def refuse_foreign_schema(conn: sqlite3.Connection, path: Path) -> None:
+    """Raise `sqlite3.DatabaseError` for an index made by a statement that
+    is not this package's, or with unsound pages (`_refuse_unsound_pages`).
+    A view, a trigger, a computed column, an index on an expression: many a
+    thing in a schema makes a plain read or write of a table run what the
+    file's maker wrote, without an end. Such an index came with the store,
+    and `rebuild` puts a new one in its place.
+
+    An index of a later release is refused as `_ensure_schema` refuses it,
+    with `IndexVersionError`, so that no reader of the earlier one drops it.
+    That holds as long as no release changes the statement of `meta`."""
+    _bound_reads(conn, path)
+    conn.execute("PRAGMA trusted_schema = OFF")
+    conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MAX_VALUE_BYTES)
+    own = _own_statements()
+    foreign: str | None = None
+    readable = False
+    for name, sql in conn.execute("SELECT name, sql FROM sqlite_master"):
+        if sql is None and str(name).startswith("sqlite_autoindex_"):
+            continue
+        if not isinstance(sql, str) or _statement(sql) not in own:
+            foreign = str(name)[:80]
+            if readable:
+                break
+        elif name == "meta":
+            readable = True
+            if foreign is not None:
+                break
+    if foreign is None:
+        _refuse_unsound_pages(conn, path)
+        return
+    if readable:
+        row = conn.execute(
+            "SELECT value FROM meta WHERE key = 'schema_version'"
+        ).fetchone()
+        with contextlib.suppress(TypeError, ValueError):
+            if row is not None and int(row[0]) > SCHEMA_VERSION:
+                raise _newer_version_error(int(row[0]))
+    raise sqlite3.DatabaseError(f"the index holds a {foreign!r} that is not its own")
+
+
 def _connect(path: Path) -> sqlite3.Connection:
     """Open a SQLite connection with the defaults we want everywhere:
     foreign keys on (currently no FKs but cheap to enable for future),
@@ -399,9 +608,11 @@ def _connect(path: Path) -> sqlite3.Connection:
     chmod-on-every-connect is idempotent and cheap (one stat + one
     chmod per file). No-op on Windows."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    refuse_foreign_files(path)
     conn = sqlite3.connect(str(path), timeout=5.0)
     try:
         conn.execute("PRAGMA foreign_keys = ON")
+        refuse_foreign_schema(conn, path)
         conn.execute("PRAGMA journal_mode = WAL")
         conn.row_factory = sqlite3.Row
         for sibling in (
@@ -473,11 +684,14 @@ def _connect_readonly(path: Path) -> sqlite3.Connection:
         )
         try:
             conn.execute("PRAGMA foreign_keys = ON")
-            conn.execute("SELECT name FROM sqlite_master LIMIT 1").fetchone()
+            refuse_foreign_schema(conn, path)
         except sqlite3.OperationalError as exc:
             conn.close()
             last = exc
             continue
+        except Exception:
+            conn.close()
+            raise
         conn.row_factory = sqlite3.Row
         return conn
     assert last is not None
@@ -832,7 +1046,7 @@ def _newer_version_error(on_disk: int) -> IndexVersionError:
 
 
 def _unlink_index_files(path: Path) -> None:
-    """Remove the index file and its -wal/-shm siblings.
+    """Remove the index file and its -journal/-wal/-shm siblings.
 
     Used by `rebuild` to recover from a corrupt or version-skewed
     index: the canonical .md files are the source of truth, so the
@@ -849,6 +1063,7 @@ def _unlink_index_files(path: Path) -> None:
     genuine non-FileNotFoundError failure still propagates (the operator
     must fix permissions); it just can no longer half-delete the index."""
     for sibling in (
+        path.with_suffix(path.suffix + "-journal"),
         path.with_suffix(path.suffix + "-wal"),
         path.with_suffix(path.suffix + "-shm"),
         path,
@@ -880,10 +1095,17 @@ def _open_for_rebuild(path: Path) -> sqlite3.Connection:
     lost. (Before this, the recovery primitive crashed on exactly the
     inputs it exists to repair.) Corruption these open-time reads CAN'T
     see — a torn FTS shadow page first walked by the data sweep — is
-    recovered by `rebuild`'s own data-phase fallback, not here."""
+    recovered by `rebuild`'s own data-phase fallback, not here.
+
+    A file beside the index that leads to another file says nothing about
+    the index itself, so it goes alone: the provenance labels and content
+    hashes in the index stay."""
+    for sibling in _foreign_siblings(path):
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(sibling)
     try:
         conn = _connect(path)
-    except sqlite3.DatabaseError:
+    except (sqlite3.DatabaseError, IndexVersionError):
         # `_connect` closes its own connection before re-raising, so
         # there is nothing to clean up here — just nuke and reopen.
         _unlink_index_files(path)
@@ -1290,6 +1512,22 @@ def query(
         conn.close()
 
 
+def _is_bare_name(name: str) -> bool:
+    """Whether `name` names a file in a folder and nothing beyond it."""
+    return bool(name) and name not in (".", "..") and not set(name) & set("/\\:\0")
+
+
+def _row_scopes(row: sqlite3.Row) -> list[str] | None:
+    """A row's scope list, or None where the column holds no such list."""
+    try:
+        scopes = parse_json(row["scopes_json"])
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(scopes, list):
+        return None
+    return [scope for scope in scopes if isinstance(scope, str)]
+
+
 def filenames_for_ids(root: Path, ids: list[str]) -> dict[str, str]:
     """Resolve a batch of memory ids to their on-disk filenames via
     the index. Returns `{id: filename}` for every id that has a row.
@@ -1317,7 +1555,15 @@ def filenames_for_ids(root: Path, ids: list[str]) -> dict[str, str]:
         # pre-v2 schema. Drop those — the caller treats them as
         # "fall back to load_all" without trying to construct a
         # bogus path.
-        return {row["id"]: row["filename"] for row in rows if row["filename"]}
+        #
+        # A name with a folder in it is no memory file's: they lie in the
+        # store's root. The index can come with a cloned project, and a
+        # row's name must not lead a write or a removal out of the store.
+        return {
+            row["id"]: row["filename"]
+            for row in rows
+            if isinstance(row["filename"], str) and _is_bare_name(row["filename"])
+        }
     finally:
         conn.close()
 
@@ -1616,11 +1862,10 @@ def corpus_document_frequencies(
                 if (actor_client is not None or actor_model is not None)
                 else None
             )
-            try:
-                scopes = json.loads(row["scopes_json"])
-            except (TypeError, ValueError):
+            scopes = _row_scopes(row)
+            if scopes is None:
                 continue
-            if admit(list(scopes), origin, actor):
+            if admit(scopes, origin, actor):
                 admitted.add(row["id"])
         if not admitted:
             return None
@@ -1732,11 +1977,9 @@ def scope_counts(
             # `should_include_for_caller` reads only `repo` and
             # `worktree_root`, so the two are indistinguishable to the
             # admission rule.
-            try:
-                scopes = json.loads(row["scopes_json"])
-            except (TypeError, ValueError):
+            scope_list = _row_scopes(row)
+            if scope_list is None:
                 continue
-            scope_list = list(scopes)
             if not admit(scope_list, origin):
                 continue
             total += 1
@@ -1807,13 +2050,12 @@ def category_rows(
                 if (repo is not None or worktree is not None)
                 else None
             )
-            try:
-                scopes = json.loads(row["scopes_json"])
-            except (TypeError, ValueError):
+            scopes = _row_scopes(row)
+            if scopes is None or not admit(scopes, origin):
                 continue
-            if not admit(list(scopes), origin):
-                continue
-            out.append((row["id"], row["filename"]))
+            name = row["filename"]
+            bare = isinstance(name, str) and _is_bare_name(name)
+            out.append((row["id"], name if bare else ""))
         return out
     except (sqlite3.Error, ValueError, IndexVersionError, OSError):
         return None
@@ -2270,7 +2512,7 @@ def flag_needs_rebuild(root: Path) -> bool:
             return True
         finally:
             conn.close()
-    except (sqlite3.Error, OSError):
+    except (sqlite3.Error, OSError, IndexVersionError):
         return False
 
 
@@ -2553,7 +2795,7 @@ def _read_prior_content_hashes(conn: sqlite3.Connection) -> dict[str, str]:
     ).fetchone()
     if stash is not None:
         try:
-            parked = json.loads(stash[0])
+            parked = parse_json(stash[0])
         except (TypeError, ValueError):
             parked = None
         if isinstance(parked, dict):
@@ -2583,7 +2825,8 @@ def file_sha256(path: Path) -> str:
     records at each write, computed by the doctor and the rebuild."""
     import hashlib
 
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with open_own_file(path) as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
 
 
 def carried_content_sha256(label: str | None, prior: str | None, current: str) -> str:
@@ -2615,7 +2858,7 @@ def _read_prior_provenance(conn: sqlite3.Connection) -> tuple[dict[str, str], bo
     ).fetchone()
     if stash is not None:
         try:
-            parked = json.loads(stash[0])
+            parked = parse_json(stash[0])
         except (TypeError, ValueError):
             parked = None
         if isinstance(parked, dict):
@@ -2648,7 +2891,7 @@ def _read_prior_trust(conn: sqlite3.Connection) -> dict[str, str]:
     stash = conn.execute("SELECT value FROM meta WHERE key = 'trust_carry'").fetchone()
     if stash is not None:
         try:
-            parked = json.loads(stash[0])
+            parked = parse_json(stash[0])
         except (TypeError, ValueError):
             parked = None
         if isinstance(parked, dict):
@@ -2672,7 +2915,8 @@ def _bump_count(conn: sqlite3.Connection) -> None:
     """Refresh the meta.indexed_count after a single-row mutation.
     Called inside the same transaction as the change so a crash
     between can't leave the count out of sync."""
-    n = conn.execute("SELECT COUNT(*) FROM memories").fetchone()[0]
+    # Not COUNT(*): SQLite takes that in one step, which no limit ends.
+    n = conn.execute("SELECT COUNT(id) FROM memories").fetchone()[0]
     conn.execute(
         "INSERT OR REPLACE INTO meta(key, value) VALUES ('indexed_count', ?)",
         (str(n),),

@@ -47,11 +47,31 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, PrivateAttr
+from pydantic import BaseModel, PrivateAttr, field_validator
 
-from . import identity
+from . import _programs, identity
 
 log = logging.getLogger("bettermemory.origin")
+
+
+# What stands before the host of an address: a user and a password, or a
+# token in either place. It never holds a slash, and the last at sign ends
+# it. A scheme's length is bounded, so a long dotted text is not read again
+# at every dot.
+_WEB_LOGIN_RE = re.compile(r"(\bhttps?://)[^/?#\s\"\\]*@", re.IGNORECASE)
+_PASSWORD_RE = re.compile(
+    r"(\b[a-z][a-z0-9+.-]{0,30}://[^/?#\s\"\\:@]*):[^/?#\s\"\\]*@", re.IGNORECASE
+)
+
+
+def without_login(text: str) -> str:
+    """`text` with each address in it less its login: the user name too in
+    an http(s) address, where a token often stands in its place, and the
+    password alone elsewhere (``ssh://git@host/...`` keeps its ``git``).
+    None of it says which project a remote is (`_parse_remote`)."""
+    if "://" not in text or "@" not in text:
+        return text
+    return _PASSWORD_RE.sub(r"\1@", _WEB_LOGIN_RE.sub(r"\1", text))
 
 
 class Origin(BaseModel):
@@ -82,7 +102,7 @@ class Origin(BaseModel):
     """
 
     cwd: str | None = None
-    repo: str | None = None  # raw remote URL or null
+    repo: str | None = None  # remote URL without its login, or null
     branch: str | None = None  # current branch or null (detached HEAD → null)
     worktree_root: str | None = None  # `git rev-parse --show-toplevel` or null
     # Which channel named the directory this origin describes — one of
@@ -97,8 +117,8 @@ class Origin(BaseModel):
     source: str | None = None
 
     # Other official spellings of the remote `repo` was read from — every
-    # raw `git config --get-all remote.<name>.url` value other than the
-    # captured URL itself. Populated by `capture()` on the CALLER-side
+    # raw `git config --get-all remote.<name>.url` value (less its login)
+    # other than the captured URL itself. Populated by `capture()` on the CALLER-side
     # Origin only; a PRIVATE attribute, so it is never serialized into
     # memory frontmatter or event payloads (the on-disk format and event
     # schemas are unchanged). Exists because releases through v3.9.0
@@ -119,6 +139,14 @@ class Origin(BaseModel):
     # PRIVATE like the alternates above: never serialized into frontmatter
     # or an event payload; a fact about this capture, not about a memory.
     _git_indeterminate: bool = PrivateAttr(default=False)
+
+    @field_validator("repo")
+    @classmethod
+    def _repo_without_login(cls, repo: str | None) -> str | None:
+        """A file written before 8.0.4 can still hold the login of its
+        remote. It is left out here, whatever the origin is read from, so
+        nothing that shows, exports or saves the record again has it."""
+        return None if repo is None else without_login(repo)
 
     @property
     def git_indeterminate(self) -> bool:
@@ -307,8 +335,9 @@ def _spellings_match(memory_repo: str, current_repo: str) -> bool:
     parsed_b = _parse_remote(current_repo)
     if parsed_a is None or parsed_b is None:
         # Unparseable on either side — fall back to raw equality so we
-        # don't let opaque URLs through under "global" by mistake.
-        return memory_repo == current_repo
+        # don't let opaque URLs through under "global" by mistake. An index
+        # row from before 8.0.4 can hold the login the capture leaves out.
+        return without_login(memory_repo) == without_login(current_repo)
     # Compare host/owner/name case-insensitively. GitHub treats user/org
     # names as case-insensitive; in practice GitLab and Bitbucket too.
     a = tuple(s.lower() for s in parsed_a)
@@ -584,6 +613,60 @@ def _log_subcommand(args: tuple[str, ...]) -> str:
     return args[i] if i < len(args) else ""
 
 
+#: Set on every git call so that none fetches. A repository's own config
+#: can make it a partial clone whose promisor remote is an ``ext::``
+#: transport (``protocol.ext.allow=always`` runs the remote as a command),
+#: and git then runs that command to fetch an object a read needs and the
+#: clone lacks; a ``-c`` pin does not outrank the repository's setting.
+#: ``GIT_NO_LAZY_FETCH`` (git 2.44 and later) stops the fetch, and an empty
+#: ``GIT_ALLOW_PROTOCOL`` allows no transport on every git since 2.6.1.
+_NO_FETCH_ENV = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+#: A repository's replace refs and grafts file are its own and untrusted:
+#: they rewrite which commits a window holds and what each changed, so a
+#: changed claim could read fresh. Claim drift reads the history as its
+#: objects hold it.
+_AS_STORED_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull}
+#: Configuration pinned before every call's arguments (a command-line
+#: setting is read after the repository's config):
+#: ``log.showSignature`` off, so no ``gpg.program`` runs on a read;
+#: ``core.useReplaceRefs`` off, which a git before 2.42 lets the
+#: repository's config turn back on over ``GIT_NO_REPLACE_OBJECTS``;
+#: ``diff.submodule=short`` (git's default), so ``git log -p`` never starts
+#: a git in a submodule, which would run that submodule's own
+#: ``diff.external``; ``core.fsmonitor`` off, so no daemon starts.
+_PINNED_CONFIG = (
+    "-c",
+    "log.showSignature=false",
+    "-c",
+    "core.useReplaceRefs=false",
+    "-c",
+    "diff.submodule=short",
+    "-c",
+    "core.fsmonitor=false",
+)
+
+
+#: The one file ``subprocess`` starts for a bare ``git``: on Windows a
+#: ``git.cmd`` found first would run its arguments through a shell.
+_WINDOWS = os.name == "nt"
+_GIT = "git.exe" if _WINDOWS else "git"
+
+
+def _git_program(path: str | None) -> str | None:
+    """The file `subprocess` starts for the command's ``git``, or None to
+    leave the search to it. On POSIX it searches the PATH it is given,
+    which holds only absolute folders by now. Windows looks in the working
+    directory before PATH, so there it is handed git's full path. Raises
+    what the spawn raises where there is no git to start."""
+    if _WINDOWS:
+        found = _programs.find(_GIT, path)
+        if found is not None:
+            return found
+    elif path != "":
+        return None
+    raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), "git")
+
+
 def _git_result(
     cwd: Path, *args: str, timeout: float = 1.0
 ) -> subprocess.CompletedProcess[str] | None:
@@ -601,19 +684,26 @@ def _git_result(
     (missing binary, timeouts) reach the log at WARNING while the
     per-call non-zero exits, which `_git` logs at DEBUG, stay out of it.
     """
-    env = os.environ.copy()
-    # These would conflict with literal claim paths or change the patch shape.
+    env = _programs.environment()
+    # These would conflict with literal claim paths or change the patch
+    # shape, or point git at objects or a history cut the repository the
+    # call names does not hold.
     for key in (
         "GIT_GLOB_PATHSPECS",
         "GIT_NOGLOB_PATHSPECS",
         "GIT_ICASE_PATHSPECS",
         "GIT_DIFF_OPTS",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_SHALLOW_FILE",
     ):
         env.pop(key, None)
-    env.update(GIT_LITERAL_PATHSPECS="1", GIT_NO_LAZY_FETCH="1")
+    env["GIT_LITERAL_PATHSPECS"] = "1"
+    env.update(_NO_FETCH_ENV)
+    env.update(_AS_STORED_ENV)
     try:
         return subprocess.run(
-            ["git", "-c", "log.showSignature=false", *args],
+            ["git", *_PINNED_CONFIG, *args],
+            executable=_git_program(env.get("PATH")),
             cwd=str(cwd),
             env=env,
             capture_output=True,
@@ -728,6 +818,10 @@ def _git_remote_url_and_alternates(cwd: Path) -> tuple[str | None, tuple[str, ..
     # `repos_match` keeps old-idiom stored origins visible. Failure to
     # read them degrades to no alternates (the forward capture is
     # unaffected).
+    #
+    # Each URL comes back without its login (`without_login`): the origin is
+    # stored with every memory, shown to the model and exported, and a clone
+    # made with ``https://user:token@host/...`` keeps the token in its remote.
     name = "origin"
     url = _git(cwd, "remote", "get-url", "origin")
     if url is None:
@@ -747,13 +841,14 @@ def _git_remote_url_and_alternates(cwd: Path) -> tuple[str | None, tuple[str, ..
         url = _git(cwd, "remote", "get-url", name)
         if url is None:
             return None, ()
+    url = without_login(url)
     raw = _git(cwd, "config", "--get-all", f"remote.{name}.url")
     if raw is None:
         return url, ()
     seen: set[str] = {url}
     alternates: list[str] = []
     for line in raw.splitlines():
-        candidate = line.strip()
+        candidate = without_login(line.strip())
         if candidate and candidate not in seen:
             seen.add(candidate)
             alternates.append(candidate)

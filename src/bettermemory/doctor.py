@@ -41,7 +41,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import stat
 import subprocess
 import sys
@@ -51,7 +50,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, cast
 
-from . import claude_paths, search
+from . import _programs, claude_paths, search
 from .config import Config, TelemetryConfig, _coerce_search_mode, load_config
 from .durability import sentence_around
 from .eval import is_admin_recorded_event
@@ -68,6 +67,7 @@ from .store import (
     Store,
     count_active_memory_files,
     count_unparseable_memory_files,
+    linked_names,
     scan_active_memory_ids,
 )
 
@@ -175,7 +175,7 @@ def _check_python_version() -> Diagnosis:
 
 
 def _check_binary_on_path() -> Diagnosis:
-    binary = shutil.which("bettermemory")
+    binary = _programs.find("bettermemory")
     if binary:
         return Diagnosis(
             name="binary_on_path",
@@ -336,7 +336,11 @@ def _check_storage_directory(cfg: Config) -> tuple[Diagnosis, Path | None]:
     probe = directory / DOCTOR_PROBE_FILENAME
     try:
         try:
-            probe.write_text("ok", encoding="utf-8")
+            # Made anew, never written through a link that came with the
+            # store ("x" follows none).
+            probe.unlink(missing_ok=True)
+            with probe.open("x", encoding="utf-8") as handle:
+                handle.write("ok")
         finally:
             probe.unlink(missing_ok=True)
     except OSError as exc:
@@ -375,7 +379,7 @@ def _check_storage_directory(cfg: Config) -> tuple[Diagnosis, Path | None]:
     # POSIX-only. Windows has no meaningful mode bits, and `stat()` there
     # synthesises a mode that would trip this unconditionally.
     if sys.platform != "win32":
-        from .store import _tighten_dir_mode
+        from ._fsutil import _tighten_dir_mode
 
         _tighten_dir_mode(directory)
         try:
@@ -399,6 +403,27 @@ def _check_storage_directory(cfg: Config) -> tuple[Diagnosis, Path | None]:
                 ),
                 directory,
             )
+
+    linked = linked_names(directory)
+    if linked:
+        info["links"] = linked
+        return (
+            Diagnosis(
+                name="storage_directory",
+                status="warn",
+                message=(
+                    f"Storage at {directory} holds links to other places, "
+                    f"which nothing here reads or writes: "
+                    f"{', '.join(linked[:10])}."
+                ),
+                fix_hint=(
+                    "bettermemory makes none, so they came with the store or "
+                    "were made by hand. Remove them; what they lead to stays."
+                ),
+                details=info,
+            ),
+            directory,
+        )
 
     return (
         Diagnosis(
@@ -713,13 +738,17 @@ def _probe_index_integrity(index_file: Path) -> str | None:
     # `_check_index_health`'s `index` import.
     import sqlite3
 
+    from . import index
+
     try:
+        index.refuse_foreign_files(index_file)
         # `as_uri()` percent-encodes the path (spaces, `?`, `#`), so
         # `?mode=ro` is the only query parameter SQLite parses.
         conn = sqlite3.connect(
             index_file.resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0
         )
         try:
+            index.refuse_foreign_schema(conn, index_file)
             rows = conn.execute("PRAGMA quick_check").fetchall()
         finally:
             conn.close()
@@ -753,10 +782,14 @@ def _index_content_rows(index_file: Path) -> dict[str, tuple[str, str]]:
     """
     import sqlite3
 
+    from . import index
+
+    index.refuse_foreign_files(index_file)
     conn = sqlite3.connect(
         index_file.resolve().as_uri() + "?mode=ro", uri=True, timeout=5.0
     )
     try:
+        index.refuse_foreign_schema(conn, index_file)
         return {
             str(row[0]): (str(row[1]), str(row[2]))
             for row in conn.execute("SELECT id, scopes_json, body FROM memories")
@@ -1143,8 +1176,8 @@ def _probe_event_log_segment(log_path: Path) -> tuple[str, str, int]:
     """Probe ONE active event-log segment. Returns
     `(outcome, detail, size)` where outcome is "ok" (appendable,
     `size` bytes), "vanished" (gone mid-run — not a finding),
-    "not_writable" or "append_failed" (`detail` is the human sentence
-    naming the cause).
+    "not_writable", "linked" or "append_failed" (`detail` is the human
+    sentence naming the cause).
 
     The existence gate runs FIRST and that ordering is load-bearing:
     `os.access` answers False for a path that is not there, so probing
@@ -1163,6 +1196,16 @@ def _probe_event_log_segment(log_path: Path) -> tuple[str, str, int]:
         return "vanished", "", 0
     if not os.access(log_path, os.W_OK):
         return "not_writable", f"{log_path} is not writable", 0
+    if log_path.exists() and not log_path.is_file():
+        # Opening a pipe would wait for a reader of it.
+        return "append_failed", f"{log_path} is not a regular file", 0
+    if log_path.is_symlink():
+        # `Recorder.record` appends through none.
+        return (
+            "linked",
+            f"{log_path} is a link to another file, so nothing is recorded there",
+            0,
+        )
     # os.access is only the cheap pre-guard — on Windows it consults
     # nothing but FILE_ATTRIBUTE_READONLY (the exact bit `--fix`'s
     # chmod(0o600) clears), so an ACL-denied log passes it while every
@@ -1198,9 +1241,11 @@ def _probe_event_log_segment(log_path: Path) -> tuple[str, str, int]:
     return "ok", "", size
 
 
-def _unwritable_segment_hint(log_path: Path, *, append_failed: bool) -> str:
+def _unwritable_segment_hint(log_path: Path, outcome: str) -> str:
     """The remediation prompt for one unappendable segment."""
-    if append_failed:
+    if outcome == "linked":
+        return "Remove the link; the next event starts a log of its own there."
+    if outcome == "append_failed":
         return (
             "Inspect what blocks appends despite writable permission "
             "bits — an ACL, a read-only mount, or a non-file "
@@ -1278,11 +1323,7 @@ def _check_event_log_writable(directory: Path) -> Diagnosis:
         if outcome != "ok":
             unwritable.append(str(log_path))
             failures.append(detail)
-            hints.append(
-                _unwritable_segment_hint(
-                    log_path, append_failed=outcome == "append_failed"
-                )
-            )
+            hints.append(_unwritable_segment_hint(log_path, outcome))
             continue
         total_bytes += size
 
@@ -3930,9 +3971,10 @@ def _binary_dist_version(binary: str) -> str | None:
     version token ("bettermemory 3.13.0" -> "3.13.0") or None when the
     binary can't be executed, times out, exits non-zero, or prints
     nothing. Only ever invoked on paths the user themselves registered
-    as a bettermemory binary in an MCP client config (plus our own
+    as a bettermemory binary in their own MCP client config (plus our own
     PATH-resolved binary), so executing it is the same trust decision
-    the client makes on every spawn.
+    the client makes on every spawn. A config that lies in the project
+    folder is the project's, and a path it names is never started here.
     """
     try:
         proc = subprocess.run(
@@ -3985,6 +4027,7 @@ def _check_mcp_client_configs() -> Diagnosis:
     stale_rows: list[str] = []
     stale_clients: list[str] = []
     same_version_clients: list[str] = []
+    unchecked_clients: list[str] = []
     # The resolved binary's version is probed at most once, and only
     # when some config actually needs the comparison.
     resolved_version_memo: list[str | None] = []
@@ -4119,6 +4162,11 @@ def _check_mcp_client_configs() -> Diagnosis:
                         f"{client_name} ({path}): {command} no longer exists"
                     )
                     stale_clients.append(client_name)
+                elif not matches and path != client_paths.paths[0]:
+                    # A config in the project folder came with the project:
+                    # what it names is not started to ask its version.
+                    findings[-1]["version_not_checked"] = True
+                    unchecked_clients.append(client_name)
                 elif not matches and resolved_is_real:
                     # Only call it a stale path when we have a real canonical
                     # binary to compare against; otherwise this is a PATH
@@ -4177,6 +4225,19 @@ def _check_mcp_client_configs() -> Diagnosis:
                     f"`bettermemory init --client {name}`" for name in distinct_stale
                 )
                 + " to refresh the command path. The init patch is idempotent."
+            ),
+            details={"resolved_binary": resolved_binary, "findings": findings},
+        )
+
+    if unchecked_clients:
+        return Diagnosis(
+            name="mcp_client_configs",
+            status="ok",
+            message=(
+                f"{len(findings)} client config(s) reference bettermemory. The "
+                f"config in this project's own folder names a binary that doctor "
+                f"does not start, so its version was not checked: "
+                f"{', '.join(sorted(set(unchecked_clients)))}."
             ),
             details={"resolved_binary": resolved_binary, "findings": findings},
         )

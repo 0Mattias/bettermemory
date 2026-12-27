@@ -101,7 +101,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ._fsutil import atomic_write_bytes, flock_excl
+from ._fsutil import atomic_write_bytes, flock_excl, parse_json, read_sidecar
 from .models import Memory, utcnow
 from .store import count_active_memory_files
 from .time_utils import parse_event_ts
@@ -311,7 +311,7 @@ class ConflictQueue:
         if not self.path.exists():
             return []
         try:
-            text = self.path.read_text(encoding="utf-8")
+            text = read_sidecar(self.path)
         except OSError:
             return []
         out: list[ConflictCandidate] = []
@@ -320,7 +320,7 @@ class ConflictQueue:
             if not line:
                 continue
             try:
-                raw = json.loads(line)
+                raw = parse_json(line)
             except (ValueError, TypeError):
                 continue
             if not isinstance(raw, dict) or "id" not in raw:

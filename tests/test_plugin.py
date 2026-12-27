@@ -342,7 +342,6 @@ def test_hook_launcher_passes_the_package_range_and_ignores_failure(
         "Stop": ["audit-turn", "--quiet"],
         "SessionStart": ["session-start"],
         "UserPromptSubmit": ["prompt-recall"],
-        "PreToolUse": ["rule-check"],
     }
     assert set(hooks) == set(expected)
     for event, args in expected.items():
@@ -648,26 +647,17 @@ def test_server_json_description_fits_registry_schema() -> None:
 
 
 # ---------------------------------------------------------------------------
-# PreToolUse hook: stored owner rules restated at the tool call (ENG-430).
+# Hooks of commands that no released version has.
 # ---------------------------------------------------------------------------
 
 
-def test_pretooluse_hook_binds_rule_check_to_the_writing_tools() -> None:
-    """The binding calls `bettermemory rule-check`, keeps the `; exit 0`
-    guard, carries a short timeout (it sits in front of a tool call),
-    and names exactly the tools that can write a file, so every other
-    call never starts the process."""
-    body = json.loads(PLUGIN_HOOKS_PATH.read_text(encoding="utf-8"))
-    [entry] = body["hooks"]["PreToolUse"]
-    assert set(entry["matcher"].split("|")) == {
-        "Write",
-        "Edit",
-        "MultiEdit",
-        "NotebookEdit",
-        "Bash",
-    }
-    [hook] = entry["hooks"]
-    assert hook["type"] == "command"
-    assert "bettermemory rule-check" in hook["command"]
-    assert hook["command"].rstrip().endswith("; exit 0")
-    assert 0 < hook["timeout"] <= 10
+@pytest.mark.parametrize("command", ["rule-check", "session-end"])
+def test_no_hook_calls_a_command_before_its_release(command: str) -> None:
+    """The marketplace serves `plugin/` from main, and the hooks run the
+    published package. A hook on a command that only main has would cost
+    every install a failing process start, for `rule-check` in front of
+    each file write and shell call. Bind it in the release that ships it,
+    and take it off this list."""
+    assert f"bettermemory {command}" not in PLUGIN_HOOKS_PATH.read_text(
+        encoding="utf-8"
+    )
