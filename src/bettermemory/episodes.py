@@ -26,9 +26,10 @@ write and a read-only loop would otherwise grow it silently.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
-import shutil
+import re
 import stat
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -36,7 +37,14 @@ from pathlib import Path
 from typing import Iterator
 
 from . import _frontmatter as frontmatter
-from ._fsutil import ensure_owner_only_dir, atomic_write_bytes, flock_excl, fsync_dir
+from ._fsutil import (
+    atomic_write_bytes,
+    ensure_owner_only_dir,
+    flock_excl,
+    fsync_dir,
+    own_dir,
+    refuse_link,
+)
 from .models import (
     Episode,
     SCHEMA_VERSION,
@@ -78,7 +86,7 @@ class EpisodeVolume:
     (or one CLI prune) takes them."
 
     It predicts `prune_old_sessions` rather than sharing its body — that
-    method's two branches are wrapped in per-session flocks and rmtree
+    method's two branches are wrapped in per-session flocks and removal
     recovery it would be wrong to run from a read-only gauge. The
     predicate itself IS shared, via `prunable_session_ids`, and
     `tests/test_episode_volume_rollup.py` pins the two against each
@@ -129,14 +137,21 @@ class EpisodeStore:
     def episodes_dir(self) -> Path:
         return self.root / EPISODES_DIR
 
+    def _has_episodes(self) -> bool:
+        """Whether there is a journal of this store's to read or prune: none
+        yet, or a link to another folder in its place, is none."""
+        return self.episodes_dir.exists() and not self.episodes_dir.is_symlink()
+
+    def _made_here(self, session_id: str) -> bool:
+        """Whether a session's lockfile stands beside its folder. The folder
+        is made under that lock, so one without it was made by others."""
+        return os.path.lexists(self.episodes_dir / f".session-{session_id}.lock")
+
     def _session_dir(self, session_id: str) -> Path:
         # Filesystem-safe: ULID / session-id are alphanumeric + underscore.
         # Reject anything else so a hostile session_id can't traverse out
         # of the episodes subtree.
-        if not session_id or any(
-            c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
-            for c in session_id
-        ):
+        if not _is_session_name(session_id):
             raise ValueError(f"invalid session_id for episode storage: {session_id!r}")
         return self.episodes_dir / session_id
 
@@ -268,6 +283,7 @@ class EpisodeStore:
         # `events.Recorder.record`'s `fsync_dir(self.root)` on first
         # write at `events.py:264`. Best-effort: `fsync_dir` no-ops on
         # Windows and swallows OSError on pseudo-filesystems.
+        refuse_link(self.episodes_dir)
         episodes_dir_was_created = not self.episodes_dir.exists()
         # The shared definition, NOT a bare mkdir: `parents=True` applies
         # `mode` to the leaf only, so creating `episodes/` under a memory
@@ -280,17 +296,17 @@ class EpisodeStore:
         session_dir = self._session_dir(session_id)
         # Cross-process coordination with `prune_old_sessions`. Multi-MCP
         # racing: process A's prune (TTL eviction or maintenance call)
-        # could `shutil.rmtree(session_dir)` while process B is mid-write
+        # could delete `session_dir` while process B is mid-write
         # into the same dir — B's just-renamed `<ulid>.md` is wiped, or
         # B crashes on a vanished parent dir during mkdir/rename. Both
         # `write` (here) and `prune_old_sessions` take the same per-
         # session flock; the writer holds it across mkdir + rename + dir
-        # fsync, the prune holds it across mtime recheck + rmtree, so
+        # fsync, the prune holds it across mtime recheck and removal, so
         # the session_dir lifecycle is serialised end-to-end on POSIX
         # and macOS. Windows uses `msvcrt.locking` via the same helper.
         #
         # The lockfile lives in `episodes_dir`, NOT inside `session_dir`,
-        # so a peer prune's rmtree can't wipe the lock mid-acquisition.
+        # so a peer prune's removal can't wipe the lock mid-acquisition.
         # The `.session-<id>` prefix keeps locks per-session (no global
         # bottleneck), and `iter_session_ids` / `prune_old_sessions`
         # both filter `is_dir()` so the lockfiles are invisible to
@@ -308,18 +324,12 @@ class EpisodeStore:
             # listing). Mirrors the events.Recorder.record discipline
             # at `events.py:264` and stays inside the flock so the
             # metadata flush completes before any peer prune's
-            # rmdir/rmtree can interleave. Subsequent writes to the
+            # removals can interleave. Subsequent writes to the
             # same session_dir don't need re-syncing — the dirent
             # already exists.
+            refuse_link(session_dir)
             session_dir_was_created = not session_dir.exists()
             session_dir.mkdir(mode=0o700, exist_ok=True)
-            # A session dir that is a symlink (e.g. one that arrived in a
-            # pulled commit) would carry this write outside the store.
-            # The read side already skips symlinked session dirs.
-            if session_dir.is_symlink():
-                raise ValueError(
-                    f"refusing to write episode through symlinked session dir: {session_id!r}"
-                )
             path = session_dir / f"{episode.id}.md"
             self._write_path(path, episode)
             if session_dir_was_created:
@@ -385,7 +395,7 @@ class EpisodeStore:
 
     def _iter_session_paths(self, session_id: str) -> Iterator[Path]:
         session_dir = self._session_dir(session_id)
-        if not session_dir.exists():
+        if not self._has_episodes() or not own_dir(session_dir):
             return
         for entry in session_dir.iterdir():
             if entry.is_file() and not entry.is_symlink() and entry.suffix == ".md":
@@ -427,7 +437,7 @@ class EpisodeStore:
             return None
         for session_id in self.iter_session_ids():
             candidate = self.episodes_dir / session_id / f"{episode_id}.md"
-            if os.path.isfile(candidate):
+            if os.path.isfile(candidate) and not os.path.islink(candidate):
                 return candidate
         return None
 
@@ -465,13 +475,13 @@ class EpisodeStore:
 
     def iter_session_ids(self) -> Iterator[str]:
         """All session_ids that currently have an episode directory."""
-        if not self.episodes_dir.exists():
+        if not self._has_episodes():
             return
         for entry in self.episodes_dir.iterdir():
-            if entry.is_dir() and not entry.is_symlink():
+            if own_dir(entry) and _is_session_name(entry.name):
                 yield entry.name
 
-    # ---- volume (stat-only; never parses an episode) ----------------------
+    # ---- volume (stat-only but for sessions past the TTL) ------------------
 
     def _scan_sessions(self) -> Iterator[tuple[str, int, int, float | None]]:
         """Per session dir: `(session_id, episodes, bytes, newest_mtime)`.
@@ -525,7 +535,26 @@ class EpisodeStore:
                 if entry.suffix == ".md":
                     episodes += 1
                     total_bytes += stat_result.st_size
+            if not episodes and not self._made_here(session_id):
+                # No episode, and no session's lock beside the folder: not
+                # one to collect.
+                newest = float("inf")
+            if newest is None and entries:
+                newest = float("inf")
             yield session_id, episodes, total_bytes, newest
+
+    def _is_prunable(
+        self, session_id: str, newest: float | None, cutoff_epoch: float
+    ) -> bool:
+        """Whether `prune_old_sessions` would collect a session with that
+        newest mtime: it is past the TTL and holds an episode of this
+        store's. A header is read only for a session past the TTL, which
+        the next prune takes away."""
+        if newest is None:
+            return True
+        return newest < cutoff_epoch and bool(
+            _own_files(self.episodes_dir / session_id)
+        )
 
     def prunable_session_ids(
         self,
@@ -556,13 +585,13 @@ class EpisodeStore:
         model `keep_session_id`: the caller that knows which session is
         live can subtract it.
         """
-        if ttl_days <= 0 or not self.episodes_dir.exists():
+        if ttl_days <= 0 or not self._has_episodes():
             return []
         cutoff_epoch = ((now or utcnow()) - timedelta(days=ttl_days)).timestamp()
         return [
             session_id
             for session_id, _episodes, _bytes, newest in self._scan_sessions()
-            if newest is None or newest < cutoff_epoch
+            if self._is_prunable(session_id, newest, cutoff_epoch)
         ]
 
     def volume(
@@ -583,7 +612,7 @@ class EpisodeStore:
         gauge is to report growth, not to add a walk to the surfaces that
         already have one.
         """
-        if not self.episodes_dir.exists():
+        if not self._has_episodes():
             return EpisodeVolume(
                 sessions=0,
                 episodes=0,
@@ -600,11 +629,11 @@ class EpisodeStore:
         prunable = 0
         # One pass, both answers: `_scan_sessions` already hands back the
         # newest mtime, so evaluating the `prunable_session_ids` predicate
-        # inline costs nothing beyond a comparison. Calling that method
+        # here costs nothing beyond a comparison. Calling that method
         # instead would double the syscalls for no correctness gain — the
         # predicate below is the same one, and the parity test pins them.
         for (
-            _session_id,
+            session_id,
             session_episodes,
             session_bytes,
             newest,
@@ -612,7 +641,9 @@ class EpisodeStore:
             sessions += 1
             episodes += session_episodes
             total_bytes += session_bytes
-            if cutoff_epoch is not None and (newest is None or newest < cutoff_epoch):
+            if cutoff_epoch is not None and self._is_prunable(
+                session_id, newest, cutoff_epoch
+            ):
                 prunable += 1
         return EpisodeVolume(
             sessions=sessions,
@@ -744,8 +775,15 @@ class EpisodeStore:
         keep_session_id: str | None = None,
         now: datetime | None = None,
     ) -> list[str]:
-        """Drop session subdirectories whose newest episode is older
-        than `ttl_days`. Returns the list of pruned session_ids.
+        """Drop the sessions whose newest episode is older than
+        `ttl_days`. Returns the list of pruned session_ids.
+
+        What goes is what this store wrote: the session's episode files
+        (`_own_files`), then its folder if nothing else is in it. A folder
+        that holds none of them is not a session's, whatever its age, and
+        stays as it is. The store may be one that came with a project, or
+        a link to a folder that holds an `episodes` of its own, so a
+        place under this name proves nothing about what lies in it.
 
         `keep_session_id`, when provided, is exempt from pruning even
         if its newest episode is past the TTL. Used by the write path
@@ -754,11 +792,11 @@ class EpisodeStore:
         Concurrency: serialised against `EpisodeStore.write` via a per-
         session flock (`episodes_dir / .session-<id>.lock`). The walk
         below stats mtimes unlocked (cheap), then takes the per-session
-        flock and re-stats under the lock before `rmtree` — a writer
+        flock and re-stats under the lock before it deletes — a writer
         racing in between the unlocked stat and the lock acquisition
         has already bumped mtime past cutoff, so the recheck skips the
         delete. Without this, a multi-MCP setup (two Claude Code
-        sessions on the same store) could `shutil.rmtree` a session
+        sessions on the same store) could delete a session
         dir mid-write and silently lose B's just-rename'd episode.
 
         Sidecar-lockfile cleanup is deferred to AFTER each flock block
@@ -770,7 +808,7 @@ class EpisodeStore:
         mirrors `store.prune_tombstones`, which also defers all sidecar
         unlinks past lock release.
         """
-        if ttl_days <= 0 or not self.episodes_dir.exists():
+        if ttl_days <= 0 or not self._has_episodes():
             return []
         cutoff = (now or utcnow()) - timedelta(days=ttl_days)
         cutoff_epoch = cutoff.timestamp()
@@ -793,7 +831,7 @@ class EpisodeStore:
             if not session_dir.is_dir() or session_dir.is_symlink():
                 continue
             session_name = session_dir.name
-            if session_name == keep_session_id:
+            if session_name == keep_session_id or not _is_session_name(session_name):
                 continue
             newest_mtime = _newest_mtime_in_dir(session_dir)
             if newest_mtime is None:
@@ -815,6 +853,8 @@ class EpisodeStore:
                 # past-cutoff branch — see the long comment below.
                 lock_anchor = self.episodes_dir / f".session-{session_name}"
                 lock_file = lock_anchor.with_suffix(lock_anchor.suffix + ".lock")
+                if not self._made_here(session_name):
+                    continue
                 try:
                     with flock_excl(lock_anchor):
                         fresh_mtime = _newest_mtime_in_dir(session_dir)
@@ -866,7 +906,7 @@ class EpisodeStore:
                     # reconsider.
                     continue
                 continue
-            if newest_mtime < cutoff_epoch:
+            if newest_mtime < cutoff_epoch and _own_files(session_dir):
                 # Take the per-session flock to serialise against a
                 # concurrent writer. Recheck mtime inside the lock: a
                 # writer that started between our unlocked stat above
@@ -874,7 +914,7 @@ class EpisodeStore:
                 # `<ulid>.md` into the dir by the time we own the lock,
                 # so the recheck sees a fresh mtime and we skip the
                 # delete. The lockfile lives in `episodes_dir` rather
-                # than inside `session_dir` so the rmtree can't wipe
+                # than inside `session_dir` so the removal can't wipe
                 # the lockfile mid-acquisition by a peer prune.
                 #
                 # Lockfile lifecycle on this branch (audit-3 carryover
@@ -918,7 +958,7 @@ class EpisodeStore:
                             # pass will pick it up; don't delete here.
                             # Defense-in-depth: confirm session_dir
                             # still exists before continuing — if a
-                            # peer prune already rmtree'd it we want
+                            # peer prune already removed it we want
                             # to fall through to the orphan-lockfile
                             # cleanup below.
                             continue
@@ -927,8 +967,13 @@ class EpisodeStore:
                             # current again — leave it alone.
                             continue
                         if session_dir.exists():
-                            shutil.rmtree(session_dir)
-                            # Durability gate (audit-3 A3-04): rmtree
+                            for own in _own_files(session_dir):
+                                own.unlink(missing_ok=True)
+                            with contextlib.suppress(OSError):
+                                # Refused while something that is not this
+                                # store's is left in it.
+                                session_dir.rmdir()
+                            # Durability gate (audit-3 A3-04): the removal
                             # drops the session_dir's dirent from
                             # `episodes_dir`, but the metadata change
                             # lives in the parent's page-cache until a
@@ -942,7 +987,7 @@ class EpisodeStore:
                             # inside the flock so the metadata flush
                             # completes before the lock releases.
                             fsync_dir(self.episodes_dir)
-                    # session_dir is gone (we just rmtree'd it, OR a peer
+                    # session_dir is gone (we just removed it, OR a peer
                     # prune wiped it during the unlocked-stat → flock-
                     # acquire window and we observed `fresh_mtime is
                     # None`). Either way, enqueue the sidecar lockfile
@@ -954,7 +999,7 @@ class EpisodeStore:
                     pruned_lock_files.append((lock_file, session_dir))
                     pruned.append(session_name)
                 except FileNotFoundError:
-                    # Another prune in a peer process already rmtree'd
+                    # Another prune in a peer process already removed
                     # this session between our unlocked stat and our
                     # flock acquisition. Treat as success — the
                     # observable outcome (session_dir gone) is what
@@ -1002,7 +1047,7 @@ class EpisodeStore:
         mopped up on the first post-E1 prune call so the
         `iterdir(episodes_dir)` cost stops growing.
         """
-        if not self.episodes_dir.exists():
+        if not self._has_episodes():
             return
         try:
             entries = list(self.episodes_dir.iterdir())
@@ -1040,6 +1085,46 @@ class EpisodeStore:
             # Persist the unlinks so a crash can't resurrect the
             # dirents we just cleared.
             fsync_dir(self.episodes_dir)
+
+
+_SESSION_NAME_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+)
+#: `<ulid>.md`, and what a write that broke off left of one.
+_EPISODE_NAME = re.compile(r"([0-9A-Z]{26})\.md(\.[A-Za-z0-9_]+\.tmp)?")
+
+
+def _is_session_name(name: str) -> bool:
+    return bool(name) and _SESSION_NAME_CHARS.issuperset(name)
+
+
+def _own_files(session_dir: Path) -> list[Path]:
+    """The files in a session's folder that this store wrote: regular files
+    named as an episode whose header names the episode and the session, and
+    the leftovers of broken-off writes beside them."""
+    episodes: list[Path] = []
+    leftovers: list[Path] = []
+    try:
+        entries = sorted(session_dir.iterdir())
+    except OSError:
+        return []
+    for entry in entries:
+        name = _EPISODE_NAME.fullmatch(entry.name)
+        if name is None or entry.is_symlink() or not os.path.isfile(entry):
+            continue
+        if name[2]:
+            leftovers.append(entry)
+            continue
+        try:
+            header = frontmatter.load(entry).metadata
+        except (OSError, ValueError):
+            continue
+        if header.get("id") == name[1] and header.get("session_id") == session_dir.name:
+            episodes.append(entry)
+    made_here = os.path.lexists(
+        session_dir.parent / f".session-{session_dir.name}.lock"
+    )
+    return [*episodes, *leftovers] if episodes or made_here else []
 
 
 def _newest_mtime_in_dir(dir_path: Path) -> float | None:
@@ -1083,7 +1168,7 @@ def _unlink_session_lockfile(
     """
     if session_dir.exists():
         # Defensive guard — should never fire from the prune branches
-        # because both call sites only reach this after rmtree/rmdir
+        # because both call sites only reach this after the removal
         # or after observing session_dir is already gone. If a future
         # refactor breaks that invariant, refusing to unlink is the
         # safer failure mode than racing a live writer.

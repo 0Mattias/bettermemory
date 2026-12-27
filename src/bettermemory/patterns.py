@@ -58,7 +58,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ._fsutil import atomic_write_bytes, flock_excl
+from ._fsutil import atomic_write_bytes, flock_excl, parse_json, read_sidecar
 from .models import Episode, utcnow
 from .search import _strip_stopwords, _tokenize_unstemmed
 
@@ -356,7 +356,7 @@ class PatternDismissals:
         if not self.path.exists():
             return []
         try:
-            text = self.path.read_text(encoding="utf-8")
+            text = read_sidecar(self.path)
         except OSError:
             return []
         out: list[dict[str, Any]] = []
@@ -365,7 +365,7 @@ class PatternDismissals:
             if not line:
                 continue
             try:
-                raw = json.loads(line)
+                raw = parse_json(line)
             except (ValueError, TypeError):
                 continue
             if isinstance(raw, dict) and "id" in raw:

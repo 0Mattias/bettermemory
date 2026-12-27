@@ -124,6 +124,21 @@ class Post:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+class _NoMergeLoader(yaml.SafeLoader):
+    """`SafeLoader` without merge keys (`<<: [*a, *a]`). For one it copies
+    the pairs of every mapping named, so that a few nested ones of some
+    hundred bytes fill the memory before a value is there to measure. No
+    release has written one."""
+
+    def flatten_mapping(self, node: yaml.MappingNode) -> None:
+        for key, _value in node.value:
+            if key.tag == "tag:yaml.org,2002:merge":
+                raise yaml.constructor.ConstructorError(
+                    None, None, "merge keys are not read", key.start_mark
+                )
+        super().flatten_mapping(node)
+
+
 def loads(text: str) -> Post:
     """Parse a frontmatter string into a Post.
 
@@ -190,7 +205,7 @@ def loads(text: str) -> Post:
     # preserves the original `yaml.YAMLError` on `__cause__` for
     # debugging.
     try:
-        metadata = yaml.load(yaml_text, Loader=yaml.SafeLoader) or {}
+        metadata = yaml.load(yaml_text, Loader=_NoMergeLoader) or {}
     except yaml.YAMLError as exc:
         raise ValueError(f"malformed YAML: {exc}") from exc
     except RecursionError as exc:
@@ -213,9 +228,17 @@ def loads(text: str) -> Post:
         # the skip path engages — the read-side mirror of the write-side
         # `_guard_dump_expansion` depth guard (`_MAX_DUMP_DEPTH`).
         raise ValueError(f"malformed YAML: nesting too deep ({exc})") from exc
+    except Exception as exc:
+        # The loader's own constructors raise what they please on a value that
+        # its tag doesn't fit: `!!timestamp foo` an AttributeError, `!!bool foo`
+        # a KeyError, `!!int ''` an IndexError.
+        raise ValueError(f"malformed YAML: {exc!r}") from exc
     if not isinstance(metadata, dict):
         # Frontmatter must be a mapping; anything else is malformed.
         raise ValueError("frontmatter metadata must be a YAML mapping")
+    # Loaded, an alias bomb is a few small shared lists. Whoever writes a
+    # value of it out, into a message or a string field, writes all of it.
+    _guard_dump_expansion(metadata)
 
     return Post(content=body, metadata=metadata)
 
@@ -332,7 +355,7 @@ def _guard_dump_expansion(metadata: dict[str, Any]) -> None:
                     )
                 walk(key, depth + 1)
                 walk(value, depth + 1)
-        elif isinstance(obj, (list, tuple)):
+        elif isinstance(obj, (list, tuple, set)):
             for item in obj:
                 walk(item, depth + 1)
 

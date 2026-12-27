@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from ._fsutil import atomic_write_bytes, flock_excl
+from ._fsutil import atomic_write_bytes, flock_excl, parse_json, read_sidecar
 from .credentials import find_credential_markers
 from .durability import find_transient_markers
 from .models import generate_ulid, utcnow
@@ -291,7 +291,7 @@ class ProposalQueue:
             return []
         out: list[Proposal] = []
         try:
-            text = path.read_text(encoding="utf-8")
+            text = read_sidecar(path)
         except OSError:
             return []
         for line in text.splitlines():
@@ -299,7 +299,7 @@ class ProposalQueue:
             if not line:
                 continue
             try:
-                raw = json.loads(line)
+                raw = parse_json(line)
             except (ValueError, TypeError):
                 continue
             if not isinstance(raw, dict) or "id" not in raw or "body" not in raw:

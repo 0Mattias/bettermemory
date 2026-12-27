@@ -940,7 +940,7 @@ def _episode_promoted_out_of_session(root: Path, session_id: str) -> _PromotionT
         NEGATIVE-proof counterpart: `memory_write_cancel` stamps the KEPT
         source-episode id onto that event when a staged promotion is
         dropped, so the episode was demonstrably NOT promoted. A later
-        prune can still rmtree the whole session dir, producing the same
+        prune can still delete the whole session dir, producing the same
         zero-episode absence a real promotion would — this stamp is what
         tells the two apart.
 
@@ -956,7 +956,7 @@ def _episode_promoted_out_of_session(root: Path, session_id: str) -> _PromotionT
     confirm event); a cancel drops it (stamping the cancel event); an
     unconfirmed pending simply TTL-expires with no further event. A
     cancelled/expired pending leaves the episode ON disk, and
-    `prune_old_sessions` then rmtrees the whole session directory 30 days
+    `prune_old_sessions` then deletes the whole session directory 30 days
     on — producing the exact zero-episode absence a real promotion would.
     So on-disk absence + a bare pending cannot, by itself, prove a
     promotion; the committed/confirmed stamp proves it did, the cancel

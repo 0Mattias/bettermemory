@@ -54,7 +54,11 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          enable-cache: true
+          # No cache: uv does not hash again what it finds unpacked there.
+          enable-cache: false
+          # One release of uv, not the newest of the day: it is what checks
+          # the hashes of everything the build runs.
+          version: "0.11.32"
 
       - name: Set up Python 3.13
         run: uv python install 3.13
@@ -78,6 +82,25 @@ jobs:
             fi
           fi
 
+      # The files are built and handed on here, before the steps below put
+      # the dev packages on this machine. The publish jobs wait for this
+      # whole job, so a gate that fails still holds the release back.
+      - name: Build distributions
+        # The backend and all it needs, each at the version and the hashes
+        # of tools/build-requirements.txt. Without the file `uv build`
+        # takes them as PyPI serves them on the day of the tag; with it, a
+        # package that is not listed there stops the build.
+        run: uv build --build-constraint tools/build-requirements.txt --require-hashes
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          # A re-run after a failed gate uploads the files again.
+          overwrite: true
+
       - name: Sync dependencies
         # Mirrors the main CI matrix — the release build should exercise
         # the same surface CI does.
@@ -94,16 +117,6 @@ jobs:
 
       - name: Test
         run: uv run pytest --cov=bettermemory --cov-report=term-missing --cov-fail-under=80 -q
-
-      - name: Build distributions
-        run: uv build
-
-      - name: Upload distributions
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dist
-          path: dist/
-          if-no-files-found: error
 
   publish-pypi:
     name: Publish to PyPI

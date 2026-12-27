@@ -47,7 +47,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, TypeAlias
 
 from . import identity
-from ._fsutil import atomic_write_bytes, flock_excl
+from ._fsutil import atomic_write_bytes, flock_excl, parse_json, read_sidecar
 from .identity import Actor
 from .models import Category, Confidence, Source
 from .origin import Origin
@@ -411,7 +411,7 @@ class PendingWriteLog:
         memory, only a write the user has not yet confirmed."""
         path = self.path
         try:
-            text = path.read_text(encoding="utf-8")
+            text = read_sidecar(path)
         except OSError:
             return []
         rows: list[dict[str, Any]] = []
@@ -420,7 +420,7 @@ class PendingWriteLog:
             if not line:
                 continue
             try:
-                raw = json.loads(line)
+                raw = parse_json(line)
             except (ValueError, TypeError):
                 continue
             if isinstance(raw, dict) and isinstance(raw.get("pending_id"), str):

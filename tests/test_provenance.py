@@ -603,7 +603,7 @@ def test_a_sync_repo_git_cannot_answer_for_reads_untracked_not_unaccounted(
     _rebuild(store)
     assert index.provenance_for(memory_dir, [a, b]) == {a: "untracked", b: "untracked"}
 
-    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr("bettermemory._programs.find", lambda name: None)
     evidence = provenance.gather_evidence(memory_dir)
     assert evidence.tracked_files is None
     assert evidence.tracked_files_unavailable is True, "no git binary at all"

@@ -915,6 +915,7 @@ def test_prune_empty_dir_holds_flock_while_writer_runs(
     episode_store.episodes_dir.mkdir(mode=0o700, exist_ok=True)
     empty_dir = episode_store.episodes_dir / "sess_empty"
     empty_dir.mkdir(mode=0o700)
+    (episode_store.episodes_dir / ".session-sess_empty.lock").touch()
 
     lock_anchor = episode_store.episodes_dir / ".session-sess_empty"
     writer_holding = threading.Event()
@@ -985,6 +986,7 @@ def test_prune_empty_dir_recheck_skips_when_writer_landed_after_unlocked_walk(
     episode_store.episodes_dir.mkdir(mode=0o700, exist_ok=True)
     raced_dir = episode_store.episodes_dir / "sess_emptied_then_filled"
     raced_dir.mkdir(mode=0o700)
+    (episode_store.episodes_dir / ".session-sess_emptied_then_filled.lock").touch()
 
     real_newest = episodes_mod._newest_mtime_in_dir
     calls: list[Path] = []
@@ -1033,6 +1035,7 @@ def test_prune_empty_dir_still_deletes_truly_empty_session(
     episode_store.episodes_dir.mkdir(mode=0o700, exist_ok=True)
     empty_dir = episode_store.episodes_dir / "sess_truly_empty"
     empty_dir.mkdir(mode=0o700)
+    (episode_store.episodes_dir / ".session-sess_truly_empty.lock").touch()
 
     pruned = episode_store.prune_old_sessions(ttl_days=30)
     assert "sess_truly_empty" in pruned
@@ -1055,6 +1058,7 @@ def test_prune_empty_dir_treats_vanished_dir_as_success(
     episode_store.episodes_dir.mkdir(mode=0o700, exist_ok=True)
     target = episode_store.episodes_dir / "sess_peer_raced_empty"
     target.mkdir(mode=0o700)
+    (episode_store.episodes_dir / ".session-sess_peer_raced_empty.lock").touch()
 
     real_rmdir = Path.rmdir
     raised = {"done": False}
@@ -1143,6 +1147,7 @@ def test_prune_empty_dir_fsyncs_episodes_dir(
     episode_store.episodes_dir.mkdir(mode=0o700, exist_ok=True)
     empty_dir = episode_store.episodes_dir / "sess_empty_fsync"
     empty_dir.mkdir(mode=0o700)
+    (episode_store.episodes_dir / ".session-sess_empty_fsync.lock").touch()
 
     fsync_dir_calls: list[Path] = []
 
@@ -1804,6 +1809,6 @@ def test_write_refuses_symlinked_session_dir(
     (episode_store.episodes_dir / "sess_link").symlink_to(
         outside, target_is_directory=True
     )
-    with pytest.raises(ValueError, match="symlinked"):
+    with pytest.raises(OSError, match="a link to another place"):
         episode_store.write(session_id="sess_link", body="hello")
     assert list(outside.iterdir()) == []

@@ -88,13 +88,81 @@ because the helpers open in binary mode.
 from __future__ import annotations
 
 import contextlib
+import errno
+import json
 import os
 import stat
 import sys
 import time
 from collections.abc import Generator
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
+
+
+def refuse_link(path: Path) -> None:
+    """Raise `OSError` when `path`, a name inside a store, is a link.
+
+    Nothing here makes a link in a store, so one that is there came with it
+    (a cloned project, an unpacked archive, a `sync pull`) or was made by
+    hand, and leads to a file or folder that is not this store's. Nothing is
+    written, deleted, or given other rights through one. The store's own
+    folder may be a link: it is resolved before anything in it is named."""
+    if os.path.islink(path):
+        raise OSError(
+            errno.ELOOP,
+            "a link to another place, which nothing here follows; remove the link",
+            str(path),
+        )
+
+
+def own_dir(path: Path) -> bool:
+    """Whether `path`, a folder inside a store, is there and is the store's
+    own rather than a link to another (`refuse_link`)."""
+    return os.path.isdir(path) and not os.path.islink(path)
+
+
+def open_own_file(path: Path) -> BinaryIO:
+    """Open a file inside a store for reading: a regular file and no link,
+    else `OSError`. The open itself never waits, as one of a pipe would, and
+    a device is refused before a byte is read, since some never end."""
+    refuse_link(path)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file", str(path))
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def read_sidecar(path: Path, *, errors: str = "replace") -> str:
+    """The text of one of the store's own sidecars (a queue, the quarantine,
+    a clock): a regular file of at most `_SIDECAR_MAX_BYTES`, else
+    `OSError`, which every reader of one already takes as "unreadable". A
+    byte that is not UTF-8 costs the line it is in and not the file, unless
+    the caller writes the text back (`errors="strict"`)."""
+    with open_own_file(path) as handle:
+        raw = handle.read(_SIDECAR_MAX_BYTES + 1)
+    if len(raw) > _SIDECAR_MAX_BYTES:
+        raise OSError(errno.EFBIG, "too large to read", str(path))
+    return raw.decode("utf-8", errors=errors)
+
+
+#: No sidecar comes near it.
+_SIDECAR_MAX_BYTES = 16 * 1024 * 1024
+
+
+def parse_json(text: str | bytes) -> Any:
+    """`json.loads` for text out of a store, where one nested too deep to
+    parse is malformed (`ValueError`) like any other, not a
+    `RecursionError` that no reader expects."""
+    try:
+        return json.loads(text)
+    except RecursionError as exc:
+        raise ValueError("JSON nested too deep") from exc
 
 
 def ensure_owner_only_dir(path: Path, *, parents: bool = False) -> None:
@@ -142,6 +210,9 @@ def _tighten_dir_mode(path: Path) -> None:
     and nothing else in the lifecycle re-checks it.
     """
     if sys.platform == "win32":  # pragma: no cover - non-unix
+        return
+    if os.path.islink(path):
+        # Not this project's folder: `refuse_link`.
         return
     try:
         current = stat.S_IMODE(path.stat().st_mode)
@@ -397,15 +468,18 @@ def bounded_read(path: Path, max_bytes: int) -> bytes:
     ``MemoryNotFoundError``; flattening the subclass would silently
     make those handlers dead code.
 
+    A link, a pipe or a device is an ``OSError`` too (`open_own_file`): no
+    memory file is one, and the read of one might never end.
+
     Use for inputs where over-cap is a malformed-input signal —
     frontmatter, config files, JSON payloads. For append-only logs
     where truncation is the right behaviour, use
     :func:`bounded_tail_read` instead.
     """
-    size = path.stat().st_size
-    if size > max_bytes:
-        raise ValueError(f"{path}: file size {size} exceeds cap {max_bytes} bytes")
-    with path.open("rb") as fh:
+    with open_own_file(path) as fh:
+        size = os.fstat(fh.fileno()).st_size
+        if size > max_bytes:
+            raise ValueError(f"{path}: file size {size} exceeds cap {max_bytes} bytes")
         return fh.read(max_bytes)
 
 
@@ -452,6 +526,28 @@ def bounded_tail_read(path: Path, max_bytes: int) -> bytes:
 # race writes), so any fallback path is at least visible in the
 # logs now.
 _FLOCK_WARNED = False
+
+
+def _drop_linked_lockfile(lock_path: Path) -> None:
+    """Remove a lockfile that is a link. Nobody makes one on purpose: it came
+    with the store, opening it would make the file it names, and left there
+    it would hold up every write.
+
+    Where another process drops it too, one of them must not remove the
+    lockfile that the other has just made and locked in its place. So the
+    look and the removal are one step under a lock on the folder."""
+    if sys.platform == "win32":  # pragma: no cover - non-unix
+        lock_path.unlink(missing_ok=True)
+        return
+    import fcntl
+
+    fd = os.open(lock_path.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if os.path.islink(lock_path):
+            lock_path.unlink()
+    finally:
+        os.close(fd)
 
 
 @contextlib.contextmanager
@@ -536,6 +632,8 @@ def flock_excl(
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     lock_path = path.with_suffix(path.suffix + lock_suffix)
+    if os.path.islink(lock_path):
+        _drop_linked_lockfile(lock_path)
 
     if sys.platform == "win32":  # pragma: no cover - non-unix in CI
         yield from _flock_windows(lock_path)
@@ -543,7 +641,7 @@ def flock_excl(
 
     import fcntl
 
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX)
         yield
@@ -684,5 +782,10 @@ __all__ = [
     "flock_excl",
     "fsync_dir",
     "fsync_file",
+    "open_own_file",
+    "own_dir",
+    "parse_json",
+    "read_sidecar",
+    "refuse_link",
     "replace_atomic",
 ]
