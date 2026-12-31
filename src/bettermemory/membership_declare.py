@@ -1082,7 +1082,7 @@ def _answer_import(
         if p.provisional is not None:
             self._put_project(dataclasses.replace(p, provisional=None))
         answer, result = "new", mine
-    self._close(pr, answer, by)
+    self._close(pr, answer, by, said=decl.said)
     for other in self._open_proposals():
         if other.kind == IMPORT and other.evidence.get("imported_project") == (
             imported_id

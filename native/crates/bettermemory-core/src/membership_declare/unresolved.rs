@@ -605,7 +605,7 @@ impl<S: MembershipStore> Membership<S> {
             }
             (lit("new"), mine)
         };
-        self.close(pr, &answer, by, None)?;
+        self.close(pr, &answer, by, decl.said.as_deref())?;
         let again = joined(&[by, &lit(" (question "), &pr.id, &lit(")")]);
         let wanted = s(&imported_id);
         for other in self.open_proposals(None)? {

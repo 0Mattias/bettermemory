@@ -280,13 +280,15 @@ async def answer_question(
         ),
     )
     location.forget()
+    # Its own: a join of a folder's or of imported records leaves it there.
+    stands = _named(model, model.checkout(pr.checkout).project)
     return {
         "question": pr.id,
         "answer": f"join:{chosen}",
         "project": done.project,
         "line": _with_values(
             f"question {pr.id} answered: join {_named(model, chosen)}; checkout "
-            f"{pr.checkout} is project {_named(model, done.project)}",
+            f"{pr.checkout} is project {stands}",
             values,
         ),
         "said": quote,

@@ -281,3 +281,27 @@ def test_an_answer_writes_no_row_for_a_checkout_it_does_not_change(
     bm(monkeypatch, "project", "answer", pr.id, "join", str(app.project))
     assert scene.model.canonical(old.project) == app.project
     assert len(scene.rows("checkout_put")) == before
+
+
+@pytest.mark.parametrize("kind", [*_OF_OTHERS, FIRST_SIGHT])
+def test_an_answered_join_keeps_the_words_and_says_where_the_checkout_stands(
+    scene: Scene,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    kind: str,
+) -> None:
+    asked = _asked(scene, kind)
+    [pr] = scene.model.pending()
+    words = "yes, those two are the same"
+    capsys.readouterr()
+    bm(
+        monkeypatch,
+        *("project", "answer", pr.id, "join", pr.candidates[0], "--said", words),
+    )
+    out = capsys.readouterr().out
+    assert scene.rows("proposal_answered")[-1]["said"] == words
+    now = asked.now(scene.model)
+    assert f"checkout {asked.checkout} is project" in out and f"({now})" in out
+    assert out.split(f"checkout {asked.checkout} is project ")[1].startswith(
+        f'"{scene.model.project(now).name}" ({now})'
+    )
