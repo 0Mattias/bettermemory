@@ -616,6 +616,9 @@ at the default it had.
 - The same words saved again under a `key:` with another last day take that day,
   and a value that had ended holds again. The old day stayed, under a reply that
   said the write was saved.
+- "The flag is off" is no longer counted as "the flag is on" said again, nor
+  "use HTTPS" as "use HTTP", "€20" as "$20", "-0.5" as "0.5" or "was" as "is".
+  The reply asks the agent to compare the two.
 - A rule is heard however many plain facts, or memories of other projects,
   disagree with the write more closely. With five of them the write went in, and
   `memory move` and `tombstones restore` named no rule.

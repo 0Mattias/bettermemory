@@ -60,6 +60,7 @@ def test_the_same_rule_in_other_words_is_a_repeat(stored: str, again: str) -> No
         ("You may push to main.", "Push to main."),
         ("I push the release tags.", "Push the release tags."),
         ("Keep 5 backups.", "Keep 7 backups."),
+        ("Use http between services.", "Use https between services."),
         ("Never push.", "Don't push."),
         ("", ""),
     ],
