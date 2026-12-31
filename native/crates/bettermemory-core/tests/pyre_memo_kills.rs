@@ -357,19 +357,30 @@ fn condition_8_census_of_unbounded_repeats_in_lookarounds() {
 }
 
 /// The inventory's sites whose lookaround bodies hold an unbounded repeat.
-/// Each body is entered only at a word boundary after a fixed literal
-/// (`(?!\s+you\b)`, `(?!\s+(?:of|when|that)\b)`, `(?!\s+\w+s\b)`), at the
-/// word boundary that opens a hex run (`_COMMIT_HASH_RE`'s two lookaheads),
-/// or after a run of stops (`_STOP`'s `(?=[ \n]+[^a-z \n]|$)`, which reads
-/// the spaces after that run and nothing past them), so the scans of two
-/// entries do not overlap; a body that fails is remembered. This is the
-/// reading of the patterns, not a measurement.
-const FLAGGED: [&str; 5] = [
+/// Each body but one is entered only at a word boundary after a fixed
+/// literal (`(?!\s+you\b)`, `(?!\s+(?:of|when|that)\b)`, `(?!\s+\w+s\b)`,
+/// the modal verbs behind "may" in `_CONV_RANGE_TO_MAY_RE`, `(?=\w+ing\b)`
+/// behind "stopped " in `_TOLD`), at the word boundary that opens a hex run
+/// (`_COMMIT_HASH_RE`'s two lookaheads), after a run of stops (`_STOP`'s
+/// `(?=[ \n]+[^a-z \n]|$)`, which reads the spaces after that run and
+/// nothing past them), or after a quote's closing mark (`_QUOTE`'s
+/// `(?= *(?:[^\w ]|\Z))`, the spaces behind it), so the scans of two entries
+/// do not overlap; a body that fails is remembered. This is the reading of
+/// the patterns, not a measurement.
+///
+/// The one is `_TOLD`'s `(?=[^.;]*\bany ?more\b)` behind "don't use ",
+/// which reads the rest of its clause: a clause that says "don't" many times
+/// before one "anymore" is read again from each, the stated limit below. No
+/// module of this build asks it yet.
+const FLAGGED: [&str; 8] = [
     "[\"brief_text.py:_STOP\"]",
     "[\"durability.py:_COMMIT_HASH_RE\"]",
     "[\"durability.py:_PATTERN_OVERRIDES#3\"]",
     "[\"durability.py:_PATTERN_OVERRIDES#4\"]",
     "[\"handlers/write_gates.py:_PREFERENCE_RE\"]",
+    "[\"opposition.py:_QUOTE\"]",
+    "[\"search_lane.py:_CONV_RANGE_TO_MAY_RE\"]",
+    "[\"told_change.py:_TOLD\"]",
 ];
 
 /// The stated limit (decision section 3 item 9): a lookaround that

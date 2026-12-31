@@ -26082,13 +26082,18 @@ Stated limits. Only failures are remembered, so a lookaround that
 succeeds after a scan is run again at every start: `(?=[^b]*?b)a` with
 `finditer` over `a * n + b` takes 1,007,010 steps at 1,000 and 4,014,010
 at 2,000 (pinned). The census of condition 8 over the inventory flags
-five sites whose lookaround bodies hold an unbounded repeat:
+eight sites whose lookaround bodies hold an unbounded repeat:
 `_COMMIT_HASH_RE`, the third and fourth `_PATTERN_OVERRIDES` of
-`durability.py`, `_PREFERENCE_RE`, and `_STOP` of `brief_text.py`. Each
-body is entered only at a word boundary after a fixed literal, at the
-boundary that opens a hex run or after a run of stops, so the scans of
-two entries do not overlap; that is a reading of the patterns, not a
-measurement. One interval per repeat is a heuristic.
+`durability.py`, `_PREFERENCE_RE`, `_STOP` of `brief_text.py`, `_QUOTE` of
+`opposition.py`, `_CONV_RANGE_TO_MAY_RE` of `search_lane.py`, and `_TOLD` of
+`told_change.py`. Each
+body but the last named is entered only at a word boundary after a fixed
+literal, at the boundary that opens a hex run, after a run of stops or
+after a quote's closing mark, so the scans of two entries do not overlap;
+that is a reading of the patterns, not a measurement. `_TOLD`'s
+`(?=[^.;]*\bany ?more\b)` reads the rest of its clause from each "don't
+use ", so a clause with many of them before one "anymore" is quadratic; no
+module of this build asks it yet. One interval per repeat is a heuristic.
 Every node of the plain program (and of copy B) is recorded by every run
 of the call, and copy A is entered only at an attempt's start and left at
 its first unit, so its cost depends on the pattern alone; the worst case
