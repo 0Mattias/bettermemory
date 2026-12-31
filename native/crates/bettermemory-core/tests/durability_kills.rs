@@ -46,8 +46,7 @@ fn quoted_spans_pair_left_to_right_and_stop_at_a_line_break() {
 }
 
 #[test]
-fn a_dot_just_before_the_position_always_ends_a_sentence() {
-    // `finditer(text, 0, pos)` hides the digit after the dot.
+fn a_dot_just_before_the_position_is_read_with_the_digit_after_it() {
     assert_eq!(s(&d::sentence_around(&cps("3.13"), 2)), "3.13");
     assert_eq!(s(&d::sentence_around(&cps("3.13"), 3)), "3.13");
     assert_eq!(s(&d::sentence_around(&cps("x9.9y"), 3)), "x9.9y");
