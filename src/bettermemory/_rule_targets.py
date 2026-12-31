@@ -229,6 +229,9 @@ _SCRIPT_WRITES = (
     re.compile(r"""\bPath\(\s*["']([^"'\n]+)["']\s*\)\s*\.\s*write_(?:text|bytes)\("""),
     re.compile(r"""\b(?:write|append)File(?:Sync)?\(\s*["']([^"'\n]+)["']"""),
 )
+#: The one-letter options of each that may stand before the ``i`` of its
+#: in-place option in one word (``-Ei``, ``-0pi``), since they take no value.
+_BEFORE_IN_PLACE = {"sed": "nErsuz", "perl": "0123456789acdlnpstuwWX"}
 #: The options of ``sed`` and ``perl`` that take the next word.
 _TAKES_A_WORD = frozenset({"-e", "-f", "--expression", "--file"})
 
@@ -240,12 +243,12 @@ def _is_prose(path: str) -> bool:
 def _edited_in_place(program: str, words: list[str]) -> list[str]:
     """The prose files ``sed -i`` or ``perl -i`` edits: their operands. The
     script is one too, unless ``-e`` gave it, and is no file by its suffix."""
-    in_place = (
-        any(w.startswith(("-i", "--in-place")) for w in words)
-        if program == "sed"
-        else any(re.fullmatch(r"-[a-zA-Z0-9]*i\S*", w) for w in words)
-    )
-    if not in_place:
+    if not any(
+        word.startswith("--in-place")
+        or word.startswith("-")
+        and word[1:].lstrip(_BEFORE_IN_PLACE[program]).startswith("i")
+        for word in words
+    ):
         return []
     out: list[str] = []
     skip = False
@@ -277,6 +280,23 @@ def _copied_to(words: list[str]) -> list[str]:
     ]
 
 
+def _without_redirects(stage: list[str]) -> list[str]:
+    """The words of a pipeline stage but for its redirects: ``2>/dev/null``
+    is three of them."""
+    out: list[str] = []
+    named = False
+    for word in stage:
+        if named:
+            named = False
+        elif word and set(word) <= set("<>&"):
+            named = True
+            if out and out[-1].isdigit():
+                out.pop()
+        else:
+            out.append(word)
+    return out
+
+
 def scripted_targets(command: str) -> list[str]:
     """The prose files a command writes by another way than a redirect:
     edited in place, copied or moved there, or written by an inline script
@@ -288,11 +308,12 @@ def scripted_targets(command: str) -> list[str]:
             if token not in _SEPARATORS:
                 stage.append(token)
                 continue
-            program = os.path.basename(stage[0]) if stage else ""
-            if program in ("sed", "perl"):
-                out += _edited_in_place(program, stage[1:])
+            name, *words = _without_redirects(stage) or [""]
+            program = os.path.basename(name)
+            if program in _BEFORE_IN_PLACE:
+                out += _edited_in_place(program, words)
             elif program in ("cp", "mv"):
-                out += _copied_to(stage[1:])
+                out += _copied_to(words)
             stage = []
     if _INTERPRETER.search(command):
         for writes in _SCRIPT_WRITES:

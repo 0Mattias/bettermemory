@@ -404,6 +404,13 @@ def test_bash_authored_targets(command: str, targets: list[str]) -> None:
         ("cp plan.md backup.tar", []),
         ("cp src/a.py src/b.py", []),
         ("grep -q x plan.md | cp a b", []),
+        # A redirect is no operand, nor is what it names.
+        ("cp draft.md plan.md 2>/dev/null", ["plan.md"]),
+        ("mv draft.md docs/ >/dev/null 2>&1", ["docs/draft.md"]),
+        ("sed -Ei 's/(a)/b/' plan.md", ["plan.md"]),
+        ("sed -e's/i/b/' plan.md", []),
+        ("perl -0pi.bak -e 's/a/b/' plan.md", ["plan.md"]),
+        ("perl -Mstrict -ne 'print if /x/' plan.md", []),
         ("python - <<'EOF'\nopen('x.md','w').write('> y')\nEOF", ["x.md"]),
         ('python3 -c \'open("n.txt", mode="a").write("x")\'', ["n.txt"]),
         ("uv run python <<E\nPath('docs/p.md').write_text(s)\nE", ["docs/p.md"]),
