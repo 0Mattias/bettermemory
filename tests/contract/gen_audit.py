@@ -26,7 +26,7 @@ Unicode tables behind ``str.isprintable``.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, cast
 from unittest.mock import patch
 
@@ -387,6 +387,15 @@ def generate() -> dict[str, bytes]:
 # ``{"err": type}`` (with the message for a ValueError).
 
 _NOW = datetime(2026, 3, 1, 12, 0, 0, tzinfo=_UTC)
+
+
+class _Early(datetime):
+    """A time so early that Windows knows no local one for it."""
+
+    def astimezone(self, tz: tzinfo | None = None) -> _Early:
+        return super().astimezone(tz or _UTC)
+
+
 _ULIDS = [f"01J{'0' * 22}{c}" for c in "ABCDEFGH"]
 #: The memory payloads the probe rows name by index, in first-use order.
 _MEMS: list[dict[str, Any]] = []
@@ -566,7 +575,7 @@ def _probe_row(
 
 def _probe_rows() -> list[dict[str, Any]]:
     old = datetime(2026, 1, 1, tzinfo=_UTC)
-    early = datetime(1, 1, 1, 0, 0, 30, tzinfo=_UTC)
+    early = _Early(1, 1, 1, 0, 0, 30, tzinfo=_UTC)
     r = _probe_row
     proj = ("projects:x", "global")
     return [

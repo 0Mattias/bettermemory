@@ -25,6 +25,7 @@ from ._mcp import call_tool as _mcp_call
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -242,10 +243,11 @@ async def test_memory_show_verdict_fresh_after_verify(server: Any) -> None:
 async def test_memory_search_hit_includes_staleness_verdict(
     server: Any,
 ) -> None:
+    kept = "C:/Windows" if sys.platform == "win32" else "/etc"
     await _call(
         server,
         "memory_write",
-        content="The widget configuration lives in /etc/widget.toml.",
+        content=f"The widget configuration lives in {kept}/widget.toml.",
         scopes=["tools"],
     )
     hits = _unwrap(await _call(server, "memory_search", query="widget configuration"))

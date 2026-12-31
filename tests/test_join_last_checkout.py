@@ -29,6 +29,14 @@ def world(tmp_path: Path, memory_dir: Path) -> _World:
     return world
 
 
+def _deleted(folder: Path) -> None:
+    """Windows removes no read-only file, and git writes its objects so."""
+    for path in folder.rglob("*"):
+        if path.is_file():
+            path.chmod(0o600)
+    shutil.rmtree(folder)
+
+
 def _home(world: _World, record: str) -> str | None:
     model = world.model
     return model.canonical(model.homes([record])[record].project)
@@ -50,13 +58,13 @@ def test_what_was_written_in_a_folder_that_is_gone_goes_along(
         old = world.clone("old", app)
         _git(old, "remote", "set-url", "origin", url)
         record = _saved(world, "old")
-        shutil.rmtree(old)
+        _deleted(old)
     else:
         record = _saved(world, "app")
         aside = world.root / "aside"
         app.rename(aside)
         _cloned_in_place(world, app, aside, url)
-        shutil.rmtree(aside)
+        _deleted(aside)
     here = world.stand("app").project
     assert _home(world, record) == here
     _joined(world, "app", "other")

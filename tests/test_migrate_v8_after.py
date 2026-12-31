@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import sqlite3
 import sys
@@ -154,7 +155,9 @@ def test_an_import_no_session_opens_says_how_to_bring_it_into_the_store(
     other.mkdir()
     late = _wrote(other, tmp_path, "tools")
     assert "no session here opens" not in said("--from", str(other), "--dry-run")
-    assert f"run this again with `--to {v8}`" in said("--from", str(other))
+    assert f"run this again with `--to {shlex.quote(str(v8))}`" in said(
+        "--from", str(other)
+    )
     assert "no session here opens" not in said("--from", str(other), "--to", str(v8))
     assert "no session here opens" not in said("--from", str(v8))
     with Store.open(v8, read_only=True) as store:

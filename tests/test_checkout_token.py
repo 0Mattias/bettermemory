@@ -847,20 +847,22 @@ def test_a_claim_first_read_late_in_the_wait_is_not_broken(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege")
-def test_a_token_name_that_links_to_nothing_answers_at_once(tmp_path: Path) -> None:
+def test_a_token_name_that_links_to_nothing_answers_at_once(
+    local_tmp_path: Path,
+) -> None:
     """It reads as no file and no writer can take the name. The write went
     round for its whole wait, then blamed another writer."""
-    git_dir = _repo(tmp_path / "proj")
+    git_dir = _repo(local_tmp_path / "proj")
     token = token_path(git_dir)
     token.parent.mkdir(exist_ok=True)
-    token.symlink_to(tmp_path / "nowhere")
+    token.symlink_to(local_tmp_path / "nowhere")
 
     started = time.monotonic()
     written = write(git_dir, policy=True, bare=False)
 
     assert (written.status, written.detail) == ("malformed", "a link to nothing")
     assert time.monotonic() - started < 1
-    assert token.is_symlink() and not (tmp_path / "nowhere").exists()
+    assert token.is_symlink() and not (local_tmp_path / "nowhere").exists()
 
 
 def test_a_close_that_fails_keeps_what_was_read(

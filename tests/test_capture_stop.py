@@ -68,7 +68,7 @@ def long_session(pairs: int, size: int = 700, start: int = 0) -> list[dict[str, 
 
 
 def append(path: Path, rows: list[dict[str, Any]]) -> None:
-    with path.open("a", encoding="utf-8") as fh:
+    with path.open("a", encoding="utf-8", newline="\n") as fh:
         fh.writelines(json.dumps(row) + "\n" for row in rows)
 
 

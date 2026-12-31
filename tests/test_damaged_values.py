@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
+import sys
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -160,7 +161,11 @@ def test_a_store_whose_rekey_row_is_no_text_opens_and_reads(
     assert "last rekey row could not be read" in caplog.text
 
 
-@pytest.mark.parametrize("column", ['{"a": 1}', '"ab"', "7", "[7]", "[", DEEP])
+@pytest.mark.parametrize(
+    "column",
+    ['{"a": 1}', '"ab"', "7", "[7]", "[", DEEP],
+    ids=["object", "text", "number", "list", "torn", "deep"],
+)
 def test_a_damaged_column_is_named_and_the_signed_record_is_read(
     store_file: Path,
     keys_dir: Path,
@@ -238,6 +243,7 @@ def test_a_damaged_payload_beside_a_row_takes_only_what_it_carried(
     conn.close()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows can spell the name")
 def test_a_folder_name_no_file_system_spells_is_shown_as_unreadable() -> None:
     from bettermemory._response import ResponseBuilder
     from bettermemory.origin import Origin

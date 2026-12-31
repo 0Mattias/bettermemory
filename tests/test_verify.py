@@ -19,6 +19,7 @@ import os
 import posixpath
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -3170,11 +3171,16 @@ def test_existing_parent_directory_still_reports_real_drift(tmp_path: Path) -> N
     assert str(gone) in report.missing
 
 
+#: A folder that every machine of this system has.
+_KEPT = "C:/Windows" if sys.platform == "win32" else "/etc"
+
+
 def test_extensioned_candidate_still_reports_missing() -> None:
     """A terminal extension reads as a file even when the parent is
-    absent — `/srv/app/config.yaml` is a config path, not a route."""
-    report = detect_path_drift("Config at `/srv/app/config.yaml` on the box.")
-    assert "/srv/app/config.yaml" in report.missing
+    absent, where this machine has the folder the path starts at."""
+    named = f"{_KEPT}/bm-nope/config.yaml"
+    report = detect_path_drift(f"Config at `{named}` on the box.")
+    assert named in report.missing
 
 
 def test_remote_path_under_an_existing_root_still_reports_missing() -> None:
@@ -3254,14 +3260,14 @@ def test_extractor_dedupes_so_the_per_candidate_buckets_cannot_double_count() ->
     """
     body = (
         "Route `/admin/macros` is registered; see `/admin/macros` in the router. "
-        "Config at `/etc/bm-audit-nope.conf`, again at /etc/bm-audit-nope.conf."
+        f"Config at `{_KEPT}/bm-audit-nope.conf`, again at {_KEPT}/bm-audit-nope.conf."
     )
     candidates = _extract_candidates(body)
     paths = [path for path, _, _ in candidates]
     assert len(paths) == len(set(paths)), paths
     # Both repeats really were repeats — otherwise the assertion above is
     # vacuously true on a body that never duplicated anything.
-    assert sorted(paths) == ["/admin/macros", "/etc/bm-audit-nope.conf"]
+    assert sorted(paths) == ["/admin/macros", f"{_KEPT}/bm-audit-nope.conf"]
 
     # The consequence the removed guard was trying to buy, now a property
     # of the input rather than of a defensive branch.

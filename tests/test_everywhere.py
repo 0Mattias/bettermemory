@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -195,6 +196,7 @@ async def test_a_rule_is_kept_to_the_project_unless_the_call_says_so(h: Desk) ->
     assert h.shown("shop") == {} == h.shown("plain")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="no one stands in a deleted folder")
 async def test_a_refusal_in_a_deleted_folder_does_not_say_where_the_rule_would_hold(
     h: Desk,
 ) -> None:

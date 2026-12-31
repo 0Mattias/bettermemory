@@ -751,7 +751,9 @@ def test_unlock_through_a_link_puts_back_the_store_a_stopped_restore_moved(
         assert len(list(opened.iter_memories())) == 2
 
 
-@pytest.mark.parametrize("record", ["[" * 200_000, "{", ""])
+@pytest.mark.parametrize(
+    "record", ["[" * 200_000, "{", ""], ids=["deep", "torn", "empty"]
+)
 def test_a_record_nothing_can_be_read_from_never_raises_past_the_refusal(
     store_file: Path, keys_dir: Path, record: str
 ) -> None:

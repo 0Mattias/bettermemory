@@ -534,7 +534,7 @@ async def test_a_deleted_claimed_file_the_text_names_is_told_once(
     server, repo = server_in_repo
     memory_id = await _write_claimed(server, "pkg/mod.py")
     (repo / "pkg" / "mod.py").unlink()
-    reason = (await _hit(server, memory_id))["reason"]
+    reason = (await _hit(server, memory_id))["reason"].replace(os.sep, "/")
     assert reason.count("pkg/mod.py") == 1 and "the file is gone" not in reason
 
 
