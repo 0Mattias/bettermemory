@@ -76,7 +76,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import _caches, checkout_token, githead, gitdir_pin, gitobjects, project_file
+from . import _caches, checkout_token, githead, gitdir_pin, gitobjects
+from . import location_reftable, project_file
 from ._fsutil import read_leading
 from ._paths import inside
 from ._paths import norm as normalize_path
@@ -651,6 +652,12 @@ def _capture_uncached(
                 common_dir=git.common_dir,
                 object_key=own_key,
                 common_object_key=common_key,
+    if head is None and branch is None and location_reftable.is_stub(git.git_dir):
+        asked = location_reftable.asked_head(git.git_dir)
+        listed = location_reftable.asked_tips(git.git_dir)
+        if asked is None or listed is None:
+            return _indeterminate(real, "git did not answer for its refs", cwd_key)
+        (head, branch), tips = asked, listed
                 root_object_key=root_key,
                 cwd_key=cwd_key,
                 token=token,
@@ -868,7 +875,10 @@ def signature(cwd: str, *, read_head: bool = False) -> tuple[Any, ...] | None:
         )
         base = git.git_dir if per_worktree else git.common_dir
         ref_part = _stamp(os.path.join(base, *name.split("/")))
-        if ref_part is None:
+        if name == location_reftable.STUB:
+            lists = location_reftable.table_lists(git.git_dir, git.common_dir)
+            ref_part = tuple(map(_stamp, lists))
+        elif ref_part is None:
             # No loose file for the branch: packed, or unborn. A first
             # branch or remote-tracking ref elsewhere makes an unborn
             # repository born (design 2.1), and adds an entry here.
@@ -1195,6 +1205,8 @@ def continuity(
     if confirms is not None and confirms():
         return True, "same_object"
     if token and token_here == token:
+    if head is None and branch is None and location_reftable.is_stub(git_dir):
+        head, _branch = location_reftable.asked_head(git_dir) or (None, None)
         return True, "token"
     return False, "nothing_observable"
 

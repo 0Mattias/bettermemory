@@ -475,6 +475,12 @@ where
         if let Some(f) = raised {
             return Err(fault_text(f));
         }
+        if head.is_none()
+            && branch.is_none()
+            && location_git::refs_in_reftable(ctx.fs, ctx.flavour, &g.git_dir)
+        {
+            return Err(not_ported("git is asked for the refs of a reftable"));
+        }
         Ok((head.as_deref().map(cps), branch.as_deref().map(cps)))
     }
 

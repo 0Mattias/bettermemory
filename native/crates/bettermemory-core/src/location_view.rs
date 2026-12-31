@@ -32,7 +32,7 @@ use crate::gitfile_rule::hostpath;
 use crate::gitfile_rule::trust::common_of;
 use crate::githead::discovery::pure;
 use crate::githead::RefFs;
-use crate::location_git::{resolve_head, Git};
+use crate::location_git::{refs_in_reftable, resolve_head, Git};
 use crate::location_probe::{self, path_state, Host, PathState};
 use crate::location_stamps::{self, init_stamps, Platform, StampError};
 use crate::pyvalue::PyValue;
@@ -498,6 +498,9 @@ pub fn view_state<F: Fs, H: Host + ?Sized>(
     let recorded = lineage(&text_value(rec.token), &key_value(Some(key)));
     let root = if kind == Kind::Bare { None } else { Some(path) };
     let head_here = head_at(m.refs, &git_dir, &common, root, fx.peel);
+    if head_here.is_none() && refs_in_reftable(m.ctx.fs, flavour, &git_dir) {
+        return Err(Declined::NotPorted);
+    }
     let machine = location_stamps::Machine {
         fs: m.ctx.fs,
         platform: m.platform,

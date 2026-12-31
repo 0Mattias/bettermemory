@@ -261,6 +261,20 @@ mod live {
     }
 
     #[test]
+    fn a_repository_with_reftables_is_not_told_as_one_with_no_commit() {
+        let top = Scratch::new("kill-reftable");
+        build(&top.0, &repo());
+        build(
+            &top.0,
+            &json!([["t", "r/.git/HEAD", "ref: refs/heads/.invalid\n"]]),
+        );
+        let cwd = cps(&format!("{}/r", top.0.display()));
+        let (got, _) = capture(&top.0, &cwd, false, false, Some(Remotes::default()));
+        let why = "NotPorted: git is asked for the refs of a reftable";
+        assert_eq!(got, Err(Declined(why.into())));
+    }
+
+    #[test]
     fn a_cwd_spelled_otherwise_than_its_bytes_declines() {
         let top = Scratch::new("kill-spell");
         build(&top.0, &json!([["d", "\u{e9}"]]));

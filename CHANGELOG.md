@@ -626,6 +626,10 @@ at the default it had.
   every project, and nothing of the project's came up.
 - A prompt no longer waits on a network drive that does not answer because a
   memory was saved in a worktree there.
+- A repository that keeps its refs in reftables
+  (`git init --ref-format=reftable`) is seen with its commits and branch. It
+  read as one with no commit, so memories saved there kept none and a second
+  clone could be taken for another project without a question.
 - `membership import` reads a file that `>` in Windows PowerShell wrote.
 - The first line in a folder deleted and made again many times names its last
   two former projects and counts the rest.

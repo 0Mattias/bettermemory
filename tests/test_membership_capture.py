@@ -708,6 +708,7 @@ print(json.dumps(sorted(sys.modules)))
         "bettermemory.gitversion",
         "bettermemory.location",
         "bettermemory.location_git",
+        "bettermemory.location_reftable",
         "bettermemory.location_reads",
         "bettermemory.location_stamps",
         "bettermemory.location_witness",
