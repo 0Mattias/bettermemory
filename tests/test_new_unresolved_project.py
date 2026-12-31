@@ -1,10 +1,10 @@
-"""Claim 20: `bettermemory project new` answering an unresolved-location
-legacy question renames the records' project to the caller checkout's
-folder name and reports the checkout as that project."""
+"""`bettermemory project new` in a checkout asked about records written where
+nothing could be read splits the checkout, as it says, and leaves that
+question open. Its own answer, `project answer ... separate`, keeps the
+records' project as it is and the checkout where it is."""
 
 from __future__ import annotations
 
-import re
 from dataclasses import replace
 
 import pytest
@@ -17,7 +17,7 @@ from .test_membership_cli import Scene, bm, scene, typed
 __all__ = ["scene"]
 
 
-def test_project_new_answering_unresolved_question_keeps_names_and_checkout(
+def test_separate_keeps_the_records_name_and_new_splits_the_checkout(
     scene: Scene, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     app = scene.repo("app")
@@ -47,20 +47,21 @@ def test_project_new_answering_unresolved_question_keeps_names_and_checkout(
     typed(monkeypatch, "app")
     bm(monkeypatch, "project", "new")
     out = capsys.readouterr().out
+    model = scene.model
+    own = model.checkout(first.checkout).project
+    assert own not in (first.project, unresolved)
+    assert f'checkout {first.checkout} is project "app" ({own})' in out
+    assert "answer" not in out
+    # Still asked, of the project the checkout is in now.
+    [asked_still] = model.pending()
+    assert (asked_still.id, asked_still.candidates) == (pr.id, (own,))
+
+    bm(monkeypatch, "project", "answer", pr.id, "separate")
 
     model = scene.model
     assert model.proposal(pr.id).answer == "new"
-    k = model.checkout(first.checkout)
-    # The checkout did not move: it is still the project it was.
-    assert (model.canonical(k.project) or k.project) == first.project
+    assert model.checkout(first.checkout).project == own
     rec = model.home(rid)
     assert rec is not None and rec.project == unresolved
     # 'separate' renames nothing: the records' project keeps its name.
-    assert model.project(unresolved).name == "x", (
-        f"records' project {unresolved} renamed to {model.project(unresolved).name!r}"
-    )
-    # The final line names the checkout's real project.
-    last = out.rstrip().splitlines()[-1]
-    said = re.search(rf"checkout {k.id} is project .*?\((P\d+)\)", last)
-    if said is not None:
-        assert said.group(1) == first.project, last
+    assert model.project(unresolved).name == "x"

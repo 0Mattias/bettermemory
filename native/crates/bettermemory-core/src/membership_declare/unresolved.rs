@@ -512,8 +512,8 @@ impl<S: MembershipStore> Membership<S> {
     }
 
     /// `_answer_unresolved(pr, k, decl, by, *, join)` (940-968): `join`
-    /// merges the writes' project into the one named (the checkout's by
-    /// default), `new` makes it a project of its own; the unresolved
+    /// merges the writes' project into the one named (the checkout's when
+    /// none is, or when the writes' own is named), `new` makes it a project of its own; the unresolved
     /// checkout is settled and the question closed.
     pub fn answer_unresolved(
         &mut self,
@@ -530,7 +530,10 @@ impl<S: MembershipStore> Membership<S> {
                 .as_ref()
                 .filter(|t| !t.is_empty())
                 .unwrap_or(&k.project);
-            let target = self.canon(named)?;
+            let mut target = self.canon(named)?;
+            if target == unresolved {
+                target = self.canon(&k.project)?;
+            }
             self.merge_in(&unresolved, &target, by)?;
             (joined(&[&lit("join:"), &target]), target)
         } else {

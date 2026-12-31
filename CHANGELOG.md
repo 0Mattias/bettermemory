@@ -717,6 +717,11 @@ at the default it had.
   `global` or to another project.
 - `project join` in a clone whose remote was changed moves that clone, not
   the whole project it came from.
+- `project join`, `project new` and `project init --new` answer an open
+  question only if it is about the checkout, or, for a join, names the project.
+  `project join` closed a question about a gone folder's or an imported
+  project's memories with whatever project it was given, so they stayed out of
+  sight or went to one nobody meant, and the checkout did not move.
 - A `bettermemory.toml` written in a folder above a session counts for its
   next save, not ten minutes later.
 - `export --mirror` refuses a mirror that version 8 uses as its store, or

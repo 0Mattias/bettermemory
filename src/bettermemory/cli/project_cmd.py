@@ -817,9 +817,8 @@ def _question_for(
     model: Membership, asked: list[Proposal], target: str
 ) -> Proposal | None:
     """The open question `project join <target>` answers: one naming the
-    target (as a candidate, or as the imported project an ``import``
-    question is about), else its first checkout-level question. A part's
-    question can match its offered project but is never the fallback."""
+    target (as a candidate, or as the project whose records it is about),
+    else its first about the checkout's own project."""
     from ..membership_declare import _join_question
 
     return _join_question(model, asked, target)
@@ -850,6 +849,7 @@ def _worktrees_left(model: Membership, k: Checkout) -> str:
 
 def _join(project_id: str) -> None:
     from ..handlers.slots import declare
+    from ..membership_declare import _about
     from ..membership import (
         FILE_CONTRADICTION,
         REMOTE_DIVERGED,
@@ -876,7 +876,9 @@ def _join(project_id: str) -> None:
             f"at {_where(k)}:"
         )
         print(f"  {pr.line}")
-        print(f"  with: the same project as {named(model, target)}")
+        # Named by the project whose records it is about, it joins them here.
+        into = mine if _about(model, pr) == target else target
+        print(f"  with: the same project as {named(model, into)}")
     # A changed remote asks about the checkout's own project; another one
     # named there moves the checkout, as with no question open.
     moves = pr is None or (pr.kind == REMOTE_DIVERGED and target != mine)
@@ -994,26 +996,18 @@ def _parts_said(model: Membership, k: Checkout) -> str:
 def _new() -> None:
     from ..handlers.slots import declare
     from .. import location
-    from ..membership import (
-        LEGACY,
-        REMOTE_DIVERGED,
-        SUBPROJECT_CONTRADICTION,
-        Declaration,
-    )
+    from ..membership import REMOTE_DIVERGED, Declaration
+    from ..membership_shared import _ABOUT_ELSE
 
     ctx = context()
     # The resolution first, so the model reads the projects it minted.
     cwd, res = caller(ctx)
     model = open_model(ctx)
     k = _checkout_of(model, res, cwd)
-    # A part's question (L7) is answered `init --new` in that folder.
-    asked = [x for x in _open_on(model, k.id) if x.kind != SUBPROJECT_CONTRADICTION]
+    # A part's question (L7) is answered `init --new` in that folder, and
+    # one about other records by its id: `project answer`.
+    asked = [x for x in _open_on(model, k.id) if x.kind not in _ABOUT_ELSE]
     pr = asked[0] if asked else None
-    legacy = (
-        pr is not None
-        and pr.kind == LEGACY
-        and isinstance(pr.evidence.get("unresolved_project"), str)
-    )
     name = _folder_name(k, cwd)
     mine = model.canonical(k.project) or k.project
     filed = _filed_root(model, k)
@@ -1054,16 +1048,15 @@ def _new() -> None:
             principal(),
             checkout=k.id,
             proposal=pr.id if pr is not None else None,
-            name=None if legacy else name,
+            name=name,
         ),
     )
     location.forget(cwd)
     answered = f"; question {pr.id} answered" if pr is not None else ""
     current = model.checkout(k.id)
     actual = model.canonical(current.project) or current.project
-    records = f"; records stay project {named(model, done.project)}" if legacy else ""
     print(
-        f"bettermemory: checkout {k.id} is project {named(model, actual)}{records}{answered}{_token_said(ctx, done)}"
+        f"bettermemory: checkout {k.id} is project {named(model, actual)}{answered}{_token_said(ctx, done)}"
     )
     if values:
         print(f"bettermemory: {values}")
@@ -1122,6 +1115,7 @@ def _init_proposal(
 ) -> Proposal | None:
     """Find the open question ``--new`` answers here; returns it, or None."""
     from ..membership import SUBPROJECT_CONTRADICTION
+    from ..membership_shared import _ABOUT_ELSE
 
     pr: Proposal | None = None
     if k is not None and new:
@@ -1138,7 +1132,7 @@ def _init_proposal(
             ]
             pr = here[0] if here else None
         else:
-            others = [x for x in asked if x.kind != SUBPROJECT_CONTRADICTION]
+            others = [x for x in asked if x.kind not in _ABOUT_ELSE]
             pr = others[0] if others else None
     return pr
 

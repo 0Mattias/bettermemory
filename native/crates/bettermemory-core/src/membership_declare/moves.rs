@@ -26,7 +26,7 @@ use crate::membership::{
     column, key_error, raise, str_of, Error, Membership, MembershipStore, Query, Result2,
 };
 use crate::membership_lines::Raised;
-use crate::membership_records::records::{Checkout, Project, UNRESOLVED};
+use crate::membership_records::records::{Checkout, Project, Proposal, LEGACY, UNRESOLVED};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::unicode::{cps, to_string};
 
@@ -86,6 +86,14 @@ impl<S: MembershipStore> Membership<S> {
             project: target.to_vec(),
             ..k.clone()
         })?;
+        for pr in self.open_proposals(Some(&k.id))? {
+            if pr.kind == cps(LEGACY) {
+                self.put_proposal(&Proposal {
+                    candidates: vec![target.to_vec()],
+                    ..pr
+                })?;
+            }
+        }
         let homes = self.read(
             "homes",
             &Query {
