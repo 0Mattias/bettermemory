@@ -350,9 +350,7 @@ pub trait Steps {
     fn discover(&mut self, real: &[u32]) -> Result<Discovery, Declined>;
     /// `_lost_git_dir(real)`: what became of the git directory the first
     /// `.git` file from `real` up names, gone or not to be read.
-    fn lost_git_dir(&mut self, _real: &[u32]) -> Result<Option<PyStr>, Declined> {
-        Ok(None)
-    }
+    fn lost_git_dir(&mut self, real: &[u32]) -> Result<Option<PyStr>, Declined>;
     fn kept_apart(&mut self, git: &GitPaths) -> Result<bool, Declined>;
     fn real_git(&mut self, git: &GitPaths) -> Result<GitPaths, Declined>;
     fn stat_each(&mut self, paths: [Option<&[u32]>; 3]) -> Vec<Option<Self::Stat>>;
