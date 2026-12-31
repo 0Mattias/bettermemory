@@ -41,7 +41,7 @@ import json, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
-from bettermemory import store as bstore, store_records, store_returned
+from bettermemory import store as bstore, store_records, store_returned, store_usage
 from bettermemory.log import canonical_payload
 from bettermemory.models import Memory, record_payload
 from bettermemory.store import Store
@@ -125,7 +125,10 @@ def view(store):
 
 if action == "check_a":
     calls = json.loads(Path(sys.argv[4]).read_text())
-    store = Store.open(store_file, keys_dir=keys, allow_rekey=True)
+    # At the wall clock the rows were written by: at today's they are old
+    # enough for the open to empty the puts that repeat one (`store_usage`).
+    with patch.object(store_usage, "utcnow", lambda: AT):
+        store = Store.open(store_file, keys_dir=keys, allow_rekey=True)
     first = store.log_verify()["status"]
     refold = store.refold()["status"]
     native = view(store)
@@ -375,6 +378,12 @@ fn native_verification_continues_on_the_reference_and_the_reverse() {
     );
     assert_eq!(said["status"], "ok");
     assert_eq!(said["refold"], "ok");
+    // That open read today's clock, so it emptied the puts that repeat one:
+    // the store still verifies here.
+    let emptied = said["view"]["log"].as_array().expect("log");
+    assert!(emptied.iter().any(|r| r[0] == "emptied"), "{emptied:?}");
+    let (status, _) = written::native_verify(&c, &id);
+    assert_eq!(status, "ok");
 
     // (b)
     let c = root.join("b");

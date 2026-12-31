@@ -43,7 +43,7 @@ import json, sys
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
-from bettermemory import store as bstore, store_records, store_returned
+from bettermemory import store as bstore, store_records, store_returned, store_usage
 from bettermemory.log import canonical_payload
 from bettermemory.models import Memory, TombstonedMemory, record_payload
 from bettermemory.store import Store
@@ -136,7 +136,10 @@ def view(store):
 
 if action == "check_a":
     calls = json.loads(Path(sys.argv[4]).read_text())
-    store = Store.open(store_file, keys_dir=keys, allow_rekey=True, strict_provenance=False)
+    # At the wall clock the rows were written by: at today's they are old
+    # enough for the open to empty the puts that repeat one (`store_usage`).
+    with patch.object(store_usage, "utcnow", lambda: AT):
+        store = Store.open(store_file, keys_dir=keys, allow_rekey=True, strict_provenance=False)
     first = store.log_verify()["status"]
     refold = store.refold()["status"]
     native = view(store)
