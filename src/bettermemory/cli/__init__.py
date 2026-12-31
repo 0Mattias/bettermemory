@@ -58,7 +58,7 @@ from . import (
     tombstones,
     try_cmd,
 )
-from ._common import end_quietly_without_a_reader
+from ._common import close_what_was_read, end_quietly_without_a_reader
 
 # Several CLI modules carry a ``_cmd`` suffix (``cli/review_cmd.py`` and
 # its kin): a module of the package's own bears the bare name
@@ -198,6 +198,7 @@ def main() -> None:
         try:
             _dispatch(args, parser, subparsers)
         finally:
+            close_what_was_read()
             # Here, not in the interpreter's exit, so that a reader that left
             # early is met below however the command ended.
             sys.stdout.flush()

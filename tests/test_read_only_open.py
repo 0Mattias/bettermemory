@@ -27,7 +27,6 @@ build without them and each test fails there on its own.
 from __future__ import annotations
 
 import contextlib
-import gc
 import os
 import sqlite3
 import stat
@@ -229,6 +228,8 @@ def test_the_command_leaves_the_store_as_it_was(
     path, record = stores[shape]
     argv = _argv(command, path, record)
     before = _state(path)
+    # As on Windows, where the copy stays until the command closes the store.
+    monkeypatch.setattr(store_schema, "_unnamed", lambda conn, copy: copy)
     code, out, err = _run(argv, store=path, monkeypatch=monkeypatch, capsys=capsys)
     after = _state(path)
     assert "cannot read the store" not in err, err
@@ -237,11 +238,6 @@ def test_the_command_leaves_the_store_as_it_was(
     assert out or err
     for part in ("bytes", "mode", "mtime", "beside", "directory_mtime"):
         assert after[part] == before[part], part
-    # Windows keeps the copy until its store closes, which the end of the
-    # command's own process does. Here the run's fixture still holds the store.
-    for each in gc.get_objects():
-        if type(each) is Store:
-            each.close()
     assert list(scratch.iterdir()) == []
 
 

@@ -366,9 +366,22 @@ def read_only_context(parser: argparse.ArgumentParser) -> CliContext:
         except UnmigratedV8DirectoryError as exc:
             _refuse(parser, str(exc), 2)
     store = open_read_only(parser, path)
+    _reading.append(store)
     return CliContext(
         config=load_config(create=False), directory=path.parent, store=store
     )
+
+
+#: The stores this process's commands read through `read_only_context`.
+_reading: list[Store] = []
+
+
+def close_what_was_read() -> None:
+    """Close them, at the command's end: where an open file keeps its name
+    (Windows), the private copy a closed store is read from goes with its
+    connection."""
+    while _reading:
+        _reading.pop().close()
 
 
 def migrate_at_open(store: Store, config: Config) -> None:
