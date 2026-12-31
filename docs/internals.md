@@ -1251,7 +1251,8 @@ and its exact line. Until it is
 answered the checkout's project is provisional, nothing of another
 project is delivered there, and the line leads every session's first
 output there. `bettermemory project join <id>` and `project new` answer
-it; so does evidence arriving. The lines (`line_*` in `membership_lines.py`):
+one about the checkout's own project (`_question_of`); so does evidence
+arriving. The lines (`line_*` in `membership_lines.py`):
 L1 a checkout that may be a known project, L2 a new project, L3 a project
 file naming another project, L4 joined, L5 a remote that diverged, L6 the
 records of a gone folder that may belong here, L7 a sub-project file
@@ -1278,7 +1279,7 @@ the caller's chain: its project, the projects it is a part of, the
 workspaces around it), `sub_project` (the home is a part of the caller's
 project), `global_named` (a record homed outside any project whose `projects:<name>`
 scopes name a project on the caller's chain, the names compared
-case-folded), `global`, `other_project`, or `unknown` (nothing could be
+case-folded, with a hyphen for each run of marks a scope cannot hold), `global`, `other_project`, or `unknown` (nothing could be
 read where the caller is, or it was deferred). `admitted(surface, home, caller)` applies
 one fixed table (`IN_PROJECT_POLICY` and `OUTSIDE_POLICY`), and nothing
 else decides delivery (`admission.py` caches its answers for a request):

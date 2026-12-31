@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json::{self, DumpOptions};
@@ -221,6 +221,17 @@ impl MembershipStore for Fake {
                 ]));
         }
         Ok(self.written())
+    }
+
+    fn removed_among(&self, record_ids: &[PyStr]) -> Result<BTreeSet<PyStr>, PyStr> {
+        let st = self.0.borrow();
+        let gone = st.tables.get("tombstones").into_iter().flatten();
+        Ok(gone
+            .filter_map(|r| match get(r, "id") {
+                PyValue::Str(id) if record_ids.contains(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect())
     }
 
     fn membership_rows(&self, table: &str, q: &Query) -> Result<Vec<PyValue>, PyStr> {

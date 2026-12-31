@@ -39,7 +39,7 @@
 //! model's closure runs.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::ControlFlow;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::rc::Rc;
@@ -479,6 +479,10 @@ impl MembershipStore for MembershipBinding {
                 &query.order_by,
             )
         })
+    }
+
+    fn removed_among(&self, record_ids: &[PyStr]) -> Result<BTreeSet<PyStr>, WriteError> {
+        self.with_connection(|c| m::removed_among(c, record_ids))
     }
 
     fn next_membership_id(&self, table: &str, prefix: &str) -> Result<PyStr, WriteError> {

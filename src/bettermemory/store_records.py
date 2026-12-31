@@ -741,6 +741,22 @@ def count_tombstones(self: Store) -> int:
     return int(self._conn.execute("SELECT COUNT(*) FROM tombstones").fetchone()[0])
 
 
+def removed_among(self: Store, record_ids: Sequence[str]) -> set[str]:
+    """Those of `record_ids` that are removed memories, which keep their
+    home."""
+    out: set[str] = set()
+    for start in range(0, len(record_ids), _PROVENANCE_BATCH):
+        batch = record_ids[start : start + _PROVENANCE_BATCH]
+        marks = ",".join("?" * len(batch))
+        out.update(
+            str(row["id"])
+            for row in self._conn.execute(
+                f"SELECT id FROM tombstones WHERE id IN ({marks})", batch
+            )
+        )
+    return out
+
+
 def _as_removed(
     self: Store, row: sqlite3.Row
 ) -> tuple[TombstonedMemory, dict[str, Any], str | None]:

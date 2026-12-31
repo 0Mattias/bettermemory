@@ -512,8 +512,8 @@ impl<S: MembershipStore> Membership<S> {
     }
 
     /// `_answer_unresolved(pr, k, decl, by, *, join)` (940-968): `join`
-    /// merges the writes' project into the one named (the checkout's by
-    /// default), `new` makes it a project of its own; the unresolved
+    /// merges the writes' project into the one named (the checkout's when
+    /// none is, or when the writes' own is named), `new` makes it a project of its own; the unresolved
     /// checkout is settled and the question closed.
     pub fn answer_unresolved(
         &mut self,
@@ -530,7 +530,10 @@ impl<S: MembershipStore> Membership<S> {
                 .as_ref()
                 .filter(|t| !t.is_empty())
                 .unwrap_or(&k.project);
-            let target = self.canon(named)?;
+            let mut target = self.canon(named)?;
+            if target == unresolved {
+                target = self.canon(&k.project)?;
+            }
             self.merge_in(&unresolved, &target, by)?;
             (joined(&[&lit("join:"), &target]), target)
         } else {
@@ -551,7 +554,7 @@ impl<S: MembershipStore> Membership<S> {
         let kid = column(&pr.evidence, "unresolved_checkout")?;
         if *kid != PyValue::None {
             let u = self.checkout(&str_of(kid)?)?;
-            if u.replaced_by.is_none() {
+            if is(&u.kind, UNRESOLVED) && u.replaced_by.is_none() {
                 self.put_checkout(Checkout {
                     replaced_by: Some(k.id.clone()),
                     ..u
@@ -602,7 +605,7 @@ impl<S: MembershipStore> Membership<S> {
             }
             (lit("new"), mine)
         };
-        self.close(pr, &answer, by, None)?;
+        self.close(pr, &answer, by, decl.said.as_deref())?;
         let again = joined(&[by, &lit(" (question "), &pr.id, &lit(")")]);
         let wanted = s(&imported_id);
         for other in self.open_proposals(None)? {

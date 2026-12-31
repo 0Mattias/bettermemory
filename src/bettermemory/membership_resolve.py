@@ -1431,7 +1431,7 @@ def _join(
             # (H): the same object, no re-key row. The key takes the
             # birth time read now, so the view is live by it from here
             # on (`view_state` reads another birth time as replaced).
-            k = self._refresh_object(k, loc)
+            k = self._touch_view(self._refresh_object(k, loc), loc)
             k, more = self._observe(k, loc)
             _tell_left(self, k, loc)
             return self._caller(
@@ -1462,6 +1462,8 @@ def _join(
                 git_dir=loc.git_dir,
             )
         )
+        # The path may be one it was seen at before another.
+        k = self._touch_view(k, loc)
         k, more = self._observe(k, loc)
         _tell_left(self, k, loc)
         return self._caller(
@@ -2363,6 +2365,7 @@ def _resolve_folder(
             ),
             evidence="file and same path",
         )
+        rekey = self._touch_view(rekey, loc)
         return self._caller(
             rekey,
             loc,

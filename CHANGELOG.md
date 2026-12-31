@@ -727,6 +727,20 @@ at the default it had.
   `global` or to another project.
 - `project join` in a clone whose remote was changed moves that clone, not
   the whole project it came from.
+- `project join`, `project new` and `project init --new` answer an open
+  question only if it is about the checkout, or, for a join, names the project.
+  `project join` closed a question about a gone folder's or an imported
+  project's memories with whatever project it was given, so they stayed out of
+  sight or went to one nobody meant, and the checkout did not move.
+- A memory saved outside any project under `projects:data-pipeline` comes up in
+  the project `data_pipeline`. A scope can't hold an underscore, a dot or a
+  space, so a rule scoped to a project named with one came up nowhere.
+- `project show`, and the question about memories an earlier folder left, no
+  longer count the removed ones.
+- A clone moved and then put back where it was is known there at once, not one
+  prompt later; `project init` failed until then.
+- A question about memories that were joined to another project since is closed.
+  A yes to it joined that whole project to the one that asked.
 - A `bettermemory.toml` written in a folder above a session counts for its
   next save, not ten minutes later.
 - `export --mirror` refuses a mirror that version 8 uses as its store, or

@@ -247,6 +247,13 @@ if TYPE_CHECKING:
 #: here for its own reader is read one view at a time.
 _PATH_LIVENESS = path_liveness
 
+
+def _unmarked(name: str) -> str:
+    """`name` as a scope can write it (`models._SCOPE_RE`): a hyphen for
+    each run of marks, and none at the ends."""
+    return "-".join("".join(c if c.isalnum() else " " for c in name).split())
+
+
 # ---------------------------------------------------------------------------
 # The model over the store
 # ---------------------------------------------------------------------------
@@ -468,9 +475,9 @@ class Membership:
 
     def named(self, scopes: Iterable[str]) -> frozenset[str]:
         """The projects (merges followed) a record's ``projects:<name>``
-        scopes name: every project whose name is ``<name>``, compared
-        case-folded (RS-F7 part 2; Stage A's replay of the rule reads the
-        same counts with the names compared exactly or folded). Empty when
+        scopes name: every project whose name, case-folded, is ``<name>`` as
+        it is or with ``-`` for each run of marks, since a scope holds no
+        other: ``projects:data-pipeline`` names ``data_pipeline``. Empty when
         no scope names a project."""
         wanted = {
             scope[len(PROJECT_SCOPE) :].casefold()
@@ -482,7 +489,7 @@ class Membership:
         return frozenset(
             self._canon(p.id)
             for p in self._all_projects().values()
-            if p.name.casefold() in wanted
+            if (name := p.name.casefold()) in wanted or _unmarked(name) in wanted
         )
 
     def chain_of(self, project_id: str | None) -> list[str]:
@@ -911,20 +918,6 @@ class Membership:
                 "homes", where={"project": project_id, "rule": FOLDERLESS_RULE}
             )
         )
-
-    def _close_found(self, project_id: str) -> None:
-        """Close the migration's ``legacy`` questions about records that are
-        in a live project now: joined elsewhere, or their repository has come
-        back. A later yes would merge that project into the asking one.
-        Nothing where the project has no live checkout yet."""
-        if all(k.legacy for k in self._checkouts_of(project_id)):
-            return
-        for pr in self._open_proposals():
-            if pr.kind != LEGACY or pr.reason != LEGACY_NO_LIVE_CHECKOUT:
-                continue
-            legacy = pr.evidence.get("unresolved_project")
-            if isinstance(legacy, str) and self._canon(legacy) == project_id:
-                self._close(pr, "new", LEGACY_FOUND)
 
     def _put_checkout(self, k: Checkout) -> Checkout:
         self._put("checkout", _checkout_row(k))
@@ -1594,6 +1587,7 @@ class Membership:
     _declared = membership_declare._declared
     _question_of = membership_declare._question_of
     _settle_part_questions = membership_declare._settle_part_questions
+    _close_found = membership_declare._close_found
     _declare = membership_declare._declare
     _declare_below_root = membership_declare._declare_below_root
     _declare_subproject = membership_declare._declare_subproject
@@ -1735,7 +1729,8 @@ class Membership:
     # -- record counts -------------------------------------------------------------------
 
     def _record_counts(self, project_id: str) -> tuple[int, int]:
-        """(memories, episodes) whose homes name the project."""
+        """(memories, episodes) whose homes name the project, the removed
+        ones aside."""
         return self._records_by_project([project_id]).get(
             self._canon(project_id), (0, 0)
         )
@@ -1750,9 +1745,11 @@ class Membership:
         members = [m for pid in wanted for m in index.get(pid, ())]
         counts: dict[str, list[int]] = {pid: [0, 0] for pid in wanted}
         if members:
-            for r in self._store.membership_rows(
-                "homes", column_in=("project", members)
-            ):
+            rows = self._store.membership_rows("homes", column_in=("project", members))
+            removed = self._store.removed_among([str(r["record_id"]) for r in rows])
+            for r in rows:
+                if r["record_id"] in removed:
+                    continue
                 tally = counts.setdefault(self._canon(str(r["project"])), [0, 0])
                 tally[0 if r["kind"] == "memory" else 1] += 1
         return {pid: (m, e) for pid, (m, e) in counts.items()}

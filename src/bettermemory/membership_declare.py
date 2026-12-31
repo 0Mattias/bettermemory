@@ -37,6 +37,8 @@ from .membership_records import (
     IMPORT,
     INDETERMINATE,
     LEGACY,
+    LEGACY_FOUND,
+    LEGACY_NO_LIVE_CHECKOUT,
     OPEN,
     REMOTE_DIVERGED,
     REPLACED,
@@ -63,6 +65,7 @@ from .membership_records import (
     _inside,
     _norm,
 )
+from .membership_shared import _ABOUT_ELSE, _SUBJECT
 from .store import RecordHome
 
 if TYPE_CHECKING:
@@ -167,23 +170,54 @@ def _settle_part_questions(self: Membership, checkout: Checkout) -> None:
             self._close(question, f"join:{bound}", "rule:subproject_joined")
 
 
+def _close_found(self: Membership, project_id: str) -> None:
+    """Close the questions about another project's records (`_SUBJECT`) that
+    are in this live project now: joined elsewhere, or, for the migration's,
+    their repository has come back. A later yes would merge that project into
+    the asking one. Nothing where the project has no live checkout yet."""
+    if all(k.legacy for k in self._checkouts_of(project_id)):
+        return
+    for pr in self._open_proposals():
+        about = pr.evidence.get(_SUBJECT.get(pr.kind, ""))
+        if not isinstance(about, str) or self._canon(about) != project_id:
+            continue
+        if about != project_id or pr.reason == LEGACY_NO_LIVE_CHECKOUT:
+            self._close(pr, "new", LEGACY_FOUND)
+
+
 def _join_question(
     self: Membership, opened: Sequence[Proposal], target: str
 ) -> Proposal | None:
-    """A join answers an offered target first, else a checkout question.
+    """A join answers a question that names the target first, as a
+    candidate or as the project it is about (`_about`), else one that asks
+    which project the checkout is in.
 
-    A part's question is a legitimate target match, never a fallback.
+    A part's question, or one about other records (`_ABOUT_ELSE`), is a
+    legitimate target match, never a fallback: the join would close it with
+    a project it never offered. Nor does a join of the checkout's own
+    project answer one that does not offer it: that decides nothing.
     The CLI and a direct model declaration use the same selection.
     """
     wanted = self.canonical(target)
     for question in opened:
         named = {self.canonical(candidate) for candidate in question.candidates}
-        imported = question.evidence.get("imported_project")
-        if isinstance(imported, str):
-            named.add(self.canonical(imported))
-        if wanted in named:
+        if wanted in named or wanted == _about(self, question):
             return question
-    return next((q for q in opened if q.kind != SUBPROJECT_CONTRADICTION), None)
+    asked = next((q for q in opened if q.kind not in _ABOUT_ELSE), None)
+    if asked is None or asked.checkout is None:
+        return asked
+    mine = self.canonical(self.checkout(asked.checkout).project)
+    return None if wanted == mine else asked
+
+
+def _about(self: Membership, question: Proposal) -> str | None:
+    """The other project an import's or a gone folder's question is about,
+    where it is still one of its own: merged since, its id stands for a
+    project the question does not ask about."""
+    about = question.evidence.get(_SUBJECT.get(question.kind, ""))
+    if isinstance(about, str) and self.canonical(about) == about:
+        return about
+    return None
 
 
 def _question_of(
@@ -193,7 +227,9 @@ def _question_of(
     question (L7) is answered in that folder: `project init --new`
     below the root answers only the one about its own folder, and
     neither `project new` nor `project init --new` at the root answers
-    one. A join can choose a part only when it offers the target.
+    one, or one about other records (`_ABOUT_ELSE`): they make the
+    checkout a project of its own. A join can choose such a question only
+    when it names the target (`_join_question`).
     With no directory, `init --new` answers the checkout's first."""
     opened = self._open_proposals(k.id)
     if decl.action == "join" and decl.target is not None:
@@ -201,7 +237,7 @@ def _question_of(
     if decl.action in ("new", "join") or (
         decl.action == "init_new" and decl.directory is not None and not below
     ):
-        opened = [x for x in opened if x.kind != SUBPROJECT_CONTRADICTION]
+        opened = [x for x in opened if x.kind not in _ABOUT_ELSE]
     elif decl.action == "init_new" and below:
         assert decl.directory is not None
         # `declare` read it as a view records it, before its transaction.
@@ -481,6 +517,10 @@ def _rehome_checkout(
     project any more (`_moved_away`) stays where it is."""
     mine = self._canon(k.project)
     self._put_checkout(dataclasses.replace(k, project=target))
+    for pr in self._open_proposals(k.id):
+        if pr.kind == LEGACY:
+            # It offers those records to the project of this checkout.
+            self._put_proposal(dataclasses.replace(pr, candidates=(target,)))
     for row in self._store.membership_rows("homes", where={"checkout": k.id}):
         home = self._canon(str(row["project"]))
         if home in parts or _moved_away(self, row, home, mine):
@@ -989,12 +1029,14 @@ def _answer_unresolved(
     join: bool,
 ) -> str:
     """The answers to a B6 ``legacy`` question: ``join`` merges the
-    writes' project into the project named (the checkout's by
-    default); ``new`` makes it a project of its own with no live
+    writes' project into the project named (the checkout's when none is,
+    or when the writes' project itself is named); ``new`` makes it a project of its own with no live
     checkout. Either way the unresolved checkout is settled."""
     unresolved = self._canon(str(pr.evidence["unresolved_project"]))
     if join:
         target = self._canon(decl.target or k.project)
+        if target == unresolved:
+            target = self._canon(k.project)
         self._merge(unresolved, target, evidence=by)
         answer, result = f"join:{target}", target
     else:
@@ -1006,7 +1048,7 @@ def _answer_unresolved(
     # Records that name no folder have no checkout.
     if (kid := pr.evidence["unresolved_checkout"]) is not None:
         u = self.checkout(str(kid))
-        if u.replaced_by is None:
+        if u.kind == UNRESOLVED and u.replaced_by is None:
             self._put_checkout(dataclasses.replace(u, replaced_by=k.id))
     self._close(pr, answer, by, said=decl.said)
     return result
@@ -1040,7 +1082,7 @@ def _answer_import(
         if p.provisional is not None:
             self._put_project(dataclasses.replace(p, provisional=None))
         answer, result = "new", mine
-    self._close(pr, answer, by)
+    self._close(pr, answer, by, said=decl.said)
     for other in self._open_proposals():
         if other.kind == IMPORT and other.evidence.get("imported_project") == (
             imported_id

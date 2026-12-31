@@ -195,6 +195,10 @@ _QUESTIONS = [
         state="answered",
     ),
     _q("Q15", "K12", "legacy", {"unresolved_project": "P6"}),
+    # A repository's records, whose checkout is no unresolved one.
+    _q(
+        "Q16", "K1", "legacy", {"unresolved_project": "P4", "unresolved_checkout": "K2"}
+    ),
 ]
 
 _WORLD: dict[str, list[dict[str, Any]]] = {
@@ -524,10 +528,13 @@ def _answer_cases() -> list[dict[str, Any]]:
         _c(au, t, pr="Q1", k="K1", a=[by, False]),
         _c(au, t, pr="Q14", k="K1", a=[by, True]),
         _c(au, t, pr="Q6", k="K1", a=[by, True], decl={"target": "P99"}),
+        _c(au, t, pr="Q6", k="K1", a=[by, True], decl={"target": "P6"}),
+        _c(au, t, pr="Q16", k="K1", a=[by, True]),
+        _c(au, t, pr="Q16", k="K1", a=[by, False]),
         _c(ai, t, pr="Q2", k="K1", a=[by, True]),
         _c(ai, t, pr="Q2", k="K1", a=[by, True], decl={"target": "P10"}),
         _c(ai, t, pr="Q2", k="K1", a=[by, True], decl={"target": "P2"}),
-        _c(ai, t, pr="Q2", k="K1", a=[by, True], decl={"target": ""}),
+        _c(ai, t, pr="Q2", k="K1", a=[by, True], decl={"target": "", "said": "yes"}),
         _c(ai, t, pr="Q2", k="K1", a=[by, False]),
         _c(ai, t, pr="Q13", k="K1", a=[by, False]),
         _c(ai, t, pr="Q9", k="K1", a=[by, True]),

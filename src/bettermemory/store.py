@@ -1770,6 +1770,7 @@ class Store:
     iter_tombstones = _records.iter_tombstones
     iter_tombstone_rows = _records.iter_tombstone_rows
     count_tombstones = _records.count_tombstones
+    removed_among = _records.removed_among
     restore = _records.restore
     delete_tombstone = _records.delete_tombstone
     _require_row = staticmethod(_records._require_row)
