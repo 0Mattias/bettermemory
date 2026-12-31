@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from ..admission import Admission
     from ..models import Memory
     from ..claims import FalseClaim
+    from ..location import Caller
     from ..session import SessionState
     from ..verdict import MemoryVerdict
 
@@ -84,7 +85,7 @@ def _show_one(
     # boundary refuses with its words (`_refusals_as_tool_errors`).
     memory = deps.store.load_one(id)
     text, part = room.take(memory.id, memory.body, start)
-    shown, links, gone_false = _show_verdict(deps, memory)
+    shown, caller, links, gone_false = _show_verdict(deps, memory)
     drift = shown.path_drift
     commit_drift = shown.commit_drift
     # The links payload carries `provenance` too: how the record entered
@@ -126,8 +127,16 @@ def _show_one(
     note_overtaken(deps, [memory.id], read_at)
     out = deps.responses.render_show(shown_state, memory, drift)
     # A held rule is delivered nowhere, whatever its home says.
-    if not out.get("held") and _everywhere.recorded_everywhere(deps.store, memory.id):
+    if out.get("held"):
+        return out
+    if _everywhere.recorded_everywhere(deps.store, memory.id):
         out["holds_in"] = _everywhere.EVERY_PROJECT
+    elif not links.admits_id(memory.id):
+        # Not of the caller's project, which `origin` can still name: a rule
+        # moved into another one keeps where it was written.
+        where = _everywhere.holds_in(caller, links.home(memory.id), memory.scopes)
+        if where is not None:
+            out["holds_in"] = where
     return out
 
 
@@ -187,9 +196,9 @@ def _apply_objection(
 
 def _show_verdict(
     deps: ToolHandlers, memory: Memory
-) -> tuple[MemoryVerdict, Admission, list[FalseClaim]]:
+) -> tuple[MemoryVerdict, Caller, Admission, list[FalseClaim]]:
     """Take the shown memory; return its verdict for the caller's checkout,
-    the caller's LINKS admission, and the claims of an unstamped record that
+    the caller, the caller's LINKS admission, and the claims of an unstamped record that
     no longer hold (`verdict.claims_gone_false`)."""
     from .. import _handlers as _h
 
@@ -224,7 +233,7 @@ def _show_verdict(
         admission=links,
     )
     gone_false = claims_gone_false([memory], anchoring=anchoring)
-    return verdict, links, gone_false.get(memory.id, [])
+    return verdict, caller, links, gone_false.get(memory.id, [])
 
 
 def _show_response(
