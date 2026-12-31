@@ -135,6 +135,7 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
+from itertools import islice
 from typing import Any, NamedTuple
 
 from . import _caches
@@ -487,6 +488,11 @@ def _first_content_token(word: str) -> str | None:
     return tokens[0] if tokens else None
 
 
+#: The words after a cue that can hold its value: a preposition within
+#: three, and the three behind it.
+_SLOT_WORDS = 6
+
+
 def anchored_values(body: str) -> set[str]:
     """The token that fills the value slot after each change cue.
 
@@ -502,10 +508,16 @@ def anchored_values(body: str) -> set[str]:
     """
     out: set[str] = set()
     low = body.lower()
+    # Where the clause the last cue stands in ends. Kept, and only the words
+    # a slot can take read, so a text of many cues costs one reading.
+    end = -1
     for m in _CUE_RE.finditer(low):
         cue = m.group(1)
-        clause = _CLAUSE_RE.split(low[m.end() :], 1)[0]
-        words = _WORD_RE.findall(clause)
+        if end < m.end():
+            stop = _CLAUSE_RE.search(low, m.end())
+            end = stop.start() if stop else len(low)
+        found = islice(_WORD_RE.finditer(low, m.end(), end), _SLOT_WORDS)
+        words = [w.group() for w in found]
         if CHANGE_CUES[cue]:
             candidates = words[:3]
         else:
