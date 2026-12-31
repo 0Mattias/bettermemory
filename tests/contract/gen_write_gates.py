@@ -59,7 +59,7 @@ from bettermemory._response import ResponseBuilder
 from bettermemory.credentials import CredentialMatch, find_credential_markers
 from bettermemory.durability import TransientMatch
 from bettermemory.handlers import write_gates as wg
-from bettermemory.models import Category, Confidence, SimilarHit
+from bettermemory.models import Category, Confidence, SimilarHit, Source
 from bettermemory.scope_match import ScopeMismatchEntry
 
 from ._common import jsonl
@@ -599,7 +599,7 @@ def _chain_row(
         deps_in["held"] = held
     store = store or {"groups": []}
     recording = _Store(store.get("groups"), store.get("records", []), False)
-    known = [] if held is None else [SimpleNamespace(body=held)]
+    known = [] if held is None else [SimpleNamespace(body=held, source=Source.EXPLICIT)]
     vars(recording)["get_many"] = lambda _ids: known
     # No memory of these cases has a last day.
     vars(recording)["ends_of"] = lambda _ids: {}

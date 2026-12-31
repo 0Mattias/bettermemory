@@ -1,4 +1,4 @@
-{"c":58,"fixture":"origin_remote_unicode","p":28,"u":17,"z":58}
+{"c":60,"fixture":"origin_remote_unicode","p":28,"u":17,"z":60}
 ["p","\u00e9@github.com:o/n.git",null]
 ["p","\u00e9@github.com:n",null]
 ["p","\u00e9@github.com:",null]
@@ -54,6 +54,10 @@
 ["z",["altssh.gitlab.com","o",[55296,47,95,103,105,116,47,114]],null]
 ["c",["AltSSH.GitLab.com","o",[55296,47,95,103,105,116,47,114]],["gitlab.com","o",[55296,47,95,103,105,116,47,114]]]
 ["z",["AltSSH.GitLab.com","o",[55296,47,95,103,105,116,47,114]],null]
+["c",["WWW.github.com","o",[55296,47,95,103,105,116,47,114]],["github.com","o",[55296,47,95,103,105,116,47,114]]]
+["z",["WWW.github.com","o",[55296,47,95,103,105,116,47,114]],null]
+["c",["altssh.bitbucket.org","o",[55296,47,95,103,105,116,47,114]],["bitbucket.org","o",[55296,47,95,103,105,116,47,114]]]
+["z",["altssh.bitbucket.org","o",[55296,47,95,103,105,116,47,114]],null]
 ["c",["ssh.github.com.","o",[55296,47,95,103,105,116,47,114]],["ssh.github.com.","o",[55296,47,95,103,105,116,47,114]]]
 ["z",["ssh.github.com.","o",[55296,47,95,103,105,116,47,114]],null]
 ["c",["dev.azure.com","o",[55296,47,95,103,105,116,47,114]],["dev.azure.com","o",[55296,47,114]]]

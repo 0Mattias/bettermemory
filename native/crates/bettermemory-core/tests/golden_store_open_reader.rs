@@ -12,6 +12,7 @@ use bettermemory_core::log::{
     compute_mac, fingerprint, ring::KeyFiles, Key, LogRow, LogSource, REKEY,
 };
 use bettermemory_core::pyvalue::{PyError, PyValue};
+use bettermemory_core::store::provenance::ConnSource;
 use bettermemory_core::store::{
     create::{create, System},
     key_read::open_reader::{binding, reader_keys, Binding, ReaderKeys},
@@ -384,7 +385,8 @@ fn open(case: &Case) -> Result<(KeyState, ReaderKeys), String> {
     let state = physical.state;
     assert_ne!(binding(&state, false), Binding::Owner);
     let ring = load_key_ring(&keys_dir, &case.store_id).unwrap();
-    let keys = reader_keys(&store, &ring, &state).map_err(|e| class(&e).to_owned())?;
+    let keys = reader_keys(&ConnSource(store.connection()), &ring, &state)
+        .map_err(|e| class(&e).to_owned())?;
     Ok((state, keys))
 }
 

@@ -17,7 +17,6 @@ use std::path::{Path, PathBuf};
 
 use bettermemory_core::lexicon::{native_tokenizer_fingerprint, python_tokenizer_fingerprint};
 use bettermemory_core::store::create::Fixed;
-use bettermemory_core::store::digest_mark::DigestMarkError;
 use bettermemory_core::store::open::{
     open_for_writing, open_for_writing_mut, open_for_writing_mut_with, Boundary, DigestOutcome,
     NotPorted, OpenError, WritableStore,

@@ -7,8 +7,6 @@ mod timing;
 
 use bettermemory_core::history::RowVerifier;
 use bettermemory_core::log::{fingerprint, KeyRing, LogRow};
-use bettermemory_core::pyvalue::PyError;
-use bettermemory_core::store::StoreError;
 use rusqlite::Connection;
 
 const DDL: &str = "CREATE TABLE log (seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, \

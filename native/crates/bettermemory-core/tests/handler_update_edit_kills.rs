@@ -237,9 +237,7 @@ fn any_part_of_a_text_too_long_for_one_answer_is_asked_about() {
         let text = cps(part);
         let (refused, _) = truncation_gate(&mem(&long), &text, false);
         let hint = key(&refused.expect("a part"), "hint");
-        let PyValue::Str(hint) = &hint else {
-            panic!()
-        };
+        let PyValue::Str(hint) = &hint else { panic!() };
         let hint: String = hint.iter().filter_map(|&c| char::from_u32(c)).collect();
         assert!(hint.contains("as a part of it does"), "{hint}");
         assert_eq!(truncation_gate(&mem(&long), &text, true), (None, true));
