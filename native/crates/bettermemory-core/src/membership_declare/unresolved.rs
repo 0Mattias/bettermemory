@@ -554,7 +554,7 @@ impl<S: MembershipStore> Membership<S> {
         let kid = column(&pr.evidence, "unresolved_checkout")?;
         if *kid != PyValue::None {
             let u = self.checkout(&str_of(kid)?)?;
-            if u.replaced_by.is_none() {
+            if is(&u.kind, UNRESOLVED) && u.replaced_by.is_none() {
                 self.put_checkout(Checkout {
                     replaced_by: Some(k.id.clone()),
                     ..u

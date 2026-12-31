@@ -253,3 +253,31 @@ def test_a_question_about_records_joined_elsewhere_is_closed(
     )
     assert asked.held_by(scene.model) == third.project
     assert scene.model.pending() == []
+
+
+def test_an_answer_writes_no_row_for_a_checkout_it_does_not_change(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = scene.see(scene.repo("app", remote=URL))
+    old = scene.see(scene.repo("old", remote="example.invalid/acme/old"))
+    model = scene.model
+    with model._call():
+        gone = model.checkout(str(old.checkout))
+        model._put_checkout(dataclasses.replace(gone, legacy=True))
+    pr = scene.model.open_proposal(
+        checkout=app.checkout,
+        kind=LEGACY,
+        candidates=[str(app.project)],
+        evidence={
+            "unresolved_project": old.project,
+            "unresolved_checkout": old.checkout,
+            "rule": "none",
+            "apart": True,
+        },
+        reason=mb.LEGACY_NO_LIVE_CHECKOUT,
+        line=lambda q: f"question {q}",
+    )
+    before = len(scene.rows("checkout_put"))
+    bm(monkeypatch, "project", "answer", pr.id, "join", str(app.project))
+    assert scene.model.canonical(old.project) == app.project
+    assert len(scene.rows("checkout_put")) == before

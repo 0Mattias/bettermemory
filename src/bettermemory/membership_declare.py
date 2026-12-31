@@ -1048,7 +1048,7 @@ def _answer_unresolved(
     # Records that name no folder have no checkout.
     if (kid := pr.evidence["unresolved_checkout"]) is not None:
         u = self.checkout(str(kid))
-        if u.replaced_by is None:
+        if u.kind == UNRESOLVED and u.replaced_by is None:
             self._put_checkout(dataclasses.replace(u, replaced_by=k.id))
     self._close(pr, answer, by, said=decl.said)
     return result
