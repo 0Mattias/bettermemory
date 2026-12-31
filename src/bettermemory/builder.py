@@ -429,7 +429,7 @@ def _fold_types(node: object) -> None:
 
 def _strip_schema_titles(mcp: MCPServer) -> None:
     """Scrub the served schemas after registration: the titles and null
-    defaults (`_strip_titles`), then the nullable fold (`_fold_types`).
+    defaults (`_strip_titles`), then the type fold (`_fold_types`).
 
     There is no SDK hook: `Tool.from_function` hard-codes
     `parameters = arg_model.model_json_schema(by_alias=True)`, and

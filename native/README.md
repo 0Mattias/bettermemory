@@ -52,7 +52,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `unicode` | NFC/NFD/NFKC/NFKD, `str.lower`/`upper`/`casefold` (final sigma included), `unicodedata.category`/`combining`, `str.isalpha` and kin, `re`'s `\w` and `\d`; XID_Start, XID_Continue and `str.isidentifier` (`unicode::xid`); the names `\N{...}` reads, `getcode` of `unicodedata._ucnhash_CAPI` without named sequences (`unicode::names::lookup`, `stored`; unit claims-6) | `unicode.jsonl`, `unicode_sequences.jsonl`, `unicode_xid.jsonl`, `unicode_names.jsonl` |
 | `use_tokens` | the per-turn use-token bookkeeping of `handlers/_shared.py`: `_drain_expired_use_tokens`, `_emit_expired_use_tokens`, `_advance_turn`, `_event_ts_epoch`, `_scan_settled_use_events`, `_already_recorded_pending_ids` and its alias `_hook_attributed_pending_ids`, `_attach_use_tokens`; the recorder and its log are a trait (`UseLog`) | `use_tokens.jsonl`, `use_tokens_python.jsonl` |
 | `pyre` | the regular expression engine, whose reference is CPython 3.13.13's `re`. Unit 1: `_sre.unicode_tolower`, `sre_upper_unicode` and `_sre.unicode_iscased` (`fold::sre_lower`, `sre_upper`, `sre_iscased`), `re._casefix._EXTRA_CASES` (`extra_cases`), the literal under IGNORECASE as `_compiler._compile` emits it, LOCALE and the ASCII fold refused (`Lit`). Unit pyre-2, `re` as it reads a pattern: `re._parser`'s tree (`SubPattern` and its items) and `str(tree)`, the comparison of two items as Python compares them, `State` (`groups`, `opengroup`, `closegroup`, `checkgroup`, `checklookbehindgroup`), the names of `re`'s errors and of what the engine refuses, the `Tokenizer` (`match`, `get`, `getwhile`, `getuntil`, `tell`, `seek`, `error`), `_escape`, `_class_escape`, `_uniq`, the sets and flat sequences `_parse` reads (`parse_flat`), `re.escape`. Unit pyre-3a: the repeats of `_parse` with their errors (`parse::repeat`) and `SubPattern.getwidth` (`SubPattern::getwidth`). Unit pyre-3b: `re._parser.parse` (`parse::parse`) with `_parse_sub` and its rewrites, the groups, lookarounds and inline flags of `_parse`, the unpacking of plain groups, `Tokenizer.checkgroupname`, `_parse_flags` and `fix_flags`; `parse_flat` reads through it. Unit pyre-3c: the matcher's subset over the finished tree (`parse::refusal`, wired at the end of `parse`), with its nesting bound `MATCH_DEPTH`. Unit pyre-4a: `re._compiler._optimize_charset` with `_mk_bitmap` and `_bytes_to_codes` (`charset::optimize_charset`), the opcode the `IN` branch of `_compile` chooses, with the engine's refusals (`compile_class`), and `_sre`'s test of one code point against a class (`Charset::contains`). Unit pyre-4b: a parsed tree lowered to the engine's arena of nodes threaded by `next` (`lower::lower`), `_compiler._simple` (`simple`) and `_combine_flags` (`combine_flags`), the classing of each repeat as REPEAT_ONE, MIN_REPEAT_ONE or REPEAT with MAX_UNTIL or MIN_UNTIL, the lookbehind errors of `_compile`, the arena cap. Unit pyre-5a: a lowered program run as `_sre` answers `Pattern.match`, `fullmatch` and `search` with `pos` and `endpos` (`exec::exec`), with the step count, a budget and fallible growth. Unit pyre-5b: `_sre`'s ASSERT and ASSERT_NOT (`Op::Look`, `Op::LookEnd`) run in `exec` as sub-attempts on the same stack; `supports` refuses nothing. Unit pyre-6a: `re.compile` of a `str` or bytes pattern (`regex::Regex::new`, `new_bytes`), `Pattern.pattern`, `flags`, `groups`, `groupindex`, `Pattern.match`, `fullmatch`, `search`, `finditer` and `findall` with `pos` and `endpos` and `_sre`'s `must_advance` (`advance`), `re.Match` (`Match`). Unit pyre-6b: `Pattern.sub`, `subn` and `split` with a count, a literal or a function replacement, a literal holding a backslash refused as a template (`replace::ReplaceError::Template`). Unit pyre-7 (tests only): every pattern of the reference the engine runs, built from its own text and flags, against `re` over texts that tell its mutants apart, the four data-built families, the tripwire on the reference's sites. Unit pyre-9: the call-owned memo (`memo::Memo`, `Setting`, `Way`, `Stats`, `last_call`, `premises`; `exec::exec_with`), failure bits per node and position, runs and failed ends per repeat, the steps of a whole call. Unit pyre-caprep: the refusal `CaptureInRepeat` lifted (`parse::refusal`), a capture under a repeat of more than one run as sre's REPEAT with MAX_UNTIL and MIN_UNTIL keeps its marks | `pyre.jsonl`, `pyre_unicode.jsonl`, `pyre_python.jsonl`, `pyre_lower.jsonl`, `pyre_exec.jsonl`, `pyre_api.jsonl`, `pyre_inventory.jsonl`, `pyre_memo.jsonl`, `pyre_bytes.jsonl` (unit h11head: the categories of a bytes pattern), `pyre_caprep.jsonl` (unit pyre-caprep: a capture under a repeat of more than one, built with `re`'s group values) |
-| `models_text` | unit 2 of `models.py`, the text helpers: `make_slug` (`_LEADING_DATE_RE`, `_SLUG_RE`), `build_filename`, `_word_ending_at`, `looks_truncated` (`_BODY_TERMINALS`), `first_summary_line` (`_SENTENCE_END_RE`, `_ABBREVIATIONS`), `snippet_for`, `snippet_window`, `_truncate_at_word` (the last two moved here from `search_dedup`) | `models_text.jsonl`, `models_text_unicode.jsonl`, `models_text_platform.jsonl` |
+| `models_text` | unit 2 of `models.py`, the text helpers: `make_slug` (`_LEADING_DATE_RE`, `_slug_words`), `build_filename`, `_word_ending_at`, `looks_truncated` (`_BODY_TERMINALS`), `first_summary_line` (`_SENTENCE_END_RE`, `_ABBREVIATIONS`), `snippet_for`, `snippet_window`, `_truncate_at_word` (the last two moved here from `search_dedup`) | `models_text.jsonl`, `models_text_unicode.jsonl`, `models_text_platform.jsonl` |
 | `store::pool` | the `hunch` category of `models.Category` where the ported units read it (a search returns a hunch at any age): `resolve_search_pool`'s `hunches` (`PoolReader::resolve_search_pool` reads the pool without its hunches, the reference's default; `resolve_search_pool_with_hunches` is `memory_search`'s, which `handlers::search_request::front` calls); `standing.is_standing`'s first branch; `render_hit`'s `category`; the scan of `memory_conflicts` over the records that are not hunches. Not ported, as their units are not: `handlers.write._persist`, `_file_conflicts` and `_file_review_pairs`, `memory_update`'s link refusal, `capture_relations` | `hunch.jsonl`, `standing.jsonl`, `response_hits.jsonl`, `handler_checks.jsonl`, `handler_write.jsonl`, `tests/hunch_kills.rs` |
 | `rules` | `rules.py`'s reading of one record: `_PARAGRAPH`, `_LABEL`, `_DIRECTS`, `first_paragraph`, `said_by_user`, `reads_as_rule`. Not ported: `unanswered_rules`, `rule_ids`, which read the store | `rules.jsonl` |
 | `lifetimes` | `lifetimes.py`'s decision over one record: the day counts, `KEY_SCOPE`, `key_of`, `lifetime_days`, `has_lapsed` given the standing answer and the last use. Not ported: `lapsed_ids`, which reads both from the store, and `Store.renewed_at`, its read of the log | `lifetimes.jsonl` |
@@ -1032,8 +1032,8 @@ capture hook's read of the roots is `capture_hook`'s.
   before a start and the lookahead at most two after an end, so where
   they hold depends on the body alone: `NameBounds` reads them once per
   call, at the first scope searched, from each code point's
-  classes (`[A-Za-z0-9_.-]` before, `[A-Za-z0-9_-]`, `\.` and `\S` after,
-  `[-_.]`), each class parsed from the pattern's own text and compiled
+  classes (`_NAME_LETTERS` with `.-` before, `_NAME_LETTERS` with `-`, `\.`
+  and `\S` after, `[-_.]`), each class parsed from the pattern's own text and compiled
   once per process by the engine (`pyre::parse::parse`,
   `pyre::charset::compile_class`, `pyre::fold::Lit` for `\.`) and tested
   by its own one-code-point test (`Charset::contains`, `Lit::matches`), so
@@ -1058,7 +1058,8 @@ capture hook's read of the roots is `capture_hook`'s.
 
 **Patterns.** `scope_match.py:_project_name_matches.pattern` (the builder
 family `project_name` of the inventory) is the reference's own text,
-`(?<![A-Za-z0-9_.-])` + the token + `(?![A-Za-z0-9_-]|\.(?=\S))`, the
+`(?<![L.-])` + the token + `(?![L-]|\.(?=\S))` with `L` the letters of
+`_NAME_LETTERS` (Latin, Greek, Cyrillic and their marks, digits, `_`), the
 token each `-`-separated segment of the name through `re.escape` joined by
 `[-_.]`, under IGNORECASE. The name pass walks its items (above); the
 tests' oracle builds it through `pyre::regex::Regex::new`, with the
@@ -1956,7 +1957,7 @@ used and none is added:
   `str.split()` made: the leading run of non-word code points, then the
   trailing run of what is left. `$` also matches before a final newline,
   and no such token holds one. `\w` is `unicode::is_word`, `re`'s table.
-- `_TOKEN_RE`, `[a-z0-9_]+` with `findall`: maximal ASCII runs.
+- `_TOKEN_RE`, `\w+` with `findall`: maximal runs of word code points.
 
 `needle in haystack` is a Knuth-Morris-Pratt search over code points,
 linear, so a needle built to make a naive search quadratic costs what it
@@ -1982,11 +1983,10 @@ and pinned to the reference's set by the golden header.
    points of a longer sentence is attributed that sentence. Reproduction:
    `b = "start " + "alpha " * 120 + " end"; attribute_uses({"m": b},
    b[:500])` answers a match.
-4. `_content_token_set` keeps only ASCII `[a-z0-9_]`, so after NFC a
-   precomposed letter drops out of a token (`café` gives `caf`), and a
-   sentence of words outside ASCII has no content tokens and can match
-   only verbatim. The docstring describes this; it is recorded because
-   the containment tier is silent for such text.
+4. `_content_token_set` drops the marks NFC leaves, so words that differ in
+   a vowel sign of Hindi or Thai alone are one token. Thai is written
+   without spaces and is not cut in pairs as Japanese is, so a sentence of
+   it can match only verbatim.
 
 ### Fixtures and tests
 
@@ -26433,8 +26433,8 @@ Rust source.
 
 | function | reference lines | needs from the machine | status |
 | --- | --- | --- | --- |
-| `_SLUG_RE`, `_LEADING_DATE_RE` | 884-892 | nothing | built (by hand) |
-| `make_slug` | 895-909 | `str.strip`, `str.lower`, `re`'s `\d` and `\s` (the crate's `unicode`) | built |
+| `_LEADING_DATE_RE` | 884-892 | nothing | built (by hand) |
+| `make_slug` | 895-909 | `str.strip`, `str.lower`, `re`'s `\d` and `\s`, NFKD, NFC, `unicodedata.category` (the crate's `unicode`) | built |
 | `build_filename` | 912-914 | `strftime`'s `%Y` | built |
 | `_SENTENCE_END_RE`, `_ABBREVIATIONS` | 920-956 | nothing | built (by hand; `ABBREVIATIONS`) |
 | `_word_ending_at` | 960-972 | `str.isalnum` | built (`word_ending_at`) |
@@ -26459,10 +26459,12 @@ and its helpers, 1154 on) is left for a later unit.
   so `İ` becomes two code points), then the text before the first
   `str.splitlines` boundary (`\n`, `\r`, `\v`, `\f`, U+001C to U+001E,
   U+0085, U+2028, U+2029). `_LEADING_DATE_RE.sub` without a flag can only
-  match at offset 0, once. The words are the runs of `[a-z0-9]`, so a
-  letter `str.lower` leaves outside ASCII splits a word (`façade` gives
-  `fa-ade`). The join is cut at `max_chars` code points, then dashes are
-  stripped from both ends; an empty slug is `memory`.
+  match at offset 0, once. `_slug_words` spells Latin letters plain
+  (`façade` gives `facade`, `straße` `strasse`), keeps the letters and
+  digits of other scripts with the marks on them, and splits at everything
+  else. The join is cut at `max_chars` code points and at twice as many
+  bytes of UTF-8, then dashes are stripped from both ends; an empty slug is
+  `memory`.
 - **`_LEADING_DATE_RE`, by hand.** Every part after the date is optional
   and the trailing class is a star, so nothing after a part can fail and
   the greedy choice at each step is the match: no backtracking changes
@@ -26515,9 +26517,6 @@ hand as described, and no crate was added.
   `_truncate_at_word("abcdef", 3)` is `"ab..."`, not `"abc..."`. It is
   reachable from `snippet_window` with `max_chars <= 42` and from
   `first_summary_line` with `max_chars <= 39`.
-- `make_slug` lowers before splitting on `[^a-z0-9]+`, so a letter
-  outside ASCII is a separator: `make_slug("Ünïcödé façade")` is
-  `"n-c-d-fa-ade"`.
 - `build_filename` of a year before 1000 depends on the C library's
   `strftime`: macOS's and Windows' pad it to four digits, glibc writes it
   unpadded (`999-01-02-y.md`). The port follows the host's C library, as
@@ -42307,14 +42306,11 @@ into a dict held under `properties`, `$defs` or `definitions` by value
 only, and into every other value and list item.
 
 - `strip_titles`: `title` popped, `default` deleted when it is `None`.
-- `fold_types`: `{"type": "null"} in branches` and `branches[1] ==
-  {"type": "null"}` are true exactly when the branch is a dict of the one
-  pair `("type", "null")` (one pair makes key order moot, a `str` value
-  makes numeric equality across types moot), so that predicate is written
-  instead of a general equality. The fold needs a list of two branches,
-  one of them null, the other a dict whose `type` is a `str` and that has
-  no `anyOf` or `$ref`, and no `type` on the node; then `anyOf` is
-  deleted and the other's keys but `type` and then `type = [x, "null"]`
+- `fold_types`: the fold needs a list of two branches, each a dict whose
+  `type` is a `str` and that has no `anyOf` or `$ref`, one of them holding
+  nothing but its `type`, and no `type` on the node. Then `anyOf` is
+  deleted, and the branches' keys but `type` and then `type = [x, y]`,
+  with `"null"` last,
   are applied with `dict.update`'s rule (an existing key keeps its
   position, a new one is appended).
 
@@ -42355,8 +42351,8 @@ the `prompts/list`, `resources/list`, `resources/templates/list` and
   one compact JSON text constant in the order it is served, parsed by
   `json::loads` into an ordered `PyValue`: the schema pydantic writes
   for the handler's signature after `_strip_titles` and
-  `_fold_types`. The output schema is `{"type":"object",
-  "additionalProperties":true}` for the eight tools that return a dict,
+  `_fold_types`. The output schema is `{"type":"object"}` for the four
+  tools that return a dict,
   and memory_search's `list[dict]` wrapped as `result`.
 - Key order is the wire's. The SDK passes every result of a spec method
   through its per-version result models (`runner._serialize`,
