@@ -559,6 +559,13 @@ async def test_an_annotation_makes_no_claim_of_a_verified_memory_false(
         repo, "pkg/mod.py", "TIMEOUT = 30", "TIMEOUT: int = 30", "type", when=_FUTURE
     )
     assert (await _hit(server, memory_id))["staleness_verdict"] == "fresh"
+    # A check says the same as the read, and still refuses another value.
+    await _call(server, "memory_verify", id=memory_id)
+    _edit_and_commit(
+        repo, "pkg/mod.py", "int = 30", "int = 60", "raise it", when=_FUTURE
+    )
+    with pytest.raises(Exception, match="`60`, not `30`"):
+        await _call(server, "memory_verify", id=memory_id)
 
 
 async def test_the_reason_quotes_little_of_a_long_value_and_no_credential(

@@ -1865,6 +1865,8 @@ Fixed:
   without an extension asks for a new check after a commit to that file.
 - A claim whose value in the file reads "could not be read" is called false, not
   unchecked.
+- A type added to a claimed line no longer makes a check or a restore call the
+  claim false.
 - `/repo/app.py::handler`, `:1,3` and `#L3` behind a full path in backticks name
   the file, which was called missing.
 - A search that finds nothing says why, and what would find something: another

@@ -33,10 +33,19 @@ pub struct Bindings {
     /// nodes of the module's body.
     pub defs: Vec<PyStr>,
     /// Each `Assign` of the module's body with one target that is a
-    /// `Name`, in order: the name and
+    /// `Name`, and each `AnnAssign` of a `Name` with a value, in order.
+    pub assigns: Vec<Assign>,
+}
+
+/// One top-level assignment to a plain name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Assign {
+    pub name: PyStr,
     /// `_canonical_repr(ast.literal_eval(node.value))`, None where that
     /// raises.
-    pub assigns: Vec<(PyStr, Option<PyStr>)>,
+    pub value: Option<PyStr>,
+    /// Whether it is an `AnnAssign` (`PORT: int = 25`).
+    pub annotated: bool,
 }
 
 /// `ast.parse(source)` read for [`Bindings`]: None where it raises
@@ -151,13 +160,15 @@ fn names_unread(rel_path: &[u32]) -> Option<PyStr> {
         .done()
 }
 
-/// `check_claim(claim, root)`: None where the claim holds, else the
-/// reason.
+/// `check_claim(claim, root, annotated=annotated)`: None where the claim
+/// holds, else the reason. A claim that is stored already is asked with
+/// `annotated`: an annotation added since makes it no less true.
 pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
     claim: &Claim,
     root: &[u32],
     machine: &Machine<'_, F>,
     modules: &B,
+    annotated: bool,
 ) -> Result<Option<PyStr>, Declined> {
     let path = &claim.rel_path;
     let Some(target) = resolve_claim_path(root, path, machine)? else {
@@ -249,7 +260,11 @@ pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
         if parsed.defs.contains(name) {
             return Ok(None);
         }
-        if parsed.assigns.iter().any(|(bound, _)| bound == name) {
+        if parsed
+            .assigns
+            .iter()
+            .any(|a| !a.annotated && a.name == *name)
+        {
             return Ok(Msg::new()
                 .s("`")
                 .t(name)
@@ -273,9 +288,13 @@ pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
         }));
     }
     // The last binding of the name is what the module holds.
-    let bound = parsed.assigns.iter().rev().find(|(bound, _)| bound == name);
-    if let Some((_, current)) = bound {
-        let Some(current) = current else {
+    let bound = parsed
+        .assigns
+        .iter()
+        .rev()
+        .find(|a| (annotated || !a.annotated) && a.name == *name);
+    if let Some(bound) = bound {
+        let Some(current) = &bound.value else {
             return Ok(Msg::new()
                 .s("`")
                 .t(name)

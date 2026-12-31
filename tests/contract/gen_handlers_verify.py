@@ -622,7 +622,8 @@ def _gate_lines(root: str, gated: bool) -> list[dict[str, Any]]:
                     for n in stored
                 ]
 
-            def check(claim: Any, r: Any) -> str | None:
+            def check(claim: Any, r: Any, *, annotated: bool) -> str | None:
+                assert annotated
                 calls.append([claim.name, back(str(r))])
                 return fail.get(claim.name)
 
