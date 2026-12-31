@@ -196,7 +196,9 @@ _QUESTIONS = [
     ),
     _q("Q15", "K12", "legacy", {"unresolved_project": "P6"}),
     # A repository's records, whose checkout is no unresolved one.
-    _q("Q16", "K1", "legacy", {"unresolved_project": "P4", "unresolved_checkout": "K2"}),
+    _q(
+        "Q16", "K1", "legacy", {"unresolved_project": "P4", "unresolved_checkout": "K2"}
+    ),
 ]
 
 _WORLD: dict[str, list[dict[str, Any]]] = {

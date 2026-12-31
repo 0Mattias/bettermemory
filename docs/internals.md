@@ -1280,7 +1280,7 @@ the caller's chain: its project, the projects it is a part of, the
 workspaces around it), `sub_project` (the home is a part of the caller's
 project), `global_named` (a record homed outside any project whose `projects:<name>`
 scopes name a project on the caller's chain, the names compared
-case-folded), `global`, `other_project`, or `unknown` (nothing could be
+case-folded, with a hyphen for each run of marks a scope cannot hold), `global`, `other_project`, or `unknown` (nothing could be
 read where the caller is, or it was deferred). `admitted(surface, home, caller)` applies
 one fixed table (`IN_PROJECT_POLICY` and `OUTSIDE_POLICY`), and nothing
 else decides delivery (`admission.py` caches its answers for a request):

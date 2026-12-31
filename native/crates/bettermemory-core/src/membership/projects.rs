@@ -12,10 +12,18 @@ use crate::membership_lines::named as line_named;
 use crate::membership_records::records::Project;
 use crate::membership_rows::{project_from, project_row};
 use crate::pyvalue::{PyStr, PyValue};
-use crate::unicode::{casefold, cps};
+use crate::unicode::{casefold, cps, is_word};
 
 fn is_global(id: &[u32]) -> bool {
     id.iter().copied().eq(GLOBAL.chars().map(u32::from))
+}
+
+/// `_unmarked(name)`: a name as a scope can write it, a hyphen for each run
+/// of marks and none at the ends.
+fn unmarked(name: &[u32]) -> PyStr {
+    let words = name.split(|&c| !is_word(c) || c == u32::from(b'_'));
+    let words: Vec<&[u32]> = words.filter(|w| !w.is_empty()).collect();
+    words.join(&u32::from(b'-'))
 }
 
 impl<S: MembershipStore> Membership<S> {
@@ -87,7 +95,8 @@ impl<S: MembershipStore> Membership<S> {
     }
 
     /// `named(scopes)` (465-483): the projects (merges followed) whose
-    /// name, case-folded, a `projects:<name>` scope gives.
+    /// name, case-folded, a `projects:<name>` scope gives as it is or with
+    /// `-` for each run of marks.
     pub fn named(&mut self, scopes: &[PyStr]) -> Result2<BTreeSet<PyStr>, S::Error> {
         let prefix = cps(PROJECT_SCOPE);
         let wanted: BTreeSet<PyStr> = scopes
@@ -101,7 +110,10 @@ impl<S: MembershipStore> Membership<S> {
         let hits: Vec<PyStr> = self
             .all_projects()?
             .values()
-            .filter(|p| wanted.contains(&casefold(&p.name)))
+            .filter(|p| {
+                let name = casefold(&p.name);
+                wanted.contains(&name) || wanted.contains(&unmarked(&name))
+            })
             .map(|p| p.id.clone())
             .collect();
         let mut out = BTreeSet::new();

@@ -722,6 +722,9 @@ at the default it had.
   `project join` closed a question about a gone folder's or an imported
   project's memories with whatever project it was given, so they stayed out of
   sight or went to one nobody meant, and the checkout did not move.
+- A memory saved outside any project under `projects:data-pipeline` comes up in
+  the project `data_pipeline`. A scope can't hold an underscore, a dot or a
+  space, so a rule scoped to a project named with one came up nowhere.
 - A question about memories that were joined to another project since is closed.
   A yes to it joined that whole project to the one that asked.
 - A `bettermemory.toml` written in a folder above a session counts for its

@@ -726,9 +726,24 @@ def generate() -> dict[str, bytes]:
 _UNICODE_NAMES = ["Straße", "STRASSE", "ǅ", "İ", "i̇", "ﬃ", "FFI", "ΣΑΣ", "σας", "ẞ"]
 
 
+#: Names with marks, which a scope can only write as hyphens.
+_MARKED = [
+    "data_pipeline",
+    "data-pipeline",
+    "My App.io",
+    ".x_",
+    "café_app",
+    "e\u0301t",
+    "_",
+]
+_MARKED_ASKS = ["data-pipeline", "my-app-io", "my-app", "x", "caf-app", "e-t", "", "-"]
+
+
 def generate_unicode() -> dict[str, bytes]:
-    projects = [_p(f"P{i + 1:03d}", n) for i, n in enumerate(_UNICODE_NAMES)]
-    asks = [[f"projects:{n}"] for n in [*_UNICODE_NAMES, "strasse", "ǆ", "ffi", "σασ"]]
+    names = [*_UNICODE_NAMES, *_MARKED]
+    projects = [_p(f"P{i + 1:03d}", n) for i, n in enumerate(names)]
+    asks = [[f"projects:{n}"] for n in [*names, "strasse", "ǆ", "ffi", "σασ"]]
+    asks += [[f"projects:{n}"] for n in _MARKED_ASKS]
     seq = _sequence(
         "unicode", {"projects": projects}, [{"op": "named", "a": a} for a in asks]
     )

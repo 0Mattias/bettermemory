@@ -247,6 +247,13 @@ if TYPE_CHECKING:
 #: here for its own reader is read one view at a time.
 _PATH_LIVENESS = path_liveness
 
+
+def _unmarked(name: str) -> str:
+    """`name` as a scope can write it (`models._SCOPE_RE`): a hyphen for
+    each run of marks, and none at the ends."""
+    return "-".join("".join(c if c.isalnum() else " " for c in name).split())
+
+
 # ---------------------------------------------------------------------------
 # The model over the store
 # ---------------------------------------------------------------------------
@@ -468,9 +475,9 @@ class Membership:
 
     def named(self, scopes: Iterable[str]) -> frozenset[str]:
         """The projects (merges followed) a record's ``projects:<name>``
-        scopes name: every project whose name is ``<name>``, compared
-        case-folded (RS-F7 part 2; Stage A's replay of the rule reads the
-        same counts with the names compared exactly or folded). Empty when
+        scopes name: every project whose name, case-folded, is ``<name>`` as
+        it is or with ``-`` for each run of marks, since a scope holds no
+        other: ``projects:data-pipeline`` names ``data_pipeline``. Empty when
         no scope names a project."""
         wanted = {
             scope[len(PROJECT_SCOPE) :].casefold()
@@ -482,7 +489,7 @@ class Membership:
         return frozenset(
             self._canon(p.id)
             for p in self._all_projects().values()
-            if p.name.casefold() in wanted
+            if (name := p.name.casefold()) in wanted or _unmarked(name) in wanted
         )
 
     def chain_of(self, project_id: str | None) -> list[str]:
