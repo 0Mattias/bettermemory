@@ -285,3 +285,31 @@ def test_a_config_past_the_remote_bound_is_read_whole(
     else:
         assert cap.state == location.REPO and _same(cap.root, app)
         assert _same(origin.capture(app).worktree_root, app)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows drops a blank a name ends in")
+@pytest.mark.parametrize("name", ["caf\udce9", "kiln ", " kiln", "kiln\u3000"])
+def test_a_repository_of_any_name_keeps_its_worktrees_and_separate_git_directory(
+    tmp_path: Path, name: str
+) -> None:
+    """git writes the path of the git directory into a ``.git`` file, and of
+    the worktree back, as its bytes are. Read as text with blanks taken off,
+    each named a folder that is not there, and the checkout was refused."""
+    made = tmp_path / name
+    plain = checkout(tmp_path / "plain", remote=REMOTE)
+    try:
+        app = plain.rename(made)
+    except OSError:
+        pytest.skip("this file system takes UTF-8 names alone")
+    _git(app, "worktree", "add", "-q", "-b", "side", str(tmp_path / "side"))
+    _git(app, "worktree", "add", "-q", "-b", "more", str(tmp_path / f"more {name}"))
+    separate = tmp_path / "separate"
+    (tmp_path / "dirs").mkdir()
+    kept = tmp_path / "dirs" / name
+    _git(tmp_path, "init", "-q", f"--separate-git-dir={kept}", str(separate))
+    for folder in (tmp_path / "side", tmp_path / f"more {name}", separate):
+        found = _membership(folder)
+        assert (found.state, found.detail) == ("repo", ""), folder
+        read = githead.find_gitdir(folder) or githead.locate(folder)
+        assert read is not None and _same(read.worktree_root, folder)
+    assert _same(_membership(tmp_path / "side").common_dir, app / ".git")

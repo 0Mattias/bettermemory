@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ntpath
 import os
+import shutil
 import warnings
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,7 +21,13 @@ from types import SimpleNamespace
 import pytest
 
 from bettermemory import location
+from bettermemory.config import Config
 from bettermemory.location import remote_key
+from bettermemory.store import Store
+
+from .test_membership_migration import git, make_repo, neutral_git
+
+__all__ = ["neutral_git"]
 
 # ---------------------------------------------------------------------------
 # On this platform
@@ -76,6 +83,81 @@ def test_a_host_that_only_looks_like_another_name_keeps_its_own() -> None:
     assert remote_key("git@altssh.bitbucket.org:acme/queue") == (
         "bitbucket.org/acme/queue"
     )
+
+
+_AZURE = [
+    "git@ssh.dev.azure.com:v3/acme/Works/queue",
+    "ssh://git@ssh.dev.azure.com:22/v3/acme/Works/queue",
+    "https://acme@dev.azure.com/acme/Works/_git/queue",
+    "https://acme.visualstudio.com/Works/_git/queue",
+    "https://acme.visualstudio.com/DefaultCollection/Works/_git/queue",
+    "acme@vs-ssh.visualstudio.com:v3/acme/Works/queue",
+]
+_BITBUCKET = [
+    "ssh://git@bitbucket.example.invalid:7999/acme/queue.git",
+    "https://me@bitbucket.example.invalid/scm/acme/queue.git",
+]
+
+
+@pytest.mark.parametrize(
+    ("urls", "key"),
+    [
+        (_AZURE, "dev.azure.com/acme/works/queue"),
+        (_BITBUCKET, "bitbucket.example.invalid/acme/queue"),
+        (
+            [
+                "ssh://me@gerrit.example.invalid:29418/acme/queue",
+                "https://gerrit.example.invalid/a/acme/queue",
+            ],
+            "gerrit.example.invalid/acme/queue",
+        ),
+    ],
+)
+def test_a_hosts_clone_addresses_key_as_one(urls: list[str], key: str) -> None:
+    assert {remote_key(url) for url in urls} == {key}
+
+
+@pytest.mark.parametrize(
+    ("url", "key"),
+    [
+        # Azure DevOps, but no clone address of it.
+        ("https://dev.azure.com/acme/_git/queue", "dev.azure.com/acme/_git/queue"),
+        ("git@ssh.dev.azure.com:v3/acme/queue", "ssh.dev.azure.com/v3/acme/queue"),
+        ("https://acme.visualstudio.com/queue", "acme.visualstudio.com/queue"),
+        (
+            "https://a.b.visualstudio.com/Works/_git/queue",
+            "a.b.visualstudio.com/works/_git/queue",
+        ),
+        ("https://example.invalid/acme/works/_git/queue", None),
+        # A group named like a routing prefix, on a host that has none.
+        ("https://gitlab.com/scm/acme/queue", None),
+        ("https://gitlab.com/a/acme/queue", None),
+        # A project of that name, by SSH, which has no routing prefix.
+        ("ssh://git@bitbucket.example.invalid/scm/queue/x.git", None),
+        ("https://bitbucket.example.invalid/scm/queue.git", None),
+    ],
+)
+def test_an_address_of_another_shape_keeps_its_own_key(
+    url: str, key: str | None
+) -> None:
+    plain = url.partition("://")[2].rpartition("@")[2].removesuffix(".git")
+    assert remote_key(url) == (key or plain)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not on PATH")
+@pytest.mark.parametrize("urls", [_AZURE[:3:2], _AZURE[2:5:2], _BITBUCKET])
+def test_two_clones_by_a_hosts_two_addresses_are_one_project(
+    tmp_path: Path, urls: list[str]
+) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    make_repo(first, remote=urls[0])
+    git(tmp_path, "clone", "-q", str(first), str(second))
+    git(second, "remote", "set-url", "origin", urls[1])
+    with Store(tmp_path / "store") as store:
+        here = location.resolve_here(store, Config(), str(first))
+        there = location.resolve_here(store, Config(), str(second))
+    assert here.project is not None
+    assert there.outcome != "ask" and there.project == here.project
 
 
 def test_a_scheme_past_ascii_is_no_scheme() -> None:

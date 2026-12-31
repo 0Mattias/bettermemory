@@ -140,13 +140,6 @@ fn the_last_suppression_of_an_id_names_the_relation() {
 }
 
 #[test]
-fn rc3_counts_a_hit_the_admission_refuses() {
-    let (_, out) = run(&case(json!({"admit": [[], []]})));
-    assert_eq!(out["rc3"], json!(["a", "b"]));
-    assert_eq!(out["chosen"], json!([]));
-}
-
-#[test]
 fn a_hit_past_the_cap_is_dropped_without_an_entry() {
     let mut c = case(json!({}));
     c["hits"] = json!([["a", "s"], ["b", "s"], ["c", "s"], ["d", "s"]]);

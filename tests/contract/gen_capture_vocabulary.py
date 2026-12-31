@@ -576,6 +576,23 @@ def _urls() -> Iterator[str | None]:
         "@h:x", "a@:x", "a/b:c", "\ta:b\n", "\x1ca:b\x1f", "\u2028a:b\u2029",
     ]  # fmt: skip
     yield from plain
+    hosts = [
+        "ssh.github.com", "WWW.gitlab.com", "dev.azure.com", "SSH.dev.azure.com",
+        "vs-ssh.visualstudio.com", "Org.VisualStudio.com", "a.b.visualstudio.com",
+        ".visualstudio.com", "visualstudio.com", "org.visualstudio.com.example.invalid",
+        "bitbucket.example.invalid", "gerrit.example.invalid", "example.invalid",
+    ]  # fmt: skip
+    paths = [
+        "v3/Org/Proj/Repo", "v3/org/proj", "v3/org//repo", "v3/org/proj/repo/x",
+        "org/proj/_git/repo", "org/proj/_git/repo.git/", "proj/_git/repo", "org/proj/_git/",
+        "DefaultCollection/proj/_git/repo", "DefaultCollection/_git/repo", "_git/repo",
+        "scm/team/repo.git", "SCM/team/repo", "scm/repo", "scm//repo", "a/team/repo", "a/b",
+        "scm/a/team/repo",
+    ]  # fmt: skip
+    for host in hosts:
+        for path in paths:
+            for url in ("https://", "HTTP://me@", "ssh://git@", "git@"):
+                yield f"{url}{host}{':' if url == 'git@' else '/'}{path}"
     for u in ["ssh://example.invalid/o/a", "example.invalid:o/a"]:
         for pad in (" ", "\t", "\n", "\x0b", "\x85", "\u00a0", "\u2003", "\x1c"):
             yield pad + u + pad

@@ -553,9 +553,9 @@ fn a_gitfile_at_the_bound_and_one_past_it() {
     let mut fs = MemFs::new(Flavour::Posix);
     repo(&mut fs, "/g");
     let mut at = b"gitdir: /g".to_vec();
-    at.resize(GITFILE_LIMIT, b' ');
+    at.resize(GITFILE_LIMIT, b'\n');
     let mut over = at.clone();
-    over.push(b' ');
+    over.push(b'\n');
     fs.insert(b"/edge/.git", Node::File(at));
     fs.insert(b"/big/.git", Node::File(over));
     with(&fs, |rule| {

@@ -455,13 +455,9 @@ pub fn refusal<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
                 false,
             ));
         }
-        if names_folder(ctx, back.as_bytes(), target, directory)? == Some(false) {
+        if names_folder(ctx, &back, target, directory)? == Some(false) {
             return Ok((
-                why(&[
-                    target,
-                    b" is the git directory of the worktree at ",
-                    back.as_bytes(),
-                ]),
+                why(&[target, b" is the git directory of the worktree at ", &back]),
                 false,
             ));
         }

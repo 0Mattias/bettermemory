@@ -1,8 +1,8 @@
 //! The capture half of the handlers' host binding: `_handlers.capture_origin()`
 //! (`origin.capture`, called with no arguments by every handler) and
 //! `origin.capture_caller(cwd)` over the production reads
-//! ([`origin_capture::Live`]), the process's origin cache and alternates
-//! registry; the class and text of what a capture raises ([`raised`]); and
+//! ([`origin_capture::Live`]), the process's origin cache;
+//! the class and text of what a capture raises ([`raised`]); and
 //! the telemetry recorder's two closures, the workspace declaration and
 //! `_handlers.capture_origin().worktree_root` for the request's published
 //! caller ([`declaration`], [`capture_worktree`]).
@@ -30,7 +30,6 @@ use crate::origin_cache::SignatureError;
 use crate::origin_capture::{self, process_origin_cache, CaptureReads, Error, Live};
 use crate::origin_git::{self, Context, Line, OriginRunner, RunnerParts};
 use crate::origin_gitfiles::root::RootFault;
-use crate::origin_match::process_matcher;
 use crate::origin_model::CapturedOrigin;
 use crate::pyvalue::PyStr;
 use crate::repository_history_readers::{run_raised, NUL_TEXT, SPAWN};
@@ -117,20 +116,19 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized>
 }
 
 /// `_handlers.capture_origin()` over `reads`: `origin.capture()` with no
-/// `cwd` and no source, through the process's cache and registry.
+/// `cwd` and no source, through the process's cache.
 pub fn capture_origin_over<Rd: CaptureReads + ?Sized>(
     reads: &mut Rd,
 ) -> Result<CapturedOrigin, Error> {
-    origin_capture::capture(None, None, reads, process_origin_cache(), process_matcher())
+    origin_capture::capture(None, None, reads, process_origin_cache())
 }
 
-/// `origin.capture_caller(cwd)` over `reads`, through the process's cache
-/// and registry.
+/// `origin.capture_caller(cwd)` over `reads`, through the process's cache.
 pub fn capture_caller_over<Rd: CaptureReads + ?Sized>(
     cwd: Option<&[u32]>,
     reads: &mut Rd,
 ) -> Result<CapturedOrigin, Error> {
-    origin_capture::capture_caller(cwd, reads, process_origin_cache(), process_matcher())
+    origin_capture::capture_caller(cwd, reads, process_origin_cache())
 }
 
 /// `_handlers.capture_origin()` for the request whose caller is

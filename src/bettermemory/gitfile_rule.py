@@ -50,6 +50,7 @@ from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
 from . import gitconfig, gitdir_pin
+from ._fsutil import held_elsewhere
 from ._fsutil import read_leading as _read
 from ._location_probe import path_gone, path_missing
 from .location_reads import NOT_READ, UNANSWERED, bounded_read, bounded_reads
@@ -69,11 +70,6 @@ _SPACE = b" \t\n\r"
 # validate_headref accepts a HEAD whose first 40 characters are hex digits
 # of either case (get_oid_hex_any), whatever follows them.
 _HEX_PREFIX = re.compile(rb"[0-9a-fA-F]{40}")
-# SF_DATALESS (macOS <sys/stat.h>) and the Windows recall attributes
-# (winnt.h): the file's data is held by a provider and a read would wait
-# on a download.
-_SF_DATALESS = 0x40000000
-_WINDOWS_RECALL = 0x00040000 | 0x00400000
 #: The ends of the refusals whose recorded working tree could not be read or
 #: did not answer (`_recorded_reading`): the security audit's fix for them
 #: says how the record is freed (`location_audit._gitfile_fix`, ENG-217).
@@ -86,6 +82,8 @@ UNREAD_TREE = ("whose .git could not be read", "which did not answer")
 # the two equal.
 _RECORDED_BUDGET = 0.5
 
+_placeholder = held_elsewhere
+
 
 def _gitfile_target(dotgit: str) -> str | None:
     """The directory a ``gitdir: <path>`` file names, or None."""
@@ -96,17 +94,34 @@ def _gitfile_target(dotgit: str) -> str | None:
     return _parse_gitfile(data, dotgit)
 
 
+def gitfile_path(data: bytes) -> str | None:
+    """The path the bytes `data` of a ``.git`` file name, read as git's
+    ``read_gitfile_gently`` reads them: all after ``gitdir: `` but the
+    line's end, a blank at either end of a name kept, and bytes that are no
+    UTF-8. None where git takes the file for no such file."""
+    body = data.rstrip(b"\r\n")
+    if len(data) > _GITFILE_LIMIT or not body.startswith(b"gitdir: "):
+        return None
+    if len(body) < 9 or b"\0" in body:
+        return None
+    return _path_text(body[8:])
+
+
+def _path_text(data: bytes) -> str | None:
+    """A path git wrote into a file; None for one Windows cannot name,
+    where git writes UTF-8 alone."""
+    try:
+        return os.fsdecode(data)
+    except UnicodeDecodeError:
+        return None
+
+
 def _parse_gitfile(data: bytes, dotgit: str) -> str | None:
     """The directory the bytes `data` of the ``.git`` file `dotgit` name
-    after ``gitdir:`` (taken from the file's folder when relative), or None
+    (`gitfile_path`), taken from the file's folder when relative, or None
     when they are not such a file."""
-    if len(data) > _GITFILE_LIMIT:
-        return None
-    text = data.decode("utf-8", errors="replace").strip()
-    if not text.startswith("gitdir:"):
-        return None
-    target = text[len("gitdir:") :].strip()
-    if not target:
+    target = gitfile_path(data)
+    if target is None:
         return None
     if not os.path.isabs(target):
         target = os.path.join(os.path.dirname(dotgit), target)
@@ -114,15 +129,15 @@ def _parse_gitfile(data: bytes, dotgit: str) -> str | None:
 
 
 def _small_text(path: str) -> str | None:
-    """A small text file's content, stripped; None when it cannot be read
-    or holds more than `_GITFILE_LIMIT` bytes."""
+    """The path a small file of git's holds, stripped as git strips it; None
+    when it cannot be read or holds more than `_GITFILE_LIMIT` bytes."""
     try:
         data = _read(path, _GITFILE_LIMIT)
     except OSError:
         return None
     if len(data) > _GITFILE_LIMIT:
         return None
-    return data.decode("utf-8", errors="replace").strip()
+    return _path_text(data.strip())
 
 
 def _names_here(raw: str, base: str, here: str) -> bool | None:
@@ -1066,17 +1081,6 @@ def _is_git_directory(path: str) -> bool:
     common, _ = _common_of(path)
     return os.path.isdir(os.path.join(common, "objects")) and os.path.isdir(
         os.path.join(common, "refs")
-    )
-
-
-def _placeholder(st: os.stat_result) -> bool:
-    """Whether a file provider holds the data of the file `st` is the
-    ``stat`` of elsewhere, so a read of it would wait on a download
-    (design 3.1, D19): SF_DATALESS on macOS, the recall attributes on
-    Windows."""
-    return bool(
-        getattr(st, "st_flags", 0) & _SF_DATALESS
-        or getattr(st, "st_file_attributes", 0) & _WINDOWS_RECALL
     )
 
 

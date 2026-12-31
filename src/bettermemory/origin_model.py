@@ -59,20 +59,6 @@ class Origin(BaseModel):
     # because an unlabeled cwd is exactly the silent default 7.10.0 retired.
     source: str | None = None
 
-    # Other official spellings of the remote `repo` was read from — every
-    # raw `git config --null --get-all remote.<name>.url` value (less its
-    # login) other than the captured URL itself. Populated by `capture()` on the CALLER-side
-    # Origin only; a PRIVATE attribute, so it is never serialized into
-    # memory frontmatter or event payloads (the on-disk format and event
-    # schemas are unchanged). Exists because releases through v3.9.0
-    # captured `repo` via `git config --get remote.origin.url` (last URL
-    # of a multi-valued remote, raw insteadOf alias) while the current
-    # idiom (`git remote get-url origin`) returns the first URL with
-    # aliases expanded — stored origins from old captures need the
-    # alternate spellings to keep matching. See `_CALLER_REPO_ALTERNATES`
-    # for how `repos_match` consumes them.
-    _repo_url_alternates: tuple[str, ...] = PrivateAttr(default=())
-
     # Whether git ANSWERED `capture()`'s probes. `repo` and `worktree_root`
     # are null both when git looked and said "not a repository" and when
     # git could not be asked — no binary on PATH, a timeout, an OSError
@@ -86,7 +72,7 @@ class Origin(BaseModel):
     # null repo is unknown, never evidence for selecting another remote.
     # Git names no remote or branch in a refused repository, so those nulls
     # also mean no answer rather than an absent remote or branch.
-    # PRIVATE like the alternates above: never serialized into frontmatter
+    # PRIVATE: never serialized into frontmatter
     # or an event payload; a fact about this capture, not about a memory.
     _git_indeterminate: bool = PrivateAttr(default=False)
 

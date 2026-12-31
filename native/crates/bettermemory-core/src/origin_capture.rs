@@ -8,8 +8,7 @@
 //! two clocks, the directory's signature, the probes and the thread's
 //! could-not-run count. [`Live`] binds them to
 //! `identity::workspace_declaration`, `origin_cache::capture_signature`
-//! and an `origin_git::OriginRunner`. The remote's alternates go to a
-//! [`Registry`], the process's [`OriginMatcher`] in production. The cache
+//! and an `origin_git::OriginRunner`. The cache
 //! is a `Mutex<OriginCache>` held only for the lookup and the remember,
 //! never across a read; the process's is [`process_origin_cache`].
 
@@ -31,7 +30,6 @@ use crate::origin_cache::{
     capture_signature, CaptureSignature, Config, OriginCache, OriginEntry, SignatureError,
 };
 use crate::origin_git::{self, OriginRunner, Remote, Root};
-use crate::origin_match::OriginMatcher;
 use crate::origin_model::CapturedOrigin;
 use crate::pyvalue::PyStr;
 use crate::records::Origin;
@@ -49,7 +47,7 @@ pub enum Error {
     /// captures).
     Declaration(config::Raised),
     /// A probe raised (`_probe_worktree_root`,
-    /// `_git_remote_url_and_alternates`, `_git_branch`).
+    /// `_git_remote_url`, `_git_branch`).
     Git(origin_git::Error),
     /// `_capture_signature` raised or declined.
     Signature(SignatureError),
@@ -86,22 +84,10 @@ pub trait CaptureReads {
     fn unanswered(&mut self) -> u64;
     /// `_probe_worktree_root(Path(cwd))`.
     fn probe_worktree_root(&mut self, cwd: &[u32]) -> Result<Root, Error>;
-    /// `_git_remote_url_and_alternates(Path(cwd))`.
-    fn remote_url_and_alternates(&mut self, cwd: &[u32]) -> Result<Remote, Error>;
+    /// `_git_remote_url(Path(cwd))`.
+    fn remote_url(&mut self, cwd: &[u32]) -> Result<Remote, Error>;
     /// `_git_branch(Path(cwd))`.
     fn branch(&mut self, cwd: &[u32]) -> Result<Option<PyStr>, Error>;
-}
-
-/// Where a capture registers its remote's other spellings
-/// (`_register_caller_alternates`).
-pub trait Registry {
-    fn register(&self, repo: PyStr, alternates: Vec<PyStr>);
-}
-
-impl Registry for OriginMatcher {
-    fn register(&self, repo: PyStr, alternates: Vec<PyStr>) {
-        self.register_caller_alternates(repo, alternates);
-    }
 }
 
 /// The key `_clear_origin_cache` is registered under with [`caches`].
@@ -162,12 +148,11 @@ pub fn resolved<R: CaptureReads + ?Sized>(
 /// `cwd` a declared workspace names the directory and its source (a
 /// passed source is dropped); with none, a missing source is the process
 /// cwd's. An explicit `cwd` keeps the caller's source, None included.
-pub fn capture<R: CaptureReads + ?Sized, M: Registry + ?Sized>(
+pub fn capture<R: CaptureReads + ?Sized>(
     cwd: Option<&[u32]>,
     mut source: Option<PyStr>,
     reads: &mut R,
     cache: &Mutex<OriginCache>,
-    matcher: &M,
 ) -> Result<CapturedOrigin, Error> {
     let mut cwd = cwd.map(<[u32]>::to_vec);
     if cwd.is_none() {
@@ -198,14 +183,14 @@ pub fn capture<R: CaptureReads + ?Sized, M: Registry + ?Sized>(
     let entry = lock(cache).lookup(&key).cloned();
     let signature = reads.signature(&key, entry.is_none())?;
     let hit = entry.filter(|e| e.matches(started, started_wall, &signature));
-    let (root, indeterminate, refusal, repo, alternates, branch, keep);
+    let (root, indeterminate, refusal, repo, branch, keep);
     if let Some(hit) = hit {
         let cached = hit.origin.origin;
         root = cached.worktree_root;
         indeterminate = hit.origin.git_indeterminate;
         // A refused capture is indeterminate, never kept.
         refusal = None;
-        (repo, alternates, branch) = (cached.repo, hit.alternates, cached.branch);
+        (repo, branch) = (cached.repo, cached.branch);
         keep = false;
     } else {
         let unanswered = reads.unanswered();
@@ -213,11 +198,11 @@ pub fn capture<R: CaptureReads + ?Sized, M: Registry + ?Sized>(
         // A root read from the files of a repository git refused is
         // indeterminate: git refuses the remote and the branch there too.
         if found.is_some() && !unknown {
-            let (url, others, unread) = reads.remote_url_and_alternates(&key)?;
+            let (url, unread) = reads.remote_url(&key)?;
             unknown |= unread;
-            (repo, alternates, branch) = (url, others, reads.branch(&key)?);
+            (repo, branch) = (url, reads.branch(&key)?);
         } else {
-            (repo, alternates, branch) = (None, Vec::new(), None);
+            (repo, branch) = (None, None);
         }
         // Kept only when every probe ran and the signature did not move.
         keep = !unknown
@@ -234,14 +219,9 @@ pub fn capture<R: CaptureReads + ?Sized, M: Registry + ?Sized>(
     });
     origin.git_indeterminate = indeterminate;
     origin.git_refusal = refusal;
-    if let Some(repo) = &origin.origin.repo {
-        matcher.register(repo.clone(), alternates.clone());
-        origin.repo_url_alternates.clone_from(&alternates);
-    }
     if keep {
         let entry = OriginEntry {
             origin: origin.clone(),
-            alternates,
             signature,
             captured_at: started,
             captured_wall: started_wall,
@@ -253,14 +233,13 @@ pub fn capture<R: CaptureReads + ?Sized, M: Registry + ?Sized>(
 
 /// `capture_caller(cwd)`: `capture()` without a `cwd`, else the capture
 /// of `cwd` labelled as the process cwd.
-pub fn capture_caller<R: CaptureReads + ?Sized, M: Registry + ?Sized>(
+pub fn capture_caller<R: CaptureReads + ?Sized>(
     cwd: Option<&[u32]>,
     reads: &mut R,
     cache: &Mutex<OriginCache>,
-    matcher: &M,
 ) -> Result<CapturedOrigin, Error> {
     let source = cwd.map(|_| cps(SOURCE_PROCESS_CWD));
-    capture(cwd, source, reads, cache, matcher)
+    capture(cwd, source, reads, cache)
 }
 
 /// `os.fsencode` under the host's flavour; None where it raises.
@@ -531,11 +510,9 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized> Captur
         let cwd = self.bytes(cwd)?;
         self.runner.probe_worktree_root(&cwd).map_err(Error::Git)
     }
-    fn remote_url_and_alternates(&mut self, cwd: &[u32]) -> Result<Remote, Error> {
+    fn remote_url(&mut self, cwd: &[u32]) -> Result<Remote, Error> {
         let cwd = self.bytes(cwd)?;
-        self.runner
-            .remote_url_and_alternates(&cwd)
-            .map_err(Error::Git)
+        self.runner.remote_url(&cwd).map_err(Error::Git)
     }
     fn branch(&mut self, cwd: &[u32]) -> Result<Option<PyStr>, Error> {
         let cwd = self.bytes(cwd)?;

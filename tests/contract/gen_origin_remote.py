@@ -1,31 +1,26 @@
-"""Fixtures: the remote URL parser of `origin_remote`
+"""Fixtures: the addresses `origin_remote` gives one name, and `urlparse`
 (``origin_remote.jsonl``, ``origin_remote_unicode.jsonl``,
 ``origin_remote_python.jsonl``).
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/origin_remote.rs``. This pins it to
-`origin_remote`'s `_parse_remote`, `_canonicalize` and
-`_canonicalize_azure`, and to `urllib.parse.urlparse` (with its
-``hostname``) on every URL `_parse_remote` hands it.
+`origin_remote.one_spelling`, and its `urlparse`, which `identity` reads a
+workspace address with, to `urllib.parse.urlparse` (with its ``hostname``).
 
-Inputs are built by rule: scp-like remotes (user prefixes, hosts and the
-text after the colon crossed), URL-form remotes (schemes, netlocs and
-paths crossed, vendor hosts with vendor paths), whitespace and control
-characters at each end and inside, and triples handed to the two
-canonicalizers directly. A text is a JSON string, or a list of code
-points where it holds a lone surrogate.
+Inputs are built by rule: schemes, netlocs and paths crossed, whitespace
+and control characters at each end and inside, and hosts crossed with
+paths. A text is a JSON string, or a list of code points where it holds a
+lone surrogate.
 
 The first line is a header (each kind's count). Then:
 
-- ``["p", url, triple|null]``: `_parse_remote(url)`;
 - ``["u", url, parts|kind]``: `urlparse(url)` as ``[scheme, netloc,
   path, params, query, fragment, hostname]`` (hostname null where
   ``None``), or the ValueError it raised, by kind: ``"ipv6"`` (Invalid
   IPv6 URL), ``"future"`` (IPvFuture address is invalid), ``"ipv4"`` (an
   IPv4 address in brackets), ``"address"`` (neither address),
   ``"nfkc"`` (characters NFKC turns into a delimiter);
-- ``["c", triple, triple]``: `_canonicalize`;
-- ``["z", triple, triple|null]``: `_canonicalize_azure`.
+- ``["o", host, path, web, [host, path]]``: `one_spelling`.
 
 Gates. A row whose inputs hold a code point past ASCII goes into
 ``_unicode``: `str.strip`, `str.lower` and NFKC read the Unicode data. A
@@ -45,8 +40,6 @@ from bettermemory import origin_remote
 
 from ._common import jsonl
 
-_Triple = tuple[str, str, str]
-
 
 def _s(text: str) -> str | list[int]:
     if any(0xD800 <= ord(c) <= 0xDFFF for c in text):
@@ -54,71 +47,6 @@ def _s(text: str) -> str | list[int]:
     return text
 
 
-def _t(triple: _Triple | None) -> list[Any] | None:
-    return None if triple is None else [_s(x) for x in triple]
-
-
-_USERS_ODD = ["@", "git@@", "g t@", "g/t@", "g:t@", "\u00e9@"]
-_SCP_HOSTS = [
-    "github.com",
-    "ab",
-    "a",
-    "SSH.GitHub.com",
-    "ssh.github.com",
-    "altssh.gitlab.com",
-    "ssh.dev.azure.com",
-    "vs-ssh.visualstudio.com",
-    "x.visualstudio.com",
-    "dev.azure.com",
-    "h\nx",
-    "h x",
-    "C",
-    "h.",
-]
-_SCP_TAILS = [
-    "owner/name.git",
-    "owner/name",
-    "/owner/name.git",
-    "//owner/name",
-    "/",
-    "",
-    "name",
-    "name.git",
-    "name.git/",
-    "name/",
-    ".git",
-    ".git/",
-    "/.git",
-    "o/.git",
-    "a/b/c",
-    "a/b/c.git/",
-    "v3/org/proj/repo",
-    "V3/org/proj/repo",
-    "v3/org/proj",
-    "v3/org/proj/repo/x",
-    "v3/o//r",
-    "v3//p/r",
-    "owner/",
-    "owner//",
-    "owner//name",
-    "o/n/",
-    "o/n//",
-    "a.git.git",
-    "o/n.git//",
-    "o/n.git.git/",
-    "o\n/n",
-    "o/n\nx",
-    "o/n\n",
-    "\no/n",
-    "o:/n",
-    "o@x/n",
-    "///",
-    "/o/",
-    "x.gi",
-    "x.GIT",
-    "x/.git/",
-    "_git/x",
-]
 _SCHEMES = ["http://", "https://", "git://", "ssh://", "git+ssh://", "ssh+git://"]
 _NETLOCS = [
     "github.com",
@@ -311,16 +239,6 @@ _WHOLE = [
 
 
 def _urls() -> Iterator[str]:
-    for host in _SCP_HOSTS:
-        for tail in _SCP_TAILS:
-            yield f"git@{host}:{tail}"
-    for user in ("", "a.B+c-9_z@"):
-        for host in ("github.com", "a", "ssh.dev.azure.com", "h\nx"):
-            for tail in _SCP_TAILS:
-                yield f"{user}{host}:{tail}"
-    for user in _USERS_ODD:
-        for tail in ("o/n.git", "n", ""):
-            yield f"{user}github.com:{tail}"
     for netloc in _NETLOCS:
         for path in _PATHS:
             yield "https://" + netloc + path
@@ -345,56 +263,54 @@ def _urls() -> Iterator[str]:
     yield from _WHOLE
 
 
-def _triples() -> Iterator[_Triple]:
+def _names() -> Iterator[tuple[str, str, bool]]:
     hosts = [
         "github.com",
         "ssh.github.com",
-        "SSH.GITHUB.COM",
-        "altssh.gitlab.com",
-        "AltSSH.GitLab.com",
-        "WWW.github.com",
+        "www.gitlab.com",
         "altssh.bitbucket.org",
         "ssh.github.com.",
         "dev.azure.com",
-        "Dev.Azure.com",
         "ssh.dev.azure.com",
-        "SSH.dev.azure.com",
         "vs-ssh.visualstudio.com",
         "foo.visualstudio.com",
-        "Foo.VisualStudio.com",
         ".visualstudio.com",
         "a.b.visualstudio.com",
         "visualstudio.com",
         "x.visualstudio.comx",
-        "\u0130.visualstudio.com",
+        "x.visualstudio.com.visualstudio.com",
         "\u212a.visualstudio.com",
+        "bitbucket.example.invalid",
+        "gerrit.example.invalid",
         "",
     ]
-    pairs = [
-        ("o", "n"),
-        ("", "n"),
-        ("v3", "org/proj/repo"),
-        ("V3", "org/proj/repo"),
-        ("v3", "org/proj"),
-        ("v3", "org//repo"),
-        ("v3", "org/proj/repo/x"),
-        ("v3", "/proj/repo"),
-        ("org", "proj/_git/repo"),
-        ("", "proj/_git/repo"),
-        ("org", "/_git/repo"),
-        ("org", "proj/_git/"),
-        ("org", "proj/_GIT/repo"),
-        ("org", "proj/_git/repo/x"),
-        ("DefaultCollection", "proj/_git/repo"),
-        ("", "DefaultCollection/proj/_git/repo"),
-        ("DefaultCollection", "_git/repo"),
-        ("proj", "_git/repo"),
-        ("", "proj/_git/repo"),
-        ("o", "\ud800/_git/r"),
+    paths = [
+        "o/n",
+        "n",
+        "",
+        "/",
+        "v3/org/proj/repo",
+        "v3/org/proj",
+        "v3/org//repo",
+        "v3/org/proj/repo/x",
+        "org/proj/_git/repo",
+        "proj/_git/repo",
+        "org//_git/repo",
+        "org/proj/_git/",
+        "org/proj/_git/repo/x",
+        "defaultcollection/proj/_git/repo",
+        "defaultcollection/_git/repo",
+        "o/\ud800/_git/r",
+        "scm/team/repo",
+        "scm/repo",
+        "scm/a/team/repo",
+        "a/team/repo",
+        "a/repo",
     ]
     for host in hosts:
-        for owner, name in pairs:
-            yield host, owner, name
+        for path in paths:
+            for web in (True, False):
+                yield host, path, web
 
 
 def _urlparse(url: str) -> list[Any] | str:
@@ -438,19 +354,17 @@ def _gate(texts: list[str]) -> str:
 
 def _rows() -> Iterator[tuple[str, list[Any]]]:
     for url in dict.fromkeys(_urls()):
-        yield _gate([url]), ["p", _s(url), _t(origin_remote._parse_remote(url))]
         stripped = url.strip()
         if stripped.startswith(_SCHEME_PREFIXES):
             yield _gate([stripped]), ["u", _s(stripped), _urlparse(stripped)]
-    for triple in _triples():
-        gate = _gate(list(triple))
-        yield gate, ["c", _t(triple), _t(origin_remote._canonicalize(*triple))]
-        yield gate, ["z", _t(triple), _t(origin_remote._canonicalize_azure(*triple))]
+    for host, path, web in _names():
+        named = [_s(t) for t in origin_remote.one_spelling(host, path, web=web)]
+        yield _gate([host, path]), ["o", _s(host), _s(path), web, named]
 
 
 def _file(which: str) -> bytes:
     rows = [row for gate, row in _rows() if gate == which]
-    counts = {k: sum(1 for r in rows if r[0] == k) for k in ("p", "u", "c", "z")}
+    counts = {k: sum(1 for r in rows if r[0] == k) for k in ("u", "o")}
     name = "origin_remote" + (f"_{which}" if which else "")
     return jsonl([{"fixture": name, **counts}, *rows])
 

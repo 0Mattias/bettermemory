@@ -38,7 +38,6 @@ from .origin import capture_caller
 from .recall import HookResult
 from .recall_admission import (
     _delivery_membership,
-    _rc3_admitted,
     _resolve_caller,
     admission_for,
     disputed_marks,
@@ -229,7 +228,6 @@ def subagent_rules(
     event_id = None
     if not scope.shown.issuperset(ids):
         caller = capture_caller(cwd)
-        shown = [memory for memory in selection.standing if memory.id in set(ids)]
         event_id = _recall._record_brief(
             ids,
             chars=len(text),
@@ -239,7 +237,6 @@ def subagent_rules(
                 "values": [],
                 "left_out": layout.left_out,
                 "omitted": [],
-                "rc3_admitted": _rc3_admitted(shown, caller, project_only=True),
             },
             event_id=generate_ulid(),
             store=store,

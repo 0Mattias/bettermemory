@@ -65,7 +65,7 @@ fn answers<F: Fs>(fs: &F, root: &str, case: &Value) -> Value {
     let path = target(case, root);
     json!({
         "gt": out(gt(fs, &path, Flavour::Posix), root.as_bytes()),
-        "st": out(st(fs, &path).map(String::into_bytes), root.as_bytes()),
+        "st": out(st(fs, &path), root.as_bytes()),
     })
 }
 
@@ -87,7 +87,7 @@ fn gt<F: Fs + ?Sized>(fs: &F, path: &[u8], flavour: Flavour) -> Option<Vec<u8>> 
 }
 
 /// `_small_text` of an absolute path.
-fn st<F: Fs + ?Sized>(fs: &F, path: &[u8]) -> Option<String> {
+fn st<F: Fs + ?Sized>(fs: &F, path: &[u8]) -> Option<Vec<u8>> {
     let ctx = Ctx {
         fs,
         flavour: Flavour::Posix,

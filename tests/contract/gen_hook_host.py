@@ -63,7 +63,7 @@ MEASURE = "tool_latency"
 CLASS_ONLY = frozenset({"TypeError"})
 
 _DECL = ["/w/ws", "env"]
-_REPO = {"remote": ["https://h/o/r", [], False], "branch": "main"}
+_REPO = {"remote": ["https://h/o/r", False], "branch": "main"}
 
 
 def _raised(exc: BaseException, variant: str | None) -> list[Any]:
@@ -124,7 +124,7 @@ def _capture_rows() -> list[dict[str, Any]]:
             [
                 {
                     "cwd": "/w/\U0001f600",
-                    "remote": ["https://h/\u00f6/r", [], False],
+                    "remote": ["https://h/\u00f6/r", False],
                     "branch": "gr\u00fcn",
                 }
             ],

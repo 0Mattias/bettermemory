@@ -194,7 +194,7 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `os.lstat`'s ValueError for a NUL, worded by the release
         // (`gen_handler_host`).
         "handler_host_python.jsonl" => &[Python],
-        "origin_git_posix.jsonl" | "origin_match_posix.jsonl" | "origin_pathspecs_posix.jsonl" => {
+        "origin_git_posix.jsonl" | "origin_pathspecs_posix.jsonl" => {
             &[Platform]
         }
         // The host's git writes the path logs (`gen_origin_dates_paths`).

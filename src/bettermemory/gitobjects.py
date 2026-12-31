@@ -40,6 +40,7 @@ caller asks git.
 from __future__ import annotations
 
 import hashlib
+import mmap
 import os
 import re
 import stat
@@ -50,6 +51,7 @@ from io import FileIO
 from typing import NamedTuple
 
 from . import gitfile_rule
+from ._fsutil import held_elsewhere
 
 __all__ = [
     "MIN_ABBREV",
@@ -109,11 +111,10 @@ _MAX_CHAIN = 4096
 # repository's own being at 0 (``link_alt_odb_entries`` ignores a deeper one).
 _ALT_DEPTH = 5
 
-# A file whose content a provider fetches on first read: SF_DATALESS in
-# ``st_flags`` on macOS, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS in
-# ``st_file_attributes`` on Windows.
-_SF_DATALESS = 0x40000000
-_RECALL_ON_DATA_ACCESS = 0x00400000
+# A pack index longer than this is mapped, not read: a lookup takes some
+# twenty names of it, and one of ten million objects is 280 MB. A shorter one
+# reads in under a millisecond.
+_MAP_PAST = 1 << 20
 
 # Flags for every open: no wait on a FIFO, binary mode on Windows, no
 # inheritance by child processes.
@@ -536,8 +537,8 @@ class ObjectReader:
             self._link_alternates(path, depth + 1, out, seen)
 
     def _list_new(self) -> list[_PackIndex]:
-        """The pack indexes in the object directories not listed before,
-        each read whole. One beside a missing pack is passed over, as git's
+        """The pack indexes in the object directories not listed before.
+        One beside a missing pack is passed over, as git's
         ``add_packed_git`` passes over it; one that cannot be read or parsed
         leaves the reader incomplete."""
         hash_len = self._hash_len
@@ -560,7 +561,7 @@ class ObjectReader:
                 pack_path = idx_path[: -len(b".idx")] + b".pack"
                 if not os.path.isfile(pack_path):
                     continue
-                data = self._read_whole(idx_path)
+                data = self._read_index(idx_path)
                 index = (
                     None if data is None else _parse_index(data, pack_path, hash_len)
                 )
@@ -592,6 +593,21 @@ class ObjectReader:
             try:
                 return fh.readall()
             except OSError:
+                return None
+
+    def _read_index(self, path: bytes) -> bytes | mmap.mmap | None:
+        """A pack index's bytes, mapped where it is long (`_MAP_PAST`).
+        Windows would not let git remove a mapped file, so it is read
+        there."""
+        fh = self._open(path)
+        if fh is None:
+            return None
+        with fh:
+            try:
+                if os.name == "nt" or os.fstat(fh.fileno()).st_size <= _MAP_PAST:
+                    return fh.readall()
+                return mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+            except (OSError, ValueError):
                 return None
 
     # -- objects ----------------------------------------------------------------
@@ -728,7 +744,7 @@ class ObjectReader:
 
 
 class _PackIndex:
-    """One pack index, version 2, held in memory, beside its pack."""
+    """One pack index, version 2, beside its pack."""
 
     __slots__ = (
         "_data",
@@ -742,7 +758,7 @@ class _PackIndex:
 
     def __init__(
         self,
-        data: bytes,
+        data: bytes | mmap.mmap,
         fanout: tuple[int, ...],
         pack: bytes,
         hash_len: int,
@@ -822,7 +838,9 @@ class _PackIndex:
         return int(large) if large < 1 << 63 else None
 
 
-def _parse_index(data: bytes, pack: bytes, hash_len: int) -> _PackIndex | None:
+def _parse_index(
+    data: bytes | mmap.mmap, pack: bytes, hash_len: int
+) -> _PackIndex | None:
     """A version 2 pack index whose size is one git accepts
     (``check_packed_git_idx``: the fixed tables, both trailing checksums,
     and a whole number of 64-bit offsets, at most one per object but the
@@ -968,12 +986,6 @@ class _Stream:
         return data
 
 
-def _is_evicted(st: os.stat_result) -> bool:
-    flags = getattr(st, "st_flags", 0) or 0
-    attributes = getattr(st, "st_file_attributes", 0) or 0
-    return bool(flags & _SF_DATALESS or attributes & _RECALL_ON_DATA_ACCESS)
-
-
 def _open_regular(path: bytes) -> tuple[FileIO | None, bool]:
     """The regular file at `path`, opened for unbuffered reading, or None,
     and whether it is None because the file is evicted. The open does not
@@ -985,7 +997,7 @@ def _open_regular(path: bytes) -> tuple[FileIO | None, bool]:
         return None, False
     if not stat.S_ISREG(before.st_mode):
         return None, False
-    if _is_evicted(before):
+    if held_elsewhere(before):
         return None, True
     try:
         fd = os.open(path, _OPEN_FLAGS)

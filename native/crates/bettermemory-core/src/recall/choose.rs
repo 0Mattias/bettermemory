@@ -166,7 +166,6 @@ pub struct Held {
 pub struct Choice {
     pub chosen: Vec<Chosen>,
     pub suppressed: Vec<Held>,
-    pub rc3_candidates: Vec<ChoiceMemory>,
 }
 
 /// What `_record_delivery` is handed.
@@ -503,7 +502,6 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
     let mut choice = Choice {
         chosen: Vec::new(),
         suppressed: Vec::new(),
-        rc3_candidates: Vec::new(),
     };
     for hit in &report.top_hits {
         let Some(mut memory) = memories.get(&hit.id) else {
@@ -511,9 +509,6 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
         };
         let mut row = trust_of(&hit.id);
         let mut held = gate(memory, row, &outside, &contradicted, &seen, &lapsed);
-        if held.is_none() && choice.rc3_candidates.len() < RECALL_MAX_POINTERS {
-            choice.rc3_candidates.push(memory.clone());
-        }
         let forced_entry = forced.get(&hit.id);
         match forced_entry {
             Some(entry) if entry.held => held = Some("held"),

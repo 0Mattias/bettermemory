@@ -8,7 +8,6 @@ pub fn entry(token: &str) -> OriginEntry {
     origin.origin.repo = Some(cps(token));
     OriginEntry {
         origin,
-        alternates: vec![cps(token)],
         captured_at: 0.0,
         captured_wall: 0.0,
         signature: CaptureSignature {

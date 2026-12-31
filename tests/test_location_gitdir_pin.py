@@ -42,7 +42,6 @@ from bettermemory import (
     location_audit,
     location_git,
     location_reads,
-    origin,
 )
 from bettermemory._location_probe import path_gone
 from bettermemory.config import Config, StorageConfig
@@ -1099,25 +1098,12 @@ def test_only_an_answer_that_nothing_is_there_reads_as_gone(
     assert gitfile_rule._entry_names(entry, str(sep)) == verdict
 
 
-def test_the_errors_that_read_as_gone_are_origins(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_the_errors_that_read_as_gone() -> None:
     """The one classification of a failed read as gone
-    (`_location_probe.path_gone`): membership's rule and origin's worktree
-    liveness read the same errors so, a Windows code by itself in both."""
+    (`_location_probe.path_gone`), a Windows code by itself."""
     for table, gone in ((_WINDOWS_GONE, True), (_WINDOWS_UNKNOWN, False)):
         for code in table.values():
-            error = _windows_error(*code)
-
-            def failing(
-                path: Any, *args: Any, error: OSError = error, **kw: Any
-            ) -> Any:
-                raise error
-
-            assert path_gone(error) is gone, code
-            with monkeypatch.context() as patch:
-                patch.setattr(os, "stat", failing)
-                assert origin._worktree_root_is_gone("/somewhere") is gone, code
+            assert path_gone(_windows_error(*code)) is gone, code
 
 
 @pytest.mark.parametrize(

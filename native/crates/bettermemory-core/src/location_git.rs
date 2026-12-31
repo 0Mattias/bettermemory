@@ -33,6 +33,7 @@ use crate::gitconfig::paths::code_points;
 use crate::gitconfig::tree::Branch;
 use crate::gitfile_rule::follow::fsencode;
 use crate::gitfile_rule::gitdir::{Ctx, Failure};
+use crate::gitfile_rule::hostpath;
 use crate::gitfile_rule::hostpath::text::{relpath, Process, Raised};
 use crate::githead::discovery::{probed, Env as DiscoveryEnv, Probed};
 use crate::githead::PACKED_LIMIT;
@@ -107,6 +108,13 @@ pub fn resolve_head(
     };
     let branch = head_ref(fs, &gd).and_then(|r| r.strip_prefix("refs/heads/").map(str::to_owned));
     (sha.map(|s| s.to_lowercase()), branch)
+}
+
+/// `location_reftable.is_stub`: whether `HEAD` stands for one that git
+/// keeps in a reftable, which is asked of git and not read here.
+pub fn refs_in_reftable<F: Fs + ?Sized>(fs: &F, flavour: Flavour, git_dir: &[u8]) -> bool {
+    let head = hostpath::join(flavour, git_dir, b"HEAD");
+    read_leading(fs, &head, 255).is_ok_and(|data| data.trim_ascii() == b"ref: refs/heads/.invalid")
 }
 
 /// `str` order of names as `os.fsdecode` gives them.

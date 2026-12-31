@@ -24,10 +24,9 @@ use bettermemory_core::origin_cache::{
     ORIGIN_CACHE_SECONDS,
 };
 use bettermemory_core::origin_capture::{
-    capture, capture_caller, host_realpath, CaptureReads, Error, Registry,
+    capture, capture_caller, host_realpath, CaptureReads, Error,
 };
 use bettermemory_core::origin_git::{self, Remote, Root};
-use bettermemory_core::origin_match::OriginMatcher;
 use bettermemory_core::origin_model::CapturedOrigin;
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::unicode::cps;
@@ -56,7 +55,7 @@ fn opt(text: &Option<PyStr>) -> Value {
     text.as_deref().map_or(Value::Null, out)
 }
 
-fn origin8(found: &CapturedOrigin) -> Value {
+fn origin7(found: &CapturedOrigin) -> Value {
     let o = &found.origin;
     json!([
         opt(&o.cwd),
@@ -64,11 +63,6 @@ fn origin8(found: &CapturedOrigin) -> Value {
         opt(&o.branch),
         opt(&o.worktree_root),
         opt(&o.source),
-        found
-            .repo_url_alternates
-            .iter()
-            .map(|a| out(a))
-            .collect::<Vec<_>>(),
         found.git_indeterminate,
         opt(&found.git_refusal),
     ])
@@ -226,38 +220,16 @@ impl CaptureReads for Script<'_> {
         };
         Ok((root, answer[1].as_bool().unwrap(), text(&answer[2])))
     }
-    fn remote_url_and_alternates(&mut self, cwd: &[u32]) -> Result<Remote, Error> {
+    fn remote_url(&mut self, cwd: &[u32]) -> Result<Remote, Error> {
         self.note(json!(["remote", out(cwd)]));
         self.moved("remote");
         let answer = self.get("remote");
-        let alternates = answer[1]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|a| text(a).unwrap())
-            .collect();
-        Ok((text(&answer[0]), alternates, answer[2].as_bool().unwrap()))
+        Ok((text(&answer[0]), answer[1].as_bool().unwrap()))
     }
     fn branch(&mut self, cwd: &[u32]) -> Result<Option<PyStr>, Error> {
         self.note(json!(["branch", out(cwd)]));
         self.moved("branch");
         Ok(text(self.get("branch")))
-    }
-}
-
-/// `_register_caller_alternates`, each call logged beside the reads.
-struct Logged<'a> {
-    log: &'a RefCell<Vec<Value>>,
-    matcher: OriginMatcher,
-}
-
-impl Registry for Logged<'_> {
-    fn register(&self, repo: PyStr, alternates: Vec<PyStr>) {
-        let spelled: Vec<Value> = alternates.iter().map(|a| out(a)).collect();
-        self.log
-            .borrow_mut()
-            .push(json!(["reg", out(&repo), spelled]));
-        self.matcher.register_caller_alternates(repo, alternates);
     }
 }
 
@@ -275,9 +247,8 @@ fn kept(entry: &OriginEntry) -> Value {
     json!([
         entry.captured_at,
         entry.captured_wall,
-        entry.alternates.iter().map(|a| out(a)).collect::<Vec<_>>(),
         token(&entry.signature),
-        origin8(&entry.origin),
+        origin7(&entry.origin),
     ])
 }
 
@@ -287,8 +258,7 @@ fn expected_entry(written: &[Value]) -> Value {
         clock(&written[0]),
         clock(&written[1]),
         written[2],
-        written[3],
-        written[4]
+        written[3]
     ])
 }
 
@@ -324,7 +294,7 @@ impl Model {
         add(step.get("decl").and_then(|d| d.get(0)));
         add(outcome.get("origin").and_then(|o| o.get(0)));
         for call in log {
-            add(call.get(1).filter(|_| call[0] != "reg"));
+            add(call.get(1));
         }
     }
     fn apply(&mut self, outcome: &Value) {
@@ -353,10 +323,6 @@ impl Model {
 fn run_row(row: &Value, defaults: &Value) {
     let cache = Mutex::new(OriginCache::default());
     let log = RefCell::new(Vec::new());
-    let registry = Logged {
-        log: &log,
-        matcher: OriginMatcher::new(),
-    };
     let mut model = Model {
         entries: BTreeMap::new(),
         seen: BTreeSet::new(),
@@ -377,17 +343,17 @@ fn run_row(row: &Value, defaults: &Value) {
             script.sigs = script.get("sig").as_array().unwrap().clone();
             log.borrow_mut().clear();
             if step.get("caller").is_some() {
-                capture_caller(cwd, &mut script, &cache, &registry)
+                capture_caller(cwd, &mut script, &cache)
             } else {
                 let source = step.get("src").and_then(text);
-                capture(cwd, source, &mut script, &cache, &registry)
+                capture(cwd, source, &mut script, &cache)
             }
         };
         if let Some(n) = step.get("bulk").and_then(Value::as_u64) {
             let keys: Vec<PyStr> = (0..n).map(|i| cps(&format!("/w/d{i}"))).collect();
             for key in &keys {
                 let found = once(Some(key)).unwrap();
-                assert_eq!(origin8(&found), subst(&outcome["origin"], key));
+                assert_eq!(origin7(&found), subst(&outcome["origin"], key));
                 model.seen.insert(key.clone());
             }
             let range = outcome["range"].as_array().unwrap();
@@ -402,7 +368,7 @@ fn run_row(row: &Value, defaults: &Value) {
             let cwd = step.get("cwd").and_then(text);
             let answer = once(cwd.as_deref());
             match answer {
-                Ok(found) => assert_eq!(origin8(&found), outcome["origin"]),
+                Ok(found) => assert_eq!(origin7(&found), outcome["origin"]),
                 Err(error) => assert_eq!(json!(class_of(&error)), outcome["raise"]),
             }
             assert_eq!(Value::Array(log.borrow().clone()), outcome["calls"]);

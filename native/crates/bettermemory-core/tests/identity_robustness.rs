@@ -322,7 +322,7 @@ fn a_relative_path_is_never_taken_from_the_process_directory() {
         };
         let at = |rel: &[u8]| [&root[..], b"/", rel].concat();
         assert_eq!(gitfile_target(&c, b"w/.git"), Ok(Some(b"w/real".to_vec())));
-        assert_eq!(small_text(&c, b"w/note"), Ok(Some("root".to_owned())));
+        assert_eq!(small_text(&c, b"w/note"), Ok(Some(b"root".to_vec())));
         assert_eq!(small_text(&c, b"only-decoy"), Ok(None));
         assert_eq!(names_here(&c, b"w", b"", &at(b"w")), Ok(Some(true)));
         assert_eq!(names_here(&c, b"only-decoy", b"", &at(b"w")), Ok(None));

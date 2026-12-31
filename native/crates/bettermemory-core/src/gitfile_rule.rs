@@ -78,23 +78,30 @@ pub(crate) fn stripped_text(data: &[u8]) -> String {
     py_strip(&String::from_utf8_lossy(data)).to_owned()
 }
 
-/// `_parse_gitfile(data, dotgit)`: the directory the bytes `data` of the
-/// `.git` file `dotgit` name after `gitdir:`, taken from the file's folder
-/// when relative and normalized by the host's `os.path` (`flavour`); None
-/// where they are not such a file. The answer is the path's bytes (the
-/// reference's `str` encoded as the caller's path was, UTF-8 with any
-/// byte it did not decode kept).
-pub fn parse_gitfile(data: &[u8], dotgit: &[u8], flavour: Flavour) -> Option<Vec<u8>> {
+/// `gitfile_path(data)`: the path a `.git` file names, all after
+/// `gitdir: ` but the line's end; None where git takes it for no such file.
+pub(crate) fn gitfile_path(data: &[u8]) -> Option<&[u8]> {
     if data.len() > GITFILE_LIMIT {
         return None;
     }
-    let text = stripped_text(data);
-    let rest = text.strip_prefix("gitdir:")?;
-    let target = py_strip(rest);
-    if target.is_empty() {
-        return None;
-    }
-    let target = target.as_bytes();
+    let end = data.iter().rposition(|b| !b"\r\n".contains(b))? + 1;
+    let path = data[..end].strip_prefix(b"gitdir: ")?;
+    (!path.is_empty() && !path.contains(&0)).then_some(path)
+}
+
+/// `_path_text(data)`, the path left as its bytes: None on Windows for one
+/// that is no UTF-8 (`os.fsdecode` raises there). A lone surrogate's
+/// spelling, which Windows decodes, is None here too.
+fn path_text(data: &[u8], flavour: Flavour) -> Option<&[u8]> {
+    (flavour == Flavour::Posix || std::str::from_utf8(data).is_ok()).then_some(data)
+}
+
+/// `_parse_gitfile(data, dotgit)`: the directory the bytes `data` of the
+/// `.git` file `dotgit` name ([`gitfile_path`]), taken from the file's
+/// folder when relative and normalized by the host's `os.path`
+/// (`flavour`); None where they are not such a file.
+pub fn parse_gitfile(data: &[u8], dotgit: &[u8], flavour: Flavour) -> Option<Vec<u8>> {
+    let target = path_text(gitfile_path(data)?, flavour)?;
     let joined = if hostpath::isabs(flavour, target) {
         target.to_vec()
     } else {
@@ -131,12 +138,19 @@ pub fn gitfile_target<F: Fs + ?Sized>(
     Ok(read_small(ctx, dotgit)?.and_then(|data| parse_gitfile(&data, dotgit, ctx.flavour)))
 }
 
-/// `_small_text(path)`: a small text file's content, decoded with
-/// `replace` and stripped; None where it cannot be read or holds more than
+/// `_small_text(path)`: the path a small file of git's holds, `bytes.strip`
+/// at both ends; None where it cannot be read or holds more than
 /// [`GITFILE_LIMIT`] bytes.
 pub fn small_text<F: Fs + ?Sized>(
     ctx: &Ctx<'_, F>,
     path: &[u8],
-) -> Result<Option<String>, Failure> {
-    Ok(read_small(ctx, path)?.map(|data| stripped_text(&data)))
+) -> Result<Option<Vec<u8>>, Failure> {
+    let kept = |b: &u8| !b" \t\n\r\x0b\x0c".contains(b);
+    Ok(read_small(ctx, path)?.and_then(|data| {
+        let text = match (data.iter().position(kept), data.iter().rposition(kept)) {
+            (Some(from), Some(to)) => &data[from..=to],
+            _ => &[],
+        };
+        path_text(text, ctx.flavour).map(<[u8]>::to_vec)
+    }))
 }

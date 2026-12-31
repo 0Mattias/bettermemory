@@ -35,7 +35,7 @@ import pytest
 from bettermemory._printable import quoted
 
 from bettermemory import membership_migrate as mm
-from bettermemory import project_file
+from bettermemory import location, project_file
 from bettermemory.config import Config
 from bettermemory.machine import MachineIdentity, open_machine
 from bettermemory.membership import (
@@ -624,9 +624,19 @@ def test_witnesses_and_the_evidence_of_a_project_with_no_live_checkout(
 
 def test_m2_no_live_root_loses_a_memory_rc3_delivered_there(world: World) -> None:
     """M2, RS-F6-P2: at every live root, the memories whose home is its
-    project are at least those rc3's own rule (`recall.in_project`, read
-    from the origin columns) gave a session there."""
-    from bettermemory.recall import _rc3_in_project as in_project
+    project are at least those rc3's own rule, read from the origin
+    columns, gave a session there: one remote, or none on either side, and
+    one worktree root or one that is gone."""
+
+    def rc3_gave(origin: Origin | None, repo: str | None, root: str) -> bool:
+        if origin is None or (origin.repo is None) is not (repo is None):
+            return False
+        if repo is None:
+            return origin.worktree_root == root
+        there = origin.worktree_root
+        return location.remote_key(origin.repo) == location.remote_key(repo) and (
+            there is None or there == root or not os.path.exists(there)
+        )
 
     report = migrate(world.store, world.identity, now=_now)
     model = world.model()
@@ -636,8 +646,7 @@ def test_m2_no_live_root_loses_a_memory_rc3_delivered_there(world: World) -> Non
         if r.state != "live":
             continue
         repo = _ALPHA_URL if r.path in (str(world.alpha), str(world.alpha2)) else None
-        caller = Origin(cwd=r.path, repo=repo, worktree_root=r.path)
-        rc3 = {m.id for m in memories if in_project(m.origin, caller)}
+        rc3 = {m.id for m in memories if rc3_gave(m.origin, repo, r.path)}
         mine = {mid for mid, h in homes.items() if h.project == r.project}
         print(f"{r.path}: rc3 {len(rc3)}, homed in its project {len(mine)}")
         assert rc3 <= mine, r.path

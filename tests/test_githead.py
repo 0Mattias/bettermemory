@@ -686,6 +686,24 @@ def test_ceiling_stops_the_walk_below_it(
 
 
 @posix_only
+def test_a_ceiling_that_is_not_there_is_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As git drops it. It turned the whole reading off, so every search
+    there asked git instead."""
+    repo = _init_repo(tmp_path / "repo")
+    _commit(repo, "one")
+    deep = repo / "a" / "b"
+    deep.mkdir(parents=True)
+    gone = str(tmp_path / "gone" / "far")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", gone)
+    assert _assert_agrees_with_git(deep).worktree_root == repo.resolve()
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", gone + os.pathsep + str(repo / "a"))
+    assert _git(deep, "rev-parse", "--show-toplevel").returncode != 0
+    assert githead.find_gitdir(deep) is None
+
+
+@posix_only
 def test_ceiling_entries_after_an_empty_one_are_not_resolved(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

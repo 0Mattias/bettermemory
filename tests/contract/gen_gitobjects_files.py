@@ -5,7 +5,7 @@ The native build reads them in
 ``native/crates/bettermemory-core/src/gitobjects/files.rs``. This pins it to
 `ObjectReader`'s ``object_dirs``, ``complete`` and ``evicted``, and through
 them ``_load``, ``_object_format``, ``_object_dirs``, ``_link_alternates``,
-``_list_new``, ``_rescan``, ``_open``, ``_read_whole``, ``_is_evicted`` and
+``_list_new``, ``_rescan``, ``_open``, ``_read_whole`` and
 ``_dir_key``.
 
 Each case builds a scratch tree under a root ``@`` (its real path, so no
@@ -60,7 +60,7 @@ from .gen_gitobjects import _sp
 from .gen_store_files import host_fact
 
 _SF_DATALESS = 0x40000000
-_RECALL = 0x00400000
+_RECALL = 0x00040000 | 0x00400000
 
 
 def _idx(names: list[bytes], hash_len: int) -> bytes:

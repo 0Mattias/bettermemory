@@ -204,7 +204,7 @@ impl PromptSessions for Fake {
     }
 }
 
-impl DeliveryGate<PyStr, PyStr, Option<PyStr>, PyStr> for Fake {
+impl DeliveryGate<PyStr, PyStr> for Fake {
     fn delivery_membership(
         &mut self,
         resolution: Option<&PyStr>,
@@ -233,20 +233,6 @@ impl DeliveryGate<PyStr, PyStr, Option<PyStr>, PyStr> for Fake {
                 (PyValue::str("membership_rule"), PyValue::str("r")),
             ],
         }
-    }
-    fn rc3_admitted(
-        &mut self,
-        memories: &[PyStr],
-        caller: &Option<PyStr>,
-        project_only: bool,
-    ) -> Vec<PyStr> {
-        self.push(l(vec![
-            PyValue::str("rc3"),
-            l(memories.iter().map(|m| st(m)).collect()),
-            ost(caller.as_deref()),
-            PyValue::Bool(project_only),
-        ]));
-        strs(&self.case["rc3"])
     }
 }
 
@@ -529,39 +515,16 @@ pub fn run(kind: &str, case: &Value) -> (PyValue, Vec<PyValue>) {
         }
         "deliv" => {
             let rep = report(&case["rep"]);
-            let chosen: Vec<rp::Chosen<PyStr, ()>> = strs(&case["chosen"])
-                .into_iter()
-                .map(|id| {
-                    (
-                        MissHit {
-                            id,
-                            score: 0.0,
-                            relevance: PyStr::new(),
-                            scopes: Vec::new(),
-                            snippet: PyStr::new(),
-                            matched_unique: 0,
-                            query_unique: 0,
-                            relevance_v2: PyStr::new(),
-                        },
-                        PyStr::new(),
-                        (),
-                        None,
-                    )
-                })
-                .collect();
             let block = opt(case, "block").unwrap_or_else(|| cps("block"));
             let shown = strs(&case["shown"]);
             let eid = opt(case, "eid").unwrap_or_else(|| cps("D1"));
             let supp = entries(&case["supp"]);
-            let cand = strs(&case["cand"]);
             let d = Delivery {
                 block: &block,
                 shown_ids: &shown,
                 event_id: &eid,
                 segment: case["seg"].as_i64().unwrap_or(1),
-                chosen: &chosen,
                 suppressed: &supp,
-                rc3_candidates: &cand,
             };
             let mut state = fake.clone();
             let mut gate = fake.clone();

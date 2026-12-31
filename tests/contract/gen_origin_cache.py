@@ -23,9 +23,7 @@ _LIMIT = 600.0
 
 
 def _entry(key: str, token: str, signature: Any) -> origin._OriginEntry:
-    return origin._OriginEntry(
-        origin.Origin(cwd=key, repo=token), (token,), signature, 0.0, 0.0
-    )
+    return origin._OriginEntry(origin.Origin(cwd=key, repo=token), signature, 0.0, 0.0)
 
 
 def generate() -> dict[str, bytes]:
@@ -58,7 +56,6 @@ def generate() -> dict[str, bytes]:
                 mock.patch.object(
                     origin, "_probe_worktree_root", return_value=(None, False, None)
                 ),
-                mock.patch.object(origin, "_register_caller_alternates"),
             ):
                 hit = origin.capture(cwd).repo == "saved"
             rows.append(["age", mono, wall, equal, hit])
@@ -91,9 +88,7 @@ def generate() -> dict[str, bytes]:
                 origin._clear_origin_cache()
             else:
                 entry = origin._ORIGIN_CACHE.get(str(args[0]))
-                answer = (
-                    None if entry is None else [entry.origin.repo, *entry.alternates]
-                )
+                answer = None if entry is None else entry.origin.repo
             rows.append(["cache", op, answer])
     return {"origin_cache.jsonl": jsonl([{"rows": len(rows)}, *rows])}
 

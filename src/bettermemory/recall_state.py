@@ -42,7 +42,7 @@ _T = TypeVar("_T")
 # omission on a resume (RS-F2) and the Stop row's prompt_id and
 # reply_source (RS-F3).
 # rs-v4: RS-F5's one owner-prompt definition, the Stop anchored to its turn, compact on the marker
-# rs-v5: RS-F6's delivery decided by membership; the brief and recall rows carry the checkout, the membership rule and rc3_admitted
+# rs-v5: RS-F6's delivery decided by membership; the brief and recall rows carry the checkout and the membership rule
 # rs-v6: RS-F7's delivery of what is in force; the brief is standing and work; every outcome a row
 # rs-v7: ENG-115's prompt recall probes the owner's words without the audit's content-token floor
 # rs-v8: ENG-115's brief is shown at a startup or a clear, never at a resume or a compaction

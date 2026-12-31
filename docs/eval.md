@@ -77,7 +77,7 @@ the rules before it compared the record's origin columns with the
 caller's repository and worktree. `rs-v4` (RS-F5) ships in the same
 candidate and was never live, so a live log goes from `rs-v3` rows to
 `rs-v5` rows. Each `session_brief` and `prompt_recall` row from `rs-v5`
-carries three keys beside `rule`:
+carries two keys beside `rule`:
 
 - `checkout`: the caller's checkout id, `null` where its resolution names
   none.
@@ -86,18 +86,11 @@ carries three keys beside `rule`:
   the outcome: `indeterminate` (nothing could be read), `deferred` (an
   evicted file is being fetched) or `no_resolution` (the resolution
   raised).
-- `rc3_admitted`: the ids rc3's rule would have delivered, computed from
-  the origin columns, which are still written. For the brief, the
-  printed ids rc3's project test admits; for the recall, of the hits
-  every other gate passed (relevance, provenance, an open contradiction,
-  the segment), those rc3's project test admits under `prompt_recall =
-  "project"` and rc3's auto-scope admits under `"everywhere"`, less any
-  pointer the render or the cooldown dropped from the delivery. rc3
-  delivered nothing to a caller git could not read. The row of a caller
-  admitted nothing carries an empty list.
 
-Rows written before `rs-v5` carry none of the three; every reader takes
-a row without them as it is.
+Rows written before `rs-v5` carry neither; every reader takes a row
+without them as it is. Rows of the release candidates also carry
+`rc3_admitted`, the ids the rule before `rs-v5` would have delivered;
+nothing reads it.
 
 ### Rule `rs-v6`: in force, standing, and every outcome a row
 

@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use bettermemory_core::fsdata::{Flavour, StdFs};
 use bettermemory_core::githead::signature::{First, Signature};
 use bettermemory_core::origin_cache::{CaptureSignature, OriginCache};
-use bettermemory_core::origin_capture::{capture, host_realpath, CaptureReads, Error, Registry};
+use bettermemory_core::origin_capture::{capture, host_realpath, CaptureReads, Error};
 use bettermemory_core::origin_git::{Remote, Root};
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::unicode::cps;
@@ -91,17 +91,12 @@ impl CaptureReads for Windows {
     fn probe_worktree_root(&mut self, _: &[u32]) -> Result<Root, Error> {
         Ok((None, false, None))
     }
-    fn remote_url_and_alternates(&mut self, _: &[u32]) -> Result<Remote, Error> {
-        Ok((None, Vec::new(), false))
+    fn remote_url(&mut self, _: &[u32]) -> Result<Remote, Error> {
+        Ok((None, false))
     }
     fn branch(&mut self, _: &[u32]) -> Result<Option<PyStr>, Error> {
         Ok(None)
     }
-}
-
-struct Ignored;
-impl Registry for Ignored {
-    fn register(&self, _: PyStr, _: Vec<PyStr>) {}
 }
 
 #[test]
@@ -112,7 +107,7 @@ fn a_nul_answers_an_empty_origin_before_any_read() {
         reads: Vec::new(),
     };
     let path = [cps("C:\\w\\a"), vec![0], cps("b")].concat();
-    let found = capture(Some(&path), Some(cps("env")), &mut reads, &cache, &Ignored).unwrap();
+    let found = capture(Some(&path), Some(cps("env")), &mut reads, &cache).unwrap();
     assert_eq!(found.origin.source, Some(cps("env")));
     assert_eq!(found.origin.cwd, None);
     assert!(reads.reads.is_empty());
@@ -125,7 +120,7 @@ fn the_resolved_path_is_spelled_by_pure_windows_path() {
         real: Some(cps("C:/w//a/")),
         reads: Vec::new(),
     };
-    let found = capture(Some(&cps("C:\\w\\a")), None, &mut reads, &cache, &Ignored).unwrap();
+    let found = capture(Some(&cps("C:\\w\\a")), None, &mut reads, &cache).unwrap();
     assert_eq!(found.origin.cwd, Some(cps("C:\\w\\a")));
 }
 
@@ -136,7 +131,7 @@ fn an_explicit_cwd_declines_through_the_production_realpath() {
         real: None,
         reads: Vec::new(),
     };
-    let found = capture(Some(&cps("C:\\w\\a")), None, &mut reads, &cache, &Ignored);
+    let found = capture(Some(&cps("C:\\w\\a")), None, &mut reads, &cache);
     assert!(matches!(found, Err(Error::NotPorted(_))), "{found:?}");
     assert_eq!(reads.reads, ["real"]);
 }

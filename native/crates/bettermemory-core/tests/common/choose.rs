@@ -499,7 +499,6 @@ pub fn run_report(case: &Value, rep: &MissReport) -> (PyValue, Value) {
             let mut out = json!({
                 "chosen": chosen,
                 "held": held_json(&choice.suppressed),
-                "rc3": choice.rc3_candidates.iter().map(|m| text(&m.id)).collect::<Vec<_>>(),
             });
             if case["deliver"].as_bool() == Some(true) {
                 let mut claims = Claims {

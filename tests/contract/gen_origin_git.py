@@ -87,8 +87,7 @@ def _cases() -> Iterator[dict[str, Any]]:
             for opts in options if mode == "git" else [{}]:
                 yield {"mode": mode, "script": [reply], "options": opts}
     for replies in (
-        [_reply(" main \r\n"), _reply(" main \r\0other\0other\0\0last")],
-        [_reply("spaces \n"), _reply(code=3)],
+        [_reply(" main \r\n")],
         [_reply()],
         ["missing"],
         [_reply(code=2), "timeout"],
@@ -96,8 +95,7 @@ def _cases() -> Iterator[dict[str, Any]]:
         [_reply(code=2), _reply("\norigin\n")],
         [_reply(code=2), _reply("upstream\norigin\n")],
         [_reply(code=2), _reply("else\n"), _reply(code=9)],
-        [_reply(code=2), _reply("else\nmore\n"), _reply("url\n"), _reply("alt\0url\0")],
-        [_reply("url\n"), "missing"],
+        [_reply(code=2), _reply("else\nmore\n"), _reply("url\n")],
     ):
         yield {"mode": "remote", "script": replies, "options": {}}
 
@@ -155,7 +153,7 @@ def _scripted(case: dict[str, Any]) -> dict[str, Any]:
                 elif mode == "identity":
                     result = origin._identity_result(at, *args)
                 else:
-                    result = origin._git_remote_url_and_alternates(at)
+                    result = origin._git_remote_url(at)
                 if isinstance(result, subprocess.CompletedProcess):
                     supplied = result.args
                     returned = (
@@ -280,7 +278,7 @@ def generate_posix() -> dict[str, bytes]:
                 answers = [
                     (top, uncertain, reason),
                     origin._git_branch(at),
-                    origin._git_remote_url_and_alternates(at),
+                    origin._git_remote_url(at),
                 ]
                 rows.append([label, relative, foreign, answers, _totals()])
 
@@ -289,7 +287,7 @@ def generate_posix() -> dict[str, bytes]:
         observe("unborn", "repo")
         git("remote", "add", "backup", "https://example.invalid/first")
         git("config", "--add", "remote.backup.url", "https://example.invalid/second ")
-        observe("alternate", "repo")
+        observe("two-urls", "repo")
         git("remote", "add", "origin", "alias:repo")
         git("config", "url.https://example.invalid/.insteadOf", "alias:")
         git(

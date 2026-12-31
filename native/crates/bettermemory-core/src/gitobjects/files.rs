@@ -19,16 +19,12 @@ use std::collections::HashSet;
 use super::stream::Handle;
 use super::{alternate_entries, parse_index, PackIndex};
 use crate::fsdata::realpath::{realpath, Unresolved};
-use crate::fsdata::{Flavour, Fs, Kind, PyErr, Refused, StatResult};
+use crate::fsdata::{Flavour, Fs, Kind, PyErr, Refused};
 use crate::gitfile_rule::format::{object_format, GitFacts};
 use crate::gitfile_rule::hostpath::{isabs, join, normpath};
 
 /// `_ALT_DEPTH`: the deepest nesting at which an alternates file is read.
 pub const ALT_DEPTH: usize = 5;
-/// `_SF_DATALESS`: `st_flags` of a file a provider fetches on first read.
-pub const SF_DATALESS: u32 = 0x4000_0000;
-/// `_RECALL_ON_DATA_ACCESS`: Windows' attribute of the same.
-pub const RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
 
 /// Bytes asked of each read of `readall`'s loop.
 const READ_PIECE: usize = 1 << 16;
@@ -51,11 +47,6 @@ fn name_bytes(name: &[u8]) -> Option<usize> {
         b"sha256" => Some(32),
         _ => None,
     }
-}
-
-/// `_is_evicted(st)`.
-pub fn is_evicted(st: &StatResult) -> bool {
-    st.flags & SF_DATALESS != 0 || st.file_attributes & RECALL_ON_DATA_ACCESS != 0
 }
 
 /// One repository's object files as the reference's `ObjectReader` loads
@@ -296,7 +287,7 @@ impl<'a, F: Fs + ?Sized> ObjectReader<'a, F> {
         if before.kind != Kind::Regular {
             return Ok(None);
         }
-        if is_evicted(&before) {
+        if before.placeholder() {
             if self.evicted_set.insert(path.to_vec()) {
                 self.evicted.push(path.to_vec());
             }

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import collections
 import hashlib
+import mmap
 import os
 import random
 import shutil
@@ -23,6 +24,7 @@ import subprocess
 import sys
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -294,6 +296,26 @@ def test_packed_objects_agree_with_git(
     assert _loose_count(repo) == 0
     assert any(counts[delta_type] for counts in _pack_entry_types(repo).values())
     _assert_agrees_with_git(repo)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="read whole on Windows")
+def test_a_long_pack_index_is_mapped_and_outlives_a_repack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading it whole cost each search the index's size in memory. git
+    replaces an index and never cuts one, so a mapped one stays readable."""
+    monkeypatch.setattr(gitobjects, "_MAP_PAST", 0)
+    repo = _history(tmp_path / "repo")
+    _git(repo, "repack", "-a", "-d", "-q")
+    objects = _assert_agrees_with_git(repo)
+    reader = ObjectReader(_common_dir(repo))
+    head = _sha(repo, "rev-parse", "HEAD")
+    assert reader.commit(head) is not None
+    assert [type(pack._data) for pack in reader._packs] == [mmap.mmap]
+    (repo / "more.txt").write_text("more\n")
+    _commit_all(repo, "one more")
+    _git(repo, "repack", "-a", "-d", "-f", "-q")
+    assert reader.has_many(objects) == set(objects)
 
 
 def test_thin_fetched_pack_holds_both_delta_types(tmp_path: Path) -> None:
@@ -996,37 +1018,33 @@ def test_directory_without_objects_is_incomplete(tmp_path: Path) -> None:
     assert not reader.complete
 
 
-@pytest.mark.skipif(
-    not (
-        hasattr(os.stat_result, "st_flags")
-        or hasattr(os.stat_result, "st_file_attributes")
-    ),
-    reason="no eviction flag in this platform's stat",
+@pytest.mark.parametrize(
+    "mark",
+    [
+        ("st_flags", 0x40000000),
+        ("st_file_attributes", 0x00400000),
+        ("st_file_attributes", 0x00040000),
+    ],
+    ids=["dataless", "recall_on_data_access", "recall_on_open"],
 )
 def test_evicted_index_is_listed_not_opened(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mark: tuple[str, int]
 ) -> None:
-    """A pack index a provider has evicted (SF_DATALESS on macOS, recall on
-    data access on Windows) is not opened (design 3.1): the reader lists it
-    and is incomplete, so the caller can fetch it within its budget."""
+    """A pack index a provider has evicted (SF_DATALESS on macOS, either
+    recall attribute on Windows) is not opened (design 3.1): the reader
+    lists it and is incomplete, so the caller can fetch it within its
+    budget."""
     repo = _history(tmp_path / "repo")
     _git(repo, "gc", "-q")
     head = _sha(repo, "rev-parse", "HEAD")
     target = os.fsencode(_only_index(repo))
     real_stat = os.stat
 
-    def evicted_stat(path: object, *args: object, **kwargs: object) -> os.stat_result:
+    def evicted_stat(path: object, *args: object, **kwargs: object) -> object:
         result = real_stat(path, *args, **kwargs)  # type: ignore[arg-type]
         if isinstance(path, (str, bytes)) and os.fsencode(path) == target:
-            flags = {
-                name: value
-                for name, value in (
-                    ("st_flags", 0x40000000),
-                    ("st_file_attributes", 0x00400000),
-                )
-                if hasattr(os.stat_result, name)
-            }
-            return os.stat_result(tuple(result), flags)
+            fields = {n: getattr(result, n) for n in dir(result) if n[:3] == "st_"}
+            return SimpleNamespace(**{**fields, mark[0]: mark[1]})
         return result
 
     monkeypatch.setattr(os, "stat", evicted_stat)

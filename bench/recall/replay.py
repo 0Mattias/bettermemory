@@ -14,7 +14,7 @@ in two so the count can be read again by anyone holding the fixture:
            M4's way: the repository most memories written in that
            worktree carry, else the checkout's git remote, else none), a
            frozen project map (for each caller, which hit memories
-           rc3's rule admits (`recall_admission._rc3_in_project`), read once
+           rc3's rule admits (`_rc3_in_project`), read once
            since it touches the filesystem), the hit memories' static facts
            (created, category, origin, provenance label, summary length) and
            the timelines the as-of reads need (contradicted uses, updates and
@@ -37,9 +37,9 @@ count that moves can be traced to the step that moved it:
              (created before the turn) and no contradicted use was open at
              the turn (no update or verify of it between that use and the
              turn).
-  project    asof with rc3's built candidate gate
-             (`recall_admission._rc3_in_project`) on the frozen caller
-             (which also applies `worktrees_match`), and no ambient
+  project    asof with rc3's built candidate gate (`_rc3_in_project`) on
+             the frozen caller (which also compares the worktrees), and no
+             ambient
              exclusion, which the built prompt recall does not make (the
              brief does).
   rs-v1      project with the built segment gate: the ids shown in the
@@ -75,6 +75,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sqlite3
 import statistics
 import subprocess
@@ -191,8 +192,6 @@ def freeze(
     git_remotes: bool = True,
 ) -> dict[str, Any]:
     """The fixture for the window [`since`, `until`) of `store`."""
-    from bettermemory.models import Origin
-    from bettermemory.recall import _rc3_in_project as in_project
     from bettermemory.recall import summarize
 
     conn = _connect(store)
@@ -267,15 +266,11 @@ def freeze(
     hit_ids = sorted({hit[0] for turn in turns for hit in turn["hits"]})
     project: dict[str, list[str]] = {}
     for worktree, caller in callers.items():
-        origin = Origin(cwd=worktree, repo=caller["repo"], worktree_root=worktree)
         project[worktree] = [
             memory_id
             for memory_id in hit_ids
             if memory_id in memories
-            and in_project(
-                _memory_origin(memories[memory_id]),
-                origin,
-            )
+            and _rc3_in_project(memories[memory_id], caller["repo"], worktree)
         ]
 
     sessions = {turn["session"] for turn in turns}
@@ -328,12 +323,23 @@ def freeze(
     }
 
 
-def _memory_origin(memory: Mapping[str, Any]) -> Any:
-    from bettermemory.models import Origin
+def _rc3_in_project(memory: Mapping[str, Any], repo: str | None, root: str) -> bool:
+    """rc3's rule for whether `memory` was written in the project of a caller
+    at worktree `root` with remote `repo`: one remote, and the caller's
+    worktree, its main checkout, or one that is gone. A caller with no remote
+    has its own worktree's memories that name none either."""
+    from bettermemory import githead
+    from bettermemory.location import remote_key
 
-    if memory.get("repo") is None and memory.get("worktree_root") is None:
-        return None
-    return Origin(repo=memory.get("repo"), worktree_root=memory.get("worktree_root"))
+    there = memory.get("worktree_root")
+    if repo is None:
+        return memory.get("repo") is None and there == root
+    if memory.get("repo") is None or remote_key(memory["repo"]) != remote_key(repo):
+        return False
+    if there is None or there == root or not os.path.exists(there):
+        return True
+    found = githead.find_gitdir(Path(root))
+    return found is not None and str(found.commondir.parent) == there
 
 
 def _sha256(path: Path) -> str:

@@ -37,7 +37,6 @@ from bettermemory import (
     githead,
     gitfile_rule,
     membership_migrate,
-    origin,
     origin_gitfiles,
     project_file,
 )
@@ -188,11 +187,6 @@ def _claim(tmp: Path, mp: pytest.MonkeyPatch, error: OSError) -> Any:
     return claims._occupancy(tmp / "cited.py")
 
 
-def _worktree_root(tmp: Path, mp: pytest.MonkeyPatch, error: OSError) -> Any:
-    _fail_at(mp, "stat", str(tmp / "tree"), error)
-    return "gone" if origin._worktree_root_is_gone(str(tmp / "tree")) else "cannot tell"
-
-
 #: Each reader, with its answer where the path names nothing and where a
 #: share does not answer.
 READERS: dict[str, tuple[Reader, Any, Any]] = {
@@ -211,7 +205,6 @@ READERS: dict[str, tuple[Reader, Any, Any]] = {
     "project_file": (_project, None, "ProjectFileError"),
     "origin_config": (_origin_config, "no config", "unread"),
     "claim": (_claim, False, None),
-    "worktree_root": (_worktree_root, "gone", "cannot tell"),
 }
 
 
@@ -248,7 +241,7 @@ def test_a_posix_absence_reads_as_it_did(
 def test_one_classifier_reads_every_code(code: str) -> None:
     """`path_gone` and `path_missing` are one reading: a code is gone or
     not by itself, and missing only where it is gone and raised as no such
-    file or folder. Origin's worktree liveness and the rule read it."""
+    file or folder."""
     error = _error(code)
     gone = code in _WINDOWS_GONE
     assert _location_probe.path_gone(error) is gone

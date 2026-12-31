@@ -211,14 +211,32 @@ def test_a_fork_does_not_take_them_and_they_are_named_until_merged(
     assert memory.id in _seen_from(v8, v8.moved)
 
 
+@pytest.mark.parametrize(
+    ("now", "then"),
+    [
+        (_REMOTE, _REMOTE),
+        (
+            "git@ssh.dev.azure.com:v3/acme/Works/kiln",
+            "https://acme@dev.azure.com/acme/Works/_git/kiln",
+        ),
+        (
+            "https://dev.azure.com/acme/Works/_git/kiln",
+            "https://acme.visualstudio.com/DefaultCollection/Works/_git/kiln",
+        ),
+        (
+            "ssh://git@bitbucket.example.invalid:7999/acme/kiln.git",
+            "https://bitbucket.example.invalid/scm/acme/kiln.git",
+        ),
+    ],
+)
 def test_a_removed_worktree_goes_with_the_repository_that_has_its_remote(
-    v8: Upgrade,
+    v8: Upgrade, now: str, then: str
 ) -> None:
     """And is not named, before the first session and after it, whichever of
-    the two the store lists last."""
-    make_repo(v8.work, commits=1, remote=_REMOTE)
+    the two the store lists last, and by whichever of its host's addresses."""
+    make_repo(v8.work, commits=1, remote=now)
     gone = [v8.work.with_name(name) for name in ("a-gone", "z-gone")]
-    ids = {v8.wrote(_REMOTE, at=at).id for at in (gone[0], v8.work, gone[1])}
+    ids = {v8.wrote(then, at=at).id for at in (gone[0], v8.work, gone[1])}
     assert v8.migrate().unfollowed == []
     v8.open()
     assert v8.left() == []

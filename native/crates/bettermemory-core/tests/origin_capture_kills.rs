@@ -1,7 +1,6 @@
 //! Faults a plausible port of `origin.capture` could have that the
 //! golden rows alone might let through, each failing a test here.
 
-use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError, TryLockError};
 
 use bettermemory_core::caches;
@@ -11,7 +10,7 @@ use bettermemory_core::githead::signature::{First, Signature};
 use bettermemory_core::origin_cache::{CaptureSignature, OriginCache, OriginEntry};
 use bettermemory_core::origin_capture::{
     capture, capture_caller, clear_origin_cache, host_realpath, process_origin_cache, CaptureReads,
-    Error, Registry, CLEAR_KEY,
+    Error, CLEAR_KEY,
 };
 use bettermemory_core::origin_git::{Remote, Root};
 use bettermemory_core::origin_model::CapturedOrigin;
@@ -74,7 +73,7 @@ impl<'c> Fake<'c> {
             t: (100.0, 1000.0),
             sigs: vec!["s"],
             root: None,
-            remote: (None, Vec::new(), false),
+            remote: (None, false),
             branch: None,
             moves: None,
             unknown: false,
@@ -155,7 +154,7 @@ impl CaptureReads for Fake<'_> {
             .clone()
             .unwrap_or((Some(cwd.to_vec()), false, None)))
     }
-    fn remote_url_and_alternates(&mut self, cwd: &[u32]) -> Result<Remote, Error> {
+    fn remote_url(&mut self, cwd: &[u32]) -> Result<Remote, Error> {
         self.note(format!("remote {}", spell(cwd)));
         self.moved("remote");
         Ok(self.remote.clone())
@@ -167,51 +166,40 @@ impl CaptureReads for Fake<'_> {
     }
 }
 
-#[derive(Default)]
-struct Calls(RefCell<Vec<(PyStr, Vec<PyStr>)>>);
-
-impl Registry for Calls {
-    fn register(&self, repo: PyStr, alternates: Vec<PyStr>) {
-        self.0.borrow_mut().push((repo, alternates));
-    }
-}
-
 fn at(cache: &Mutex<OriginCache>, key: &str) -> Option<OriginEntry> {
     let held = cache.lock().unwrap_or_else(PoisonError::into_inner);
     held.lookup(&s(key)).cloned()
 }
 
-fn explicit(fake: &mut Fake<'_>, key: &str, calls: &Calls) -> CapturedOrigin {
+fn explicit(fake: &mut Fake<'_>, key: &str) -> CapturedOrigin {
     let cache = fake.cache;
-    capture(Some(&s(key)), None, fake, cache, calls).unwrap()
+    capture(Some(&s(key)), None, fake, cache).unwrap()
 }
 
 #[test]
 fn an_unknown_workspace_never_becomes_the_process_s_folder() {
     let cache = Mutex::new(OriginCache::default());
-    let calls = Calls::default();
     let mut fake = Fake::new(&cache);
     fake.unknown = true;
-    let got = capture(None, None, &mut fake, &cache, &calls).unwrap();
+    let got = capture(None, None, &mut fake, &cache).unwrap();
     assert_eq!(got.origin.cwd, None);
     assert_eq!(got.origin.source, Some(s("header")));
     assert_eq!(fake.calls, ["decl"]);
     // Asked only where nothing is declared and no folder is given.
-    explicit(&mut fake, "/w/r", &calls);
+    explicit(&mut fake, "/w/r");
     fake.decl = Some((s("/w/d"), s("env")));
-    let got = capture(None, None, &mut fake, &cache, &calls).unwrap();
+    let got = capture(None, None, &mut fake, &cache).unwrap();
     assert_eq!(got.origin.cwd, Some(s("/w/d")));
 }
 
 #[test]
 fn the_entry_is_read_before_the_signature() {
     let cache = Mutex::new(OriginCache::default());
-    let calls = Calls::default();
     // Another capture keeps the directory while this one reads its
     // signature: read before, the entry is absent, so this capture asks
     // the machine's config afresh and probes.
     let mut first = Fake::new(&cache);
-    explicit(&mut first, "/w/r", &calls);
+    explicit(&mut first, "/w/r");
     let kept = at(&cache, "/w/r").unwrap();
     cache.lock().unwrap().clear();
     let mut fake = Fake::new(&cache);
@@ -221,7 +209,7 @@ fn the_entry_is_read_before_the_signature() {
             held.remember(start.to_vec(), kept.clone());
         }
     }));
-    explicit(&mut fake, "/w/r", &calls);
+    explicit(&mut fake, "/w/r");
     assert_eq!(fake.calls[3], "sig /w/r true");
     assert_eq!(fake.called("root"), 1, "{:?}", fake.calls);
 }
@@ -231,7 +219,7 @@ fn a_declaration_replaces_a_passed_source() {
     let cache = Mutex::new(OriginCache::default());
     let mut fake = Fake::new(&cache);
     fake.decl = Some((s("/w/decl"), s("header")));
-    let found = capture(None, Some(s("env")), &mut fake, &cache, &Calls::default()).unwrap();
+    let found = capture(None, Some(s("env")), &mut fake, &cache).unwrap();
     assert_eq!(found.origin.source, Some(s("header")));
     assert_eq!(found.origin.cwd, Some(s("/w/decl")));
 }
@@ -240,10 +228,10 @@ fn a_declaration_replaces_a_passed_source() {
 fn an_undeclared_capture_keeps_a_passed_source() {
     let cache = Mutex::new(OriginCache::default());
     let mut fake = Fake::new(&cache);
-    let found = capture(None, Some(s("roots")), &mut fake, &cache, &Calls::default()).unwrap();
+    let found = capture(None, Some(s("roots")), &mut fake, &cache).unwrap();
     assert_eq!(found.origin.source, Some(s("roots")));
     let mut fake = Fake::new(&cache);
-    let found = capture(None, None, &mut fake, &cache, &Calls::default()).unwrap();
+    let found = capture(None, None, &mut fake, &cache).unwrap();
     assert_eq!(found.origin.source, Some(s("process-cwd")));
 }
 
@@ -252,7 +240,7 @@ fn an_explicit_cwd_keeps_a_missing_source_and_asks_no_declaration() {
     let cache = Mutex::new(OriginCache::default());
     let mut fake = Fake::new(&cache);
     fake.decl = Some((s("/w/decl"), s("header")));
-    let found = explicit(&mut fake, "/w/x", &Calls::default());
+    let found = explicit(&mut fake, "/w/x");
     assert_eq!(found.origin.source, None);
     assert_eq!(found.origin.cwd, Some(s("/w/x")));
     assert_eq!(fake.called("decl"), 0);
@@ -263,29 +251,28 @@ fn capture_caller_labels_an_explicit_cwd_only() {
     let cache = Mutex::new(OriginCache::default());
     let mut fake = Fake::new(&cache);
     fake.decl = Some((s("/w/decl"), s("header")));
-    let found = capture_caller(Some(&s("/w/hook")), &mut fake, &cache, &Calls::default());
+    let found = capture_caller(Some(&s("/w/hook")), &mut fake, &cache);
     assert_eq!(found.unwrap().origin.source, Some(s("process-cwd")));
     let mut fake = Fake::new(&cache);
     fake.decl = Some((s("/w/decl"), s("header")));
-    let found = capture_caller(None, &mut fake, &cache, &Calls::default()).unwrap();
+    let found = capture_caller(None, &mut fake, &cache).unwrap();
     assert_eq!(found.origin.source, Some(s("header")));
 }
 
 #[test]
 fn a_hit_never_refreshes_its_entry() {
     let cache = Mutex::new(OriginCache::default());
-    let calls = Calls::default();
     let mut fake = Fake::new(&cache);
-    explicit(&mut fake, "/w/r", &calls);
+    explicit(&mut fake, "/w/r");
     let mut fake = Fake::new(&cache);
     fake.t = (400.0, 1300.0);
-    explicit(&mut fake, "/w/r", &calls);
+    explicit(&mut fake, "/w/r");
     assert_eq!(fake.called("root"), 0, "a hit");
     let entry = at(&cache, "/w/r").unwrap();
     assert_eq!((entry.captured_at, entry.captured_wall), (100.0, 1000.0));
     let mut fake = Fake::new(&cache);
     fake.t = (700.0, 1600.0);
-    explicit(&mut fake, "/w/r", &calls);
+    explicit(&mut fake, "/w/r");
     assert_eq!(
         fake.called("root"),
         1,
@@ -302,11 +289,10 @@ fn an_entry_of_600_seconds_is_no_hit() {
         (100.0, 999.0),
     ] {
         let cache = Mutex::new(OriginCache::default());
-        let calls = Calls::default();
-        explicit(&mut Fake::new(&cache), "/w/r", &calls);
+        explicit(&mut Fake::new(&cache), "/w/r");
         let mut fake = Fake::new(&cache);
         fake.t = t;
-        explicit(&mut fake, "/w/r", &calls);
+        explicit(&mut fake, "/w/r");
         assert_eq!(fake.called("root"), 1, "{t:?} misses");
         assert_eq!(
             fake.calls[3], "sig /w/r false",
@@ -314,11 +300,10 @@ fn an_entry_of_600_seconds_is_no_hit() {
         );
     }
     let cache = Mutex::new(OriginCache::default());
-    let calls = Calls::default();
-    explicit(&mut Fake::new(&cache), "/w/r", &calls);
+    explicit(&mut Fake::new(&cache), "/w/r");
     let mut fake = Fake::new(&cache);
     fake.t = (699.9, 1599.9);
-    explicit(&mut fake, "/w/r", &calls);
+    explicit(&mut fake, "/w/r");
     assert_eq!(
         fake.called("root"),
         0,
@@ -327,39 +312,28 @@ fn an_entry_of_600_seconds_is_no_hit() {
 }
 
 #[test]
-fn a_hit_takes_this_calls_source_and_registers_the_entrys_alternates() {
+fn a_hit_takes_this_calls_source() {
     let cache = Mutex::new(OriginCache::default());
-    let calls = Calls::default();
     let mut fake = Fake::new(&cache);
-    fake.remote = (Some(s("https://h/o/r")), vec![s("gh:o/r")], false);
+    fake.remote = (Some(s("https://h/o/r")), false);
     fake.branch = Some(s("main"));
-    capture(Some(&s("/w/r")), Some(s("env")), &mut fake, &cache, &calls).unwrap();
+    capture(Some(&s("/w/r")), Some(s("env")), &mut fake, &cache).unwrap();
     let mut fake = Fake::new(&cache);
-    let found = explicit(&mut fake, "/w/r", &calls);
+    let found = explicit(&mut fake, "/w/r");
     assert_eq!(fake.called("root"), 0, "a hit");
     assert_eq!(found.origin.source, None);
     assert_eq!(found.origin.repo, Some(s("https://h/o/r")));
     assert_eq!(found.origin.branch, Some(s("main")));
-    assert_eq!(found.repo_url_alternates, vec![s("gh:o/r")]);
-    let registered = calls.0.borrow();
-    assert_eq!(registered.len(), 2, "registered on the miss and on the hit");
-    assert_eq!(registered[1], (s("https://h/o/r"), vec![s("gh:o/r")]));
 }
 
 #[test]
 fn the_kept_copy_keeps_the_private_fields() {
     let cache = Mutex::new(OriginCache::default());
     let mut fake = Fake::new(&cache);
-    fake.remote = (
-        Some(s("https://h/o/r")),
-        vec![s("gh:o/r"), s("git@h:o/r")],
-        false,
-    );
-    let found = explicit(&mut fake, "/w/r", &Calls::default());
+    fake.remote = (Some(s("https://h/o/r")), false);
+    let found = explicit(&mut fake, "/w/r");
     let entry = at(&cache, "/w/r").unwrap();
     assert_eq!(entry.origin, found);
-    assert_eq!(entry.origin.repo_url_alternates, entry.alternates);
-    assert_eq!(entry.alternates.len(), 2);
 }
 
 #[test]
@@ -367,7 +341,7 @@ fn an_indeterminate_root_asks_no_remote_and_is_never_kept() {
     let cache = Mutex::new(OriginCache::default());
     let mut fake = Fake::new(&cache);
     fake.root = Some((Some(s("/w/r")), true, Some(s("fatal: refused"))));
-    let found = explicit(&mut fake, "/w/r", &Calls::default());
+    let found = explicit(&mut fake, "/w/r");
     assert_eq!((fake.called("remote"), fake.called("branch")), (0, 0));
     assert_eq!(
         fake.called("count"),
@@ -386,7 +360,7 @@ fn no_root_asks_no_remote_and_is_kept() {
     let cache = Mutex::new(OriginCache::default());
     let mut fake = Fake::new(&cache);
     fake.root = Some((None, false, None));
-    explicit(&mut fake, "/w/n", &Calls::default());
+    explicit(&mut fake, "/w/n");
     assert_eq!((fake.called("remote"), fake.called("branch")), (0, 0));
     assert!(at(&cache, "/w/n").is_some());
 }
@@ -395,9 +369,9 @@ fn no_root_asks_no_remote_and_is_kept() {
 fn an_unread_remote_is_indeterminate_and_the_branch_still_asked() {
     let cache = Mutex::new(OriginCache::default());
     let mut fake = Fake::new(&cache);
-    fake.remote = (None, Vec::new(), true);
+    fake.remote = (None, true);
     fake.branch = Some(s("main"));
-    let found = explicit(&mut fake, "/w/r", &Calls::default());
+    let found = explicit(&mut fake, "/w/r");
     assert_eq!(fake.called("branch"), 1);
     assert_eq!(found.origin.branch, Some(s("main")));
     assert!(found.git_indeterminate);
@@ -413,7 +387,7 @@ fn a_moved_count_reads_no_second_signature_and_keeps_nothing() {
         let cache = Mutex::new(OriginCache::default());
         let mut fake = Fake::new(&cache);
         fake.moves = Some(probe);
-        explicit(&mut fake, "/w/r", &Calls::default());
+        explicit(&mut fake, "/w/r");
         assert_eq!(fake.called("count"), 2);
         assert_eq!(fake.called("sig"), 1, "{probe}: the count moved first");
         assert!(at(&cache, "/w/r").is_none());
@@ -425,7 +399,7 @@ fn a_moved_signature_keeps_nothing() {
     let cache = Mutex::new(OriginCache::default());
     let mut fake = Fake::new(&cache);
     fake.sigs = vec!["s", "u"];
-    explicit(&mut fake, "/w/r", &Calls::default());
+    explicit(&mut fake, "/w/r");
     assert_eq!(fake.calls.last().unwrap(), "sig /w/r false");
     assert!(at(&cache, "/w/r").is_none());
 }
@@ -435,13 +409,7 @@ fn a_nul_and_a_deleted_cwd_answer_an_empty_origin() {
     let cache = Mutex::new(OriginCache::default());
     let mut fake = Fake::new(&cache);
     let with_nul = [s("/w/a"), vec![0], s("b")].concat();
-    let found = capture(
-        Some(&with_nul),
-        Some(s("env")),
-        &mut fake,
-        &cache,
-        &Calls::default(),
-    );
+    let found = capture(Some(&with_nul), Some(s("env")), &mut fake, &cache);
     let found = found.unwrap();
     assert_eq!(found.origin.source, Some(s("env")));
     assert_eq!(found.origin.cwd, None);
@@ -452,7 +420,7 @@ fn a_nul_and_a_deleted_cwd_answer_an_empty_origin() {
     );
     let mut fake = Fake::new(&cache);
     fake.pcwd = None;
-    let found = capture(None, None, &mut fake, &cache, &Calls::default()).unwrap();
+    let found = capture(None, None, &mut fake, &cache).unwrap();
     assert_eq!(found, {
         let mut empty = CapturedOrigin::default();
         empty.origin.source = Some(s("process-cwd"));
@@ -460,7 +428,7 @@ fn a_nul_and_a_deleted_cwd_answer_an_empty_origin() {
     });
     let mut fake = Fake::new(&cache);
     fake.real = Some(None);
-    let found = explicit(&mut fake, "/w/x", &Calls::default());
+    let found = explicit(&mut fake, "/w/x");
     assert_eq!(found, CapturedOrigin::default());
 }
 
@@ -474,28 +442,27 @@ fn the_resolved_path_is_spelled_as_path_spells_it() {
     ] {
         let mut fake = Fake::new(&cache);
         fake.real = Some(Some(s(real)));
-        let found = explicit(&mut fake, "/w/link", &Calls::default());
+        let found = explicit(&mut fake, "/w/link");
         assert_eq!(found.origin.cwd, Some(s(key)));
         assert!(at(&cache, key).is_some());
     }
     let mut fake = Fake::new(&cache);
     fake.pcwd = Some(s("/w//p/"));
-    capture(None, None, &mut fake, &cache, &Calls::default()).unwrap();
+    capture(None, None, &mut fake, &cache).unwrap();
     assert_eq!(fake.calls[2], "real /w/p");
 }
 
 #[test]
 fn eviction_follows_insertion_not_use() {
     let cache = Mutex::new(OriginCache::default());
-    let calls = Calls::default();
     for i in 0..257 {
-        explicit(&mut Fake::new(&cache), &format!("/w/d{i}"), &calls);
+        explicit(&mut Fake::new(&cache), &format!("/w/d{i}"));
     }
     assert!(at(&cache, "/w/d0").is_none());
     let mut fake = Fake::new(&cache);
-    explicit(&mut fake, "/w/d1", &calls);
+    explicit(&mut fake, "/w/d1");
     assert_eq!(fake.called("root"), 0, "a hit");
-    explicit(&mut Fake::new(&cache), "/w/d0", &calls);
+    explicit(&mut Fake::new(&cache), "/w/d0");
     assert!(
         at(&cache, "/w/d1").is_none(),
         "the hit did not make d1 newest"
@@ -509,7 +476,7 @@ fn a_rootless_capture_is_kept_only_when_every_probe_answered() {
     // A directory git could not read: no root, indeterminate.
     let mut fake = Fake::new(&cache);
     fake.root = Some((None, true, None));
-    let found = explicit(&mut fake, "/w/gone", &Calls::default());
+    let found = explicit(&mut fake, "/w/gone");
     assert!(found.git_indeterminate);
     assert_eq!(found.origin.worktree_root, None);
     assert!(at(&cache, "/w/gone").is_none(), "indeterminate: never kept");
@@ -517,12 +484,12 @@ fn a_rootless_capture_is_kept_only_when_every_probe_answered() {
     let mut fake = Fake::new(&cache);
     fake.root = Some((None, true, None));
     fake.moves = Some("root");
-    explicit(&mut fake, "/w/gone", &Calls::default());
+    explicit(&mut fake, "/w/gone");
     assert!(at(&cache, "/w/gone").is_none(), "unanswered: never kept");
     let mut fake = Fake::new(&cache);
     fake.root = Some((None, false, None));
     fake.moves = Some("root");
-    let found = explicit(&mut fake, "/w/gone", &Calls::default());
+    let found = explicit(&mut fake, "/w/gone");
     assert!(!found.git_indeterminate);
     assert!(
         at(&cache, "/w/gone").is_none(),
@@ -532,7 +499,7 @@ fn a_rootless_capture_is_kept_only_when_every_probe_answered() {
     let mut fake = Fake::new(&cache);
     fake.root = Some((None, false, None));
     fake.sigs = vec!["s", "u"];
-    explicit(&mut fake, "/w/gone", &Calls::default());
+    explicit(&mut fake, "/w/gone");
     assert!(
         at(&cache, "/w/gone").is_none(),
         "a moved signature: never kept"
@@ -549,17 +516,16 @@ fn the_process_cache_is_registered_cleared_and_whole_after_a_panic() {
         caches::keys().contains(&CLEAR_KEY),
         "registered on first use"
     );
-    let calls = Calls::default();
-    explicit(&mut Fake::new(cache), "/w/k", &calls);
+    explicit(&mut Fake::new(cache), "/w/k");
     assert!(at(cache, "/w/k").is_some());
     caches::clear_all();
     assert!(at(cache, "/w/k").is_none(), "caches::clear_all empties it");
-    explicit(&mut Fake::new(cache), "/w/k", &calls);
+    explicit(&mut Fake::new(cache), "/w/k");
     assert!(at(cache, "/w/k").is_some());
     clear_origin_cache();
     assert!(at(cache, "/w/k").is_none(), "clear_origin_cache empties it");
 
-    explicit(&mut Fake::new(cache), "/w/k", &calls);
+    explicit(&mut Fake::new(cache), "/w/k");
     let panicked = std::thread::spawn(|| {
         let _held = process_origin_cache().lock();
         panic!("a panic while the cache is held");
@@ -568,10 +534,10 @@ fn the_process_cache_is_registered_cleared_and_whole_after_a_panic() {
     assert!(panicked.is_err());
     assert!(cache.is_poisoned());
     let mut fake = Fake::new(cache);
-    let found = explicit(&mut fake, "/w/k", &calls);
+    let found = explicit(&mut fake, "/w/k");
     assert_eq!(fake.called("root"), 0, "a hit from the whole cache");
     assert_eq!(found.origin.cwd, Some(s("/w/k")));
-    explicit(&mut Fake::new(cache), "/w/m", &calls);
+    explicit(&mut Fake::new(cache), "/w/m");
     assert!(
         at(cache, "/w/m").is_some(),
         "remembered under a poisoned lock"

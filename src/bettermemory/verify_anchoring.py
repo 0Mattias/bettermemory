@@ -1864,12 +1864,9 @@ def _resolves_under(path: str, root: Path) -> bool:
 def _worktree_root_is_live(worktree_root: str | Path) -> bool:
     """True when the memory's recorded worktree is a directory HERE.
 
-    REVERSES A RECORDED DECISION, so the argument is written down.
-    `origin.py`'s auto-scope filter already degrades on a dead worktree
-    (`worktrees_match` / `_worktree_root_is_gone`) and explicitly says
-    verify takes the OPPOSITE bias: an indeterminate stat there "folds
-    into the `missing` path-drift bucket, i.e. toward MORE signal". That
-    bias is right for a path the caller attested ON THIS MACHINE and
+    REVERSES A RECORDED DECISION, so the argument is written down. An
+    indeterminate stat of a path folds into the `missing` path-drift
+    bucket, toward more signal. That bias is right for a path the caller attested ON THIS MACHINE and
     which then disappeared — absence is the evidence.
 
     It is wrong for the root itself. A store synced from another host

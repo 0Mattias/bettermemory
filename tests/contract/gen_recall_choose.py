@@ -245,7 +245,7 @@ def _choose(case: dict[str, Any]) -> dict[str, Any]:
         mock.patch.object(recall, "_record_delivery", f.record),
     ):
         try:
-            chosen, suppressed, rc3 = recall._choose_hits(
+            chosen, suppressed = recall._choose_hits(
                 turn,  # type: ignore[arg-type]
                 report,  # type: ignore[arg-type]
                 view,  # type: ignore[arg-type]
@@ -268,7 +268,6 @@ def _choose(case: dict[str, Any]) -> dict[str, Any]:
                     for hit, m, row, e in chosen
                 ],
                 "held": suppressed,
-                "rc3": [_mem(m) for m in rc3],
             }
             if case.get("deliver"):
                 res = recall._deliver_recall(
@@ -277,7 +276,6 @@ def _choose(case: dict[str, Any]) -> dict[str, Any]:
                     f,  # type: ignore[arg-type]
                     chosen,
                     suppressed,
-                    rc3,
                     f.hold,
                 )
                 out["result"] = res.to_response()
@@ -622,7 +620,7 @@ _CHOOSE_CASES: list[dict[str, Any]] = [
         ev=[_e("search", -50, session="H", returned=["a"])],
     ),
     _base("a", ev=[_e("search", 5, session=["x"], returned=["a"])]),
-    # the cap and the rc3 candidates past it
+    # the cap
     _base(
         "a",
         "b",

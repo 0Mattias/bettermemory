@@ -77,15 +77,15 @@ fn a_megabyte_block() {
 
 fn many(n: usize) -> Value {
     let ids: Vec<String> = (0..n).map(|i| format!("m{i:07}")).collect();
-    json!({"chosen": ids, "shown": ids[..n / 2], "rc3": ids, "cand": []})
+    json!({"shown": ids})
 }
 
 #[test]
-fn the_drop_grows_linearly() {
+fn the_shown_ids_grow_linearly() {
     let small = many(2_000);
     let large = many(20_000);
     timing::grows_within(
-        "record_delivery drop",
+        "record_delivery shown",
         timing::TENFOLD,
         &mut || timing::once(|| run("deliv", &small)),
         &mut || timing::once(|| run("deliv", &large)),
