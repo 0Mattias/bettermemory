@@ -219,6 +219,23 @@ def test_tombstones_list_names_a_held_fact(
     assert "No tombstones" in listed("--scope", "other")
 
 
+def test_a_removed_memorys_words_are_no_control_sequence(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    set_tau(monkeypatch)
+    store = _seeded_store(tmp_path, monkeypatch)
+    old = store.write(content="Dmitri owns \x1b[2Jbilling.", scopes=["tools"]).id
+    link = {"type": "supersedes", "target_id": old}
+    new = store.write(content="Elena \x1b[2J.", scopes=["tools"], links=[link])
+    store.tombstone(new.id, reason="asked \x1b[2J", session="sess_t")
+    _default_config(monkeypatch)
+    _run_main(["tombstones", "list"], monkeypatch=monkeypatch, storage=tmp_path)
+    out = capsys.readouterr().out
+    assert out.count("\\x1b[2J") == 3 and "\x1b" not in out
+
+
 def test_tombstones_restore_names_what_still_replaces_the_memory(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,

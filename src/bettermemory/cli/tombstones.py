@@ -8,6 +8,7 @@ import sys
 from functools import partial
 from typing import Any
 
+from .._printable import printable
 from ..models import utcnow, validate_scope
 from .._response import isoformat
 from ._common import MAX_DAYS, cli_context, cli_recorder, typed_id
@@ -210,22 +211,24 @@ def _cli_tombstones_list(
         sys.stdout.write(f"Tombstones ({len(summaries)}):\n")
     elif not held:
         sys.stdout.write("No tombstones.\n")
+    # A memory's own words and an agent's reason, so nothing in them reaches
+    # the terminal as a control sequence.
     for s in summaries:
         sess = s.removed_session or "<no session>"
-        sys.stdout.write(
+        removal = (
             f"  {s.id} [removed={isoformat(s.removed)}, "
-            f"session={sess}] {','.join(s.scopes)}: {s.summary}\n"
-            f"    reason: {s.removed_reason}\n"
+            f"session={sess}] {','.join(s.scopes)}: {s.summary}"
         )
+        sys.stdout.write(f"{printable(removal)}\n")
+        sys.stdout.write(f"{printable(f'    reason: {s.removed_reason}')}\n")
     if held:
         sys.stdout.write(
             f"Held, because the memory that replaced them was removed ({len(held)}); "
             "`tombstones restore ID` puts one back in force:\n"
         )
     for m in held:
-        sys.stdout.write(
-            f"  {m.id} {','.join(m.scopes)}: {first_summary_line(m.body)}\n"
-        )
+        line = f"  {m.id} {','.join(m.scopes)}: {first_summary_line(m.body)}"
+        sys.stdout.write(f"{printable(line)}\n")
 
 
 def _cli_tombstones_restore(
@@ -397,9 +400,8 @@ def _cli_tombstones_prune(
             f"Would delete {len(ids)} tombstone(s) older than {days} days:\n"
         )
         for t in candidates:
-            sys.stdout.write(
-                f"  {t.id} [removed={isoformat(t.removed)}]: {t.removed_reason}\n"
-            )
+            line = f"  {t.id} [removed={isoformat(t.removed)}]: {t.removed_reason}"
+            sys.stdout.write(f"{printable(line)}\n")
         sys.stdout.write("(Dry run — re-run without --dry-run to apply.)\n")
         return
 

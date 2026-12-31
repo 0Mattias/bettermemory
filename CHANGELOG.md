@@ -1623,6 +1623,9 @@ Fixed:
   number of days no date reaches, and the first refuses 0 and less, which it
   answered with "No episode sessions older than 0 days". `episodes list` indents every
   line of a session's words and escapes control characters in them.
+- `tombstones list`, `outside list`, `outside confirm` and `rollback` escape the
+  control characters in a memory's words, so that none can hide a line of what
+  `outside confirm` asks you to read.
 - `log export --kinds` refuses a kind that is misspelt, where it wrote nothing
   and exited 0.
 - `review conflicts --limit 0` is refused by the option's own name, every
