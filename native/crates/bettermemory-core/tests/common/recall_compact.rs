@@ -364,7 +364,10 @@ pub fn run_on(case: &Value, state: &RecallState) -> (Value, PyValue, Value) {
         capture: &mut capture,
         make_recorder: &mut make_recorder,
     };
-    let got = confirm_compaction(&mut store, &mut joins, state, &mut fx, &c);
+    let mut got = confirm_compaction(&mut store, &mut joins, state, &mut fx, &c);
+    for _ in 1..case["hooks"].as_u64().unwrap_or(1) {
+        got = confirm_compaction(&mut store, &mut joins, state, &mut fx, &c);
+    }
     let answer = answer_form(&got);
     let log = PyValue::List(world.log.take());
     (answer, log, end_form(state))

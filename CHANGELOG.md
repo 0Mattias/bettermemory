@@ -628,6 +628,8 @@ at the default it had.
   two former projects and counts the rest.
 - A session's start leaves out no rule that has room, and never prints more than
   its 6,000 characters.
+- After a compaction whose mark is never found, a long session no longer reads all
+  its transcripts again at every prompt.
 - A session's start and a prompt's pointers say when a file a memory names is
   gone, or when a claim about a file is no longer true. Only a search and
   opening the memory did.

@@ -460,7 +460,12 @@ def confirm_compaction(
     (`RecallState.resolve_compaction`), and records `segment_opened` with
     the ``marker`` and the ``opened_at`` of the signal, stamped
     `triggered_from` by the hook that read it. A read that finds none
-    leaves the signal for the next, however late: the signal ends only on
+    leaves the signal for the next, however late. One made more than
+    `HOOK_TIMEOUT_SECONDS` after the signal, with the session's conversation
+    gone on and no marker in a subagent's transcript either, is the last:
+    the hooks a marker waits for have ended, so none can come any more, and
+    each later hook would search every transcript for the rest of the
+    session (`RecallState.stop_looking`). The signal itself ends only on
     a row the log holds (its confirmation, a clear, another compact, or
     its take-back for a subagent), so the state rebuilt from the log holds
     it exactly when the daemon does. While a signal is pending each hook
@@ -479,6 +484,8 @@ def confirm_compaction(
         if at is None:
             return opened
         after = at
+        if not state.looks_for_marker(key, at=at):
+            continue
         opened = (
             _confirm_signal(
                 store=store,
@@ -600,6 +607,8 @@ def _attribute_compaction(
     session's segment does not change, so nothing is settled."""
     found = _subagent_marker_near(transcript_path, at)
     if found is None:
+        if now - at > timedelta(seconds=HOOK_TIMEOUT_SECONDS):
+            state.stop_looking(key, at=at)
         return
     agent, marker = found
     scope = RecallState(agent_id=agent.agent_id).segment(store, key, now=now)

@@ -172,6 +172,7 @@ fn deliveries_go_below_zero_as_an_int_does() {
         shown: BTreeSet::new(),
         deliveries: 7,
         event_id: None,
+        unanswerable: false,
     };
     reopen(&mut e, &signal, PyValue::int(1), dt(NOW), None);
     assert_eq!(e.deliveries, -7);

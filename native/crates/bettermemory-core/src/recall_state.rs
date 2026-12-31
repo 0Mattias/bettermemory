@@ -160,6 +160,8 @@ pub struct Signal {
     pub shown: BTreeSet<PyStr>,
     pub deliveries: i128,
     pub event_id: Option<PyStr>,
+    /// No marker can come any more, so none is looked for.
+    pub unanswerable: bool,
 }
 
 /// A shown id's `(surface, shown_event_id)`.
@@ -366,6 +368,7 @@ pub fn hold_signal(entry: &mut SessionRecall, at: DateTime, event_id: Option<PyS
         shown: entry.shown.clone(),
         deliveries: entry.deliveries,
         event_id,
+        unanswerable: false,
     });
     hold_signals(entry, held);
 }

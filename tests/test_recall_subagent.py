@@ -49,6 +49,7 @@ import pytest
 
 from bettermemory import hook as hook_module
 from bettermemory import log as bm_log
+from bettermemory import recall as recall_module
 from bettermemory.config import BehaviorConfig, Config, StorageConfig, TelemetryConfig
 from bettermemory.events import Recorder
 from bettermemory.hook import audit_transcript
@@ -606,6 +607,64 @@ def test_a_subagent_marker_outside_the_window_takes_nothing(
     view = parent.segment()
     assert (view.segment, view.shown) == (0, frozenset({memory}))
     assert parent.rebuilt() == view
+
+
+def test_a_marker_that_can_no_longer_come_is_looked_for_once(
+    parent: Parent,
+    world: PromptWorld,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each look reads the session's transcript and its subagents'. Before the
+    conversation has gone on, and while a hook that holds the marker back may
+    still run, every hook looks. The first look past both is the last."""
+    memory = _memory(world, clock)
+    assert parent.start("startup").ids == (memory,)
+    parent.start("compact")
+    signal = clock.now
+    parent.subagent_boundary(AGENT, signal - timedelta(minutes=5))
+    looks: list[str] = []
+    for name in ("_marker_near", "_session_went_on", "_subagent_marker_near"):
+        real = getattr(recall_module, name)
+
+        def look(*args: Any, name: str = name, real: Any = real) -> Any:
+            looks.append(name)
+            return real(*args)
+
+        monkeypatch.setattr(recall_module, name, look)
+    for _ in range(2):
+        clock.advance(seconds=100)
+        parent.prompt()
+    assert looks == ["_marker_near", "_session_went_on"] * 2
+
+    parent.goes_on()
+    del looks[:]
+    once = ["_marker_near", "_session_went_on", "_subagent_marker_near"]
+    for _ in range(2):
+        clock.advance(seconds=30)
+        parent.prompt()
+    assert looks == once * 2
+    clock.advance(seconds=HOOK_TIMEOUT_SECONDS)
+    del looks[:]
+    for hook in (parent.prompt, parent.stop, parent.prompt):
+        clock.advance(seconds=30)
+        hook()
+    # Without a daemon each hook builds its state from the log, which holds
+    # the signal still.
+    assert looks == (once if parent.held is not None else once * 3)
+    assert parent.pending() == signal
+    assert parent.segment() == parent.rebuilt()
+
+    # The next compaction is a signal of its own, and its marker is found.
+    del looks[:]
+    clock.advance(seconds=30)
+    parent.start("compact")
+    tr.append(parent.transcript, tr.boundary(clock.now, "own-2"))
+    clock.advance(seconds=5)
+    parent.prompt()
+    assert looks[0] == "_marker_near"
+    assert parent.segment().segment == 1
+    assert parent.segment() == parent.rebuilt()
 
 
 def test_a_subagent_compacting_after_the_sessions_own_compaction_is_taken_back(

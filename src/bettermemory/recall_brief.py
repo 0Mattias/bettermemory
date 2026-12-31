@@ -59,7 +59,8 @@ if TYPE_CHECKING:
 # read: the signal waits for whichever later read finds its marker. A
 # deadline on the read would be applied by reads that record nothing (a
 # prompt nothing is delivered for), which the log, and so the rebuilt
-# state, never sees.
+# state, never sees. `RecallState.stop_looking` ends the search, not the
+# signal.
 COMPACT_MARKER_WINDOW_SECONDS = 60
 
 

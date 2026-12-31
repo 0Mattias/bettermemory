@@ -16,8 +16,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::{
-    by_value, closing_view, hold_signal, rebuild_session, reopen, restart, show_anew, signals,
-    view, withdraw, RebuildError, SegmentView, SessionEvents, SessionRecall, Signal,
+    by_value, closing_view, hold_signal, hold_signals, rebuild_session, reopen, restart, show_anew,
+    signals, view, withdraw, RebuildError, SegmentView, SessionEvents, SessionRecall, Signal,
     STATE_IDLE_SECONDS, STATE_MAX_SESSIONS, SURFACE_BRIEF, SURFACE_RECALL,
 };
 use crate::datetime::DateTime;
@@ -321,6 +321,28 @@ impl RecallState {
             .iter()
             .map(|s| s.at)
             .find(|at| after.is_none_or(|a| !at_or_after(&a, at).unwrap_or(false))))
+    }
+
+    /// `looks_for_marker(key, at=)`: whether a marker for the signal held
+    /// since `at` may still be found.
+    pub fn looks_for_marker(&self, key: &Key, at: DateTime) -> bool {
+        let mut table = self.lock();
+        let signal = table.get_mut(key).and_then(|entry| signal_at(entry, &at));
+        signal.is_some_and(|s| !s.unanswerable)
+    }
+
+    /// `stop_looking(key, at=)`: the signal held since `at` stays held and no
+    /// later hook looks for its marker.
+    pub fn stop_looking(&self, key: &Key, at: DateTime) {
+        let mut table = self.lock();
+        let Some(entry) = table.get_mut(key) else {
+            return;
+        };
+        let mut held = signals(entry);
+        for signal in held.iter_mut().filter(|s| same_moment(&s.at, &at)) {
+            signal.unanswerable = true;
+        }
+        hold_signals(entry, held);
     }
 
     /// `resolve_compaction(key, at=, marker=)`: the segment the signal held

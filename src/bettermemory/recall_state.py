@@ -206,12 +206,15 @@ class _Signal:
     what was shown and delivered since (`_reopen`). `event_id` is the
     event of the brief the compact showed, if any (`claim_brief`, or its
     row, `_replay`). When the compaction turns out to be a subagent's, the
-    ids that brief showed first leave the segment (`_withdraw`)."""
+    ids that brief showed first leave the segment (`_withdraw`).
+    `unanswerable`: no marker can come any more, so none is looked for
+    (`RecallState.stop_looking`); the log does not say it."""
 
     at: datetime
     shown: frozenset[str]
     deliveries: int
     event_id: str | None = None
+    unanswerable: bool = False
 
 
 @dataclass
@@ -811,6 +814,31 @@ class RecallState:
                 (s.at for s in held if after is None or s.at > after),
                 None,
             )
+
+    def looks_for_marker(self, key: tuple[str, str], *, at: datetime) -> bool:
+        """Whether a marker for the compact signal held since `at` may still
+        be found (`stop_looking`)."""
+        with self._lock:
+            entry = self._sessions.get(key)
+            signal = None if entry is None else _signal_at(entry, at)
+            return signal is not None and not signal.unanswerable
+
+    def stop_looking(self, key: tuple[str, str], *, at: datetime) -> None:
+        """No transcript holds a marker for the compact signal held since
+        `at`, and none can be written any more: it stays held, as the log
+        has it, and no later hook looks again. A state rebuilt from the log
+        looks once more."""
+        with self._lock:
+            entry = self._sessions.get(key)
+            if entry is not None:
+                signals = _signals(entry)
+                _hold_signals(
+                    entry,
+                    [
+                        replace(s, unanswerable=True) if s.at == at else s
+                        for s in signals
+                    ],
+                )
 
     def resolve_compaction(
         self,
