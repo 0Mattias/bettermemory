@@ -37,9 +37,30 @@ def _without_an_empty_home() -> None:
         del os.environ["HOME"]
 
 
+def _said_no(exc: Exception) -> bool:
+    """Whether the machine refused `exc`'s command: a folder its account may
+    not write to, a full disk, a store file another process holds. Said in one
+    line; anything else is a fault of ours and keeps its traceback."""
+    import errno
+    import sqlite3
+
+    if isinstance(exc, OSError):
+        return exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS, errno.ENOSPC)
+    # The low byte of an extended code is its primary one.
+    return (getattr(exc, "sqlite_errorcode", 0) & 0xFF) in (
+        sqlite3.SQLITE_READONLY,
+        sqlite3.SQLITE_BUSY,
+        sqlite3.SQLITE_FULL,
+        sqlite3.SQLITE_CANTOPEN,
+        sqlite3.SQLITE_IOERR,
+    )
+
+
 def main() -> None:
     _without_an_empty_home()
     route_hook_word(sys.argv[1:])
+    import sqlite3
+
     from ._paths import PathRefusedError
     from .cli import main as cli_main
     from .config import ConfigError, default_config_path
@@ -51,10 +72,15 @@ def main() -> None:
     except ConfigError as exc:
         sys.exit(f"bettermemory: the config does not load: {exc}")
     except OSError as exc:
-        # Only of the config file: a file its account may not read.
-        if exc.filename != str(default_config_path()):
+        if exc.filename == str(default_config_path()):
+            sys.exit(f"bettermemory: the config does not load: {exc}")
+        if not _said_no(exc):
             raise
-        sys.exit(f"bettermemory: the config does not load: {exc}")
+        sys.exit(f"bettermemory: {exc}")
+    except sqlite3.OperationalError as exc:
+        if not _said_no(exc):
+            raise
+        sys.exit(f"bettermemory: the store file: {exc}")
 
 
 __all__ = ["main", "route_hook_word"]

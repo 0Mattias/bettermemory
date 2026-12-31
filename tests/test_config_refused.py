@@ -86,18 +86,6 @@ def test_a_config_that_cannot_be_read_ends_a_command_in_one_line(
     assert path.name in line
 
 
-def test_an_error_of_another_file_keeps_its_traceback(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def failing() -> None:
-        raise PermissionError(13, "Permission denied", "another.toml")
-
-    monkeypatch.setattr("bettermemory.cli.main", failing)
-    monkeypatch.setattr(sys, "argv", ["bettermemory", "project", "list"])
-    with pytest.raises(PermissionError):
-        _entry.main()
-
-
 @pytest.fixture
 def store_named(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("BETTERMEMORY_DIR", str(tmp_path / "store"))
