@@ -424,16 +424,17 @@ impl Fs for Odd {
 }
 
 /// A `.git` file read in short pieces is bounded as one read whole: one
-/// past the bound names nothing, one at it is read.
+/// past the bound names nothing, one at it is read. Line ends fill it, which
+/// git takes off the path; a blank would be part of the name.
 #[test]
 fn a_gitfile_read_in_short_pieces() {
     let mut inner = MemFs::new(Flavour::Posix);
     repo(&mut inner, "/g");
     let mut over = b"gitdir: /g".to_vec();
-    over.resize(GITFILE_LIMIT + 1, b' ');
+    over.resize(GITFILE_LIMIT + 1, b'\n');
     inner.insert(b"/big/.git", Node::File(over));
     let mut at = b"gitdir: /g".to_vec();
-    at.resize(GITFILE_LIMIT, b' ');
+    at.resize(GITFILE_LIMIT, b'\n');
     inner.insert(b"/edge/.git", Node::File(at));
     let fs = Odd {
         inner,
