@@ -227,7 +227,7 @@ What starts the lifetime again: `memory_show`, `memory_update` of anything but `
 - **After it** nothing shows the memory unasked, and a rule directs nothing any more: no session opens with it, no write is held against it, and a change to it needs no words. `memory_search` and `memory_show` return it as before, with `ended` and the day in place of `until`.
 - **Nothing is removed.** `memory_update(id, until="none")`, or another day, brings it back.
 
-A memory with an end may say "currently" or "for now": the durability check of `memory_write` passes it. Taking the day off asks that check again. The next value of a [`key:` slot](#one-value-in-a-slot-key) brings its own day or none. A write that repeats a stored memory changes nothing of it, its day included, and the `duplicate` reply's `hint` names the update that sets it.
+A memory with an end may say "currently" or "for now": the durability check of `memory_write` passes it. Taking the day off asks that check again. The next value of a [`key:` slot](#one-value-in-a-slot-key) brings its own day or none. A write that repeats a stored memory changes nothing of it, its day included, and the `duplicate` reply's `hint` names the update that sets it. Where the stored one has ended, the hint says that and names the update that brings it back.
 
 ### The outside-input label and `bettermemory outside (list | confirm ID)`
 

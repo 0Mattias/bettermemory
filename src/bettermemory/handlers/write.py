@@ -688,11 +688,12 @@ async def memory_write(
             "the store changed under every try of this write; send it again"
         )
     if ends is not None and reply.get("status") == "duplicate":
-        reply = _everywhere.with_hint(
-            reply,
-            f'The end date was not saved: memory_update(id="{reply["matches"][0]["id"]}", '
-            f'until="{ends}") sets it.',
-        )
+        top = str(reply["matches"][0]["id"])
+        sets_it = f'memory_update(id="{top}", until="{ends}")'
+        if deps.store.ends_of([top]).get(top) != ends and sets_it not in reply["hint"]:
+            reply = _everywhere.with_hint(
+                reply, f"The end date was not saved: {sets_it} sets it."
+            )
     if reply.get("status") == _review.ACTION_STANDING and deciding.read_at is not None:
         # The refusal quotes the rules, which is a sight of them.
         quoted = [str(row["id"]) for row in reply["standing"]]

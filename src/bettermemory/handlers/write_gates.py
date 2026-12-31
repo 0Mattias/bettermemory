@@ -40,6 +40,7 @@ from ..search_dedup import find_similar_in, find_similar_tombstones_in
 from .. import capture as _capture
 from .. import lifetimes as _lifetimes
 from .. import standing as _standing
+from ..store_ends import has_ended
 from ..store_schema import MemoryNotFoundError, NotTombstonedError
 from .write_matches import (
     ANOTHER_VALUE_HINT,
@@ -656,7 +657,18 @@ EXCEPTED_HINT = (
 #: The reply to a write of a text that is stored already.
 SAME_WORDS_HINT = (
     "Not written. The first memory under `matches` says this already, in the same "
-    "words. There is nothing left to do."
+    "words."
+)
+#: What that reply adds where the write asked for nothing else.
+NOTHING_LEFT_HINT = " There is nothing left to do."
+#: The reply to a write that repeats, or nearly, a memory whose last day is
+#: over: nothing brings that one up, and a rule that ended directs nothing.
+ENDED_HINT = (
+    "Not written. The first memory under `matches` says this or nearly this, and "
+    "ended on {day}, so no session is shown it. If it holds again: "
+    'memory_update(id="{id}", until="{until}"), with content=<this body> '
+    "where yours says it better. If yours says something else, send this call "
+    "again with force=True."
 )
 #: The reply to a write that reads like a stored memory.
 NEARLY_THE_SAME_HINT = (
@@ -732,6 +744,11 @@ def _duplicate_hint(
         return ANOTHER_VALUE_HINT
     if gc.top_rearranged:
         return REARRANGED_HINT
+    ends = deps.store.ends_of([top]).get(top)
+    until = gc.payload.get("valid_until")
+    if ends is not None and has_ended(ends):
+        again = until or _lifetimes.NO_END
+        return ENDED_HINT.format(id=top, day=ends, until=again)
     kind = _kind_hint(deps, gc, top, alike)
     # A guess is made a claim before it can hold in every project.
     if kind is not None and top in alike.hunches:
@@ -746,7 +763,8 @@ def _duplicate_hint(
         return KEY_HINT
     held = deps.store.get_many([top])
     if held and _words(held[0].body) == _words(gc.payload["content"]):
-        return SAME_WORDS_HINT
+        nothing_left = until is None or until == ends
+        return SAME_WORDS_HINT + (NOTHING_LEFT_HINT if nothing_left else "")
     return NEARLY_THE_SAME_HINT
 
 

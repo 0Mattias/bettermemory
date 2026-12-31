@@ -195,6 +195,37 @@ def test_a_repeat_says_that_its_date_was_not_kept(desk: Desk) -> None:
     assert f'memory_update(id="{id}", until="{_day(4)}")' in reply["hint"]
 
 
+def test_a_repeat_with_the_date_that_is_kept_leaves_nothing_to_do(desk: Desk) -> None:
+    text = "The staging cluster is frozen for the audit."
+    desk.write(text, until=_day(3))
+    reply = desk.write(text, until=_day(3))
+    assert reply["status"] == "duplicate"
+    assert "nothing left to do" in reply["hint"]
+    assert "not saved" not in reply["hint"]
+    moved = desk.write(text, until=_day(4))["hint"]
+    assert "nothing left to do" not in moved and "not saved" in moved
+
+
+def test_a_repeat_of_what_has_ended_says_how_it_holds_again(desk: Desk) -> None:
+    text = "Never merge to main during the freeze."
+    rule = {
+        "source": "explicit-statement",
+        "category": "ambient",
+        "review": {**_REVIEW, "standing": 1.0},
+    }
+    id = desk.write(text, **rule)["id"]
+    desk.call("memory_update", id=id, until=_day(-1), said="the freeze is over")
+    for sent in (text, "Never merge to main during the whole freeze."):
+        reply = desk.write(sent, **rule)
+        assert reply["status"] == "duplicate", reply
+        assert _day(-1) in reply["hint"]
+        assert f'memory_update(id="{id}", until="none")' in reply["hint"]
+    dated = desk.write(text, until=_day(4), **rule)["hint"]
+    assert dated.count(f'memory_update(id="{id}", until="{_day(4)}")') == 1
+    assert "until" not in desk.call("memory_update", id=id, until="none")
+    assert standing_ids(desk.store, EVERY_RECORD, [id]) == [id]
+
+
 def test_the_next_value_of_a_key_brings_its_own_date(desk: Desk) -> None:
     slot = {"scopes": ["tools", "key:freeze"], "review": _REVIEW}
     first = desk.call("memory_write", content="Frozen.", until=_day(2), **slot)

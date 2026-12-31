@@ -601,6 +601,8 @@ def _chain_row(
     recording = _Store(store.get("groups"), store.get("records", []), False)
     known = [] if held is None else [SimpleNamespace(body=held)]
     vars(recording)["get_many"] = lambda _ids: known
+    # No memory of these cases has a last day.
+    vars(recording)["ends_of"] = lambda _ids: {}
     deps = SimpleNamespace(
         store=recording, config=None, responses=ResponseBuilder(stale_after_days=90)
     )
