@@ -880,7 +880,11 @@ class DedupActiveGate(WriteGate):
                 h.id in alike.widens,
             )
         )
-        keyed = _lifetimes.key_of(gc.payload["scopes"]) is not None
+        # A hunch takes no slot, so its key makes no value of it.
+        keyed = (
+            _lifetimes.key_of(gc.payload["scopes"]) is not None
+            and gc.payload["category"] != Category.HUNCH
+        )
         if keyed:
             # The first value of a slot says what holds now, so only a memory
             # that says the same, and can take the key, stands in for it.

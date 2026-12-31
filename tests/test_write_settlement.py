@@ -132,6 +132,13 @@ async def test_a_hunch_takes_no_slot_and_holds_none(h: Harness) -> None:
     assert again["id"] == fact["id"]
 
 
+async def test_a_hunch_sent_again_with_its_key_is_a_repeat(h: Harness) -> None:
+    first = await h.write(STEP_ONE, scopes=KEY, category="hunch")
+    again = await h.write(STEP_ONE, scopes=KEY, category="hunch")
+    assert again["status"] == "duplicate"
+    assert h.store.memory_ids() == [first["id"]]
+
+
 async def test_a_rule_in_a_slot_is_replaced_only_on_the_users_words(h: Harness) -> None:
     rule = await h.write(
         "Ledger releases go out on Tuesday.",

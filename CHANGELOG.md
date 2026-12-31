@@ -618,6 +618,8 @@ at the default it had.
   said the write was saved.
 - A disagreement you dismissed is no longer named as filed when the next value of
   its `key:` is said to disagree again.
+- A hunch saved again with the same `key:` is a repeat. Each time stored another
+  copy.
 - "The flag is off" is no longer counted as "the flag is on" said again, nor
   "use HTTPS" as "use HTTP", "€20" as "$20", "-0.5" as "0.5" or "was" as "is".
   The reply asks the agent to compare the two.
