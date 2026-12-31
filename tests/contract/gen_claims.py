@@ -139,6 +139,8 @@ def _leaf_cases() -> None:
         "Could not be read",
         "could not  be read",
         "xcould not be readx",
+        "`E` in 'x' is currently `'could not be read'`, not `1`",
+        "`E` in 'x' could not be read: is currently `",
     ]:
         _row("claim_reason_is_indeterminate", [s], c.claim_reason_is_indeterminate(s))
 

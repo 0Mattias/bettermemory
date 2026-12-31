@@ -643,12 +643,22 @@ def _is_regular_file(target: Path) -> bool:
 # the same reasons, stays byte-identical; the three sites below bind it
 # by name so the marker and the prose cannot drift apart.
 INDETERMINATE_REASON_MARKER = "could not be read"
+#: What stands before a value in a reason. The value is the file's own text,
+#: and can hold any of these phrases.
+_CURRENTLY = " is currently `"
 
 
 def claim_reason_is_indeterminate(reason: str) -> bool:
     """True when `reason` says the oracle could not look — never that it
     looked and the claim failed."""
-    return INDETERMINATE_REASON_MARKER in reason
+    return _reason_says(reason, INDETERMINATE_REASON_MARKER)
+
+
+def _reason_says(reason: str, *phrases: str) -> bool:
+    """Whether `reason` holds one of `phrases` in its own words, before the
+    value it quotes."""
+    own = reason.partition(_CURRENTLY)[0]
+    return any(phrase in own for phrase in phrases)
 
 
 #: What a byte that is no UTF-8 reads as (`module_text`).
@@ -660,6 +670,7 @@ _UNDECODED = "\ufffd"
 _NOT_PARSED = "does not parse as Python"
 _TOO_LARGE = "is too large to AST-check"
 _NAMES_UNREAD = "names after `::` are checked only in Python files"
+_SAYS_NOTHING = (INDETERMINATE_REASON_MARKER, _NOT_PARSED, _TOO_LARGE, _NAMES_UNREAD)
 
 #: How much source one call of `claims_gone_false` parses, over all its
 #: records (`_Parsed`). It takes about a second for 2 MiB, and a search waits.
@@ -854,8 +865,8 @@ def _check_bindings(
                 "no encoding"
             )
         return (
-            f"`{claim.name}` in {claim.rel_path!r} is currently "
-            f"`{current}`, not `{claim.value}` — update the "
+            f"`{claim.name}` in {claim.rel_path!r}{_CURRENTLY}"
+            f"{current}`, not `{claim.value}` — update the "
             "claim (and the body, if it states the old value)"
         )
     return _names_unread(claim.rel_path) or (
@@ -941,7 +952,7 @@ def _checked(
         if isinstance(module, str)
         else _check_bindings(claim, module, annotated=True)
     )
-    if settled and not (reason and INDETERMINATE_REASON_MARKER in reason):
+    if settled and not (reason and claim_reason_is_indeterminate(reason)):
         with _CHECKED_LOCK:
             _CHECKED[key] = reason
             while len(_CHECKED) > _CHECKED_CLAIMS:
@@ -970,13 +981,13 @@ def _says(claim: Claim, reason: str) -> str:
     """What the tree says of `claim`, out of `check_claim`'s `reason`: without
     the advice to whoever declares it, with the start of a long value alone,
     and with no credential the file holds under that name now."""
-    head, quotes, rest = reason.partition(" is currently `")
+    head, quotes, rest = reason.partition(_CURRENTLY)
     if claim.kind != "literal" or not quotes:
         return reason.partition(" — ")[0].partition(" (annotated")[0]
     value = rest.rpartition(f"`, not `{claim.value}`")[0]
     if secret_spans(f"{claim.name} = {value}"):
         return f"{head} has another value, which reads as a credential"
-    return f"{head} is currently `{_clipped(value)}`, not `{_clipped(claim.value)}`"
+    return f"{head}{_CURRENTLY}{_clipped(value)}`, not `{_clipped(claim.value)}`"
 
 
 def _clipped(value: str) -> str:
@@ -1044,15 +1055,7 @@ def _gone_false(
         except (OSError, ValueError):
             continue
         reason = _checked(claim, target, st, parsed)
-        if reason is None or any(
-            mark in reason
-            for mark in (
-                INDETERMINATE_REASON_MARKER,
-                _NOT_PARSED,
-                _TOO_LARGE,
-                _NAMES_UNREAD,
-            )
-        ):
+        if reason is None or _reason_says(reason, *_SAYS_NOTHING):
             continue
         stated = replace(claim, value=_clipped(claim.value)).render()
         said.append(FalseClaim(f"{stated}: {_says(claim, reason)}"))

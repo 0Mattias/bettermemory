@@ -30,6 +30,8 @@ pub const COMMIT_MARK: u32 = 0x01;
 pub const MAX_SPELLINGS: usize = 64;
 /// `INDETERMINATE_REASON_MARKER`.
 pub const INDETERMINATE_REASON_MARKER: &str = "could not be read";
+/// `_CURRENTLY`.
+pub const CURRENTLY: &str = " is currently `";
 /// `sys.int_info.default_max_str_digits`: `int()` of a longer digit run
 /// raises ValueError.
 pub const MAX_INT_DIGITS: usize = 4300;
@@ -132,10 +134,16 @@ fn word_tail(text: &[u32]) -> bool {
     }
 }
 
-/// `claim_reason_is_indeterminate`.
+/// `claim_reason_is_indeterminate`: the marker before the value that a
+/// reason quotes, which can hold it too.
 pub fn claim_reason_is_indeterminate(reason: &[u32]) -> bool {
     let marker: Vec<u32> = cps(INDETERMINATE_REASON_MARKER).collect();
-    contains_run(reason, &marker)
+    let value: Vec<u32> = cps(CURRENTLY).collect();
+    let own = reason
+        .windows(value.len())
+        .position(|w| w == value)
+        .map_or(reason, |at| &reason[..at]);
+    contains_run(own, &marker)
 }
 
 /// Whether `needle` occurs in `hay`, in time linear in both (Knuth, Morris

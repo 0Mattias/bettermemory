@@ -1047,6 +1047,28 @@ def test_only_what_the_tree_contradicts_has_gone_false(tmp_path: Path) -> None:
     assert not any(found.gone for found in left_out["m"])
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "the disk could not be read",
+        "does not parse as Python",
+        "is too large to AST-check",
+        "names after `::` are checked only in Python files",
+    ],
+)
+def test_a_value_that_reads_like_a_reason_is_still_a_value(
+    tmp_path: Path, value: str
+) -> None:
+    (tmp_path / "a.py").write_text(f"E = {value!r}\n")
+    reason = check_claim(parse_claim("a.py::E='retry later'"), tmp_path)
+    assert reason is not None and not claim_reason_is_indeterminate(reason)
+    found = claims_gone_false([("m", ["a.py::E='retry later'"], tmp_path)])
+    assert [said.said for said in found["m"]] == [
+        f"a.py::E='retry later': `E` in 'a.py' is currently `{value!r}`, "
+        "not `'retry later'`"
+    ]
+
+
 def test_one_call_reads_a_bounded_amount_of_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -17,7 +17,7 @@
 //! (`handler_claims` spells it); `root.resolve()` reads it against the
 //! working directory.
 
-use super::{Claim, Kind as ClaimKind, INDETERMINATE_REASON_MARKER};
+use super::{Claim, Kind as ClaimKind, CURRENTLY, INDETERMINATE_REASON_MARKER};
 use crate::fsdata::{Fs, Kind};
 use crate::gitfile_rule::probe::{path_missing, Raised};
 use crate::pyvalue::{repr_str, PyStr};
@@ -303,7 +303,7 @@ pub fn check_claim<F: Fs + ?Sized, B: ModuleBindings + ?Sized>(
             .t(name)
             .s("` in ")
             .r(path)
-            .s(" is currently `")
+            .s(CURRENTLY)
             .t(current)
             .s("`, not `")
             .t(&claim.value)
