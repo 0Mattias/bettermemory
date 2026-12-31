@@ -509,6 +509,9 @@ def _item(
     source: str = "",
     short: str = "",
     more: bool = False,
+    changed: bool = False,
+    waits: bool = False,
+    untrue: str = "",
 ) -> Item:
     return Item(
         id=item_id,
@@ -519,6 +522,9 @@ def _item(
         said=said,
         disputed=disputed,
         source=source,
+        changed=changed,
+        waits=waits,
+        untrue=untrue,
     )
 
 
@@ -538,6 +544,9 @@ def _lay_out(*lists: list[Item], shown: list[str] | None = None) -> dict[str, An
                     "said": item.said,
                     "disputed": item.disputed,
                     "source": item.source,
+                    "changed": item.changed,
+                    "waits": item.waits,
+                    **text_field("untrue", item.untrue),
                 }
                 for item in items
             ]
@@ -631,6 +640,19 @@ def _lay_out_rows() -> list[dict[str, Any]]:
                 _item("c", "Disputed.", disputed=True),
                 _item("d", "Guessed.", said=2, disputed=True, source="inferred"),
                 _item("d", "Never said?", said=0),
+                _item("h", "Changed.", changed=True),
+                _item("i", "Waits.", waits=True),
+                _item("j", "Checked.", untrue="src/a.py is gone"),
+                _item(
+                    "k",
+                    "All.",
+                    said=2,
+                    disputed=True,
+                    source="inferred",
+                    changed=True,
+                    waits=True,
+                    untrue="b\ud800.py is gone",
+                ),
             ],
             [],
             [_item("e", "Named.", " a\nb ", said=3), _item("f", "Not.", " ")],

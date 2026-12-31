@@ -364,6 +364,9 @@ fn item(id: &str, text: &str) -> Item {
         said: 1,
         disputed: false,
         source: PyStr::new(),
+        changed: false,
+        waits: false,
+        untrue: PyStr::new(),
     }
 }
 

@@ -29,8 +29,8 @@ pub use orphan::{
     NOTICE_PATH_CHARS,
 };
 pub use render::{
-    lay_out, opening, BriefTextError, Item, Layout, CEILING, CUT_MARK, DISPUTED_MARK, HEADER, KEPT,
-    LABELS, OPENING_ONE, OPENING_TWO, RULE_SHARES, VALUE_SHARE,
+    lay_out, opening, BriefTextError, Item, Layout, CEILING, CHANGED_MARK, CUT_MARK, DISPUTED_MARK,
+    HEADER, KEPT, LABELS, OPENING_ONE, OPENING_TWO, RULE_SHARES, VALUE_SHARE, WAITS_MARK,
 };
 pub use select::{
     delivered, ranked, ranked_by, suppressed_reason, BriefAdmission, DeliveredError, TrustRead,
