@@ -620,6 +620,8 @@ at the default it had.
   its `key:` is said to disagree again.
 - A hunch saved again with the same `key:` is a repeat. Each time stored another
   copy.
+- The check of your rules before a file is written sees the file after a heredoc
+  named `END-1`, a `<<<`, a `1<<N` and in `&> PLAN.md`.
 - "The flag is off" is no longer counted as "the flag is on" said again, nor
   "use HTTPS" as "use HTTP", "€20" as "$20", "-0.5" as "0.5" or "was" as "is".
   The reply asks the agent to compare the two.
