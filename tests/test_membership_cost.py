@@ -472,14 +472,14 @@ def test_head_s_branch_costs_one_git_only_where_its_files_do_not_settle_it(
 ) -> None:
     """ENG-207's round 6: an ``onbranch:`` include is matched against the
     branch HEAD names. The files backend's HEAD is read from its files at
-    no git; a reftable repository's lives in its tables, and git is asked
-    once (``git symbolic-ref -q HEAD``, `location_git._asked_branch`), at
-    a capture whose config has such an include and no other. A new
-    process's capture makes that one spawn, and the steady prompt none:
+    no git; a reftable repository's lives in its tables, and git is asked for
+    HEAD's commit, its branch and the ref tips (`location_reftable`), and once
+    more (``git symbolic-ref -q HEAD``, `location_git._asked_branch`) at a
+    capture whose config has such an include. A new process's capture makes
+    these, and the steady prompt none:
     the kept capture is checked against HEAD, the ref files its chain
     read, and for a reftable repository the tables' list and packed-refs,
-    as config files, one stat each. Measured on macOS (git 2.54): the new
-    process 1 spawn with a reftable HEAD and an include, 0 otherwise; the
+    as config files, one stat each. Measured on macOS (git 2.54): the
     steady prompt 0 spawns, and 13 stat calls with 3 files (no include)
     and 16 with 6 for the files backend, 16 with 3 and 20 with 7 for
     reftable, whose checkout states the ``refs/heads`` stub git writes
@@ -512,7 +512,7 @@ def test_head_s_branch_costs_one_git_only_where_its_files_do_not_settle_it(
 
     _caches.clear_all()
     fresh = counted(lambda: location.capture(str(repo), write_token=False))
-    asks = 1 if backend == "reftable" and onbranch else 0
+    asks = 3 + onbranch if backend == "reftable" else 0
     resolve_here(store, config, str(repo), identity=identity)
     resolve_here(store, config, str(repo), identity=identity)
     warm = counted(lambda: resolve_here(store, config, str(repo), identity=identity))

@@ -148,10 +148,12 @@ def test_what_is_in_force_is_decided_in_one_place() -> None:
     the write itself, for the records it can repeat
     (handlers/write_matches.py), a rule read against the ones in force about
     the same thing (handlers/standing_review.py), the doors that could give a ``key:`` slot a
-    second holder (handlers/slots.py), and a removal, which names the memories
-    whose mark of a changed value went with it (handlers/uncovered.py)."""
+    second holder (handlers/slots.py), a removal, which names the memories
+    whose mark of a changed value went with it (handlers/uncovered.py), and the
+    newest change that search and show name (_response_objections.py)."""
     assert _callers("inbound_links") == {"in_force.py"}
     assert _callers("in_force") == {
+        "_response_objections.py",
         "brief_select.py",
         "handlers/slots.py",
         "handlers/standing_review.py",
