@@ -48,7 +48,7 @@ use super::schema;
 use super::steps;
 use super::versions::{self, DiagnosticError, VersionDiagnostic};
 use super::write::WriteError;
-use super::{keys, log_row, meta_get, sql_value, SqlValue, StoreError};
+use super::{keys, log_row_any, meta_get, sql_value, SqlValue, StoreError};
 use super::{StoreVersionError, BUSY_TIMEOUT, LOG_SELECT, SCHEMA_REVISION};
 use crate::json;
 use crate::lexicon;
@@ -1718,7 +1718,7 @@ fn row_at(conn: &Connection, seq: i64) -> Result<Option<LogRow>, OpenError> {
     let mut rows = statement.query([seq])?;
     match rows.next()? {
         None => Ok(None),
-        Some(row) => log_row(row)
+        Some(row) => log_row_any(row)
             .map(Some)
             .map_err(|_| not_ported(NotPorted::Unreadable("a log row"))),
     }
@@ -1729,7 +1729,7 @@ fn last_row(conn: &Connection) -> Result<Option<LogRow>, OpenError> {
     let mut rows = statement.query([])?;
     match rows.next()? {
         None => Ok(None),
-        Some(row) => log_row(row)
+        Some(row) => log_row_any(row)
             .map(Some)
             .map_err(|_| not_ported(NotPorted::Unreadable("a log row"))),
     }
@@ -1777,7 +1777,7 @@ fn fits(
     let named = match rows.next()? {
         None => None,
         Some(row) => {
-            Some(log_row(row).map_err(|_| not_ported(NotPorted::Unreadable("a log row")))?)
+            Some(log_row_any(row).map_err(|_| not_ported(NotPorted::Unreadable("a log row")))?)
         }
     };
     Ok(named.is_some_and(|n| n.seq == seq && log::same_mac(&head.mac, &unicode::cps(&n.mac))))

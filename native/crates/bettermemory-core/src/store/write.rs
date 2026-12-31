@@ -30,7 +30,7 @@ use zeroize::Zeroizing;
 
 use super::create::{with_suffix, Provider};
 use super::open::{replace_atomic, WritableStore};
-use super::{log_row, sqlite_text_error, StoreError, LOG_SELECT};
+use super::{log_row_any, StoreError, LOG_SELECT};
 use crate::fsutil::read_bytes_retrying;
 use crate::log::{fingerprint, head_file_text, Key, KeyRing, LogRow};
 use crate::pyvalue::{PyError, PyValue};
@@ -388,27 +388,18 @@ pub(super) fn native_origin(kind: &str, payload: &PyValue) -> bool {
     }
 }
 
-/// `log.last_row` as `append_row` reads it: every column as `log._row`
-/// reads it (`str()` of a BLOB or a number); a text that is not UTF-8 is
-/// the OperationalError sqlite3's fetch raises.
+/// The row that `log.append_row` chains to. Of a text in it that is not UTF-8
+/// it takes the stand-in of [`log_row_any`], as damage to the row is
+/// `log verify`'s to report and stops no write.
 pub(super) fn last_row(conn: &Connection) -> Result<Option<LogRow>, WriteError> {
-    const COLUMNS: [&str; 7] = ["seq", "ts", "session", "kind", "payload", "prev_mac", "mac"];
     let mut statement = conn.prepare(&format!("{LOG_SELECT} ORDER BY seq DESC LIMIT 1"))?;
     let mut rows = statement.query([])?;
     let Some(row) = rows.next()? else {
         return Ok(None);
     };
-    match log_row(row) {
+    match log_row_any(row) {
         Ok(read) => Ok(Some(read)),
         Err(StoreError::Sqlite(e)) => Err(e.into()),
-        Err(StoreError::NotUtf8 { column, .. }) => {
-            let at = COLUMNS.iter().position(|c| *c == column).unwrap_or(0);
-            let raw = row.get_ref(at)?.as_bytes().unwrap_or_default();
-            Err(WriteError::Refused {
-                class: "OperationalError",
-                text: Some(sqlite_text_error(column, raw)),
-            })
-        }
         // `int(raw[0])` of the rowid alias: no other error is read.
         Err(_) => Err(WriteError::Refused {
             class: "TypeError",

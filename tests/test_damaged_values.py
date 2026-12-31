@@ -287,6 +287,25 @@ async def test_one_damaged_log_row_keeps_no_read_from_answering(
     assert again["status"] == "committed"
 
 
+@pytest.mark.parametrize("column", ["ts", "session", "kind", "payload", "mac"])
+def test_a_last_log_row_that_is_no_text_stops_no_write(
+    store_file: Path, keys_dir: Path, column: str
+) -> None:
+    """Every row is chained to the one before it: nothing was saved again."""
+    _edit(
+        store_file,
+        (
+            f"UPDATE log SET {column} = CAST(x'ff41' AS TEXT) "
+            "WHERE seq = (SELECT MAX(seq) FROM log)",
+            (),
+        ),
+    )
+    with Store.open(store_file, keys_dir=keys_dir) as store:
+        store.put_memory(_memory("the ink is changed on Monday"))
+        assert len(list(store.iter_memories())) == 2
+        assert store.log_verify()["status"] == "tampered"
+
+
 @pytest.mark.parametrize("payload", ["7", "[", '"ab"'])
 def test_a_damaged_payload_beside_a_row_takes_only_what_it_carried(
     payload: str,

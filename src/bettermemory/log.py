@@ -982,6 +982,15 @@ def _row(raw: sqlite3.Row | tuple[Any, ...]) -> LogRow:
 _SELECT = "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log"
 
 
+def stood_in(value: Any) -> str:
+    """`str` of a log column. One that is not UTF-8 has a stand-in for what is
+    none, and a NUL after it, which no signed field and no JSON text holds, so
+    it can be looked through and is never taken for what was signed."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace") + "\0"
+    return str(value)
+
+
 #: Text as `read_snapshot` reads it.
 _any_text = functools.partial(str, encoding="utf-8", errors="surrogateescape")
 
@@ -1031,10 +1040,13 @@ def append_row(
 ) -> LogRow:
     """Append one row inside the caller's transaction. The caller holds
     the write lock (``BEGIN IMMEDIATE``), which is what makes the seq and
-    the prev_mac read here the ones the row is chained to."""
-    previous = last_row(conn)
-    seq = 1 if previous is None else previous.seq + 1
-    prev_mac = GENESIS_MAC if previous is None else previous.mac
+    the prev_mac read here the ones the row is chained to. No more of the last
+    row is read, so damage to it is `log verify`'s to report and stops no write."""
+    previous = conn.execute(
+        "SELECT seq, mac FROM log ORDER BY seq DESC LIMIT 1"
+    ).fetchone()
+    seq = 1 if previous is None else int(previous[0]) + 1
+    prev_mac = GENESIS_MAC if previous is None else stood_in(previous[1])
     stamp = ts or _utcnow_iso()
     text = canonical_payload(payload)
     mac = compute_mac(
@@ -2048,5 +2060,6 @@ __all__ = [
     "row_stands",
     "row_verifies",
     "same_mac",
+    "stood_in",
     "verify_chain",
 ]
