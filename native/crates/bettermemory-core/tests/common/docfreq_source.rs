@@ -321,7 +321,7 @@ impl Double {
         let version = entry.version + 1;
         let mut changed = entry.changed.clone();
         for row in read {
-            let scopes = load_scopes(&row.scopes_text)?;
+            let scopes = load_scopes(&row.scopes_text);
             let position = match index.get(&row.rid) {
                 None => {
                     if scopes.is_none() {

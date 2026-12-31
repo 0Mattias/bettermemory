@@ -26,6 +26,9 @@ from bettermemory.models import (
 from bettermemory.store import STORE_FILENAME, Store
 from bettermemory.store_schema import SCHEMA_REVISION
 
+from ._mcp import call_tool
+from ._review_rows import Harness, fix_origin_and_identity, set_tau
+
 #: Nested past where the JSON parser stops with a RecursionError.
 DEEP = "[" * 200_000
 
@@ -158,7 +161,7 @@ def test_a_store_whose_rekey_row_is_no_text_opens_and_reads(
 
 
 @pytest.mark.parametrize("column", ['{"a": 1}', '"ab"', "7", "[7]", "[", DEEP])
-def test_a_damaged_links_column_is_named_and_the_signed_links_are_read(
+def test_a_damaged_column_is_named_and_the_signed_record_is_read(
     store_file: Path,
     keys_dir: Path,
     caplog: pytest.LogCaptureFixture,
@@ -179,9 +182,46 @@ def test_a_damaged_links_column_is_named_and_the_signed_links_are_read(
         read = {m.id: m.links for m in store.iter_memories()}
     assert read == {first.id: [], second.id: [link]}
     assert any(
-        second.id in r.getMessage() and "links column" in r.getMessage()
+        second.id in r.getMessage() and "cannot be read" in r.getMessage()
         for r in caplog.records
     )
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        *("scopes_json", "claims_json", "links_json", "origin_json", "actor_json"),
+        *("verified_paths_json", "last_verified_at", "last_corroborated"),
+        *("created", "updated", "confidence", "source", "category"),
+        "corroborations",
+    ],
+)
+async def test_one_damaged_column_keeps_no_tool_from_answering(
+    workspace: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    column: str,
+) -> None:
+    """Whichever column it is: the search lists the others, and the memory is
+    shown as the signed log has it, never as sound."""
+    fix_origin_and_identity(monkeypatch, tmp_path)
+    set_tau(monkeypatch)
+    h = Harness(tmp_path / "store", monkeypatch)
+    sound = await h.write("The press runs at noon.", scopes=["tools"])
+    hurt = await h.write("The press is oiled on Monday.", scopes=["tools"])
+    _edit(
+        h.store.path,
+        (f"UPDATE memories SET {column} = ? WHERE id = ?", ('{"a":', hurt["id"])),
+    )
+    found = await call_tool(h.server, "memory_search", {"query": "press"})
+    hits = {hit["id"]: hit["staleness_verdict"] for hit in found["result"]}
+    assert hits[sound["id"]] == "fresh" and hits.get(hurt["id"]) != "fresh"
+    shown = await call_tool(h.server, "memory_show", {"id": hurt["id"]})
+    assert shown["body"].strip() == "The press is oiled on Monday."
+    assert shown["scopes"] == ["tools"] and shown["staleness_verdict"] != "fresh"
+    again = await h.write("The press is oiled on Monday.", scopes=["tools"])
+    assert again["status"] in ("duplicate", "committed")
+    assert (await h.write("The paper comes on Friday."))["status"] == "committed"
 
 
 @pytest.mark.parametrize("payload", ["7", "[", '"ab"'])

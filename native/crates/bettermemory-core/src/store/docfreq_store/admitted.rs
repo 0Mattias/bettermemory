@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rusqlite::Connection;
 
 use super::{
-    actor_of, cells, from_store, json_class, source, sqlite_class, with_home, Home, StoreAdmit,
+    actor_of, cells, from_store, source, sqlite_class, with_home, Home, StoreAdmit,
     ADMISSION_INPUTS,
 };
 use crate::pyvalue::{PyError, PyValue};
@@ -49,7 +49,7 @@ impl Admitter {
         }
         let mut keyed =
             |s: &[PyValue], h: Option<&str>, a: Option<&DocActor>| with_home(h, |h| admit(s, h, a));
-        let (entry, admitted) = memo.admitted_inputs(src, &mut keyed).map_err(json_class)?;
+        let (entry, admitted) = memo.admitted_inputs(src, &mut keyed)?;
         // `(len(entry.index) + 7) // 8 or 1` little-endian bytes: a mask
         // wider than them is OverflowError.
         let bytes = entry.inputs.index.len().div_ceil(8).max(1);
@@ -164,7 +164,7 @@ pub fn admitted_share(
     }
     let mut keyed =
         |s: &[PyValue], h: Option<&str>, a: Option<&DocActor>| with_home(h, |h| admit(s, h, a));
-    let (entry, admitted) = memo.admitted_inputs(src, &mut keyed).map_err(json_class)?;
+    let (entry, admitted) = memo.admitted_inputs(src, &mut keyed)?;
     Ok(Some((admitted.count(), entry.inputs.index.len())))
 }
 

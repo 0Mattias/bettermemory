@@ -69,7 +69,9 @@ from .store_rows import (
     _iso,
     _iso_opt,
     _links_json,
+    UNREADABLE,
     _load_json,
+    _load_scopes,
     _row_to_memory,
     _row_to_tombstone,
     _unknown_record_fields,
@@ -284,7 +286,7 @@ def put_standing(
 def _scopes_of(text: str | None) -> tuple[str, ...]:
     """The scopes a row's ``scopes_json`` spells. A store's thousands of
     records spell the same few lists again and again."""
-    return tuple(_load_json(text, []))
+    return tuple(_load_scopes(text) or ())
 
 
 def standing_rows(
@@ -389,7 +391,7 @@ def ids_scoped(self: Store, prefix: str) -> list[str]:
             "ORDER BY updated DESC, id DESC",
             (quoted,),
         )
-        if any(str(scope).startswith(prefix) for scope in _load_json(row[1], []))
+        if any(str(scope).startswith(prefix) for scope in _load_scopes(row[1]) or ())
     ]
 
 
@@ -421,6 +423,15 @@ def get_many(self: Store, ids: Sequence[str]) -> list[Memory]:
     return out
 
 
+def _light_memory(self: Store, row: sqlite3.Row) -> Memory:
+    """The memory of a row read without its signed payload, which only a row
+    that cannot be read needs."""
+    try:
+        return _row_to_memory(row)
+    except UNREADABLE:
+        return get_memory(self, str(row["id"]))
+
+
 def light_many(
     self: Store, rowids: Sequence[int], *, seed_tokens: bool = False
 ) -> list[Memory]:
@@ -445,7 +456,7 @@ def light_many(
             f"FROM memories WHERE rowid IN ({','.join('?' * len(chunk))})",
             chunk,
         ):
-            memory = _row_to_memory(row)
+            memory = _light_memory(self, row)
             if seed_tokens:
                 seed_memory_tokens(memory, str(row["body_fts"]))
             found[int(row["rid"])] = memory
@@ -468,7 +479,7 @@ def light_by_ids(
             f"FROM memories WHERE id IN ({','.join('?' * len(chunk))})",
             chunk,
         ):
-            memory = _row_to_memory(row)
+            memory = _light_memory(self, row)
             if seed_tokens:
                 seed_memory_tokens(memory, str(row["body_fts"]))
             found[memory.id] = memory
@@ -507,7 +518,7 @@ def records_linking_to(
             f"WHERE id IN ({marks})",
             chunk,
         ):
-            memory = _row_to_memory(row)
+            memory = _light_memory(self, row)
             found.setdefault(memory.id, memory)
     return list(found.values())
 

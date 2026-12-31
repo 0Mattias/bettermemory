@@ -185,20 +185,6 @@ fn from_read(e: ReadError) -> DocFreqError {
     source(e.class())
 }
 
-/// `json.loads`' failure is JSONDecodeError; the shared `load_scopes`
-/// names it by its base class ValueError, which nothing else under the
-/// memo raises as `Py` (`py_int`'s is a `Source`).
-fn json_class(e: DocFreqError) -> DocFreqError {
-    match e {
-        DocFreqError::Py(PyError::ValueError) => source("JSONDecodeError"),
-        e => e,
-    }
-}
-
-fn scopes(text: &str) -> Result<Option<Vec<PyValue>>, DocFreqError> {
-    load_scopes(text).map_err(json_class)
-}
-
 /// The class `digest_mark` catches for a digest read that failed, by what
 /// failed (the shared `DigestError` keeps no class).
 fn unreadable_class(what: &str) -> &'static str {
@@ -641,13 +627,13 @@ pub(crate) fn digest_row(
 }
 
 /// The grouping's own failures over `rows` in their order, as
-/// `_read_doc_freq_inputs` meets them: a scopes text that is not JSON,
-/// then, for a row whose scopes are a list, an actor pydantic refuses
+/// `_read_doc_freq_inputs` meets them: for a row whose scopes are a list,
+/// an actor pydantic refuses
 /// (ValidationError) and a length past 64 bits, which `array('q')`
 /// refuses (OverflowError).
 fn grouped(rows: &[DigestRow]) -> Result<(), DocFreqError> {
     for (_, text, _, client, model, length) in rows {
-        if scopes(text)?.is_none() {
+        if load_scopes(text).is_none() {
             continue;
         }
         if actor_of(client).is_none() || actor_of(model).is_none() {
@@ -813,9 +799,7 @@ pub fn document_frequencies(
     if memoised && !src.in_transaction() {
         let mut keyed =
             |s: &[PyValue], h: Option<&str>, a: Option<&DocActor>| with_home(h, |h| admit(s, h, a));
-        let found = memo
-            .document_frequencies(src, &unique, &mut keyed)
-            .map_err(json_class)?;
+        let found = memo.document_frequencies(src, &unique, &mut keyed)?;
         return Ok(found.map(|(size, body, scope, _)| (size, body, scope)));
     }
     uncached(src, &unique, admit)
@@ -851,8 +835,7 @@ pub(crate) fn ranking_statistics_from(
     } else {
         let mut keyed =
             |s: &[PyValue], h: Option<&str>, a: Option<&DocActor>| with_home(h, |h| admit(s, h, a));
-        memo.ranking_statistics(source, &unique, &mut keyed)
-            .map_err(json_class)?
+        memo.ranking_statistics(source, &unique, &mut keyed)?
     };
     Ok(match found {
         Ranked::Found(statistics) => Some(statistics),

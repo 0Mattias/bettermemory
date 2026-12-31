@@ -253,13 +253,12 @@ pub struct DocFreqInputs {
     pub changed: Vec<(u64, PyInt, usize)>,
 }
 
-/// `_load_json(text, None)`: the scopes a text parses to, `Ok(None)` for
-/// a value that is not a list; a text that is not JSON raises.
-pub fn load_scopes(text: &str) -> Result<Option<Vec<PyValue>>, DocFreqError> {
-    let cps: Vec<u32> = text.chars().map(u32::from).collect();
-    match &json::loads(&cps).map_err(DocFreqError::Py)? {
-        PyValue::List(items) => Ok(Some(items.clone())),
-        _ => Ok(None),
+/// `_load_scopes(text)`: the scopes a text parses to, None for a value that
+/// is not a list and for a text that is not JSON.
+pub fn load_scopes(text: &str) -> Option<Vec<PyValue>> {
+    match &json::loads(&crate::unicode::cps(text)).ok()? {
+        PyValue::List(items) => Some(items.clone()),
+        _ => None,
     }
 }
 
@@ -279,7 +278,7 @@ impl DocFreqInputs {
         let mut group_of = Vec::new();
         let mut length_of = Vec::new();
         for row in rows {
-            let Some(scopes) = load_scopes(&row.scopes_text)? else {
+            let Some(scopes) = load_scopes(&row.scopes_text) else {
                 continue;
             };
             let position = index.len();

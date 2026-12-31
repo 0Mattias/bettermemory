@@ -211,7 +211,7 @@ from .store_rows import (
     _apply_mutation as _apply_mutation,
     _event_from_columns,
     _iso as _iso,
-    _load_json,
+    _load_scopes,
     _record_columns as _record_columns,
     _scopes_text as _scopes_text,
     _table_rows as _table_rows,
@@ -1978,8 +1978,8 @@ class Store:
                 if (client is not None or model is not None)
                 else None
             )
-            scopes = _load_json(row["scopes_json"], None)
-            if not isinstance(scopes, list):
+            scopes = _load_scopes(row["scopes_json"])
+            if scopes is None:
                 continue
             if admit(list(scopes), row["home_project"], actor):
                 admitted.add(str(row["id"]))
@@ -2062,8 +2062,8 @@ class Store:
                 for row in self._conn.execute(_ADMISSION_INPUTS)
             )
         for rid, scopes_text, home_project, client, model, length in rows:
-            scopes = _load_json(scopes_text, None)
-            if not isinstance(scopes, list):
+            scopes = _load_scopes(scopes_text)
+            if scopes is None:
                 continue
             position = len(index)
             index[rid] = position
@@ -2131,8 +2131,8 @@ class Store:
             "SELECT m.scopes_json AS scopes_json, h.project AS home_project "
             "FROM memories m LEFT JOIN homes h ON h.record_id = m.id"
         ):
-            scopes = _load_json(row["scopes_json"], None)
-            if not isinstance(scopes, list):
+            scopes = _load_scopes(row["scopes_json"])
+            if scopes is None:
                 continue
             if not admit(list(scopes), row["home_project"]):
                 continue
@@ -2154,10 +2154,8 @@ class Store:
                 f"SELECT id, scopes_json FROM memories WHERE id IN ({marks})",
                 chunk,
             ):
-                scopes = _load_json(row["scopes_json"], None)
-                out[str(row["id"])] = (
-                    [str(s) for s in scopes] if isinstance(scopes, list) else []
-                )
+                scopes = _load_scopes(row["scopes_json"])
+                out[str(row["id"])] = [str(s) for s in scopes or ()]
         return out
 
     def category_rows(
@@ -2176,8 +2174,8 @@ class Store:
             "WHERE m.category = ? ORDER BY m.id",
             (category,),
         ):
-            scopes = _load_json(row["scopes_json"], None)
-            if not isinstance(scopes, list):
+            scopes = _load_scopes(row["scopes_json"])
+            if scopes is None:
                 continue
             if admit(list(scopes), row["home_project"]):
                 out.append(str(row["id"]))
@@ -2221,7 +2219,7 @@ class Store:
             "ORDER BY m.updated DESC, m.id DESC",
             params,
         ):
-            scopes = _load_json(row["scopes_json"], None)
+            scopes = _load_scopes(row["scopes_json"])
             if admit(
                 list(scopes) if isinstance(scopes, list) else [], row["home_project"]
             ):

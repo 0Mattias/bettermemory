@@ -273,10 +273,7 @@ fn scopes_nested_past_the_decoder_and_long_ids_answer_without_a_panic() {
             .expect("memory");
         }
     });
-    let got = b
-        .declared_scopes(&[cps("D")])
-        .map_err(|e| class(&Error::Store(e)));
-    assert_eq!(got.map(|_| ()), Err("RecursionError".to_owned()));
+    assert!(b.declared_scopes(&[cps("D")]).expect("deep").is_empty());
     let wide = b.declared_scopes(&[cps("W")]).expect("wide");
     assert_eq!(wide[&cps("W")].len(), 100_000);
     let long = b.declared_scopes(&[cps(&long)]).expect("long");

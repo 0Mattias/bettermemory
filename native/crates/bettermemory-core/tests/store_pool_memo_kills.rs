@@ -642,7 +642,8 @@ fn a_scope_that_is_no_string_is_refused_on_the_empty_query_s_pages() {
 
 #[test]
 fn ranked_admitted_rows_stops_at_its_size_and_cuts_to_it() {
-    let s = unknown_rows("UPDATE memories SET scopes_json = 'not json' WHERE rowid = 1005");
+    let s =
+        unknown_rows("UPDATE memories SET scopes_json = CAST(X'ff' AS TEXT) WHERE rowid = 1005");
     let conn = Connection::open(&s.file).expect("open");
     let src = StoreDocFreq::over(&conn, &s.file, &common::stores::store_id());
     let memo = DocFreqMemo::new();
@@ -663,7 +664,7 @@ fn ranked_admitted_rows_stops_at_its_size_and_cuts_to_it() {
     assert_eq!(ranked(5, 5), Ok((1000..1005).collect()));
     assert!(ranked(6, 5)
         .expect_err("the sixth row")
-        .contains("JSONDecodeError"));
+        .contains("OperationalError"));
     // A batch of five past a size of one: the first row only.
     assert_eq!(ranked(1, 5), Ok(vec![1000]));
 }

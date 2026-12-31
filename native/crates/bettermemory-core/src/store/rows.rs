@@ -638,10 +638,7 @@ fn signed_only(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> {
         None | Some(SqlValue::Null) => return Ok(Vec::new()),
         Some(v) => match load_json(v, PyValue::None) {
             Ok(p) => p,
-            Err(RecordError::Raised(
-                "JSONDecodeError" | "UnicodeDecodeError" | "ValueError" | "RecursionError",
-            )) => return Ok(Vec::new()),
-            Err(e) => return Err(e),
+            Err(_) => return Ok(Vec::new()),
         },
     };
     let field = |v: &PyValue, name: &str| -> Option<PyValue> {

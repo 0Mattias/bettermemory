@@ -151,16 +151,11 @@ fn a_duplicate_row_number_reuses_a_position() {
 }
 
 #[test]
-fn scopes_that_are_not_json_raise_and_not_a_list_skip() {
+fn scopes_that_are_not_json_or_not_a_list_skip() {
     let mut s = Script::default();
     s.row(1, "{}");
     s.row(2, "None");
-    let rows = s.rows.clone();
-    assert!(matches!(
-        DocFreqInputs::from_rows((0, String::new()), &rows, true),
-        Err(DocFreqError::Py(_))
-    ));
-    let inputs = DocFreqInputs::from_rows((0, String::new()), &rows[..1], true).unwrap();
+    let inputs = DocFreqInputs::from_rows((0, String::new()), &s.rows, true).unwrap();
     assert!(inputs.index.is_empty() && inputs.groups.is_empty());
 }
 

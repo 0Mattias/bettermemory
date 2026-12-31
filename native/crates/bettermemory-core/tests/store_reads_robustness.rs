@@ -50,13 +50,15 @@ fn distinct_scopes_count_in_linear_time() {
 }
 
 #[test]
-fn a_scope_list_nested_past_the_budget_raises() {
+fn a_scope_list_nested_past_the_budget_names_no_scope() {
     let deep = format!("[{}{}]", "[".repeat(100_000), "]".repeat(100_000));
     let conn = store(1, |_| deep.clone());
-    let e = scope_counts(&conn, &mut |_, _| true).unwrap_err();
-    assert_eq!(e.class(), "RecursionError");
-    assert!(brief_rows(&conn, &["stated".into()], Some("x"), &mut |_, _| true).is_err());
-    assert!(scopes_for(&conn, &["r0".into()]).is_err());
+    assert_eq!(scope_counts(&conn, &mut |_, _| true).unwrap().0, 0);
+    brief_rows(&conn, &["stated".into()], Some("x"), &mut |_, _| true).unwrap();
+    assert!(scopes_for(&conn, &["r0".into()])
+        .unwrap()
+        .iter()
+        .all(|(_, scopes)| scopes.is_empty()));
 }
 
 #[test]

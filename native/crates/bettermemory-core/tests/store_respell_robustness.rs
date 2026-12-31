@@ -170,7 +170,7 @@ fn the_rebuild_grows_linearly_with_a_body_up_to_ten_megabytes() {
 }
 
 #[test]
-fn scopes_nested_deep_fail_the_re_spelling_and_not_the_open() {
+fn scopes_nested_deep_are_spelled_as_none() {
     let deep = 100_000;
     let sql = format!(
         "UPDATE memories SET scopes_json = '{}{}' WHERE rowid = 2;",
@@ -184,10 +184,7 @@ fn scopes_nested_deep_fail_the_re_spelling_and_not_the_open() {
         .expect("seq");
     let store = open(&c);
     match store.respell() {
-        Respell::Failed { error, told } => {
-            assert_eq!(error.class(), "RecursionError");
-            assert!(told.is_some());
-        }
+        Respell::Rebuilt(done) => assert_eq!(done.memories, 2),
         other => panic!("{other:?}"),
     }
     store.close().expect("close");
@@ -195,5 +192,5 @@ fn scopes_nested_deep_fail_the_re_spelling_and_not_the_open() {
         .expect("open")
         .query_row("SELECT max(seq) FROM log", [], |r| r.get(0))
         .expect("seq");
-    assert_eq!(after, before);
+    assert_eq!(after, before + 1, "the row of the rebuild alone");
 }

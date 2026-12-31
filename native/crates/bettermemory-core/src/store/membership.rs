@@ -34,7 +34,7 @@ use crate::json::{self, DumpOptions};
 use crate::log::LogRow;
 use crate::native_text::{encoded_json, utf8_text};
 use crate::pyvalue::{int_from_str, repr_str, PyStr, PyValue};
-use crate::records::rows::{load_json, Row};
+use crate::records::rows::{load_json, load_scopes, Row};
 use crate::unicode;
 
 /// A Python mapping's items, in its order.
@@ -918,8 +918,8 @@ pub fn membership_log(
 /// `Store.declared_scopes(record_ids)` (`store_index.py` 842-861): `{id:
 /// scopes}` for the memories, then the episodes, of `record_ids` (each
 /// once, in its first place), read in batches of `_PROVENANCE_BATCH`.
-/// `scopes_json` is read as `_load_json(text, None)` (a text that is not
-/// JSON raises), only a list is kept, each scope as its `str()`, and an
+/// `scopes_json` is read as `_load_scopes(text)` (only a list is kept, and a
+/// text that is not JSON is none), each scope as its `str()`, and an
 /// episode's list replaces a memory's of the same id; an id in neither
 /// table is absent. An id holding a lone surrogate fails its batch's
 /// binding, as `sqlite3` binds it. Each row is read as the reference's
@@ -952,11 +952,7 @@ pub fn declared_scopes(
                 Ok((read(0)?, read(1)?))
             };
             let _: ControlFlow<()> = stepped_ahead(&mut rows, fetch, |(id, text)| {
-                let scopes = load_json(&text, PyValue::None).map_err(|e| WriteError::Refused {
-                    class: e.class(),
-                    text: None,
-                })?;
-                if let PyValue::List(items) = &scopes {
+                if let Some(items) = load_scopes(&text) {
                     let spelled = items
                         .iter()
                         .map(crate::pyvalue::py_str_limited)

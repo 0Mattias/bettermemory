@@ -24,7 +24,7 @@ import math
 import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TypeVar
 
 from .events import _redact_event_fields
 from .log import is_erased
@@ -106,6 +106,10 @@ def _json_or_none(value: Mapping[str, Any]) -> str | None:
     return _json_text(value) if value else None
 
 
+#: What reading a column raises that does not hold what it should.
+UNREADABLE = (ValueError, TypeError, OverflowError, RecursionError)
+
+
 def _load_json(text: str | None, default: Any) -> Any:
     if text is None:
         return default
@@ -114,6 +118,17 @@ def _load_json(text: str | None, default: Any) -> Any:
     if text == "[]":
         return []
     return json.loads(text)
+
+
+def _load_scopes(text: str | None) -> list[Any] | None:
+    """The scopes a row's ``scopes_json`` spells, None where it holds no list
+    of them. The reads that ask only which records are admitted leave such a
+    record out, and go on with the others."""
+    try:
+        scopes = _load_json(text, None)
+    except UNREADABLE:
+        return None
+    return scopes if isinstance(scopes, list) else None
 
 
 def _origin_json(origin: Origin | None) -> str | None:
@@ -438,32 +453,24 @@ def _signed_only(row: sqlite3.Row) -> dict[str, Any]:
     return {name: record[name] for name in SIGNED_ONLY_FIELDS if name in record}
 
 
-def _links_from(entries: Any) -> list[MemoryLink]:
-    if not isinstance(entries, list):
-        raise ValueError("no list of links")
-    return [MemoryLink.model_validate(entry) for entry in entries]
+_Record = TypeVar("_Record", Memory, TombstonedMemory)
 
 
-def _row_links(row: sqlite3.Row) -> list[MemoryLink]:
-    """The links column; where it cannot be read, the links the signed
-    record beside it carries, or none. One damaged column does not keep the
-    record, or a search over all of them, from being read."""
-    try:
-        return _links_from(_load_json(row["links_json"], []))
-    except (ValueError, TypeError, RecursionError) as exc:
-        cause = type(exc).__name__
-    try:
-        links = _links_from(_signed_record(row).get("links", []))
-    except ValueError:
-        links = []
+def _as_signed(row: sqlite3.Row, model: type[_Record], cause: Exception) -> _Record:
+    """The record of a row one column of which cannot be read, as the signed
+    payload beside it has it, so that no damaged column keeps a search over
+    all of them from answering; `cause` where there is none beside it."""
+    record = _signed_record(row)
+    if not record:
+        raise cause
+    signed = model.model_validate(record)
     log.warning(
-        "memory %s: its links column could not be read (%s); %d from the signed "
-        "log are shown, and `bettermemory log verify` checks the store",
+        "memory %s: its row in the store cannot be read (%s); it is shown as the "
+        "signed log has it, and `bettermemory log verify` checks the store",
         row["id"],
-        cause,
-        len(links),
+        type(cause).__name__,
     )
-    return links
+    return signed
 
 
 def _row_origin(row: sqlite3.Row) -> Origin | None:
@@ -485,6 +492,13 @@ def _row_origin(row: sqlite3.Row) -> Origin | None:
 
 
 def _row_to_memory(row: sqlite3.Row) -> Memory:
+    try:
+        return _memory_in(row)
+    except UNREADABLE as exc:
+        return _as_signed(row, Memory, exc)
+
+
+def _memory_in(row: sqlite3.Row) -> Memory:
     return Memory(
         id=row["id"],
         created=_dt(row["created"]),
@@ -508,13 +522,20 @@ def _row_to_memory(row: sqlite3.Row) -> Memory:
         **_signed_only(row),
         claims=_load_json(row["claims_json"], []),
         verified_head=_anchor_or_none(row["verified_head"]),
-        links=_row_links(row),
+        links=_load_json(row["links_json"], []),
         corroborations=int(row["corroborations"]),
         last_corroborated=_dt_opt(row["last_corroborated"]),
     )
 
 
 def _row_to_tombstone(row: sqlite3.Row) -> TombstonedMemory:
+    try:
+        return _tombstone_in(row)
+    except UNREADABLE as exc:
+        return _as_signed(row, TombstonedMemory, exc)
+
+
+def _tombstone_in(row: sqlite3.Row) -> TombstonedMemory:
     return TombstonedMemory(
         id=row["id"],
         created=_dt(row["created"]),

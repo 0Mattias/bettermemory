@@ -28,7 +28,7 @@ use super::{stored_tokenizer, value_of, SqlValue, StoreError};
 use crate::caches;
 use crate::lexicon;
 use crate::pyvalue::{type_name, PyStr, PyValue};
-use crate::records::rows::load_json;
+use crate::records::rows::load_scopes;
 use crate::unicode::{self, cps};
 
 /// meta's key for the tokenizer the stored index text is spelled by.
@@ -283,16 +283,9 @@ impl From<StoreError> for RespellError {
     }
 }
 
-/// `" ".join(_load_json(scopes_json, []))`: a list joins its items, an
-/// object its keys, a text its characters; anything else, or an item
-/// that is not text, raises TypeError; text that is not JSON, the
-/// parser's error.
+/// `" ".join(_load_scopes(scopes_json) or [])`: nothing where the column
+/// holds no list; an item that is not text raises TypeError.
 pub fn joined_scopes(scopes_json: &SqlValue) -> Result<PyStr, RespellError> {
-    let value =
-        load_json(scopes_json, PyValue::List(Vec::new())).map_err(|e| RespellError::Raised {
-            class: e.class(),
-            text: format!("the scopes do not read as JSON ({})", e.class()),
-        })?;
     let item = |i: usize, v: &PyValue| match v {
         PyValue::Str(s) => Ok(s.clone()),
         other => Err(RespellError::Raised {
@@ -303,25 +296,12 @@ pub fn joined_scopes(scopes_json: &SqlValue) -> Result<PyStr, RespellError> {
             ),
         }),
     };
-    let items: Vec<PyStr> = match &value {
-        PyValue::List(items) => items
-            .iter()
-            .enumerate()
-            .map(|(i, v)| item(i, v))
-            .collect::<Result<_, _>>()?,
-        PyValue::Dict(pairs) => pairs
-            .iter()
-            .enumerate()
-            .map(|(i, (k, _))| item(i, k))
-            .collect::<Result<_, _>>()?,
-        PyValue::Str(text) => text.iter().map(|&c| vec![c]).collect(),
-        _ => {
-            return Err(RespellError::Raised {
-                class: "TypeError",
-                text: "can only join an iterable".to_owned(),
-            })
-        }
-    };
+    let items: Vec<PyStr> = load_scopes(scopes_json)
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+        .map(|(i, v)| item(i, v))
+        .collect::<Result<_, _>>()?;
     Ok(items.join(&[u32::from(b' ')][..]))
 }
 
