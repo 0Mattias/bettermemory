@@ -742,11 +742,32 @@ def test_a_daemon_that_exits_at_start_fails_the_hook_at_once_with_its_error(
     result = _hook(["hook", "session-start"], env, {"cwd": str(tmp_path)})
     elapsed = time.monotonic() - started
     assert result.returncode == 0
-    assert result.stdout == ""
     assert "Expected ']' at the end of a table declaration" in result.stderr, (
         result.stderr
     )
     assert elapsed < _daemon_client.START_TIMEOUT_SECONDS, elapsed
+
+
+@pytest.mark.skipif(
+    os.name != "posix", reason="the child's config directory follows HOME on POSIX"
+)
+@pytest.mark.parametrize("named", [True, False], ids=["daemon-reads-it", "hook-does"])
+def test_a_session_whose_config_does_not_load_is_told_of_it(
+    tmp_path: Path, daemon_env: dict[str, str], named: bool
+) -> None:
+    """The store's directory named or not: the daemon or the hook itself
+    meets the file, and stderr is shown to nobody."""
+    env = _malformed_config(tmp_path, daemon_env)
+    if not named:
+        env.pop("BETTERMEMORY_DIR")
+    result = _hook(["hook", "session-start"], env, {"cwd": str(tmp_path)})
+    assert result.returncode == 0
+    [said] = result.stdout.splitlines()
+    assert "No memory is available in this session" in said
+    assert "config.toml: Expected ']' at the end of a table declaration" in said
+    assert "Tell the user" in said and ".log" not in said
+    for args in (["hook", "prompt", "--prompt", "x"], ["session-start", "--quiet"]):
+        assert _hook(args, env, {"cwd": str(tmp_path)}).stdout == ""
 
 
 def test_a_session_beside_an_8x_store_is_told_of_the_import(
