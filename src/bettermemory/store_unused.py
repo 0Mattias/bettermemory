@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import os
 import struct
+import sys
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
@@ -97,7 +98,7 @@ def trees_with_text(
     that have text in the unused part of a page, `FREE` for a page of none.
     None where the file is not laid out as a store is, and nothing can be
     said."""
-    if os.name == "nt":
+    if sys.platform == "win32":
         with path.open("rb", buffering=0) as file:
 
             def read(offset: int, size: int) -> bytes:

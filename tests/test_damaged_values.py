@@ -43,7 +43,7 @@ def _memory(body: str, **fields: object) -> Memory:
         confidence=Confidence.MEDIUM,
         source=Source.EXPLICIT,
         body=body + "\n",
-        **fields,  # type: ignore[arg-type]
+        **fields,
     )
 
 

@@ -7,6 +7,7 @@ session saved there was global, found in every project."""
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -57,7 +58,8 @@ def test_what_is_saved_in_a_worktree_whose_repository_moved_is_not_global(
 
 
 @pytest.mark.skipif(
-    os.name == "nt" or os.geteuid() == 0, reason="needs a folder nobody may read"
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="needs a folder nobody may read",
 )
 def test_a_worktree_whose_repository_cannot_be_read_is_not_outside(
     world: _World,

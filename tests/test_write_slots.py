@@ -540,7 +540,7 @@ async def test_a_memory_that_changes_while_it_is_read_is_not_confirmed(
     web(False)
 
     class Reader(_Tty):
-        def readline(self, *_a: Any) -> str:
+        def readline(self, *_a: Any) -> str:  # type: ignore[override]
             if change == "removed":
                 h.store.tombstone(waited, reason="a test")
             else:

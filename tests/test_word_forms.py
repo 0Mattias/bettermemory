@@ -144,7 +144,7 @@ def test_a_long_message_is_searched_by_its_own_words() -> None:
 def _bench() -> Any:
     sys.path[:0] = [str(_BENCH), str(_BENCH.parent)]
     try:
-        import short
+        import short  # type: ignore[import-not-found]
     finally:
         del sys.path[:2]
     return short

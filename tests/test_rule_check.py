@@ -606,12 +606,13 @@ def test_render_reason_marks_non_local_rules() -> None:
     assert f"Plans go in docs/plans. (memory {'A' * 26})\n" in mixed + "\n"
 
 
-@pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX accounts")
 def test_each_account_has_a_ledger_directory_of_its_own(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """In one the first account made, a second one could note nothing, and
     its repeated call was paused every time."""
+    if sys.platform == "win32":
+        pytest.skip("POSIX accounts")
     mine = rule_check._ledger_path(tmp_path, "s")
     account = os.getuid()
     monkeypatch.setattr(os, "getuid", lambda: account + 1)

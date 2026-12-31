@@ -308,9 +308,9 @@ def test_a_store_that_outruns_every_copy_is_not_called_tampered(
     with pytest.raises(SystemExit) as ended:
         main()
     assert ended.value.code == 3
-    assert "kept changing while it was checked, and nothing was found wrong" in (
-        capsys.readouterr().err
-    )
+    said = capsys.readouterr().err
+    assert "kept changing while it was checked, and nothing was found wrong" in said
+    assert "damaged" not in said
 
 
 @pytest.mark.parametrize("column", ["ts", "session", "kind", "prev_mac", "payload"])

@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from bettermemory import erasure_told, store_residue
+from bettermemory import erasure_told, store_residue, store_unused
 from bettermemory.erasure_told import Told, walk
 from bettermemory.log import ERASED
 from bettermemory.models import Memory
@@ -278,7 +278,7 @@ def test_others_write_while_the_file_is_read(
     store = Store(tmp_path / "s")
     other = Store(tmp_path / "s")
     memory = store.write(content=f"{WORD} one", scopes=["x"])
-    real = store_residue.trees_with_text
+    real = store_unused.trees_with_text
     wrote: list[str] = []
 
     def beside(*args: Any, **kwargs: Any) -> Any:
@@ -365,8 +365,8 @@ def test_the_walk_finds_what_parsing_every_row_finds(tmp_path: Path) -> None:
     marks = ("query", "scopes", "claim_phrases")
     for seq in by_all.keys() - by_walk.keys():
         # A row with a `key` or a `said` alone is none that a build writes.
-        payload = next(row.payload for row in store.log_rows() if row.seq == seq)
-        assert not any(mark in json.loads(payload) for mark in marks), payload
+        left_out = next(row.payload for row in store.log_rows() if row.seq == seq)
+        assert not any(mark in json.loads(left_out) for mark in marks), left_out
     assert by_walk.items() <= by_all.items()
     assert len(by_walk) > 100
     assert walked.previews and walked.other

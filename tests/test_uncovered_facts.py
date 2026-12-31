@@ -511,7 +511,8 @@ async def test_a_fact_an_earlier_candidate_put_back_stays_in_force(
 
 
 async def test_every_held_fact_is_listed(h: Harness) -> None:
-    deps = h.server._tool_manager._tools["memory_show"].fn.__self__
+    fn: Any = h.server._tool_manager._tools["memory_show"].fn
+    deps = fn.__self__
     assert uncovered.uncovered_facts(deps) == {}
     old = h.seed(OLD)
     await _remove(h, _replace(h, old, NEW), "forget")

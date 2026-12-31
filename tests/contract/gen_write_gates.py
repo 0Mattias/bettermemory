@@ -590,7 +590,7 @@ def _chain_row(
     on = on or []
     pre = pre or {}
     hashes = sorted(_capture.body_hash(b) for b in undone)
-    deps_in = {
+    deps_in: dict[str, Any] = {
         "similar": similar if isinstance(similar, dict) else list(similar),
         "tombs": tombs if isinstance(tombs, dict) else list(tombs),
         "undone": hashes,

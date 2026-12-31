@@ -23,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from bettermemory import audit_export
+from bettermemory import audit_export, log
 from bettermemory.audit import MissHit
 from bettermemory.audit_export import (
     AUDIT_SCHEMA,
@@ -662,9 +662,9 @@ def test_the_export_reads_one_snapshot_while_another_connection_writes(
     rows_before = len(store.log_rows())
     writer = Store.open(store.path, keys_dir=store.keys_dir)
     written: list[str] = []
-    real_check = audit_export.RowCheck
+    real_check = log.RowCheck
 
-    def write_then_check(*args: Any, **kwargs: Any) -> audit_export.RowCheck:
+    def write_then_check(*args: Any, **kwargs: Any) -> log.RowCheck:
         writer.put_memory(_memory("written before the rows are read"))
         return real_check(*args, **kwargs)
 

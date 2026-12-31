@@ -850,7 +850,7 @@ def test_contradicted_at_reads_contradicted_uses_only(world: PromptWorld) -> Non
 
 
 def test_a_pointer_says_that_its_file_is_gone(world: PromptWorld) -> None:
-    from .test_verdict import _commit_touching
+    from .test_server_commit_drift import _commit_touching
 
     tool = world.worktree / "tools" / "backup.py"
     tool.parent.mkdir()

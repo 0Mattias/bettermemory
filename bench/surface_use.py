@@ -402,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.until is None or args.days <= 0:
         parser.error("--until takes a time with its zone, --days a number above 0")
-    path = args.store or load_config().storage.resolved_directory()
+    path = args.store or load_config().resolved_directory()
     if path.is_dir():
         path = path / STORE_FILENAME
     if not path.is_file():

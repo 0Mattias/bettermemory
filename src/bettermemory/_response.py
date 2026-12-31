@@ -875,7 +875,7 @@ class ResponseBuilder:
             or hit.path_drift_present_but_attested_absent
             or hit.path_check_failed
         ):
-            out["path_drift"] = {
+            drift: dict[str, Any] = {
                 "checked": list(hit.path_drift_checked_paths),
                 "missing": list(hit.path_drift_missing_paths),
                 "verified": list(hit.path_drift_verified_paths),
@@ -884,11 +884,9 @@ class ResponseBuilder:
             # absent-attestation that actually fired, so consumers
             # pinned to the three-key shape never see a surprise key.
             if hit.path_drift_expected_absent_paths:
-                out["path_drift"]["expected_absent"] = list(
-                    hit.path_drift_expected_absent_paths
-                )
+                drift["expected_absent"] = list(hit.path_drift_expected_absent_paths)
             if hit.path_drift_present_but_attested_absent:
-                out["path_drift"]["present_but_attested_absent"] = list(
+                drift["present_but_attested_absent"] = list(
                     hit.path_drift_present_but_attested_absent
                 )
 
@@ -899,9 +897,7 @@ class ResponseBuilder:
             # `MemoryHit` carried the bucket, the per-hit dict was the
             # one surface that silently dropped it.
             if hit.path_drift_dropped_as_route_paths:
-                out["path_drift"]["dropped_as_route"] = list(
-                    hit.path_drift_dropped_as_route_paths
-                )
+                drift["dropped_as_route"] = list(hit.path_drift_dropped_as_route_paths)
             # Additive on the same rule, and the reason it is additive
             # here while `to_dict()` emits it unconditionally: this key
             # rides EVERY hit of every search, and the bucket is empty on
@@ -911,11 +907,12 @@ class ResponseBuilder:
             # and a present key is then itself the signal — these are the
             # paths that moved the verdict, act on these first.
             if hit.path_drift_claim_anchored_missing_paths:
-                out["path_drift"]["claim_anchored_missing"] = list(
+                drift["claim_anchored_missing"] = list(
                     hit.path_drift_claim_anchored_missing_paths
                 )
             if hit.path_check_failed:
-                out["path_drift"]["failed"] = hit.path_check_failed
+                drift["failed"] = hit.path_check_failed
+            out["path_drift"] = drift
         return out
 
     def render_hit(self, row: dict[str, Any]) -> dict[str, Any]:

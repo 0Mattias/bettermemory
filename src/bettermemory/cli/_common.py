@@ -109,7 +109,7 @@ def _reader_left() -> bool:
         sys.stdout.flush()
     except BrokenPipeError:
         return True
-    if not hasattr(select, "poll"):
+    if sys.platform == "win32":  # no `poll` there
         return False
     try:
         poll = select.poll()

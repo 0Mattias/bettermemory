@@ -27,7 +27,6 @@ import sys
 import tempfile
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
 
 import pytest
 import yaml
@@ -316,58 +315,6 @@ def test_rename_scope_rejects_identical_old_and_new(
             storage=tmp_path,
         )
     assert exc.value.code == 2
-
-
-def _seed_weakly_endorsed_memory(store: Store) -> str:
-    """Seed one memory that only the RATIO half of the cold-endorsement
-    predicate can catch, and return its id.
-
-    Shape: 30 retrievals (the `_COLD_ENDORSEMENT_MIN_RETRIEVALS` floor)
-    and 10 applied events split 1 explicit / 9 auto. `explicit == 0` is
-    False, so the always-on binary check never fires; the ratio 0.1 is
-    below a 0.25 threshold, so the bucket lights up if and only if the
-    caller actually threaded `cold_endorsement_ratio_threshold`. One
-    Stop-hook audit event rides along as pure coverage — the CLI path
-    arms the telemetry gate, the endorsement leg is gated alongside
-    dead_weight, and a hookless fixture would suppress the very bucket
-    these tests measure.
-    """
-    from bettermemory.events import Recorder
-
-    memory = store.write(content="deploy with uv, never pip", scopes=["tools"])
-    rec = Recorder(store=store, session_id="sess-cold-endorse")
-    for _ in range(30):
-        rec.record("search", returned=[memory.id], relevance=["high"])
-    rec.record("use", ids=[memory.id], outcome="applied", auto=False)
-    for _ in range(9):
-        rec.record("use", ids=[memory.id], outcome="applied", auto=True)
-    rec.record("turn_audited", triggered_from="stop_hook")
-    return memory.id
-
-
-def _config_with_ratio_threshold(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
-) -> None:
-    """Make every `Config` the CLI loads carry
-    `cold_endorsement_ratio_threshold = value`. The key is a fixed value
-    since 9.0.0rc20 (`config.FIXED_SETTINGS`), so no file can set it; the
-    field stays for code, and this patches the section builder the loader
-    calls, so the CLI still reaches the value through `load_config()` and a
-    regression that stops threading it from the config is caught."""
-    from bettermemory import config_sections
-
-    real = config_sections._behavior_config
-
-    def with_threshold(raw: Any, config_path: Any) -> Any:
-        behavior = real(raw, config_path)
-        behavior.cold_endorsement_ratio_threshold = float(value)
-        return behavior
-
-    cfg_dir = tmp_path / "bm-config"
-    cfg_dir.mkdir(exist_ok=True)
-    cfg_path = cfg_dir / "config.toml"
-    monkeypatch.setattr(config_sections, "_behavior_config", with_threshold)
-    monkeypatch.setattr("bettermemory.config.default_config_path", lambda: cfg_path)
 
 
 def test_try_subcommand_reproduces_path_drift_offline(

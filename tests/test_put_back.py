@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from bettermemory import capture_review, cli, lifetimes, standing
+from bettermemory import capture, capture_review, cli, lifetimes, standing
 from bettermemory.models import utcnow
 from bettermemory.store import Store
 
@@ -102,7 +102,7 @@ async def test_an_undo_stopped_after_its_commit_leaves_nothing_out(
         "plan_undo",
         lambda *_a, **_k: capture_review.UndoReport(batch="b", to_undo=[new.id]),
     )
-    monkeypatch.setattr(capture_review.cap, "record_undo", lambda *_a: None)
+    monkeypatch.setattr(capture, "record_undo", lambda *_a: None)
     capture_review.apply_undo(h.store, report)
     assert batch == [True]
     assert not standing.uncovered_ids(h.store, [old])

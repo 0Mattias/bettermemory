@@ -46,6 +46,14 @@ def _said(gone: Sequence[str], untrue: Sequence[str]) -> str:
     return f"{first}, and {more} more" if more else first
 
 
+def _log_unread(exc: Exception) -> None:
+    log.warning(
+        "files of the shown memories were not read: %s: %s",
+        exc.__class__.__name__,
+        exc,
+    )
+
+
 def no_longer_so(memories: Sequence[Memory], admission: Admission) -> dict[str, str]:
     """For each of `memories` whose files say so, what is no longer as it
     says, in a few words. Asked in order, until the time is up; a memory
@@ -62,7 +70,8 @@ def no_longer_so(memories: Sequence[Memory], admission: Admission) -> dict[str, 
         anchoring = Anchoring(admission.model, admission.caller)
         anchoring.prime([memory.id for memory in asked])
     except Exception as exc:  # noqa: BLE001 - what is shown does not wait on this
-        asked, failed = [], [exc]
+        _log_unread(exc)
+        return {}
     for memory in asked:
         if time.monotonic() > until:
             break
@@ -74,11 +83,7 @@ def no_longer_so(memories: Sequence[Memory], admission: Admission) -> dict[str, 
         if said:
             out[memory.id] = said
     if failed:
-        log.warning(
-            "files of the shown memories were not read: %s: %s",
-            failed[0].__class__.__name__,
-            failed[0],
-        )
+        _log_unread(failed[0])
     return out
 
 

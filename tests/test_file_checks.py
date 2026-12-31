@@ -179,7 +179,7 @@ def test_a_disk_that_does_not_answer_holds_one_search_up_for_a_moment(
             if isinstance(path, str) and Path(path).is_relative_to(disk):
                 asked.append(path)
                 back.wait(60)
-            return real(path, *args, **more)  # type: ignore[no-any-return]
+            return real(path, *args, **more)
 
         return ask
 

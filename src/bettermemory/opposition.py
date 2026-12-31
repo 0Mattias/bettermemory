@@ -108,7 +108,9 @@ _WITHOUT_AGAIN = re.compile(
 _CLAUSE = re.compile(r"(?:[!?;:\n]|(?<!\d)\.|\.(?!\d))+")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+|\n+")
 
-_MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+_MONTHS: tuple[str, ...] = tuple(
+    "jan feb mar apr may jun jul aug sep oct nov dec".split()
+)
 _DATE = (
     r"(?:\b(?P<month>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|"
     r"aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.? "

@@ -118,6 +118,8 @@ def _folded(node: Any) -> Any:
                 out[key] = {k: _folded(v) for k, v in value.items()}
             else:
                 out[key] = _folded(value)
+        said: dict[str, Any]
+        more: dict[str, Any]
         match out.get("anyOf"):
             case [{"type": str(one), **said}, {"type": str(two), **more}] if (
                 not (said and more)

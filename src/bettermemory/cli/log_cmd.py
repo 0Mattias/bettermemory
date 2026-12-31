@@ -422,6 +422,8 @@ def _cli_log_verify(
             merge_into_report(
                 report, check_anchors(store.conn, store.store_id, anchors)
             )
+    except StoreKeptChangingError as exc:
+        parser.exit(unverifiable, f"{parser.prog}: {exc}\n")
     except sqlite3.DatabaseError as exc:
         parser.exit(
             unverifiable,
@@ -430,8 +432,6 @@ def _cli_log_verify(
             "`bettermemory backup restore BUNDLE --yes` puts a backup in its "
             "place\n",
         )
-    except StoreKeptChangingError as exc:
-        parser.exit(unverifiable, f"{parser.prog}: {exc}\n")
     finally:
         store.close()
     if json_out:

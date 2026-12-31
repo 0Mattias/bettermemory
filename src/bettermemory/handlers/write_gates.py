@@ -768,7 +768,10 @@ def _duplicate_hint(
         return KEY_HINT
     held = deps.store.get_many([top])
     if held and _words(held[0].body) == _words(gc.payload["content"]):
-        if held[0].source == Source.INFERRED and gc.payload["source"] != Source.INFERRED:
+        if (
+            held[0].source == Source.INFERRED
+            and gc.payload["source"] != Source.INFERRED
+        ):
             # A rule is replaced on the user's words alone.
             rule = _standing.guarded_ids(deps.store, [top])
             said = " and the user's words in `review.said`" if rule else ""

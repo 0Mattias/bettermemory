@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 
+from bettermemory._fsutil import read_leading
 from bettermemory import (
     _caches,
     _response,
@@ -562,7 +563,7 @@ def test_a_directory_at_the_ref_is_no_loose_file_where_its_open_is_refused(
     _caches.clear_all()
     refused = _refusing_directories(monkeypatch)
     with pytest.raises(IsADirectoryError):
-        gitfile_rule._read(os.fsencode(ref), 64, follow=False)
+        read_leading(os.fsencode(ref), 64, follow=False)
     assert refused, "premise: the directory's open was refused"
     assert githead.head_unborn(gd) is False
     assert origin_dates.commit_author_timestamps(repo) is CommitDriftUnread.ERROR
@@ -573,7 +574,7 @@ def test_a_directory_at_the_ref_is_no_loose_file_where_its_open_is_refused(
 
     monkeypatch.setattr(os, "open", refused_file)
     with pytest.raises(PermissionError) as raised:
-        gitfile_rule._read(os.fsencode(repo / ".git" / "HEAD"), 64)
+        read_leading(os.fsencode(repo / ".git" / "HEAD"), 64)
     assert not isinstance(raised.value, IsADirectoryError)
 
 

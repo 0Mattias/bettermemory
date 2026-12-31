@@ -18,7 +18,7 @@ _BENCH = Path(__file__).resolve().parents[1] / "bench"
 if str(_BENCH) not in sys.path:
     sys.path.insert(0, str(_BENCH))
 
-import surface_use  # noqa: E402
+import surface_use  # type: ignore[import-not-found]  # noqa: E402
 
 NOW = datetime(2026, 10, 11, 12, 0, tzinfo=timezone.utc)
 

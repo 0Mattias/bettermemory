@@ -41,6 +41,7 @@ from bettermemory import _handlers, review, standing
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.builder import build_server
 from bettermemory.events import Recorder
+from bettermemory.handlers import everywhere
 from bettermemory.handlers import write as write_handler
 from bettermemory.identity import ENV_HARNESS_SESSION, HEADER_CLIENT
 from bettermemory.origin import Origin
@@ -537,7 +538,7 @@ async def test_m6_reads_a_standing_write_whose_caller_is_not_recorded(
         write_handler, "_standing_guard", lambda *a, **k: ([], [], None)
     )
     # Nor asked for the words of a rule that no project holds.
-    monkeypatch.setattr(write_handler._everywhere, "from_nowhere", lambda *a: False)
+    monkeypatch.setattr(everywhere, "from_nowhere", lambda *a: False)
     shown = _to_roster(h, near[:9], [ruling, other])
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()

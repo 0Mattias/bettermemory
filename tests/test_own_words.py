@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from typing import Any
 
 import pytest
 
@@ -105,12 +106,12 @@ def test_two_days_or_wordings_do_not_clash(stored: str, text: str) -> None:
 
 
 def test_an_edit_takes_no_outside_mark_away() -> None:
-    def row(*tools: str) -> dict[str, object]:
-        return {"kind": "outside_input", "id": "A", "door": "write", "tools": tools}
+    def row(tool: str) -> dict[str, Any]:
+        return {"kind": "outside_input", "id": "A", "door": "write", "tools": [tool]}
 
     rows = [row("WebFetch")]
     rows += [row(f"mcp__mail__read{i}") for i in range(30)]
-    label = fold([{**r, "tools": list(r["tools"])} for r in rows], ["A"])  # type: ignore[arg-type,call-overload]
+    label = fold(rows, ["A"])
     assert label["A"].tools[0] == "WebFetch"
 
 

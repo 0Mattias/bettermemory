@@ -155,6 +155,8 @@ def test_a_home_set_to_nothing_is_the_accounts_home(
     monkeypatch.setattr(sys, "argv", ["bettermemory", "status"])
     monkeypatch.setenv("HOME", "")
     _entry.main()
+    if sys.platform == "win32":
+        return  # skipped above
     import pwd
 
     assert seen == [Path(pwd.getpwuid(os.getuid()).pw_dir)]
