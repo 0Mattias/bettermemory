@@ -146,7 +146,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `witness_questions` | `location_witness.py`'s question half: `AnsweredToken` (`__call__`, `located`), `remint_answer`, `remint_refused`, `AnsweredLiveness`, `asked_views`, `_asked_head`, `_asked_stamps` (and `location_git._key` reimplemented); the re-mint and the model's `checkouts` are closures | `witness_questions.jsonl` |
 | `location_discovery` | `location_git.py`'s repository discovery: `_DISCOVERY_ENV`, `GitDies` and `DiscoveryDies` (`Dies`), `_from_env`, `_discover` (`githead.across_filesystems()` and `githead.probed` as arguments), `_at_dotgit` | `location_discovery.jsonl` |
 | `repository_history` | `location_git.py`'s `RepositoryHistory` (`_batch_check`, `_askable`, `_expand`, `expand`, `holds`, `holds_objects`, `_commit_body`, `fingerprint`, `parents`, `committed`, `reachable_among`, `independent`, `blobs`) and its git fallback `_git`; the object reader is the `Objects` trait, git the `GitRun` trait | `repository_history.jsonl` |
-| `repository_history_readers` | `RepositoryHistory` over `gitobjects.ObjectReader` as the tally asks it: the `Objects` impl of `gitobjects::files::ObjectReader` (`complete`, `name_length`, `has_many`, `resolve`, `read`, `commit`, `tree`, `header` at `_MAX_OBJECT_BYTES`) and the `HistoryReader`, `IndependentReader`, `MigrationHistory` and `AnswerHistory` impls of `RepositoryHistory` (`holds`, `holds_objects`, `fingerprint`, `parents`, `reachable_among`, `blobs`, `independent`, `expand`), a reader's raise mapped to the reference's class and `str()` (`fault_error`) and threaded through the history traits' callers and `location_git::walk`, and the spawn's refusal of a commit holding a lone surrogate or a NUL (`spawn_refusal`, `fsencode_refusal`) | `repository_history_readers.jsonl`, `repository_history_readers_posix.jsonl`, `repository_history_readers_platform.jsonl`, `history_channel.jsonl` |
+| `repository_history_readers` | `RepositoryHistory` over `gitobjects.ObjectReader` as the tally asks it: the `Objects` impl of `gitobjects::files::ObjectReader` (`complete`, `name_length`, `has_many`, `resolve`, `read`, `commit`, `tree`, `header` at `_MAX_OBJECT_BYTES`) and the `HistoryReader`, `IndependentReader`, `MigrationHistory` and `AnswerHistory` impls of `RepositoryHistory` (`holds`, `holds_objects`, `fingerprint`, `parents`, `reachable_among`, `blobs`, `independent`, `expand`), a reader's raise mapped to the reference's class and `str()` (`fault_error`) and threaded through the history traits' callers and `location_git::walk`, and the spawn's refusal of a commit holding a lone surrogate or a NUL (`spawn_refusal`, `fsencode_refusal`) | `repository_history_readers.jsonl`, `repository_history_readers_posix.jsonl`, `history_channel.jsonl` |
 | `gitconfig::wildmatch` | git's `wildmatch` with `WM_PATHNAME` (and `WM_CASEFOLD`) as `gitconfig.py` ports it, its step and depth budgets, `_any_match`, `_literal_head` | `gitconfig_wildmatch.jsonl` |
 | `origin_remote` | `origin_remote.one_spelling`, the one name a hosted repository's addresses share, and `urllib.parse.urlparse` with `hostname` and `ipaddress`'s grammar for a bracketed host as CPython 3.13.13 has them | `origin_remote.jsonl`, `origin_remote_unicode.jsonl`, `origin_remote_python.jsonl` |
 | `owner_prompt` | `owner_prompt.py` but `_ENVELOPES` and `probe_text`: the constants, `owner_text`, `text_blocks`, `is_submitted`, `submitted_text`, `_subagents`, `queued_text`, `owner_prompt`, with `probe_text` an argument; `Reference` implements `transcript::OwnerPrompt` | `owner_prompt.jsonl` |
@@ -32889,7 +32889,9 @@ What each part reproduces:
     `HAVE_LARGEFILE_SUPPORT`: `PyLong_AsLongLong`); `overflow_text`
     takes which as a parameter and `SEEK_TAKES_LONG_LONG` is
     `cfg!(windows)`. The macOS text was read off the reference; the Linux
-    and Windows texts are read from CPython's source.
+    and Windows texts are read from CPython's source. No pack index leads
+    there: `offset` answers None from 2**63 up, as the reference's does,
+    and the object reads as damaged.
   - `Stop::Raised(ValueError)`: `ValueError`, "lstat: embedded null
     character in path": `posixpath.realpath` of an alternates entry
     holding a NUL, whose `os.lstat` raises (3.11 to 3.14 alike; Windows'
@@ -32993,16 +32995,16 @@ its entries, an unreadable pack index with git unavailable, no objects
 directory, an object format git dies on, objects at and past the size
 limits (commits of a few KiB loose and packed, a commit and a tree of
 exactly `_MAX_OBJECT_BYTES` and one byte more, and blobs whose loose
-and packed headers claim 2**64 bytes, read through `blobs`), and a
-common directory holding a NUL (D1); full, uppercase, abbreviated,
-ambiguous, unknown, malformed and surrogate-holding ids; each git call
-recorded), `repository_history_readers_posix.jsonl` (POSIX only: an
-alternates entry holding a NUL, and commits holding a lone surrogate or
-a NUL asked where there is no objects directory, with the real git
-runner, whose spawn refuses them) and `repository_history_readers_platform.jsonl`
-(gated on the platform: a commit listed at offset 2**63), all written
-by `gen_repository_history_readers.py` with `gen_gitobjects_reader.py`'s
-builders and git made unavailable (the surrogate case aside). Tests:
+and packed headers claim 2**64 bytes, read through `blobs`), a commit
+listed at offset 2**63, and a common directory holding a NUL (D1); full,
+uppercase, abbreviated, ambiguous, unknown, malformed and
+surrogate-holding ids; each git call recorded) and
+`repository_history_readers_posix.jsonl` (POSIX only: an alternates
+entry holding a NUL, and commits holding a lone surrogate or a NUL asked
+where there is no objects directory, with the real git runner, whose
+spawn refuses them), both written by `gen_repository_history_readers.py`
+with `gen_gitobjects_reader.py`'s builders and git made unavailable (the
+surrogate case aside). Tests:
 `golden_repository_history_readers` (through `TallyHistory` over
 `MemFs`), `golden_repository_history_readers_posix` (`#![cfg(unix)]`),
 `repository_history_readers_not_posix` (the Windows gap, class os),
