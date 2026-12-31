@@ -106,7 +106,8 @@ pub fn absolute_candidates(
     Ok(out)
 }
 
-#[cfg(test)]
+// The scan is ported for POSIX alone (`verify_candidates::scan`).
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::verify_candidates::scan::UserHome;
