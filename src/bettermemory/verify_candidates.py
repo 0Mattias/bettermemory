@@ -283,7 +283,7 @@ _MAX_ANCHORED_CITATION_STATS = _MAX_ANCHOR_CITATIONS
 
 # Extensions a relative citation must carry to be existence-checked.
 #
-# `_RELATIVE_CITATION_RE` accepts ANY letter-first extension
+# `_CITED_FILE_RE` accepts ANY letter-first extension
 # because over-match is the cheap direction for commit anchors (a phantom
 # anchor touches no commit and is verdict-neutral). Existence checking
 # inverts that: a phantom stat's `missing` is a fabricated drift signal
@@ -315,9 +315,8 @@ _EXTENSIONLESS_FILES = frozenset(
     "Jenkinsfile Vagrantfile Procfile Gemfile Rakefile Brewfile Caddyfile".split()
 )
 
-# What the citation pass reads: a `_RELATIVE_CITATION_RE` match, or one of
-# `_EXTENSIONLESS_FILES` with or without folders before it. Apart from that
-# pattern because commit anchors take every match of it.
+# What the citation pass and the commit anchors read: a `_RELATIVE_CITATION_RE`
+# match, or one of `_EXTENSIONLESS_FILES` with or without folders before it.
 _CITED_FILE_RE = re.compile(
     r"(?<![\w/~.\\\-\])])("
     + _FOLDERED

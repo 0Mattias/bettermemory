@@ -385,6 +385,7 @@ def _cases() -> list[dict[str, Any]]:
         _anchors("x.py y.pyc .hidden.rs a/.b.go foo.toolongext file.c"),
         _anchors("dir/sub/ dir/f.py/ q/r.py.bak s/t.py.x path\\win.py ~x.py -a.py"),
         _anchors("~/a.py ~/a.py /etc/hosts /etc/hosts"),
+        _anchors("Makefile, build/Makefile, `Dockerfile` remakefile Makefile.am"),
         # The count without claims.
         _count([], {}),
         _count([], {"rp": None}, a=("m.py",)),

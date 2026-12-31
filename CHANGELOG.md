@@ -1861,6 +1861,8 @@ Fixed:
 - A false claim is found also among many on one large file.
 - A claim whose value is too long once it is kept is refused. It was stored and
   never read, so its memory read `fresh` whatever the file said.
+- A checked memory that names a `Makefile`, a `Dockerfile` or another file
+  without an extension asks for a new check after a commit to that file.
 - A search that finds nothing says why, and what would find something: another
   project's memories, or the search without its filters.
 - A search gives a memory of up to 600 characters whole, and marks a longer one

@@ -39,7 +39,7 @@ from bettermemory.verify import (
     _MAX_PATH_LENGTH,
     _PLACEHOLDER_PATHS,
     _PLACEHOLDER_PREFIXES,
-    _RELATIVE_CITATION_RE,
+    _CITED_FILE_RE,
     _extract_candidates,
     _fold_altsep,
     _home_ignores_case,
@@ -282,7 +282,7 @@ def test_anchoring_is_inert_without_a_worktree_root(tmp_path: Path) -> None:
 # EXACTLY ZERO path-drift flags, so the citation style developers actually
 # write got no path protection while the same claims written absolutely
 # were checked. The anchor closes it; the filter layer below is what keeps
-# it from fabricating drift, because `_RELATIVE_CITATION_RE` is
+# it from fabricating drift, because `_CITED_FILE_RE` is
 # deliberately over-matchy — safe for commit anchors (a phantom touches no
 # commit) and NOT safe for a stat.
 # ---------------------------------------------------------------------------
@@ -495,7 +495,7 @@ def test_adversarial_prose_produces_no_anchored_citation_flags(
 ) -> None:
     """The zero-false-positive suite, extended to the anchored path.
 
-    Every shape here reached `_RELATIVE_CITATION_RE` as a match or a near
+    Every shape here reached `_CITED_FILE_RE` as a match or a near
     match at some point in its history. With a live anchor in play, one
     escape is one fabricated `path_drift_missing` on a real memory — and
     the verdict escalation that follows it.
@@ -1892,13 +1892,13 @@ def test_relative_citation_regex_rejects_prose_and_urls() -> None:
         "or v3.16.0rc1, docs.python.org/3/library and "
         "pypi.org/simple/pkg routes"
     )
-    assert [m.group(1) for m in _RELATIVE_CITATION_RE.finditer(noise)] == []
+    assert [m.group(1) for m in _CITED_FILE_RE.finditer(noise)] == []
 
 
 def test_relative_citation_regex_accepts_real_citations() -> None:
     got = [
         m.group(1)
-        for m in _RELATIVE_CITATION_RE.finditer(
+        for m in _CITED_FILE_RE.finditer(
             "pinned in `tests/test_server.py`, bump CHANGELOG.md and "
             "plugin/.claude-plugin/plugin.json; details in "
             "src/pkg/eval.py:1228."
@@ -1921,12 +1921,10 @@ def test_relative_citation_regex_ignores_dash_leading_filename() -> None:
     `code/src/cli.ts`.
     """
     assert [
-        m.group(1)
-        for m in _RELATIVE_CITATION_RE.finditer("prefix -leading-dash.md tail")
+        m.group(1) for m in _CITED_FILE_RE.finditer("prefix -leading-dash.md tail")
     ] == []
     assert [
-        m.group(1)
-        for m in _RELATIVE_CITATION_RE.finditer("/opt/claude-code/src/cli.ts")
+        m.group(1) for m in _CITED_FILE_RE.finditer("/opt/claude-code/src/cli.ts")
     ] == []
 
 
@@ -1934,10 +1932,7 @@ def test_relative_citation_regex_still_matches_internal_dash_filename() -> None:
     """The dash lookbehind must not break a hyphenated filename cited from a
     clean opener — the dash lives INSIDE the match, only the START position
     is guarded. `my-mod.py` still anchors whole."""
-    got = [
-        m.group(1)
-        for m in _RELATIVE_CITATION_RE.finditer("pinned in src/my-mod.py today")
-    ]
+    got = [m.group(1) for m in _CITED_FILE_RE.finditer("pinned in src/my-mod.py today")]
     assert got == ["src/my-mod.py"]
 
 
@@ -4162,7 +4157,7 @@ def test_home_env_spelled_attestation_reads_verified_not_claim_anchored(
 
 def test_anchored_relative_citation_miss_is_claim_anchored(tmp_path: Path) -> None:
     """The filtered body citation. It escalates because the FILTER earns
-    it: a raw `_RELATIVE_CITATION_RE` match is prose noise, and what
+    it: a raw `_CITED_FILE_RE` match is prose noise, and what
     reaches the stat has survived the directory-segment, host-shape,
     extension, placeholder and live-parent rules inside a worktree the
     memory itself recorded."""

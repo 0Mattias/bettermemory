@@ -1,7 +1,7 @@
 //! `verify.py`'s claim anchors (lines at v9): `commit_drift_anchor_paths`
 //! 325-376 without the body parse memo, `_anchor_paths` 379-414 and
-//! `_attested_anchor` 417-433, with `_RELATIVE_CITATION_RE`
-//! (`verify_candidates.py` 238-243) built once on the crate's regular
+//! `_attested_anchor` 417-433, with `_CITED_FILE_RE`
+//! (`verify_candidates.py`) built once on the crate's regular
 //! expression engine.
 //!
 //! `interpret_path` in the `literal` and `reference` modes reads no host:
@@ -20,18 +20,6 @@ use crate::verify_candidates::scan::{
 };
 use crate::verify_candidates::validate::{bounded_scan_text, escapes_root};
 use crate::verify_candidates::MAX_ANCHOR_CITATIONS;
-
-/// `_RELATIVE_CITATION_RE`'s pattern text, as the reference compiles it
-/// (no flags).
-pub const RELATIVE_CITATION_PATTERN: &str = concat!(
-    r"(?<![\w/~.\\\-\])])((?![+$@\-])(?:",
-    r"(?=[\w.+$@\-\[(])[\w.+$@\-]{0,64}",
-    r"(?:(?:\[{1,2}[\w.\-]{1,40}\]{1,2}|\([\w.\-]{1,40}\))[\w.+$@\-]{0,64}){0,2}",
-    r"/){1,12}",
-    r"(?=[\w.+$@\-\[(])[\w.+$@\-]{0,64}",
-    r"(?:(?:\[{1,2}[\w.\-]{1,40}\]{1,2}|\([\w.\-]{1,40}\))[\w.+$@\-]{0,64}){0,2}",
-    r"\.[A-Za-z][A-Za-z0-9_]{0,9}|[\w.][\w.\-]{0,63}\.[A-Za-z][A-Za-z0-9_]{1,9}|[\w][\w\-]{1,63}\.[cChHmrRdsS])(?![\w/]|\.\w)"
-);
 
 /// `_CITED_FILE_RE`'s pattern text, as the reference compiles it (no
 /// flags).
@@ -56,17 +44,6 @@ pub enum AnchorError {
     Scan(ScanError),
     Raised(Raised),
     Memory,
-}
-
-/// `_RELATIVE_CITATION_RE.finditer(text)`: the span of group 1 of each
-/// match, in order.
-pub fn relative_citations(text: &[u32]) -> Result<Vec<(usize, usize)>, AnchorError> {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| {
-        Regex::new_str(RELATIVE_CITATION_PATTERN, 0)
-            .expect("the engine builds _RELATIVE_CITATION_RE")
-    });
-    first_groups(re, text)
 }
 
 /// `_CITED_FILE_RE.finditer(text)`: the span of group 1 of each match, in
@@ -153,7 +130,7 @@ pub fn anchor_paths(
         }
         let text = bounded_scan_text(body);
         let mut relative_added = 0;
-        for (a, b) in relative_citations(text)? {
+        for (a, b) in cited_files(text)? {
             if relative_added >= MAX_ANCHOR_CITATIONS {
                 break;
             }

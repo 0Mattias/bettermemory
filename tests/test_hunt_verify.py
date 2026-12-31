@@ -22,7 +22,7 @@ from bettermemory.identity import ENV_HARNESS_SESSION
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
-from bettermemory.verify_candidates import _RELATIVE_CITATION_RE
+from bettermemory.verify_candidates import _CITED_FILE_RE
 from bettermemory.verify_trees import Trees
 
 from ._mcp import call_tool
@@ -568,13 +568,28 @@ def test_prose_that_looks_like_a_path_asks_for_nothing(shop: Shop, text: str) ->
             ["src/a.py", "src/net.c", "main.c"],
         ),
         ("-leading.md /opt/x-y/src/cli.ts", []),
-        ("build/Makefile and docker/Dockerfile", []),
+        (
+            "build/Makefile and docker/Dockerfile, not a Makefile.",
+            ["build/Makefile", "docker/Dockerfile", "Makefile"],
+        ),
+        ("remakefile, Makefiles, Makefile/x and MyDockerfile", []),
     ],
 )
 def test_a_citation_ends_where_the_sentence_goes_on(
     text: str, cited: list[str]
 ) -> None:
-    assert [m.group(1) for m in _RELATIVE_CITATION_RE.finditer(text)] == cited
+    assert [m.group(1) for m in _CITED_FILE_RE.finditer(text)] == cited
+
+
+@pytest.mark.parametrize("name", ["Makefile", "docker/Dockerfile", "setup.cfg"])
+def test_a_commit_to_a_cited_file_asks_for_a_check(shop: Shop, name: str) -> None:
+    """Whether or not the file's name has an extension."""
+    shop.commit({name: "one\n", "a.py": "A = 1\n"})
+    id = shop.checked(f"The release is described in `{name}`.")
+    shop.commit({"a.py": "A = 2\n"})
+    assert shop.verdict(id) == FRESH
+    shop.commit({name: "two\n"})
+    assert shop.verdict(id) == RECOMMENDED
 
 
 # ---------------------------------------------------------------------------

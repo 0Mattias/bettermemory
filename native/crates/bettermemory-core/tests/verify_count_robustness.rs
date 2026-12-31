@@ -11,7 +11,7 @@ mod verify_weak_script;
 use bettermemory_core::attestation_paths::{Kind, Paths};
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::unicode::cps;
-use bettermemory_core::verify::anchors::{commit_drift_anchor_paths, relative_citations};
+use bettermemory_core::verify::anchors::{cited_files, commit_drift_anchor_paths};
 use bettermemory_core::verify::count::{resolve_commit_drift_count, CountReads};
 use bettermemory_core::verify::literal_lines::LiteralReader;
 use bettermemory_core::verify::weak::Place;
@@ -43,7 +43,7 @@ fn a_body_past_the_scan_bound_and_many_attestations() {
 fn pathological_runs_for_the_citation_pattern() {
     for unit in ["a.", "a/", "a-", ".a", "a.b/", "\u{e9}", "a.py.", "/x.py"] {
         let text = cps(&unit.repeat(40_000));
-        relative_citations(&text).expect("an answer");
+        cited_files(&text).expect("an answer");
         run(&text, Vec::new());
     }
 }

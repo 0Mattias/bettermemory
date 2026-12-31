@@ -11,7 +11,7 @@ use bettermemory_core::datetime::DateTime;
 use bettermemory_core::origin_history::ReachableWalk;
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::unicode::cps;
-use bettermemory_core::verify::anchors::{commit_drift_anchor_paths, relative_citations};
+use bettermemory_core::verify::anchors::{cited_files, commit_drift_anchor_paths};
 use bettermemory_core::verify::count::{
     narrow_commit_drift, quiescent_drift_applicable, resolve_commit_drift_count, CountReads,
 };
@@ -95,7 +95,7 @@ fn literal_and_reference_attestations_differ() {
 #[test]
 fn the_citation_group_excludes_the_line_suffix_and_a_lookbehind_word() {
     let text = cps("see src/x.py:12 and /abs/y.py and ab-c.md.");
-    let spans = relative_citations(&text).expect("an answer");
+    let spans = cited_files(&text).expect("an answer");
     let got: Vec<String> = spans
         .iter()
         .map(|&(a, b)| {
