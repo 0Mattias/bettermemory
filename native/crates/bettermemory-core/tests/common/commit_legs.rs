@@ -336,6 +336,7 @@ pub fn memory(id: &str, r: &Value) -> VerdictMemory {
         origin_repo: opt(&origin["repo"]),
         claims: strs(&r["claims"]),
         verified_head: opt(&r["vh"]),
+        verified_blobs: None,
     }
 }
 

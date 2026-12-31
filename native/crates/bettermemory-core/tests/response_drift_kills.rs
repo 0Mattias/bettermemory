@@ -88,6 +88,7 @@ fn base() -> DriftKey {
         claims: vec![],
         since: since("2024-01-02T03:04:05+00:00"),
         verified_head: None,
+        verified_blobs: vec![],
         attributes: None,
         walk_files: walk_files(1),
     }
@@ -157,6 +158,13 @@ fn every_key_part_tells_keys_apart() {
             "verified head",
             DriftKey {
                 verified_head: Some(cps("")),
+                ..base()
+            },
+        ),
+        (
+            "verified blobs",
+            DriftKey {
+                verified_blobs: vec![(cps("src/a.py"), None)],
                 ..base()
             },
         ),
@@ -442,6 +450,7 @@ fn hit_resolver_hands_the_walk_the_pass_place_and_heads() {
             paths: &record,
             claims: &[],
             verified_head: Some(&vh),
+            verified_blobs: None,
         };
         let got = pass.lookup(
             &mut reads,
@@ -790,6 +799,7 @@ mod unix {
             paths: &record,
             claims: &claims,
             verified_head: None,
+            verified_blobs: None,
         };
         let cwd = cps(dir.to_str().unwrap());
         let mut pass =

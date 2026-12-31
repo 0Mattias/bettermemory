@@ -5471,9 +5471,10 @@ No regular expression is matched here: the anchors come from
 - `DriftKey` holds the nine parts of the reference's tuple: the keyed
   root and head, `str(cwd)`, the anchors, the record's raw claims (every
   string, a claim `load_claims` skips included), the verify instant,
-  `verified_head`, the repository's attribute files with the governed
-  files' chain (only for a row with a governed claim, and only when both
-  read), and the walk files. Equality is the tuple's: the signatures by
+  `verified_head` with the ids of the texts the check kept beside it
+  (`verified_blobs`, sorted by path), the repository's attribute files
+  with the governed files' chain (only for a row with a governed claim,
+  and only when both read), and the walk files. Equality is the tuple's: the signatures by
   their fields, as the reference's tuples of stamps compare, and `since`
   as datetimes compare, an aware one by its instant (the same instant
   under another offset is the same key) and a naive one never equal to
@@ -21219,8 +21220,7 @@ Outputs and their tiers:
 | `_down_command`, `_notice_path`, `_home_as_tilde` | the notice | T2 through the notice |
 | `orphan_notice`'s raises (OperationalError, ValueError of `store_orphans`) | the brief's caller | T3 (outcome rows) |
 
-Every answer is the reference's but for the two stated differences
-below.
+Every answer is the reference's but for the stated difference below.
 
 `orphan_notice(conn, store_path, host)` takes the store's connection and
 its file's path (no store type) and a `NoticeHost { fs, flavour, cwd,
@@ -21243,10 +21243,11 @@ asked only with `HOME` unset.
   `Could not determine home directory.` when neither answers, spelled
   again by pathlib (`//` and `.` collapse). It is asked twice, as the
   reference asks it: in `_down_command`, after the resolve, and in
-  `_notice_path`. Inside the notice a RuntimeError reads as no home (D1).
+  `_notice_path`. Inside the notice a RuntimeError reads as no
+  home, as in `_paths.home_folder`.
 - `home_as_tilde(shown, home)` leaves the text alone for a home that is
   empty or slashes only (the reference's guard of `""` and `/`, with `//`
-  added: D2), and otherwise replaces the home,
+  added: D1), and otherwise replaces the home,
   trailing slashes stripped, by `~` where the text equals the home or
   continues it with a `/`: `/h/user` is not under `/h/u`.
 - `notice_path` cuts a text past 200 code points to its first and last
@@ -21287,7 +21288,7 @@ the newest and then every listed orphan gone from disk, a file that is
 no orphan's; `HOME` as the store folder, with a trailing slash, a folder
 above it, a sibling whose name starts with the home's, `/`, `""`, `//`,
 a relative home and one with `//` and `.`; `HOME` unset with the user
-table's answer (`@`, `@/`, `/`) and with none (D1, below); notice
+table's answer (`@`, `@/`, `/`) and with none; notice
 paths of 199, 200, 201 and 250 code points and a cut through non-ASCII
 letters; a store folder reached through a link (inside and outside the
 home); folder names needing no quoting and a space, a quote, `$`, `é`, a
@@ -21307,22 +21308,9 @@ ASCII and the engine check, the user table asked only without `HOME`;
 and a text of quotes (linear growth) and 10,000 orphans named (1,000
 against 10,000 by the wall clock).
 
-### Stated differences
+### Stated difference
 
-**D1**. Input: a store with an orphan to name while there is no home
-(`HOME` unset and no user-table entry for the process's user). Reference:
-`Path.home()` raises RuntimeError `Could not determine home directory.`
-out of `orphan_notice`, and `session_brief` (`recall.py` 976) lets it
-out, so the data-loss alarm and the brief are lost. This build: the
-notice is shown with the paths as they are, no `~` (as under a home of
-`/`). Reason: the `~` is cosmetic; the alarm exists to be shown whatever
-else the brief holds (`recall.py` 780-784). Rows:
-`recall_brief_orphan_posix.jsonl`, difference D1 (1 row; the file is
-POSIX only, which does not change the reference's answer here: it raises
-on every POSIX host). Test:
-`recall_brief_orphan_kills.rs::the_newest_orphan_on_disk_is_named`.
-
-**D2**. Input: `_home_as_tilde` with a home of slashes only, `//`.
+**D1**. Input: `_home_as_tilde` with a home of slashes only, `//`.
 Reference: the guard tests `("", os.sep)` only, so `//` strips to the
 empty text and every absolute path reads as under it (`/h/u/s` becomes
 `~/h/u/s`). This build: guarded as `/` is, the path as it is. Reason: a

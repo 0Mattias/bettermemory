@@ -70,6 +70,7 @@ fn a_lookup_with_an_anchor_declines_under_the_windows_flavour() {
         paths,
         claims: &[],
         verified_head: None,
+        verified_blobs: None,
     };
     let given = [cps("src/a.py")];
     // The anchors are derived before `anchor_paths` replaces them, so a

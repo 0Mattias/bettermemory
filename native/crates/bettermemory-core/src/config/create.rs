@@ -51,7 +51,7 @@ pub fn load_config_creating(
     ctx: &mut Ctx,
 ) -> (bool, Result<Config, Raised>) {
     let (made, loaded) = load_creating(world, create, path, ctx);
-    (made, loaded.map_err(Raised::from_the_load))
+    (made, loaded.map_err(Raised::into_load_error))
 }
 
 fn load_creating(

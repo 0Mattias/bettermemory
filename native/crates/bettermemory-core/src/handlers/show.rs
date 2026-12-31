@@ -244,6 +244,7 @@ pub fn verdict_memory(memory: &Memory) -> VerdictMemory {
         origin_repo: origin.and_then(|o| o.repo.clone()),
         claims: f.claims.clone(),
         verified_head: f.verified_head.clone(),
+        verified_blobs: f.verified_blobs.clone(),
     }
 }
 

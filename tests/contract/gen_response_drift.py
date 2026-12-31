@@ -102,6 +102,7 @@ def _record(opts: dict[str, Any]) -> Any:
         verified_absent_path_targets=None,
         claims=opts.get("claims", []),
         verified_head=opts.get("vh"),
+        verified_blobs=opts.get("blobs"),
     )
 
 
@@ -521,6 +522,10 @@ def _keys() -> list[dict[str, Any]]:
                 _lk(since="2024-01-02T03:04:06+00:00"),
                 _lk(vh="V"),
                 _lk(vh=""),
+                _lk(vh="V", blobs={"src/b.py": None, "src/a.py": "B"}),
+                _lk(vh="V", blobs={"src/a.py": "B", "src/b.py": None}),
+                _lk(vh="V", blobs={"src/a.py": "C"}),
+                _lk(vh="V", blobs={}),
                 _lk(claims=GOVERNED),
                 _lk(claims=["src/b.py"]),
                 _lk(claims=["src/b.py", "src/a.py"]),

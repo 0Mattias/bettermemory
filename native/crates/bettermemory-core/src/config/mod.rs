@@ -126,7 +126,7 @@ impl Raised {
 
     /// What `config.load_config` makes of a value error: a `ConfigError`,
     /// with a refused path as it is.
-    fn from_the_load(self) -> Raised {
+    fn into_load_error(self) -> Raised {
         if self.class == PATH_REFUSED || !is_value_class(self.class) {
             return self;
         }
@@ -1743,7 +1743,7 @@ pub(crate) fn dangling_link(fs: &dyn Fs, path: &str) -> Option<Raised> {
 
 /// `config.load_config(path, create=False)`.
 pub fn load_config(world: &World, path: &str, ctx: &mut Ctx) -> Result<Config, Raised> {
-    load(world, path, ctx).map_err(Raised::from_the_load)
+    load(world, path, ctx).map_err(Raised::into_load_error)
 }
 
 fn load(world: &World, path: &str, ctx: &mut Ctx) -> Result<Config, Raised> {

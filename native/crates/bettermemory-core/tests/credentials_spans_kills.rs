@@ -130,15 +130,23 @@ fn tree(text: &str) -> PyValue {
 }
 
 #[test]
-fn the_null_branch_is_exactly_one_pair() {
-    let mut t = tree(r#"{"anyOf": [{"type": "string"}, {"type": "null", "title": "N"}]}"#);
+fn one_branch_says_nothing_but_its_type() {
+    // Said of both types, a key would no longer say which one it is about.
+    let mut t =
+        tree(r#"{"anyOf": [{"type": "string", "title": "S"}, {"type": "null", "title": "N"}]}"#);
     let before = t.clone();
     fold_types(&mut t);
     assert_eq!(t, before);
-    let mut t = tree(r#"{"anyOf": [{"type": "string"}, {"type": "NULL"}]}"#);
-    let before = t.clone();
+    let mut t = tree(r#"{"anyOf": [{"type": "null", "title": "N"}, {"type": "string"}]}"#);
     fold_types(&mut t);
-    assert_eq!(t, before);
+    assert_eq!(t, tree(r#"{"title": "N", "type": ["string", "null"]}"#));
+}
+
+#[test]
+fn only_null_itself_goes_last() {
+    let mut t = tree(r#"{"anyOf": [{"type": "NULL"}, {"type": "string"}]}"#);
+    fold_types(&mut t);
+    assert_eq!(t, tree(r#"{"type": ["NULL", "string"]}"#));
 }
 
 #[test]

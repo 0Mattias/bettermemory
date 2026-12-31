@@ -456,6 +456,7 @@ fn look_up(scope: &mut Scope, git: &ScopedScript, verified_head: Option<&[u32]>)
         paths: &record,
         claims: &[],
         verified_head,
+        verified_blobs: None,
     };
     let got = pass.lookup(
         &mut drift_reads,
