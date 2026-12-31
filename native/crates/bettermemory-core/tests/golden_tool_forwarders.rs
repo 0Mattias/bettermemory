@@ -269,14 +269,15 @@ fn descriptions_and_defaults_as_served() {
                 }
                 (None, None) => {
                     assert_eq!(prop["type"], "object", "{name}.{field}");
-                    assert_eq!(prop["additionalProperties"], true);
+                    // Unsaid, it admits any key; `true` would say no more.
+                    assert_eq!(prop.get("additionalProperties"), None, "{name}.{field}");
                 }
                 other => panic!("{name}.{field}: {other:?} against {prop}"),
             }
             checked += 1;
         }
     }
-    assert_eq!(checked, 40);
+    assert_eq!(checked, 42);
 }
 
 #[test]
