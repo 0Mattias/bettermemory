@@ -26,6 +26,7 @@ build without them and each test fails there on its own.
 
 from __future__ import annotations
 
+import gc
 import os
 import sqlite3
 import stat
@@ -235,6 +236,9 @@ def test_the_command_leaves_the_store_as_it_was(
     assert out or err
     for part in ("bytes", "mode", "mtime", "beside", "directory_mtime"):
         assert after[part] == before[part], part
+    # Windows removes the copy once the store that reads it is collected; the
+    # command's own process does that as it ends.
+    gc.collect()
     assert list(scratch.iterdir()) == []
 
 
