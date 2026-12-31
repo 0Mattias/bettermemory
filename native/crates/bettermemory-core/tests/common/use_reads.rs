@@ -1,12 +1,10 @@
-//! The scripts of `store_use_reads.jsonl` and `store_use_reads_naive.jsonl`:
-//! the header's DDL run into an in-memory SQLite file per script, each
+//! The scripts of `store_use_reads.jsonl`: the header's DDL run into an in-memory SQLite file per script, each
 //! `sql` line run on it, and each call answered through one
 //! [`UseReads`] held across the script, as the generator spells it
 //! (`out`, `raise`, `read`).
 
 use std::collections::HashMap;
 
-use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json::{dumps, DumpOptions};
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::unicode;
@@ -51,9 +49,8 @@ fn dumped(v: &PyValue) -> Value {
 }
 
 /// The call's answer as the file spells it.
-pub fn run(conn: &Connection, memo: &mut UseReads, case: &Value, offset: Option<i32>) -> Value {
+pub fn run(conn: &Connection, memo: &mut UseReads, case: &Value) -> Value {
     let args = &case["args"];
-    let local = move |_: &DateTime| offset;
     let s = |t: &str| PyValue::Str(unicode::cps(t));
     let answer = match case["call"].as_str().unwrap() {
         "contradicted_at" => {
@@ -70,12 +67,6 @@ pub fn run(conn: &Connection, memo: &mut UseReads, case: &Value, offset: Option<
                         .collect(),
                 )
             })
-        }
-        "negative_uses" => {
-            let since =
-                DateTime::from_isoformat(&unicode::cps(args["since"].as_str().unwrap())).unwrap();
-            memo.negative_uses(conn, &since, &local)
-                .map(|events| PyValue::List(events.iter().map(|e| (**e).clone()).collect()))
         }
         "pending_conflict_pairs" => pending_conflict_pairs(conn).map(|pairs| {
             PyValue::List(
@@ -113,7 +104,7 @@ pub fn expected(case: &Value) -> Value {
 
 /// Runs every script of `name`: how many calls the file holds, how many
 /// were checked, and the differences.
-pub fn check_file(name: &str, offset: Option<i32>) -> (usize, usize, Vec<String>) {
+pub fn check_file(name: &str) -> (usize, usize, Vec<String>) {
     let lines = super::jsonl(name);
     let ddl = lines[0]["ddl"].clone();
     let mut scripts: HashMap<String, (Connection, UseReads)> = HashMap::new();
@@ -128,7 +119,7 @@ pub fn check_file(name: &str, offset: Option<i32>) -> (usize, usize, Vec<String>
             continue;
         }
         calls += 1;
-        let got = run(conn, memo, line, offset);
+        let got = run(conn, memo, line);
         let want = expected(line);
         if got != want {
             failures.push(format!("#{i} {line}\n  got {got}"));

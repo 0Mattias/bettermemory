@@ -9,8 +9,7 @@ use std::cell::RefCell;
 
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::response_reason::{
-    check_reason, claim_at_index, row_reason, verdict_and_reason, with_objection, CheckReason,
-    Raised,
+    check_reason, row_reason, verdict_and_reason, with_objection, CheckReason, Raised,
 };
 use bettermemory_core::response_trust::{
     apply_trust, apply_trust_unavailable, attach_provenance, AttachError, Row, TrustRows,
@@ -92,7 +91,7 @@ pub fn args(a: &Value) -> CheckReason {
             "untrusted" => c.untrusted = v.as_str().map(str::to_owned),
             "contradicted_by" => c.contradicted_by = p,
             "disputed_by" => c.disputed_by = p,
-            "rejections" => c.rejections = p,
+            "marked_wrong" => c.marked_wrong = p,
             other => panic!("unknown keyword {other}"),
         }
     }
@@ -140,7 +139,6 @@ fn answer(case: &Value) -> Value {
         },
         "rr" => text(row_reason(&row(&a["row"]), &py(&a["c"]), a["u"].as_str())),
         "wo" => js(&with_objection(&py(&a[0]), a[1].as_bool().unwrap())),
-        "ci" => text(claim_at_index(&row(&a[0]), a[1].as_i64().unwrap())),
         "tu" => {
             let mut r = row(&a["row"]);
             let rec = a.get("rec").and_then(Value::as_str);
@@ -182,11 +180,6 @@ fn answer(case: &Value) -> Value {
 pub fn sweep() -> Vec<CheckReason> {
     let p = ["a.py", "b/c.md", "d", "e.txt", "f"];
     let strs = |xs: &[&str]| PyValue::List(xs.iter().map(|s| PyValue::str(s)).collect());
-    let rej = |n: usize| {
-        let one = json!({"count_in_window": 1, "most_recent_ts": "2026-01-02T03:04:05Z", "outcome": "ignored"});
-        let two = json!({"count_in_window": 4, "most_recent_ts": "2026-02-03T00:00:00+00:00", "outcome": "contradicted"});
-        PyValue::List([one, two][..n].iter().map(py).collect())
-    };
     let anchored: [&[&str]; 4] = [&[], &["b/c.md"], &["x", "a.py"], &p];
     let commits = [
         PyValue::None,
@@ -206,7 +199,7 @@ pub fn sweep() -> Vec<CheckReason> {
                                 for tu in [false, true] {
                                     for ut in [None, Some("Untrusted.")] {
                                         for cb in [0, 1, 4] {
-                                            for rj in [0, 1, 2] {
+                                            for mw in [None, Some("2026-01-02T03:04:05Z")] {
                                                 out.push(CheckReason {
                                                     missing: strs(&p[..m]),
                                                     anchored_missing: strs(an),
@@ -219,7 +212,8 @@ pub fn sweep() -> Vec<CheckReason> {
                                                     trust_unavailable: tu,
                                                     untrusted: ut.map(str::to_owned),
                                                     contradicted_by: strs(&p[..cb]),
-                                                    rejections: rej(rj),
+                                                    marked_wrong: mw
+                                                        .map_or(PyValue::None, PyValue::str),
                                                     ..CheckReason::default()
                                                 });
                                             }

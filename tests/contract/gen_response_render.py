@@ -201,13 +201,7 @@ def _hits() -> list[Any]:
         },
         {"staleness_verdict": "stale", "commit_drift_count": 3},
         {
-            "recent_negative_outcomes": [
-                {
-                    "count_in_window": 2,
-                    "outcome": "ignored",
-                    "most_recent_ts": "2026-01-02T03:04:05Z",
-                }
-            ]
+            "_marked_wrong": "2026-01-02T03:04:05Z",
         },
         {"verification": 5},
         {"verification": None},

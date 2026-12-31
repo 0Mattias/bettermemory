@@ -333,6 +333,7 @@ pub fn render_show_sep(
         }
     }
     for key in [
+        "partly_superseded_by",
         "trust_unavailable",
         "held",
         "held_hint",

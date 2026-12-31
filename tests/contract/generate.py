@@ -393,7 +393,6 @@ from . import (
     gen_capture_batch_store,
     gen_response_hits,
     gen_response_reason,
-    gen_response_rejections,
     gen_response_objections,
     gen_store_bind_reads,
     gen_verdict,
@@ -743,7 +742,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "store_event_reads": gen_store_event_reads.generate,
     "store_event_reads_naive": gen_store_event_reads.generate_naive,
     "store_use_reads": gen_store_use_reads.generate,
-    "store_use_reads_naive": gen_store_use_reads.generate_naive,
     "external_anchor": gen_external_anchor.generate,
     "external_anchor_files_posix": gen_external_anchor.posix,
     "external_anchor_signed": gen_external_anchor.signed,
@@ -864,7 +862,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "capture_batch_store_posix_python": gen_capture_batch_store.generate_posix_python,
     "response_hits": gen_response_hits.generate,
     "response_reason": gen_response_reason.generate,
-    "response_rejections": gen_response_rejections.generate,
     "response_objections": gen_response_objections.generate,
     "response_objections_unicode": gen_response_objections.generate_unicode,
     "store_bind_reads": gen_store_bind_reads.generate,
@@ -2029,8 +2026,7 @@ PLATFORM_GATED = frozenset(
 #: statements in blocks (`gen_pysyntax_compound`).
 #: ``store_event_reads_naive`` reads a naive instant under a ``TZ`` the
 #: generator sets with `time.tzset`, which Windows lacks
-#: (`gen_store_event_reads`); ``store_use_reads_naive`` likewise
-#: (`gen_store_use_reads`); ``capture_batch_store_posix`` and
+#: (`gen_store_event_reads`); ``capture_batch_store_posix`` and
 #: ``capture_batch_store_posix_python`` likewise, of `daily_count` given a
 #: naive ``now`` (`gen_capture_batch_store`).
 POSIX_ONLY = frozenset(
@@ -2056,7 +2052,6 @@ POSIX_ONLY = frozenset(
         "cli_context_posix",
         "key_directory_posix",
         "store_event_reads_naive",
-        "store_use_reads_naive",
         "capture_batch_store_posix",
         "capture_batch_store_posix_python",
         # `os.fsencode` encodes a surrogate with `surrogatepass` on Windows.

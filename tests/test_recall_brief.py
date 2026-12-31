@@ -57,6 +57,7 @@ from bettermemory.recall import (
     RecallState,
     session_brief,
 )
+from bettermemory.recall_admission import marked_wrong
 from bettermemory.store import StandingAnswer, Store
 
 from . import _transcript_rows as tr
@@ -358,7 +359,10 @@ def test_an_open_contradiction_holds_a_work_record_until_a_verify(
         "use", session="sess_model", ids=[held.id], outcome="contradicted"
     )
     assert world.brief().ids == (kept.id,)
+    # What the brief leaves out for a mark, a search and a show say.
+    assert set(marked_wrong(world.store, [held, kept])) == {held.id}
     world.store.mark_verified(held.id)
+    assert marked_wrong(world.store, [world.store.load_one(held.id)]) == {}
     assert set(world.brief(session_id="transcript-brief-2").ids) == {held.id, kept.id}
 
 
@@ -371,6 +375,7 @@ def test_a_contradiction_does_not_hold_a_standing_record(world: _World) -> None:
         "use", session="sess_model", ids=[ruling.id], outcome="contradicted"
     )
     assert world.brief().ids == (ruling.id, kept.id)
+    assert marked_wrong(world.store, [ruling, kept]) == {}
 
 
 def test_history_is_not_briefed(world: _World) -> None:

@@ -9,7 +9,6 @@
 
 mod common;
 
-use bettermemory_core::datetime::DateTime;
 use bettermemory_core::handlers::show::ShowStore;
 use bettermemory_core::log::KeyRing;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
@@ -35,13 +34,9 @@ fn u(n: u32) -> String {
     format!("01J0000000000000000000000{n}")
 }
 
-fn no_zone(_: &DateTime) -> Option<i32> {
-    None
-}
-
 fn with<T>(conn: &Connection, f: impl FnOnce(&mut StoreReads<'_, '_>) -> T) -> T {
     let mut uses = UseReads::new();
-    let mut reads = StoreReads::new(conn, true, &mut uses, None, &no_zone);
+    let mut reads = StoreReads::new(conn, true, &mut uses, None);
     f(&mut reads)
 }
 
@@ -114,7 +109,7 @@ fn links_for_answers_links_for_many_of_the_one_id() {
     }
     // The trust half: a reader that does not verify answers no row.
     let mut uses = UseReads::new();
-    let mut reads = StoreReads::new(&conn, false, &mut uses, Some(&reader), &no_zone);
+    let mut reads = StoreReads::new(&conn, false, &mut uses, Some(&reader));
     assert_eq!(reads.links_with_status(&u(6)).unwrap().trust, None);
     assert!(!reads.can_verify());
 }

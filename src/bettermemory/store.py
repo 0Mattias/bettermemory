@@ -1929,7 +1929,6 @@ class Store:
     open_conflict_pairs = _index.open_conflict_pairs
     contradicted_at = _index.contradicted_at
     renewed_at = _index.renewed_at
-    negative_uses = _index.negative_uses
 
     # Provenance and trust (store_provenance.py).
     provenance_for = _provenance.provenance_for

@@ -5,9 +5,7 @@
 mod timing;
 
 use bettermemory_core::pyvalue::PyValue;
-use bettermemory_core::response_reason::{
-    check_reason, claim_at_index, verdict_and_reason, CheckReason, Raised,
-};
+use bettermemory_core::response_reason::{check_reason, verdict_and_reason, CheckReason, Raised};
 use bettermemory_core::response_trust::{apply_trust, attach_provenance, hashable, TrustRows};
 use bettermemory_core::store::provenance::TrustRow;
 
@@ -42,9 +40,6 @@ fn deep_nesting_raises_without_overflowing() {
 
 #[test]
 fn integer_bounds() {
-    let ev = vec![(PyValue::str("claim_excerpts"), paths(3))];
-    assert_eq!(claim_at_index(&ev, i64::MAX), Ok(None));
-    assert_eq!(claim_at_index(&ev, i64::MIN), Err(Raised::IndexError));
     let huge = PyValue::int_from_decimal(&"9".repeat(5_000)).unwrap();
     let got = check_reason(&CheckReason {
         commits: huge,
@@ -112,17 +107,11 @@ fn many_rows_are_attached() {
 #[test]
 fn the_reason_grows_linearly_with_its_lists() {
     let run = |n: usize| {
-        let entry = PyValue::Dict(vec![
-            (PyValue::str("count_in_window"), PyValue::int(2)),
-            (PyValue::str("most_recent_ts"), PyValue::str("2026-01-01")),
-            (PyValue::str("outcome"), PyValue::str("ignored")),
-        ]);
         let a = CheckReason {
             missing: paths(n),
             anchored_missing: paths(2),
             attested_absent_present: paths(n),
             contradicted_by: paths(n),
-            rejections: PyValue::List(vec![entry; n / 10]),
             ..Default::default()
         };
         move || check_reason(&a).unwrap()

@@ -1,15 +1,15 @@
 """Fixture: the store's reads of the ``use`` rows and the conflict pairs
-(``store_use_reads.jsonl``, ``store_use_reads_naive.jsonl``).
+(``store_use_reads.jsonl``).
 
-The native build ports `pending_conflict_pairs`, `contradicted_at`,
-`_contradictions` and `negative_uses` of ``store_index.py``
+The native build ports `pending_conflict_pairs`, `contradicted_at` and
+`_contradictions` of ``store_index.py``
 (``native/``, `use_reads`) and is held to these files.
 
 The first line holds the DDL every script starts from: the ``log`` table
 with its four indexes, as `gen_store_event_reads` writes it, and a bare
 ``conflicts`` table. A script is a sequence of lines over ONE object
 holding one connection, so the per-store memo the reference keeps on
-that object (``_contradicted_held``, ``_negative_held``) carries from
+that object (``_contradicted_held``) carries from
 call to call:
 
 - ``{"script": name, "sql": [statement, params]}`` runs a statement on
@@ -24,8 +24,7 @@ call to call:
 
 `contradicted_at` answers a dict whose keys come from a set of ``str``,
 so its order follows ``PYTHONHASHSEED``: ``out`` holds its items sorted,
-each ``[id, isoformat]``. `negative_uses` answers events, written as
-`json.dumps` writes them. `pending_conflict_pairs` answers its triples as
+each ``[id, isoformat]``. `pending_conflict_pairs` answers its triples as
 lists. A text argument holding a surrogate is ``{"cps": [...]}``.
 
 No answer depends on the Python release: the stamps are ISO texts every
@@ -33,23 +32,15 @@ supported ``fromisoformat`` reads alike, and no payload nests deep. No
 answer depends on the SQLite release: the payloads `json_valid` and
 `json_extract` see are plain RFC 8259 objects (a repeated key, an escaped
 value), never JSON5 and never a blob.
-
-``store_use_reads_naive.jsonl`` holds `negative_uses` given a naive
-``since``, which the reference reads as the machine's local time, under
-``TZ`` set to a fixed zone with `time.tzset` and given back: POSIX only.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
-import sys
-import time
-from datetime import datetime
 from typing import Any, cast
 
-from bettermemory import store_events, store_index
+from bettermemory import store_index
 from bettermemory.store import Store
 
 from ._common import jsonl
@@ -64,10 +55,6 @@ DDL = [
     "CREATE INDEX log_by_session ON log(session, seq)",
     "CREATE TABLE conflicts (id TEXT PRIMARY KEY, a_id, b_id, status TEXT)",
 ]
-
-#: The fixed zone of the naive reads: UTC+05:30, as POSIX ``TZ`` spells it.
-NAIVE_TZ = "XST-05:30"
-NAIVE_OFFSET = 19800
 
 INSERT = (
     "INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) "
@@ -261,8 +248,6 @@ def _scripts() -> list[Script]:
         [],
         [
             ["contradicted_at", ["a"]],
-            ["negative_uses", "2026-01-01T00:00:00+00:00"],
-            ["negative_uses", "0001-01-01T00:00:00+01:00"],
             ["pending_conflict_pairs"],
             [
                 "sql",
@@ -271,99 +256,6 @@ def _scripts() -> list[Script]:
                 ),
             ],
             ["contradicted_at", ["a"]],
-            ["negative_uses", "2026-01-01T00:00:00+00:00"],
-        ],
-    )
-    negative_rows = [
-        _row(1, "2026-01-01T00:00:00Z", {"outcome": "ignored", "id": "m1"}),
-        _row(
-            2, "2026-01-01T00:00:00.500000Z", {"outcome": "contradicted", "ids": ["m2"]}
-        ),
-        _row(3, "2026-01-02T00:00:00+00:00", {"outcome": "used", "id": "m3"}),
-        _row(
-            4,
-            "2026-01-02T00:00:00Z",
-            {"outcome": "ignored", "ts": "x", "kind": "y", "n": 1.5},
-        ),
-        _row(
-            5, "2026-01-02T00:00:01Z", {"outcome": "ignored", "id": "m5"}, kind="recall"
-        ),
-        _row(6, "2026-01-03T00:00:00Z", {"outcome": "Ignored", "id": "m6"}),
-        _row(7, "2026-01-03T00:00:00Z", "not json"),
-        _row(
-            8,
-            "2026-01-03T00:00:00Z",
-            '{"outcome": "ignored", "outcome": "used", "id": "m8"}',
-        ),
-        _row(
-            9,
-            "2026-01-01T12:00:00Z",
-            {"outcome": "contradicted", "id": "m9"},
-            session=None,
-        ),
-        _row(10, "2026-01-04T00:00:00Z", {"outcome": "ignored", "id": "é\ud800"}),
-        _row(11, "2025-12-31T00:00:00Z", {"outcome": "ignored", "id": "m11"}),
-        _row(
-            12,
-            "2026-01-03T00:00:00.999999+00:00",
-            {"outcome": "contradicted", "id": "m12"},
-        ),
-    ]
-    negative: Script = (
-        "negative",
-        negative_rows,
-        [
-            ["negative_uses", "2026-01-02T00:00:00+00:00"],
-            ["negative_uses", "2026-01-02T00:00:00+00:00"],
-            # Later: the held window is cut, nothing is read.
-            ["negative_uses", "2026-01-03T00:00:00+00:00"],
-            # On the second the cut keeps; more than 19 characters would
-            # drop row 12.
-            ["negative_uses", "2026-01-03T00:00:00.999999+00:00"],
-            # Earlier: read again from the window's floor.
-            ["negative_uses", "2026-01-01T00:00:00+00:00"],
-            [
-                "sql",
-                *_row(13, "2026-01-05T00:00:00Z", {"outcome": "ignored", "id": "m13"}),
-            ],
-            [
-                "sql",
-                *_row(14, "2026-01-05T00:00:00Z", {"outcome": "used", "id": "m14"}),
-            ],
-            ["negative_uses", "2026-01-02T05:30:00+05:30"],
-            ["negative_uses", "2026-01-02T23:00:00-01:00:30"],
-            # The head's MAC replaced: read again from the floor.
-            ["sql", "UPDATE log SET mac = 'replaced' WHERE seq = 14", []],
-            ["negative_uses", "2026-01-03T00:00:00+00:00"],
-            ["sql", "DELETE FROM log WHERE seq = 14", []],
-            ["negative_uses", "2026-01-03T00:00:00+00:00"],
-            # A window past every row: no floor, nothing read, an empty
-            # window held.
-            ["negative_uses", "2027-01-01T00:00:00+00:00"],
-            ["negative_uses", "2027-06-01T00:00:00+00:00"],
-            ["negative_uses", "2026-01-05T00:00:00+00:00"],
-            ["negative_uses", "0001-01-01T00:00:00+01:00"],
-            ["negative_uses", "9999-12-31T23:00:00-02:00"],
-            ["negative_uses", "0999-06-01T00:00:00+00:00"],
-            # A stamp held as a blob sorts after every text.
-            [
-                "sql",
-                INSERT,
-                [15, b"2026", "s1", "use", '{"outcome": "contradicted"}', "m15"],
-            ],
-            ["negative_uses", "2026-01-05T00:00:00+00:00"],
-            ["negative_uses", "2026-01-06T00:00:00+00:00"],
-            # A session that is not UTF-8 raises at its row; the memo stands.
-            [
-                "sql",
-                *_row(16, "2026-01-07T00:00:00Z", {"outcome": "ignored", "id": "m16"}),
-            ],
-            ["sql", f"UPDATE log SET session = {bad} WHERE seq = 16", []],
-            ["negative_uses", "2026-01-06T00:00:00+00:00"],
-            ["sql", "UPDATE log SET session = 's1' WHERE seq = 16", []],
-            ["negative_uses", "2026-01-06T00:00:00+00:00"],
-            ["sql", "DROP INDEX log_by_ts", []],
-            ["negative_uses", "2026-01-01T00:00:00+00:00"],
         ],
     )
     conflict_rows: list[list[Any]] = [
@@ -408,16 +300,12 @@ def _scripts() -> list[Script]:
         [
             # The read starts after seq 0: a row below it is never read.
             ["contradicted_at", ["lo", "hi"]],
-            # The floor is the lowest seq; the seq before it does not bind.
-            ["negative_uses", "2000-01-01T00:00:00+00:00"],
-            ["negative_uses", "2026-01-02T00:00:00+00:00"],
         ],
     )
     loose = (
         "INSERT INTO log VALUES ({seq}, '2026-01-0{day}T00:00:00Z', 's1', 'use', "
         '\'{{"outcome": "contradicted", "ids": ["{id}"]}}\', \'p\', \'{mac}\')'
     )
-    since = "2026-01-01T00:00:00+00:00"
     head_steps: list[list[Any]] = []
     # `int(head[0])` of each head a `seq` without integer affinity holds:
     # None raises TypeError, a text or a blob is read as decimal digits,
@@ -441,7 +329,6 @@ def _scripts() -> list[Script]:
         head_steps += [
             ["sql", f"UPDATE log SET seq = {value} WHERE mac = 'm2'", []],
             ["contradicted_at", ["a", "b"]],
-            ["negative_uses", since],
         ]
     not_integer: Script = (
         "seq_not_integer",
@@ -452,13 +339,12 @@ def _scripts() -> list[Script]:
         ],
         [
             ["contradicted_at", ["n"]],
-            ["negative_uses", since],
             ["sql", loose.format(seq=1, day=1, id="a", mac="m1"), []],
             ["sql", loose.format(seq="NULL", day=2, id="b", mac="m2"), []],
             *head_steps,
         ],
     )
-    return [contradicted, empty, negative, conflicts, bounds, not_integer]
+    return [contradicted, empty, conflicts, bounds, not_integer]
 
 
 class _Counting:
@@ -487,14 +373,10 @@ class _ShimType:
     def __init__(self, conn: _Counting) -> None:
         self._conn = conn
 
-    _event_from_raw = Store._event_from_raw
-    _window_floor = store_events._window_floor
-
 
 def _shim(conn: _Counting) -> Store:
     """An object holding the connection, typed as the `Store` it stands in
-    for: the reads touch `_conn`, `_event_from_raw`, `_window_floor` and
-    the object's own ``__dict__``."""
+    for: the reads touch `_conn` and the object's own ``__dict__``."""
     return cast(Store, _ShimType(conn))
 
 
@@ -508,8 +390,6 @@ def _answer(store: Store, step: list[Any]) -> Any:
     if step[0] == "contradicted_at":
         answer = store_index.contradicted_at(store, step[1])
         return sorted([k, v.isoformat()] for k, v in answer.items())
-    if step[0] == "negative_uses":
-        return store_index.negative_uses(store, datetime.fromisoformat(step[1]))
     return [list(p) for p in store_index.pending_conflict_pairs(store)]
 
 
@@ -554,8 +434,6 @@ def _script_lines(
 def _call_args(step: list[Any]) -> dict[str, Any]:
     if step[0] == "contradicted_at":
         return {"ids": [_text(i) for i in step[1]]}
-    if step[0] == "negative_uses":
-        return {"since": step[1]}
     return {}
 
 
@@ -564,36 +442,3 @@ def generate() -> dict[str, bytes]:
     for name, rows, steps in _scripts():
         lines.extend(_script_lines(name, rows, steps))
     return {"store_use_reads.jsonl": jsonl(lines)}
-
-
-NAIVE = [
-    "2026-01-02T05:30:00",
-    "2026-01-02T05:30:00",
-    "2026-01-03T05:29:59.999999",
-    "2026-01-01T00:00:00",
-    "2027-01-01T00:00:00",
-]
-
-
-def _tzset() -> None:
-    if sys.platform != "win32":
-        time.tzset()
-
-
-def generate_naive() -> dict[str, bytes]:
-    """POSIX only (``POSIX_ONLY``): `time.tzset` is not on Windows."""
-    held = os.environ.get("TZ")
-    os.environ["TZ"] = NAIVE_TZ
-    _tzset()
-    try:
-        name, rows, _ = _scripts()[2]
-        steps: list[list[Any]] = [["negative_uses", since] for since in NAIVE]
-        lines: list[Any] = [{"ddl": DDL, "offset": NAIVE_OFFSET}]
-        lines.extend(_script_lines(name, rows, steps))
-    finally:
-        if held is None:
-            del os.environ["TZ"]
-        else:
-            os.environ["TZ"] = held
-        _tzset()
-    return {"store_use_reads_naive.jsonl": jsonl(lines)}

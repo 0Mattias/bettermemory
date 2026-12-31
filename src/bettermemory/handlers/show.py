@@ -17,6 +17,7 @@ from .. import standing as _standing
 from .._response import isoformat, isoformat_optional, verdict_and_reason
 from ..answer_size import Room
 from ..models import utcnow
+from ..recall_admission import marked_wrong
 from ..store import MemoryNotFoundError, TombstonedError
 from ..store_schema import absent_text
 from ..verdict import claims_gone_false, memory_verdict
@@ -141,13 +142,13 @@ def _apply_objection(
     record objects to it, as the search keeps it on a hit: the active, admitted records
     that replaced it (`_response.superseding_ids`), those a `contradicts` link
     names in either direction (`_response.contradicting_ids`), the open pairs
-    it is in (`_response_objections.disputing`) and the recent uses that
-    rejected it (`_response.recent_rejections`).
+    it is in (`_response_objections.disputing`) and the use that
+    marked it wrong (`recall_admission.marked_wrong`).
     `_response.verdict_and_reason` reads them.
 
     A memory the caller's own project does not hold is read as a search over
     every project reads it."""
-    from .._response import contradicting_ids, recent_rejections, superseding_ids
+    from .._response import contradicting_ids, superseding_ids
     from .._response_objections import (
         disputing,
         holding_here,
@@ -180,9 +181,8 @@ def _apply_objection(
     shown_state["_contradicted_by"] = objecting_here(
         links, record_id, contradicted.get(record_id, [])
     )
-    rejections = recent_rejections(deps.store, [memory], now=utcnow())
-    if rejections:
-        shown_state["recent_negative_outcomes"] = rejections[record_id]
+    marks = marked_wrong(deps.store, [memory])
+    shown_state["_marked_wrong"] = marks.get(record_id)
 
 
 def _show_verdict(

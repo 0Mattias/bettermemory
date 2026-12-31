@@ -1047,68 +1047,6 @@ def _newest_stamps(
     return dict(newest)
 
 
-#: The outcomes a search's rejection note reads (`_response`).
-_NEGATIVE_OUTCOMES = ("ignored", "contradicted")
-
-
-def negative_uses(self: Store, since: datetime) -> list[dict[str, Any]]:
-    """The ``use`` events stamped at or after `since` whose outcome is
-    ``ignored`` or ``contradicted``, oldest first.
-
-    A search asks this on every call, to say which of its hits were
-    rejected lately, and about three ``use`` rows in a hundred are
-    negative. So the rows are read once per store object and then only
-    past the last row read, as `_contradictions` reads its own: the log
-    only grows, and what earlier rows said still stands. The store object
-    keeps the events with the sequence number and MAC of the last row
-    they cover and the stamp they reach back to. A log whose row at that
-    number no longer carries that MAC (a rollback, a replaced history),
-    or a `since` before that stamp, reads the window again from its
-    floor. The outcome is filtered in SQL, so the rows of every other
-    outcome are never parsed here."""
-    conn = self._conn
-    head = conn.execute("SELECT seq, mac FROM log ORDER BY seq DESC LIMIT 1").fetchone()
-    if head is None:
-        return []
-    head_seq, head_mac = int(head[0]), str(head[1])
-    cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
-    held = self.__dict__.get("_negative_held")
-    events: list[dict[str, Any]] = []
-    after: int | None = None
-    if held is not None and held["cut"] <= cut:
-        row = conn.execute(
-            "SELECT mac FROM log WHERE seq = ?", (held["seq"],)
-        ).fetchone()
-        if row is not None and str(row[0]) == held["mac"]:
-            after = int(held["seq"])
-            events = [e for e in held["events"] if str(e.get("ts", ""))[:19] >= cut]
-            if after == head_seq:
-                held["events"], held["cut"] = events, cut
-                return list(events)
-    if after is None:
-        floor = self._window_floor(cut, head_seq=head_seq)
-        after = None if floor is None else floor - 1
-    if after is not None:
-        marks = ",".join("?" * len(_NEGATIVE_OUTCOMES))
-        for raw in conn.execute(
-            "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
-            "WHERE kind = 'use' AND seq > ? AND seq <= ? AND ts >= ? "
-            "AND json_valid(payload) "
-            f"AND json_extract(payload, '$.outcome') IN ({marks}) ORDER BY seq",
-            (after, head_seq, cut, *_NEGATIVE_OUTCOMES),
-        ):
-            event = self._event_from_raw(raw)
-            if event is not None:
-                events.append(event)
-    self.__dict__["_negative_held"] = {
-        "seq": head_seq,
-        "mac": head_mac,
-        "cut": cut,
-        "events": events,
-    }
-    return list(events)
-
-
 # -- the tokenizer the index is spelled by (ENG-100) ----------------------
 #
 # Each memory row keeps its index text (`body_fts`, `scopes_fts`) as this

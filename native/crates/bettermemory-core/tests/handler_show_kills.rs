@@ -1,5 +1,5 @@
 //! Cases a plausible wrong `memory_show` fails, over the golden runner's
-//! scripted effects: the clock's second read goes to the rejections, the
+//! scripted effects: the
 //! turn advances before the record is read, the caller is resolved and
 //! its origin captured only once the record is loaded, the reads stop
 //! where the reference raises (the legs before the links, the origin
@@ -25,7 +25,7 @@ const OTHER: &str = "01JF8ZQ0000000000000000002";
 
 fn header() -> Value {
     json!({
-        "clock": ["2026-03-04T05:06:07+00:00", "2026-03-04T05:06:08+00:00"],
+        "clock": "2026-03-04T05:06:07+00:00",
         "stale_days": 30,
         "sid": "sess_fixture"
     })
@@ -68,13 +68,6 @@ fn field<'a>(response: &'a Value, key: &str) -> Option<&'a Value> {
 
 fn read(log: &[Value], name: &str) -> Option<usize> {
     log.iter().position(|e| e[0] == name)
-}
-
-#[test]
-fn the_rejections_read_the_second_clock() {
-    let (_, _, log) = shown(json!({}));
-    let at = read(&log, "rejections").expect("the rejections are read");
-    assert_eq!(log[at][2], "2026-03-04T05:06:08+00:00");
 }
 
 #[test]

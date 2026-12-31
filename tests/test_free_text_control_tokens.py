@@ -7,8 +7,7 @@ store went unread, though the store keeps it and the tools read most of
 it back to a model: memory_remove's `reason` (a later write's
 `previously_removed` matches), acknowledge_miss's `reason`, the `note` of
 memory_verify, memory_record_use and a conflict verdict (the health
-report, memory_search's `recent_negative_outcomes`, the `contradicts`
-link memory_show reads), memory_record_use's `claim_excerpts`, a link's
+report, the `contradicts` link memory_show reads), memory_record_use's `claim_excerpts`, a link's
 `note` on memory_update, and `claims` and the `verified_*` attestations
 on the record (memory_show). Each is now refused with a teaching error
 (`control_tokens.refuse_control_tokens`) that names the argument and the

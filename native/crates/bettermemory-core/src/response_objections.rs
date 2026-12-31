@@ -1,8 +1,7 @@
 //! What a record's links object to a search hit or a shown record
 //! (`_response.py` 1607-1743, 1897-1992): `ResponseBuilder.attach_link_annotations`,
-//! `_admitted_ids` and `contradicting_ids`. The store's two use-event reads
-//! are in [`ObjectionStore`] for `attach_recent_negative_outcomes` and
-//! `recent_rejections`, a later unit.
+//! `_admitted_ids` and `contradicting_ids`. The marks `marked_wrong` reads
+//! come through [`ObjectionStore`] too.
 //!
 //! Every store read is a method of [`ObjectionStore`] and the caller's
 //! LINKS admission is [`ObjectionAdmission`]; each answers `Result`, and
@@ -78,8 +77,7 @@ impl ObjectionAdmission for EveryRecord {
 pub type Admit<'a> = &'a mut dyn FnMut(&[PyStr]) -> Result<Vec<PyStr>, AdmissionError>;
 
 /// The store reads of `attach_link_annotations` and `contradicting_ids`,
-/// and the two use-event reads `recent_rejections` makes (`negative_uses`,
-/// `events_of_kinds`), which the unit porting it calls.
+/// and the marks of `marked_wrong`.
 pub trait ObjectionStore {
     /// `Store.links_for_many(ids)`.
     fn links_for_many(&mut self, ids: &[PyStr]) -> Result<LinkMap, ReadError>;
@@ -97,16 +95,9 @@ pub trait ObjectionStore {
     fn scopes_for(&mut self, ids: &[PyStr]) -> Result<Vec<(PyStr, Vec<PyStr>)>, ReadError>;
     /// `Store.open_conflict_pairs()`: ``(a, b, pair id)`` for each open pair.
     fn open_conflict_pairs(&mut self) -> Result<Vec<(PyStr, PyStr, PyStr)>, ReadError>;
-    /// `Store.negative_uses(since)`.
-    fn negative_uses(&mut self, since: &DateTime) -> Result<Vec<Row>, ReadError>;
-    /// `Store.events_of_kinds(kinds, since=since, naming=naming)`;
-    /// `None` stands for the reference's `naming=None`, every record.
-    fn events_of_kinds(
-        &mut self,
-        kinds: &[&str],
-        since: &DateTime,
-        naming: Option<&[PyStr]>,
-    ) -> Result<Vec<Row>, ReadError>;
+    /// `Store.contradicted_at(ids)`: when a use last marked each wrong, those
+    /// with no mark left out.
+    fn contradicted_at(&mut self, ids: &[PyStr]) -> Result<Vec<(PyStr, DateTime)>, ReadError>;
 }
 
 fn is_load_skip(e: &ReadError) -> bool {

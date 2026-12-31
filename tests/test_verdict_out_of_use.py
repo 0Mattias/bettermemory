@@ -4,6 +4,7 @@ on a search hit and on memory_show alike (`_response_objections`)."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from bettermemory.conflicts import ConflictQueue, _pair_id
 from bettermemory.models import LinkType, MemoryLink
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
+from bettermemory.time_utils import isoformat_utc
 
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
@@ -146,6 +148,35 @@ async def test_a_memory_out_of_force_says_so(h: Harness) -> None:
     assert verdict == objections.OUT_OF_FORCE and "Do not state it as current" in reason
     # The call memory_show gives for a fact that holds again.
     await _tool(h.server, "memory_update", id=old, content=OLD, standing=0)
+    assert await _both(h.server, "staging API port", old) == ("fresh", "")
+
+
+@pytest.mark.parametrize("days", [1, 40])
+async def test_a_memory_marked_wrong_says_so_until_it_is_checked(
+    h: Harness, days: int
+) -> None:
+    """The session brief left it out for good, and the show called it fresh
+    after thirty days, or once a use had applied it."""
+    old = h.seed(OLD)
+    then = datetime.now(timezone.utc) - timedelta(days=days)
+    past = then - timedelta(days=1)
+    memory = h.store.load_one(old)
+    h.store.put_memory(memory.model_copy(update={"created": past, "updated": past}))
+    for outcome, after in (("contradicted", 0), ("applied", 1), ("ignored", 2)):
+        h.store.import_event(
+            {
+                "kind": "use",
+                "ts": isoformat_utc(then + timedelta(hours=after)),
+                "session": "s",
+                "ids": [old],
+                "outcome": outcome,
+            },
+            imported_from="version 8",
+        )
+    verdict, reason = await _both(h.server, "staging API port", old)
+    assert verdict == "spot_check_recommended"
+    assert f"A use marked it wrong on {then:%Y-%m-%d}, so nothing brings it" in reason
+    await _tool(h.server, "memory_update", id=old, verified=True)
     assert await _both(h.server, "staging API port", old) == ("fresh", "")
 
 
