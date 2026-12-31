@@ -364,6 +364,7 @@ def test_import_refuses_when_nothing_could_sign_its_record(
     report = lifecycle.import_keys(path, kept)
     assert report["status"] == "refused"
     assert "nothing could sign" in report["detail"]
+    assert report["keys"] == [{"fingerprint": fingerprint(old), "action": "not_filed"}]
     assert _ring_files(keys_dir, store_id) == before
 
 
