@@ -171,6 +171,56 @@ async def test_every_hit_whose_value_changed_is_marked(h: Harness) -> None:
     assert marked == {i: [by] for i, by in changed.items()}
 
 
+def _changing(target: str, new: int, old: int) -> MemoryLink:
+    note = f"set at write time: value changed in this memory, {new} against {old} (v)"
+    return MemoryLink(type=LinkType.EXTENDS, target_id=target, note=note)
+
+
+async def _changed_by(server: Any, query: str, record_id: str) -> list[str]:
+    """What the hit and the show name as the change of a value in a memory."""
+    hit = (await _hits(server, query, auto_scope=False))[record_id]
+    shown = await _tool(server, "memory_show", id=record_id)
+    said: list[str] = hit.get("partly_superseded_by", [])
+    assert said == shown.get("partly_superseded_by", [])
+    return said
+
+
+async def test_the_newest_change_of_a_value_is_named(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The memory that changed a value was named when it had been replaced
+    itself, and memory_show named none."""
+    old = lab.write("root", "Hall 7 takes 60 climbers. Its desk opens at nine.")
+    monkeypatch.chdir(lab.places["root"])
+    state = SessionState()
+    server = build_server(config=lab.config, store=lab.store, state=state)
+    newer = lab.write(
+        "root", "Hall 7 went to 200 climbers.", links=[_changing(old, 200, 60)]
+    )
+    assert await _changed_by(server, "hall climbers", old) == [newer]
+    newest = lab.write("root", "Hall 7 went to 250 climbers.", links=_by(newer))
+    assert await _changed_by(server, "hall climbers", old) == [newest]
+    # What another project, a part of this one or a disabled scope says is not
+    # named, and does not hide what is.
+    for place in ("other", "part"):
+        lab.write(place, "Hall 7 went to 90.", links=[_changing(old, 90, 60)])
+    lab.store.write(
+        content="Hall 7 went to 80 climbers.",
+        scopes=["off"],
+        links=_by(newest),
+        home=lab.resolve(lab.places["root"]).home(),
+    )
+    state.disabled_scopes.add("off")
+    assert await _changed_by(server, "hall climbers", old) == [newest]
+    await _tool(
+        server,
+        "memory_update",
+        id=old,
+        content="Hall 7 takes 250 climbers. Its desk opens at nine.",
+    )
+    assert await _changed_by(server, "hall climbers", old) == []
+
+
 # ---- a search over every project ---------------------------------------------
 
 

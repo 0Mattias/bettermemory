@@ -45,7 +45,6 @@ from .models import (
     SimilarHit,
 )
 from .identity import SOURCE_PROCESS_CWD, Actor
-from .in_force import CHANGE_NOTE, brought_up
 from .native_text import has_surrogates
 from .origin import (
     Origin,
@@ -967,9 +966,8 @@ class ResponseBuilder:
             superseded_by = [entry["id"] for entry in row.get("superseded_by") or ()]
         if superseded_by:
             out["superseded_by"] = superseded_by
-        changed_by = [entry["id"] for entry in row.get("partly_superseded_by") or ()]
-        if changed_by:
-            out["partly_superseded_by"] = changed_by
+        if row.get("partly_superseded_by"):
+            out["partly_superseded_by"] = row["partly_superseded_by"]
         if contradicts:
             out["contradicts"] = contradicts
         if row.get("held"):
@@ -1077,6 +1075,7 @@ class ResponseBuilder:
         if memory.valid_until is not None:
             out.update(end_fields(memory.valid_until))
         for key in (
+            "partly_superseded_by",
             "trust_unavailable",
             "held",
             "held_hint",
@@ -1638,17 +1637,14 @@ class ResponseBuilder:
         - `superseded_by`: ACTIVE memories that supersede this hit (inbound
           `supersedes` edges). Per the LinkType contract the consumer should
           prefer the superseding memory; surfacing it lets the model do so.
-        - `partly_superseded_by`: ACTIVE memories that say a value in this hit
-          changed, where the hit says other things too (inbound `extends`
-          edges the cue code set).
         - `contradicts`: memories in unresolved contradiction with this hit,
           either direction (the relation is symmetric per the LinkType
           docstring — both surface, reconcile, typically via memory_verify).
 
         Each entry: `{id, scopes, summary, link_note}`. A key is omitted
         (absent, not null) when empty — the same absence-as-signal contract
-        as `depends_on_resolved`. Bounded by `max_per_hit` and, but for
-        `partly_superseded_by`, by `max_total` over the whole list.
+        as `depends_on_resolved`. Bounded by `max_per_hit` and by `max_total`
+        over the whole list.
 
         Edges come from the store's canonical `memory_links` table. A
         successful answer, including an empty one, wins over the older
@@ -1727,11 +1723,6 @@ class ResponseBuilder:
             superseded_by = [
                 (oid, note) for (t, oid, note) in inbound if t == "supersedes"
             ]
-            changed_by = [
-                (oid, note)
-                for (t, oid, note) in inbound
-                if t == "extends" and (note or "").startswith(CHANGE_NOTE)
-            ]
             # Contradiction is symmetric: collect both directions, dedup by
             # the other memory's id (a bidirectional pair links twice).
             contradicts: list[tuple[str, str | None]] = []
@@ -1757,22 +1748,6 @@ class ResponseBuilder:
                         total += 1
                 if resolved:
                     hit_dict[key] = resolved
-
-            # Outside `max_total`: a hit past the tenth whose value changed
-            # would read as current, and nothing else on it says otherwise.
-            changed: list[dict[str, Any]] = []
-            held = memory_by_id.get(hit.id)
-            for oid, note in changed_by:
-                if len(changed) >= max_per_hit:
-                    break
-                entry = _resolve(oid, note)
-                if entry is None:
-                    continue
-                if held is not None and brought_up(note, held, memory_by_id[oid]):
-                    continue  # It was brought up to date since.
-                changed.append(entry)
-            if changed:
-                hit_dict["partly_superseded_by"] = changed
         return dict(links_map)
 
     def attach_recent_negative_outcomes(

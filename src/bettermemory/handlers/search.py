@@ -1036,7 +1036,11 @@ def _attach_hit_relations(
         # hit are read the same way: a hit whose replacement goes unnamed
         # reads as current.
         from .._response import contradicting_ids, superseding_ids
-        from .._response_objections import disputing, replacements_first
+        from .._response_objections import (
+            disputing,
+            partly_superseding,
+            replacements_first,
+        )
 
         contradicted = contradicting_ids(
             deps.store,
@@ -1062,6 +1066,12 @@ def _attach_hit_relations(
             row["_contradicted_by"] = contradicted.get(row["id"], [])
             row["_superseded_by"] = superseded.get(row["id"], [])
             row["_disputed_by"] = disputed.get(row["id"], [])
+            if any(
+                kind == "extends" for kind, *_ in links_map.get(row["id"], ([], []))[1]
+            ):
+                row["partly_superseded_by"] = partly_superseding(
+                    deps.store, row["id"], links, disabled
+                )
             _leave_out_exceptions(row, links)
         # A hit held out of force (a standing record no roster has read,
         # ENG-200, or a fact whose replacement was removed) is flagged, so
@@ -1087,11 +1097,10 @@ def _leave_out_exceptions(row: dict[str, Any], links: Admission) -> None:
     whole lists of ids alike."""
     from .._response_objections import holding_here, objecting_here
 
-    for key in ("superseded_by", "partly_superseded_by"):
-        entries = row.pop(key, ())
-        here = set(holding_here(links, row["id"], [entry["id"] for entry in entries]))
-        if here:
-            row[key] = [entry for entry in entries if entry["id"] in here]
+    entries = row.pop("superseded_by", ())
+    here = set(holding_here(links, row["id"], [entry["id"] for entry in entries]))
+    if here:
+        row["superseded_by"] = [entry for entry in entries if entry["id"] in here]
     row["_superseded_by"] = holding_here(links, row["id"], row["_superseded_by"])
     against = row["_contradicted_by"], [pair[0] for pair in row["_disputed_by"]]
     here = set(objecting_here(links, row["id"], [i for ids in against for i in ids]))

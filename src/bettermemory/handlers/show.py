@@ -148,7 +148,12 @@ def _apply_objection(
     A memory the caller's own project does not hold is read as a search over
     every project reads it."""
     from .._response import contradicting_ids, recent_rejections, superseding_ids
-    from .._response_objections import disputing, holding_here, objecting_here
+    from .._response_objections import (
+        disputing,
+        holding_here,
+        objecting_here,
+        partly_superseding,
+    )
     from ..membership import SEARCH_UNSCOPED
 
     record_id = shown_state["id"]
@@ -159,6 +164,9 @@ def _apply_objection(
     )
     shown_state["_superseded_by"] = holding_here(
         links, record_id, replaced.get(record_id, [])
+    )
+    shown_state["partly_superseded_by"] = partly_superseding(
+        deps.store, record_id, links, excluded
     )
     disputed = disputing(
         deps.store, [record_id], admission=links, excluded_scopes=excluded
