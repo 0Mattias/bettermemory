@@ -608,8 +608,8 @@ at the default it had.
 - A pipe, a device or an endless file in the place of one of git's files, as
   an unpacked archive can hold, no longer hangs every session in that folder.
 - With no home folder (a container under a bare user id, or `HOME` set to
-  nothing), saves and searches work, and a store with no place of its own says
-  what to set.
+  nothing), saves and searches work where the folders are named, and every
+  command and `doctor` say what to set where one is not.
 - One damaged value in a store or beside it no longer keeps the store from
   opening or a search from answering: it is read as missing and named in the
   log.
