@@ -1519,7 +1519,7 @@ mod lock_tests {
             Err(Some(ERROR_SHARING_VIOLATION))
         );
         let marker = super::read_marker(&lock.with_file_name("memory.sqlite"));
-        assert!(matches!(marker, Ok(None)), "{marker:?}");
+        assert!(marker.is_none(), "{marker:?}");
         assert!(std::fs::remove_file(&lock).is_err());
         drop(open);
         std::fs::remove_file(&lock).expect("removed once closed");
