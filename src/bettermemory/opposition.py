@@ -100,9 +100,10 @@ _ALONE = re.compile(
 _ASIDE = re.compile(r"not\b", re.IGNORECASE)
 _REASON = re.compile(r"(?:because|since)\b", re.IGNORECASE)
 _WITHOUT = re.compile(r"\bwithout\b", re.IGNORECASE)
-#: "without tests or without a review" lacks one or the other, once.
+#: "without tests or without a review" lacks one or the other, once. Bounded,
+#: since each "without" would read on to the end of the clause.
 _WITHOUT_AGAIN = re.compile(
-    r"(\bwithout\b[^,]*?(?:,|\band|\bor)(?:\s+(?:and|or))?\s+)without\b",
+    r"(\bwithout\b[^,]{0,200}?(?:,|\band|\bor)(?:\s+(?:and|or))?\s+)without\b",
     re.IGNORECASE,
 )
 _CLAUSE = re.compile(r"(?:[!?;:\n]|(?<!\d)\.|\.(?!\d))+")
