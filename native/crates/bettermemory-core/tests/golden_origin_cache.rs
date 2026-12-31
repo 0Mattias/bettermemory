@@ -46,10 +46,7 @@ fn clock_and_cache_rows() {
                     "read" => cache
                         .lookup(&cps(&op[1].to_string()))
                         .map_or(Value::Null, |e| {
-                            json!([
-                                to_string(e.origin.origin.repo.as_ref().unwrap()),
-                                to_string(&e.alternates[0])
-                            ])
+                            json!(to_string(e.origin.origin.repo.as_ref().unwrap()))
                         }),
                     other => panic!("unknown action {other}"),
                 };

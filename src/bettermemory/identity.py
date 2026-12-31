@@ -224,10 +224,8 @@ def actor_matches(
       writer declared nothing — every record written before 7.10.0, and
       any written since by a client that names itself in no channel. It
       is not evidence of some OTHER writer, so it is excluded rather
-      than passed. This is where the rule differs from
-      `origin.should_include_for_caller`, which passes an unlabelled
-      memory because that one is an admission rule and an origin-less
-      memory is global. Selection and admission are not the same
+      than passed. This is where the rule differs from admission, which
+      passes an origin-less memory as global. Selection and admission are not the same
       question, and the two must not be "harmonised".
     """
     if client is None and model is None:

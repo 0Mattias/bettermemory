@@ -10,13 +10,12 @@ them, and the class and text of each raise a capture lets out.
 
 Nothing runs: `identity.workspace_declaration`, `origin._resolved`,
 `time.monotonic`, `time.time`, `_capture_signature`,
-`_probe_worktree_root`, `_git_remote_url_and_alternates`, `_git_branch`
+`_probe_worktree_root`, `_git_remote_url`, `_git_branch`
 and `_UNANSWERED.count` answer as the step says, and each read but the
 clocks and the count is logged in order. `_resolved` answers a
 `PurePosixPath` of the directory it is given, else of ``pcwd``, so every
 path is spelled alike on every host. The cache is the real
-`_ORIGIN_CACHE`, cleared before each row; `_register_caller_alternates`
-is a no-op, so no registration outlives the row. `origin.capture` is
+`_ORIGIN_CACHE`, cleared before each row. `origin.capture` is
 wrapped, on `origin` and on `_handlers`, to log the arguments it is
 called with.
 
@@ -27,7 +26,7 @@ A row is ``{"k": kind, "n": name, "s": [step, ...], "o": [outcome,
 give the rest): ``decl``, what `workspace_declaration` answers (null or
 ``[path, source]``); ``pcwd``; ``sig``, the signature's token;
 ``root``, ``[root, indeterminate, refusal]`` (``"@"`` for the probed
-directory); ``remote``, ``[repo, alternates, unread]``; ``branch``;
+directory); ``remote``, ``[repo, unread]``; ``branch``;
 ``err``, ``[read, variant]``: the read (``decl``, ``sig``, ``root``,
 ``remote`` or ``branch``) raises what the reference raises where the
 native build's error is ``variant`` (`VARIANTS`). A recorder step has
@@ -69,7 +68,7 @@ DEFAULTS: dict[str, Any] = {
     "pcwd": "/w/proc",
     "sig": "s",
     "root": ["@", False, None],
-    "remote": [None, [], False],
+    "remote": [None, False],
     "branch": None,
 }
 
@@ -160,11 +159,11 @@ def _patches(script: dict[str, Any], log: list[Any], args: list[Any]) -> Any:
         answer = script["root"]
         return (str(cwd) if answer[0] == "@" else answer[0], answer[1], answer[2])
 
-    def remote(cwd: Any) -> tuple[str | None, tuple[str, ...], bool]:
+    def remote(cwd: Any) -> tuple[str | None, bool]:
         log.append(["remote"])
         _raise(script, "remote")
-        repo, alternates, unread = script["remote"]
-        return repo, tuple(alternates), unread
+        repo, unread = script["remote"]
+        return repo, unread
 
     def branch(cwd: Any) -> str | None:
         log.append(["branch"])
@@ -183,9 +182,8 @@ def _patches(script: dict[str, Any], log: list[Any], args: list[Any]) -> Any:
             time=types.SimpleNamespace(monotonic=lambda: 100.0, time=lambda: 1000.0),
             _capture_signature=signature,
             _probe_worktree_root=root,
-            _git_remote_url_and_alternates=remote,
+            _git_remote_url=remote,
             _git_branch=branch,
-            _register_caller_alternates=lambda repo, alternates: None,
             _UNANSWERED=_Count(),
         ),
         mock.patch.object(_handlers, "capture_origin", capture),
@@ -245,7 +243,7 @@ def _row(kind: str, name: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 _DECL = ["/w/ws", "env"]
-_REPO = {"remote": ["https://h/o/r", [], False], "branch": "main"}
+_REPO = {"remote": ["https://h/o/r", False], "branch": "main"}
 
 
 def _rows() -> list[dict[str, Any]]:
@@ -278,7 +276,7 @@ def _rows() -> list[dict[str, Any]]:
             [
                 {
                     "decl": ["/w/\U0001f600", "env"],
-                    "remote": ["https://h/\u00f6/r", [], False],
+                    "remote": ["https://h/\u00f6/r", False],
                     "branch": "gr\u00fcn",
                 }
             ],

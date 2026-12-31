@@ -241,8 +241,7 @@ async def test_verify_claims_fallback_for_legacy_origin_without_worktree(
 ) -> None:
     """A pre-worktree_root record (`origin.repo` only) can still take
     claims at verify time when the caller sits in a matching checkout —
-    the caller's tree speaks for the memory's, under the same
-    `repos_match` rule the commit leg applies. The 3.40.0 backfill
+    the caller's tree speaks for the memory's. The 3.40.0 backfill
     measured the population this unblocks: 8 of 128 repo-matched
     records refused solely for the missing worktree field."""
     repo = _make_repo(tmp_path)

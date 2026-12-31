@@ -84,20 +84,6 @@ def test_an_unread_remote_does_not_become_an_absent_remote(
     assert captured.repo is None and captured.git_indeterminate
 
 
-def test_raw_remote_aliases_preserve_whitespace_and_embedded_line_breaks(
-    tmp_path: Path,
-) -> None:
-    repo = tmp_path / "repo"
-    _repo(repo)
-    primary = "https://example.invalid/original.git"
-    alternate = "file:///nonexistent/alias\nsecond-line.git "
-    _plain(repo, "remote", "add", "origin", primary)
-    _plain(repo, "config", "--add", "remote.origin.url", alternate)
-    captured = origin.capture(repo)
-    assert captured.repo == primary
-    assert captured._repo_url_alternates == (alternate,)
-
-
 @pytest.mark.skipif(
     os.name == "nt", reason="raw URL byte argv uses POSIX surrogateescape"
 )

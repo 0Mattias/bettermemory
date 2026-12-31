@@ -180,17 +180,8 @@ fn script(case: &Value) {
             .map(optional),
         "branch" => runner.branch(cwd).map(optional),
         "remote" => runner
-            .remote_url_and_alternates(cwd)
-            .map(|(url, others, unknown)| {
-                json!([
-                    optional(url),
-                    others
-                        .iter()
-                        .map(|s| to_string(s).unwrap())
-                        .collect::<Vec<_>>(),
-                    unknown
-                ])
-            }),
+            .remote_url(cwd)
+            .map(|(url, unknown)| json!([optional(url), unknown])),
         _ => panic!("unknown mode"),
     };
     let expected = match outcome {

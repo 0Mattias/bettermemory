@@ -162,11 +162,10 @@ pub fn capture_signature<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Own
     Ok(CaptureSignature { base, extra })
 }
 
-/// One saved capture with its original clocks and alternate remote spellings.
+/// One saved capture with its original clocks.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OriginEntry {
     pub origin: CapturedOrigin,
-    pub alternates: Vec<PyStr>,
     pub signature: CaptureSignature,
     pub captured_at: f64,
     pub captured_wall: f64,

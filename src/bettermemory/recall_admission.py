@@ -6,8 +6,7 @@
 `standing_line` are the lines a session's first output carries. Both
 surfaces' rows and pointers read the helpers here: `summarize`,
 `disputed_marks`, the open-contradiction gate, the row's membership
-keys, the rc3_admitted shadow column (`_rc3_*`, a prefix the membership
-guard exempts) and `_open_store` for the in-process path. `recall`
+keys and `_open_store` for the in-process path. `recall`
 re-exports every name here a caller imports from it. This module lives
 apart from `recall.py` to keep each module under the package's
 2,000-line bound (ENG-96); from the family it imports `recall_state`
@@ -32,12 +31,7 @@ from .events import disk_refused
 from .location import Exchange
 from .membership import SEARCH_AUTO_SCOPE, Membership, Resolution
 from .models import Memory
-from .origin import (
-    Origin,
-    repos_match,
-    should_include_for_caller,
-    worktrees_match,
-)
+from .origin import Origin
 from .recall_state import SUMMARY_CHARS
 from .store import STORE_FILENAME, Store
 from .time_utils import ensure_utc
@@ -48,63 +42,6 @@ log = logging.getLogger("bettermemory.recall")
 # ---------------------------------------------------------------------------
 # Shared pieces
 # ---------------------------------------------------------------------------
-
-
-def _rc3_in_project(memory_origin: Origin | None, caller: Origin) -> bool:
-    """rc3's rule for whether a memory was written in the caller's
-    project, read from the origin columns (rc3's `in_project`). It exists
-    only for the rc3_admitted column (`_rc3_admitted`, design 8.11): the
-    answer recorded beside membership's, never a delivery. A memory with
-    a remote matches a caller with one by `repos_match`, narrowed by
-    `worktrees_match`; a caller with no remote matches by worktree root
-    alone, and only memories that carry no remote either."""
-    if memory_origin is None:
-        return False
-    if caller.repo is not None:
-        if memory_origin.repo is None:
-            return False
-        if not repos_match(memory_origin.repo, caller.repo):
-            return False
-        return worktrees_match(memory_origin.worktree_root, caller.worktree_root)
-    if caller.worktree_root is None:
-        return False
-    return (
-        memory_origin.repo is None
-        and memory_origin.worktree_root == caller.worktree_root
-    )
-
-
-def _rc3_admitted(
-    memories: Iterable[Memory], caller: Origin, *, project_only: bool
-) -> list[str]:
-    """The ids of `memories`, in their order, that rc3's rule would have
-    delivered to `caller`, read from the origin columns: the rc3_admitted
-    column of the `session_brief` and `prompt_recall` rows (design 8.11).
-    It exists only for that column; no surface delivers by it.
-
-    rc3 delivered nothing to a caller git could not read. Under
-    `project_only` (the brief, and the recall under ``prompt_recall =
-    "project"``) it delivered only inside a repository and only what
-    `_rc3_in_project` admits; under ``"everywhere"`` what the search's
-    auto-scope admitted (`origin.should_include_for_caller` against the
-    caller's remote, every record for a caller with none)."""
-    if caller.git_indeterminate:
-        return []
-    if project_only and caller.repo is None and caller.worktree_root is None:
-        return []
-    admitted: list[str] = []
-    for memory in memories:
-        if project_only:
-            ok = _rc3_in_project(memory.origin, caller)
-        else:
-            ok = caller.repo is None or should_include_for_caller(
-                memory.origin,
-                caller.repo,
-                caller_worktree_root=caller.worktree_root,
-            )
-        if ok:
-            admitted.append(memory.id)
-    return admitted
 
 
 def _delivery_membership(

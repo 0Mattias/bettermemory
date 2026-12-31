@@ -10,7 +10,7 @@ only the time changes.
 Every test runs on two legs (`discovery`): githead's discovery as POSIX
 reads it, and declining as it does off POSIX (`githead._POSIX`), where the
 signature reads the files `githead.locate` reads (ENG-180: on Windows every
-capture ran its four git processes and none was kept). On a Windows host
+capture ran its three git processes and none was kept). On a Windows host
 the second leg is the platform's own, and the first is skipped.
 
 Every test builds real repositories with git under ``tmp_path``. The clock
@@ -48,11 +48,10 @@ posix_fixture = pytest.mark.skipif(
 
 _REMOTE = "git@github.com:example/repo.git"
 
-# The four probes a capture runs in a checkout whose remote is `origin`.
+# The three probes a capture runs in a checkout whose remote is `origin`.
 _PROBES = [
     ("rev-parse", "--show-toplevel"),
     ("remote", "get-url", "origin"),
-    ("config", "--null", "--get-all", "remote.origin.url"),
     ("symbolic-ref", "--short", "HEAD"),
 ]
 
@@ -230,7 +229,7 @@ def test_a_lone_session_start_block_after_idle_reuses_the_capture(
     `recall.session_brief`, which captures the caller's origin. Two
     session starts 2.2 s apart, the shape of a session-start firing alone
     (from two sessions, since a session's segment shows no id twice), run
-    the four probes once, and read the same brief. The memory cites no
+    the three probes once, and read the same brief. The memory cites no
     path, so its verdict needs no git of its own."""
     from bettermemory.config import Config, StorageConfig
     from bettermemory.location import resolve_here
@@ -281,7 +280,7 @@ def test_a_second_capture_inside_the_lifetime_runs_no_git(
     _same(second, _uncached(repo))
 
 
-def test_after_the_lifetime_the_four_probes_run_again(
+def test_after_the_lifetime_the_three_probes_run_again(
     tmp_path: Path, probes: list[tuple[str, ...]], clock: _Clock
 ) -> None:
     repo = _repo(tmp_path / "repo")
@@ -788,7 +787,7 @@ def test_the_latency_benchs_cold_call_makes_the_capture_stale_and_only_that(
     """bench/daemon/latency.py's hook_service_cold moves the ctime of the
     repository's HEAD before each call: HEAD's bytes and mtime are as they
     were, so git reads the repository as before, and the next capture runs
-    the four probes and answers as the uncached one. The bench finds HEAD
+    the three probes and answers as the uncached one. The bench finds HEAD
     through githead's discovery, and moves a ctime the POSIX way."""
     if discovery != "posix":
         pytest.skip("the bench reads the repository through githead's discovery")
@@ -824,9 +823,9 @@ def test_off_posix_a_second_capture_runs_no_git(
 ) -> None:
     """ENG-180: githead's discovery declines off POSIX, where git's ownership
     check reads security descriptors, and the signature it gave equalled no
-    other, so on Windows every capture ran the four probes and none was
+    other, so on Windows every capture ran the three probes and none was
     kept. The signature now reads the files `githead.locate` reads there:
-    the first capture runs the four probes, the next ones none."""
+    the first capture runs the three probes, the next ones none."""
     repo = _repo(tmp_path / "repo")
     _commit(repo)
     first = capture(repo)
@@ -1084,45 +1083,10 @@ def test_two_directories_are_two_entries(
     assert probes == []
 
 
-def test_alternates_are_registered_on_a_hit_as_on_a_miss(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, probes: list[tuple[str, ...]]
-) -> None:
-    """The spellings `git config --get-all` reported for the remote reach
-    `_CALLER_REPO_ALTERNATES` on every capture, cached or not, with the
-    same effect on the registry: here the registry is full, and the hit
-    evicts what the uncached capture evicts."""
-    mirror = "git@gitlab.com:example/repo-mirror.git"
-    repo = _repo(tmp_path / "repo")
-    _run(repo, "remote", "set-url", "--add", "origin", mirror)
-    registry: dict[str, tuple[str, ...]] = {}
-    monkeypatch.setattr(origin, "_CALLER_REPO_ALTERNATES", registry)
-    first = capture(repo)
-    assert first._repo_url_alternates == (mirror,)
-    assert registry == {_REMOTE: (mirror,)}
-    filled = {
-        f"https://example.com/{n}.git": ()
-        for n in range(origin._CALLER_REPO_ALTERNATES_CAP)
-    }
-    registry.clear()
-    registry.update(filled)
-    probes.clear()
-    hit = capture(repo)
-    assert probes == []
-    assert hit._repo_url_alternates == (mirror,)
-    after_hit = list(registry.items())
-    assert (_REMOTE, (mirror,)) in after_hit
-    registry.clear()
-    registry.update(filled)
-    _same(hit, _uncached(repo))
-    assert list(registry.items()) == after_hit
-
-
 def test_a_hit_returns_a_fresh_origin_the_caller_cannot_poison(
     tmp_path: Path,
 ) -> None:
-    mirror = "git@gitlab.com:example/repo-mirror.git"
     repo = _repo(tmp_path / "repo")
-    _run(repo, "remote", "set-url", "--add", "origin", mirror)
     first = capture(repo)
     entry = origin._ORIGIN_CACHE[_key(repo)]
     assert first is not entry.origin
@@ -1130,7 +1094,6 @@ def test_a_hit_returns_a_fresh_origin_the_caller_cannot_poison(
     assert second is not entry.origin and second is not first
     for returned in (first, second):
         returned._git_indeterminate = True
-        returned._repo_url_alternates = ("poison",)
         returned.repo = "poison"
         returned.branch = "poison"
         returned.worktree_root = "poison"
@@ -1138,7 +1101,6 @@ def test_a_hit_returns_a_fresh_origin_the_caller_cannot_poison(
     third = capture(repo)
     assert third is not entry.origin
     assert third.repo == _REMOTE and third.branch == "main"
-    assert third._repo_url_alternates == (mirror,)
     assert third.git_indeterminate is False
     _same(third, _uncached(repo))
 

@@ -1,20 +1,15 @@
-//! `origin_remote`: a remote URL read into the `(host, owner, name)`
-//! triple `origin.repos_match` compares (`_parse_remote`), and the vendor
-//! shapes folded onto one triple (`_canonicalize`, `_canonicalize_azure`).
+//! `origin_remote`: the one name a hosted repository's addresses share
+//! ([`one_spelling`]), and `urllib.parse.urlparse`, which `identity` reads
+//! a workspace address with.
 //!
 //! Texts are code points ([`PyStr`]), since a record's remote is a Python
-//! `str` and may hold a lone surrogate. The scp-like pattern
-//! `_SSH_REMOTE_RE` is matched by hand ([`scp_match`]), and
-//! `urllib.parse.urlparse` with its `hostname` is reproduced as CPython
-//! 3.13.13 has it ([`urlparse`]), with `ipaddress`'s address grammar for
-//! a bracketed host. `str.strip`, `str.lower` and NFKC read the crate's
-//! Unicode tables.
+//! `str` and may hold a lone surrogate. `urlparse` with its `hostname` is
+//! reproduced as CPython 3.13.13 has it ([`urlparse`]), with `ipaddress`'s
+//! address grammar for a bracketed host. `str.lower` and NFKC read the
+//! crate's Unicode tables.
 
 use crate::pyvalue::PyStr;
-use crate::unicode::{is_space, lower, nfkc_into};
-
-/// A parsed remote: `(host, owner, name)`.
-pub type Triple = (PyStr, PyStr, PyStr);
+use crate::unicode::{lower, nfkc_into};
 
 const SLASH: u32 = '/' as u32;
 const COLON: u32 = ':' as u32;
@@ -41,35 +36,8 @@ fn eq(text: &[u32], ascii: &str) -> bool {
     text.len() == ascii.len() && text.iter().zip(ascii.bytes()).all(|(&c, b)| c == b as u32)
 }
 
-fn ends_with(text: &[u32], ascii: &str) -> bool {
-    text.len() >= ascii.len() && eq(&text[text.len() - ascii.len()..], ascii)
-}
-
 fn starts_with(text: &[u32], ascii: &str) -> bool {
     text.len() >= ascii.len() && eq(&text[..ascii.len()], ascii)
-}
-
-/// `text.strip(chars)` for a set of code points.
-fn strip_by(text: &[u32], gone: impl Fn(u32) -> bool) -> &[u32] {
-    let start = text.iter().position(|&c| !gone(c)).unwrap_or(text.len());
-    let end = text
-        .iter()
-        .rposition(|&c| !gone(c))
-        .map_or(start, |i| i + 1);
-    &text[start..end]
-}
-
-fn rstrip_slash(text: &[u32]) -> &[u32] {
-    let end = text.iter().rposition(|&c| c != SLASH).map_or(0, |i| i + 1);
-    &text[..end]
-}
-
-fn remove_suffix<'a>(text: &'a [u32], ascii: &str) -> &'a [u32] {
-    if ends_with(text, ascii) {
-        &text[..text.len() - ascii.len()]
-    } else {
-        text
-    }
 }
 
 /// `text.partition(sep)` for one code point: before, found, after.
@@ -90,80 +58,6 @@ fn after_last(text: &[u32], sep: u32) -> &[u32] {
 
 fn split(text: &[u32], sep: u32) -> Vec<&[u32]> {
     text.split(|&c| c == sep).collect()
-}
-
-/// What `_SSH_REMOTE_RE.match` captures, as ranges of `url`:
-/// `^(?:[a-zA-Z0-9_.+-]+@)?([^/:@]{2,}):(?!//)/?(?:([^/]+)/)?(.+?)(?:\.git)?/?$`.
-///
-/// Each part is decided by the pattern's backtracking order. The user
-/// prefix holds no `@`, so it is the leading run of its class when an `@`
-/// follows, and without it the host would run into that `@`. The host
-/// holds no `:`, so it is the run of `[^/:@]` up to the first of the
-/// three. The tail `(.+?)(?:\.git)?/?$` matches from `x` exactly when the
-/// rest is non-empty and holds no newline (`.` matches none, and the
-/// stripped text cannot end in one, so `$` is the end), and the lazy name
-/// ends at the first of `.git/`, `.git`, `/` or the end that leaves it
-/// non-empty. The optional slash is tried first, then the owner (a run
-/// of `[^/]` up to a `/`), then none.
-pub fn scp_match(url: &[u32]) -> Option<(PyStr, Option<PyStr>, PyStr)> {
-    let user = |c: u32| {
-        c < 0x80 && {
-            let b = c as u8;
-            b.is_ascii_alphanumeric() || b"_.+-".contains(&b)
-        }
-    };
-    let run = url.iter().take_while(|&&c| user(c)).count();
-    let start = if run > 0 && url.get(run) == Some(&AT) {
-        run + 1
-    } else {
-        0
-    };
-    let host_end = start
-        + url[start..]
-            .iter()
-            .take_while(|&&c| c != SLASH && c != COLON && c != AT)
-            .count();
-    if host_end - start < 2 || url.get(host_end) != Some(&COLON) {
-        return None;
-    }
-    let c = host_end + 1;
-    if starts_with(&url[c..], "//") {
-        return None;
-    }
-    let tail = |x: usize| -> Option<PyStr> {
-        if x >= url.len() || has(&url[x..], NL) {
-            return None;
-        }
-        let n = url.len();
-        let mut ends = Vec::with_capacity(4);
-        if ends_with(url, ".git/") {
-            ends.push(n - 5);
-        }
-        if ends_with(url, ".git") {
-            ends.push(n - 4);
-        }
-        if ends_with(url, "/") {
-            ends.push(n - 1);
-        }
-        ends.push(n);
-        let e = ends.into_iter().find(|&e| e > x)?;
-        Some(url[x..e].to_vec())
-    };
-    let from = |p: usize| -> Option<(Option<PyStr>, PyStr)> {
-        if let Some(q) = find(url, SLASH, p).filter(|&q| q > p) {
-            if let Some(name) = tail(q + 1) {
-                return Some((Some(url[p..q].to_vec()), name));
-            }
-        }
-        tail(p).map(|name| (None, name))
-    };
-    let host = url[start..host_end].to_vec();
-    let found = if url.get(c) == Some(&SLASH) {
-        from(c + 1).or_else(|| from(c))
-    } else {
-        from(c)
-    };
-    found.map(|(owner, name)| (host, owner, name))
 }
 
 /// The `ValueError` `urlparse` raises, by its message.
@@ -464,64 +358,16 @@ pub fn hostname(netloc: &[u32]) -> Option<PyStr> {
     Some(out)
 }
 
-const SCHEMES: [&str; 6] = [
-    "http://",
-    "https://",
-    "git://",
-    "ssh://",
-    "git+ssh://",
-    "ssh+git://",
-];
-
 /// `_VENDOR_ROUTE_PREFIXES`: a routing prefix and the host substring it
 /// is stripped on.
-fn vendor_hint(owner_lower: &[u32]) -> Option<&'static str> {
-    if eq(owner_lower, "scm") {
+fn vendor_hint(first: &[u32]) -> Option<&'static str> {
+    if eq(first, "scm") {
         Some("bitbucket")
-    } else if eq(owner_lower, "a") {
+    } else if eq(first, "a") {
         Some("gerrit")
     } else {
         None
     }
-}
-
-/// `_parse_remote(url)`: None where the reference returns None.
-pub fn parse_remote(url: &[u32]) -> Option<Triple> {
-    let url = strip_by(url, is_space);
-    if url.is_empty() {
-        return None;
-    }
-    if let Some((host, owner, name)) = scp_match(url) {
-        let name = rstrip_slash(remove_suffix(&name, ".git")).to_vec();
-        if name.is_empty() {
-            return None;
-        }
-        return Some(canonicalize(&host, &owner.unwrap_or_default(), &name));
-    }
-    if !SCHEMES.iter().any(|s| starts_with(url, s)) {
-        return None;
-    }
-    let parsed = urlparse(url).ok()?;
-    let host = hostname(&parsed.netloc).unwrap_or_default();
-    let path = strip_by(&parsed.path, |c| c == SLASH);
-    if host.is_empty() || path.is_empty() {
-        return None;
-    }
-    let path = rstrip_slash(remove_suffix(path, ".git"));
-    if path.is_empty() {
-        return None;
-    }
-    let (mut owner, found, mut name) = partition(path, SLASH);
-    if !found || name.is_empty() {
-        // A single path segment: an ownerless repository at the root.
-        (owner, name) = (&[], owner);
-    } else if (eq(&parsed.scheme, "http") || eq(&parsed.scheme, "https"))
-        && has(name, SLASH)
-        && vendor_hint(&lower(owner)).is_some_and(|hint| contains(&lower(&host), &cps(hint)))
-    {
-        (owner, _, name) = partition(name, SLASH);
-    }
-    Some(canonicalize(&host, owner, name))
 }
 
 /// `HOST_ALIASES`: the other names a hosting service documents for its one
@@ -536,7 +382,7 @@ const HOST_ALIASES: [(&str, &str); 6] = [
 ];
 
 /// The host a lowercase name is another name of ([`HOST_ALIASES`]).
-pub(crate) fn alias(host_lower: &[u32]) -> Option<&'static str> {
+fn alias(host_lower: &[u32]) -> Option<&'static str> {
     HOST_ALIASES
         .iter()
         .find(|(other, _)| eq(host_lower, other))
@@ -583,75 +429,4 @@ pub fn one_spelling(host: &[u32], path: &[u32], web: bool) -> (PyStr, PyStr) {
         Some(names) => (cps("dev.azure.com"), names.join(&SLASH)),
         None => (host, path.to_vec()),
     }
-}
-
-/// `_canonicalize(host, owner, name)`.
-pub fn canonicalize(host: &[u32], owner: &[u32], name: &[u32]) -> Triple {
-    let h = lower(host);
-    // An alias is lowercase already: its lowering is itself.
-    let (host, h) = match alias(&h) {
-        Some(a) => (cps(a), cps(a)),
-        None => (host.to_vec(), h),
-    };
-    if let Some(azure) = azure_lowered(&h, owner, name) {
-        return azure;
-    }
-    (host, owner.to_vec(), name.to_vec())
-}
-
-fn azure(org: &[u32], project: &[u32], repo: &[u32]) -> Triple {
-    let mut name = project.to_vec();
-    name.push(SLASH);
-    name.extend_from_slice(repo);
-    (cps("dev.azure.com"), org.to_vec(), name)
-}
-
-/// `_canonicalize_azure(host, owner, name)`: the official Azure DevOps
-/// clone shapes onto `('dev.azure.com', org, '{project}/{repo}')`.
-pub fn canonicalize_azure(host: &[u32], owner: &[u32], name: &[u32]) -> Option<Triple> {
-    azure_lowered(&lower(host), owner, name)
-}
-
-/// `_canonicalize_azure` given `host.lower()`, which is all it reads of
-/// the host.
-fn azure_lowered(h: &[u32], owner: &[u32], name: &[u32]) -> Option<Triple> {
-    if eq(h, "ssh.dev.azure.com") || eq(h, "vs-ssh.visualstudio.com") {
-        let segs = split(name, SLASH);
-        if eq(&lower(owner), "v3") && segs.len() == 3 && segs.iter().all(|s| !s.is_empty()) {
-            return Some(azure(segs[0], segs[1], segs[2]));
-        }
-        return None;
-    }
-    let git = |s: &[u32]| eq(s, "_git");
-    if eq(h, "dev.azure.com") {
-        let segs = split(name, SLASH);
-        if segs.len() == 3
-            && git(segs[1])
-            && !owner.is_empty()
-            && !segs[0].is_empty()
-            && !segs[2].is_empty()
-        {
-            return Some(azure(owner, segs[0], segs[2]));
-        }
-        return None;
-    }
-    if ends_with(h, ".visualstudio.com") {
-        let org = &h[..h.len() - ".visualstudio.com".len()];
-        if org.is_empty() || has(org, '.' as u32) {
-            return None;
-        }
-        let mut segs = Vec::new();
-        if !owner.is_empty() {
-            segs.push(owner);
-        }
-        segs.extend(split(name, SLASH));
-        if segs.first().is_some_and(|s| eq(s, "DefaultCollection")) {
-            segs.remove(0);
-        }
-        if segs.len() == 3 && git(segs[1]) && !segs[0].is_empty() && !segs[2].is_empty() {
-            return Some(azure(org, segs[0], segs[2]));
-        }
-        return None;
-    }
-    None
 }

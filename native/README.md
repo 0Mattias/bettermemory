@@ -43,7 +43,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `daemon_lock` | `_daemon_client.py` 375-476 and 484-510 (unit dc_lock): `try_lock`, `acquire_lock` (the clock and pause a `Clock`), `release_lock`, `daemon_locks` (a guard value that gives the locks back in reverse order on drop), `pid_alive`; the lock files through `LockFs` (`StdLockFs`: `flock` on POSIX, byte 0 on Windows) and the process calls through `Processes` (`StdProcesses`: `bettermemory_sys::kill_zero`, `process_still_active`) | `daemon_lock.jsonl` |
 | `transcript` | `transcript.py` whole: `CHUNK_BYTES`, `WALK_BYTES`, `ReverseLines`, `_row`, `_prompt_id`, `StopTurn`, `_Pending`, `stop_turn`, `InterruptedTurn`, `interrupted_turns`, `owner_words`, `CompactMarker`, `compact_marker`; the file (`Opener`) and `owner_prompt.py` (`OwnerPrompt`) are traits | `transcript.jsonl`, `transcript_python.jsonl`, `transcript_turns.jsonl` |
 | `origin_history` | `origin_history.py`'s first unit: the pins, `HistoryUnread`, `unanswered`, `note_unread`, `read_lines`, `author_instant`, `author_dates`, `log_stdin`, `ReachableWalk.shas_touching`, the author-date memo (`recall`, `checked_cut`, `base_for`, `remember`, `remember_failure`) as a value with the clock an argument, the tally of walks; its second unit (`src/origin_history/located.rs`): `located_key`, `history_guard`, `cuts`, `shallow_file`, `cuts_in` | `origin_history.jsonl`, `origin_history_located.jsonl`, `origin_history_located_modes.jsonl`, `origin_history_cuts.jsonl` |
-| `origin_model` | `origin_model.py`'s `Origin` as captured: `CapturedOrigin`, the stored `records::Origin` with `_repo_url_alternates`, `git_indeterminate` and `git_refusal` beside it | `origin_model.jsonl` |
+| `origin_model` | `origin_model.py`'s `Origin` as captured: `CapturedOrigin`, the stored `records::Origin` with `git_indeterminate` and `git_refusal` beside it | `origin_model.jsonl` |
 | `origin_dates` | `origin_dates.py`'s git-asking leaves: `_read_author_timestamps`, `_hashed_seconds`, `_HEAD_PROBES`, `_refused_head`, `_unborn_or_broken`, `_unread_entry`, `_extended_author_timestamps`, `_marked_seconds`, over the `OriginGit` runner and the `DateFiles` leaves; `origin_dates::memo`: `_instant`, `commit_author_timestamps` and `_remember_dates` over the caller's `TimestampsMemo`, `MemoLeaves` and `ShallowHold`; `origin_dates::paths`: `_hold_shallow`, `_shallow_held` (`ShallowHold` over `HostFiles`), `commit_author_timestamps_touching_pathspecs`, `commit_author_sha_pairs_touching_pathspecs`, `paths_in_history`, `_touching_log`, `_touching_records`, `_checked_cut` and `_dated_sha` over `OriginRunner`, `origin_reach::Reads` and the `ShallowFiles` reads | `origin_dates_reads.jsonl`, `origin_dates_memo.jsonl`, `origin_dates_paths.jsonl`, `origin_dates_paths_posix.jsonl` |
 | `origin_pathspecs` | Units origin-4 and origin-5 of `origin.py`: `resolve_repo_pathspecs` (its loop over a known root as `anchor_paths`, `Path.expanduser` and the strict and non-strict `Path.resolve` over `PathReads`), `MAX_PATCH_STREAM_COMMITS` (`verify::weak`'s) and `commit_patch_stream` with its pinned argv (`patch_stream_args`), over `OriginRunner` and `origin_reach::repo_toplevel` | `origin_pathspecs_posix.jsonl`, `origin_pathspecs_posix_python.jsonl` |
 | `origin_patch` | `origin_patch.py` whole: `MAX_PATCH_STREAM_BYTES`, `Change`, `too_large` with `_READ` (`read_key`), `local_patch_window` answering `verify::weak::PatchWindow`, `_listed` with `_MEMO` (`memo_key`), `_changes` (`changes`, `changes_args`), `_held` (`held`) and `_clear_memo`, over `OriginRunner`, `origin_reach::repo_toplevel`, `commit_patch_stream` and the key reads (`KeyReads`, `HostKeys`) | `origin_patch.jsonl`, `origin_patch_posix.jsonl` |
@@ -149,13 +149,12 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `repository_history` | `location_git.py`'s `RepositoryHistory` (`_batch_check`, `_askable`, `_expand`, `expand`, `holds`, `holds_objects`, `_commit_body`, `fingerprint`, `parents`, `committed`, `reachable_among`, `independent`, `blobs`) and its git fallback `_git`; the object reader is the `Objects` trait, git the `GitRun` trait | `repository_history.jsonl` |
 | `repository_history_readers` | `RepositoryHistory` over `gitobjects.ObjectReader` as the tally asks it: the `Objects` impl of `gitobjects::files::ObjectReader` (`complete`, `name_length`, `has_many`, `resolve`, `read`, `commit`, `tree`, `header` at `_MAX_OBJECT_BYTES`) and the `HistoryReader`, `IndependentReader`, `MigrationHistory` and `AnswerHistory` impls of `RepositoryHistory` (`holds`, `holds_objects`, `fingerprint`, `parents`, `reachable_among`, `blobs`, `independent`, `expand`), a reader's raise mapped to the reference's class and `str()` (`fault_error`) and threaded through the history traits' callers and `location_git::walk`, and the spawn's refusal of a commit holding a lone surrogate or a NUL (`spawn_refusal`, `fsencode_refusal`) | `repository_history_readers.jsonl`, `repository_history_readers_posix.jsonl`, `repository_history_readers_platform.jsonl`, `history_channel.jsonl` |
 | `gitconfig::wildmatch` | git's `wildmatch` with `WM_PATHNAME` (and `WM_CASEFOLD`) as `gitconfig.py` ports it, its step and depth budgets, `_any_match`, `_literal_head` | `gitconfig_wildmatch.jsonl` |
-| `origin_remote` | `origin_remote.py` whole: `_parse_remote` (the scp-like pattern by hand), `_canonicalize`, `_canonicalize_azure`, and `urllib.parse.urlparse` with `hostname` and `ipaddress`'s grammar for a bracketed host as CPython 3.13.13 has them | `origin_remote.jsonl`, `origin_remote_unicode.jsonl`, `origin_remote_python.jsonl` |
-| `origin_match` | Caller-side repository alternatives and the primary checkout comparison used by the rc3 shadow field in `origin.py` | `origin_match.jsonl`, `origin_match_posix.jsonl` |
+| `origin_remote` | `origin_remote.one_spelling`, the one name a hosted repository's addresses share, and `urllib.parse.urlparse` with `hostname` and `ipaddress`'s grammar for a bracketed host as CPython 3.13.13 has them | `origin_remote.jsonl`, `origin_remote_unicode.jsonl`, `origin_remote_python.jsonl` |
 | `owner_prompt` | `owner_prompt.py` but `_ENVELOPES` and `probe_text`: the constants, `owner_text`, `text_blocks`, `is_submitted`, `submitted_text`, `_subagents`, `queued_text`, `owner_prompt`, with `probe_text` an argument; `Reference` implements `transcript::OwnerPrompt` | `owner_prompt.jsonl` |
 | `gitconfig::remote_rules` | where git's reader of remotes dies on a variable: `_remote_rule` with its worded reasons, `refname_valid`, `refspec_valid` | `gitconfig_remote_rules.jsonl` |
 | `origin_gitfiles` | units 1 to 3 of `origin_gitfiles.py`: the pure decoders (`_unquote_c_path`, `_quoted_header_path`, `_dequote_named_header`, `_dequote_patch_headers` with `claims.hunk_lines`, `_decode_varint`, `_gitmodules_entries`, `_shortening_refs`), the leaves that read the machine (`machine`: `_read_prefix`, `relative_to_root`, `_spelled_as_git`) and the config facts (`facts`: `_facts_of`, `_rev_parse_dies` and its tables, `_merge_word_dies`, `_git_is_at_least`, `_machine_config_dies`, `_machine_value_dies`, `_config_entries`, `_config_variable_names`, `_hold_directory`, `directories_held`, `_global_attributes_path`) and unit 4 (`root`: `_CONFIG_LIMIT`, `_config_facts` and its memo, `_worktree_config_facts`, `_config_moves_worktree`, `refused_worktree_root`, `first_not_a_directory`) and unit 6 (`attrs`: `attribute_files_signature`, `gitattributes_signature`, `_index_gitmodules` and its memo, `_gitdir_at_root`) and unit 7 (`walk`: `capture_files`, `walk_files_signature`, `located_head`, `files_held`), so the whole module | `origin_gitfiles_leaves.jsonl`, `origin_gitfiles_leaves_python.jsonl`, `origin_gitfiles_machine.jsonl`, `origin_gitfiles_machine_python.jsonl`, `origin_gitfiles_darwin.jsonl`, `origin_gitfiles_facts.jsonl`, `origin_gitfiles_facts_posix.jsonl`, `origin_gitfiles_root_posix.jsonl`, `origin_gitfiles_attrs_posix.jsonl`, `origin_gitfiles_walk_posix.jsonl` |
 | `origin_cache` | the directory signature and bounded capture cache from `origin.py`, with the two clock readings and filesystem inputs supplied by the caller | `origin_cache.jsonl`, `origin_cache_posix.jsonl` |
-| `origin_capture` | unit origin-1 of `origin.py`: `capture`, `_resolved` and `capture_caller` over the reads as a trait (`CaptureReads`, the production binding `Live`), the alternates' registry as a trait (`Registry`), and the process's origin cache (`process_origin_cache`, `clear_origin_cache`) | `origin_capture_posix.jsonl` |
+| `origin_capture` | unit origin-1 of `origin.py`: `capture`, `_resolved` and `capture_caller` over the reads as a trait (`CaptureReads`, the production binding `Live`), and the process's origin cache (`process_origin_cache`, `clear_origin_cache`) | `origin_capture_posix.jsonl` |
 | `handler_host` | the capture half of the handlers' host binding: `_handlers.capture_origin()` and `origin.capture_caller(cwd)` over `origin_capture::Live` with the process's cache and registry (`capture_origin`, `capture_caller`, `CaptureParts`, and over any reads `capture_origin_over`, `capture_caller_over`), the class and text of a capture's raise (`raised`), and the recorder's closures for the request's published caller (`capture_worktree`, `worktree_of`, `declaration`) | `handler_host.jsonl`, `handler_host_python.jsonl` |
 | `hook_host` | the hooks' and recall's capture and recorder bound to the host: `hook._origin_for(cwd)` and `origin.capture_caller(cwd).worktree_root` for the request's published caller (`origin_for`, `capture_root`, over any reads `origin_for_over`, `capture_root_over`, and the closures `compact_capture`, `recorder_capture`), and the recorder a hook builds over `event_recorder::Recorder` (`HookRecorder`, `Kept`) implementing `recall_settle::Recorder`, its first raise kept and passed up by the settlements (`SettleError::Recorded`, `interrupted::Fault::Recorded`) | `hook_host.jsonl` |
 | `githead` | HEAD and the refs its chain names, from a git directory's files, as `githead.py`'s resolution half reads them: `head_bytes`, `_parse`, `_lookup`, `_packed`, `_resolve`, `head_sha`, `head_ref`, `head_unborn`, `packed_names`, `head_commit` up to the object read; the file system is a trait (`RefFs`: `read`, `lstat_is_dir`) with `StdFs` and `MemFs`; unit githead-1, `githead::discovery`: `stamp`, `find_gitdir`, `gitdir_at`, `locate`, `probed`, `across_filesystems`, `discovery_moved`, `_entry_above`, `_located` and their helpers over `fsdata::Fs`, membership's `Rule`, an `Env` and the owners (`Owners`); unit githead-2, `githead::signature`: `entry_above`, `_stops_at`, `_would_be_git_directory`, `_Undetermined`, `_ref_stamps`, `signature`, and `CtxRefs`, a `RefFs` over a `gitdir::Ctx` | `githead.jsonl`, `githead_posix.jsonl`, `githead_discovery.jsonl`, `githead_signature.jsonl` |
@@ -20593,7 +20592,7 @@ at origin/v9) whole, in one unit (recall_prompt-1). The map by function:
 | `_settle_before_probe` | 124-157 | `recall_settle.settle_interrupted` (a closure), `previous_audit_at`, `Admission.on` (a closure) | built |
 | `_prompt_probe` | 160-186 | `recall_settle._probe_message` (a closure), `Admission.on` | built |
 | `_record_hold` | 189-221 | the recorder (a factory closure), `audit.recall_held_fields`, `recall_admission._delivery_membership` | built |
-| `_record_delivery` | 224-280 | the same, `audit.prompt_recall_fields`, `recall_admission._rc3_admitted`, `RecallState.forget` | built |
+| `_record_delivery` | 224-280 | the same, `audit.prompt_recall_fields`, `RecallState.forget` | built |
 
 What it reproduces.
 
@@ -20625,10 +20624,8 @@ What it reproduces.
   merged as `dict.update` does: a key already there keeps its place.
 - `record_delivery`: `prompt_recall_fields` with the mode as the
   delivered reason and the block's length in code points; `event_id`
-  overwritten in place, `admission`, the membership keys, then
-  `rc3_admitted`: the gate's ids in order, duplicates kept, less the
-  chosen pointers that were not shown. A row the recorder fails to write
-  forgets the session's held state (`SettleState::forget`) and raises;
+  overwritten in place, `admission`, then the membership keys. A row the
+  recorder fails to write forgets the session's held state (`SettleState::forget`) and raises;
   `record_hold` forgets nothing.
 
 Decisions. The configuration is read through its two switches
@@ -29710,126 +29707,49 @@ directories.
 
 Every number in it was taken from the reference.
 
-## A remote URL's triple (`origin_remote.py`)
+## A remote's one name and `urlparse` (`origin_remote.py`)
 
-`origin_remote` ports the whole of `origin_remote.py` (at 465bc600) in one
-unit, 596 lines of source. It needs nothing from the machine: no file
-system, clock, environment or child process. Its texts are code points
-(`PyStr`), since a record's remote is a Python `str` and may hold a lone
-surrogate.
+`origin_remote` needs nothing from the machine: no file system, clock,
+environment or child process. Its texts are code points (`PyStr`), since a
+record's remote is a Python `str` and may hold a lone surrogate.
 
-| function | reference lines | needs from the machine | status |
-| --- | --- | --- | --- |
-| `_SSH_REMOTE_RE` | 48-50 | nothing | built (`scp_match`, by hand) |
-| `HOST_ALIASES`, `_VENDOR_ROUTE_PREFIXES` | 57-78 | nothing | built (`alias`, `vendor_hint`) |
-| `_parse_remote` | 81-136 | nothing | built (`parse_remote`) |
-| `urllib.parse.urlparse`, `.hostname` | CPython 3.13.13 | nothing | built (`urlparse`, `hostname`) |
-| `ipaddress.ip_address` of a bracketed host | CPython 3.13.13 | nothing | built (`ipv4`, `ipv6`, validity only) |
-| `_canonicalize` | 139-152 | nothing | built (`canonicalize`) |
-| `_canonicalize_azure` | 155-198 | nothing | built (`canonicalize_azure`) |
+| function | reference | status |
+| --- | --- | --- |
+| `one_spelling`, `HOST_ALIASES`, `_VENDOR_ROUTE_PREFIXES` | `origin_remote.py` | built (`one_spelling`, `alias`, `vendor_hint`) |
+| `urllib.parse.urlparse`, `.hostname` | CPython 3.13.13 | built (`urlparse`, `hostname`) |
+| `ipaddress.ip_address` of a bracketed host | CPython 3.13.13 | built (`ipv4`, `ipv6`, validity only) |
 
-### What each function reproduces
-
-- `parse_remote`: `str.strip()` with the Unicode data's whitespace (so
-  U+3000 and U+2028 are stripped, U+200B and NUL are not), the scp-like
-  pattern, then the six scheme prefixes (case as written) through
-  `urlparse`, the path's slashes and `.git`, the single-segment owner, and
-  the vendor prefix strip (`scm` on a host holding `bitbucket`, `a` on one
-  holding `gerrit`, owner lowered by `str.lower`, http and https only, and
-  only while the rest holds a `/`).
-- `scp_match`: `_SSH_REMOTE_RE` is matched by a hand-written matcher, not
-  a regex crate. Its proof is in the function's comment: every quantifier
-  in the pattern is decided by the next delimiter, so the backtracking
-  order leaves one answer, found in linear time. The user prefix is the
-  leading run of `[a-zA-Z0-9_.+-]` when an `@` follows; the host is the
-  run of `[^/:@]` (newline included) up to a `:`, at least two long; the
-  `(?!//)` lookahead; the optional slash tried first; the owner a run of
-  `[^/]` up to a `/`; the lazy name ends at the first of `.git/`, `.git`,
-  `/` or the end that leaves it non-empty, and fails where the rest holds
-  a newline (`.` excludes it; the stripped text cannot end in one, so `$`
-  is the end).
-- `urlparse`: `urlsplit`'s C0 lstrip, the removal of tab, CR and LF, the
-  scheme test, `_splitnetloc`, the bracket checks
-  (`_check_bracketed_netloc`, `_check_bracketed_host` with its IPvFuture
-  pattern, matched by hand), the fragment and query splits,
-  `_checknetloc` (NFKC from the crate's tables), and `_splitparams` for the
-  schemes of `uses_params`. Each `ValueError` is a `UrlError` kind.
-  `hostname` is `_hostinfo` and the lowering before a `%`.
+- `one_spelling`: `capture::remote::remote_key` hands it the host and path
+  of a hosted remote in lower case, and whether the address is http or
+  https. `without_login` is not ported.
+- `urlparse`, which `identity` reads a workspace address with: `urlsplit`'s
+  C0 lstrip, the removal of tab, CR and LF, the scheme test,
+  `_splitnetloc`, the bracket checks (`_check_bracketed_netloc`,
+  `_check_bracketed_host` with its IPvFuture pattern, matched by hand), the
+  fragment and query splits, `_checknetloc` (NFKC from the crate's tables),
+  and `_splitparams` for the schemes of `uses_params`. Each `ValueError` is
+  a `UrlError` kind. `hostname` is `_hostinfo` and the lowering before a
+  `%`.
 - `ipaddress`: `IPv4Address` and `IPv6Address` parsing as booleans: the
   scope split, the 45 code point bound, `split(':', maxsplit=9)`, the
   embedded IPv4 tail, the `::` rules and the hextets.
-- `canonicalize`, `canonicalize_azure`: as written, with `str.lower` from
-  the crate's tables.
 
-### Decisions
+The port reads `str.lower` and NFKC from the crate's Unicode 15.1 tables, so
+rows past ASCII go to a Unicode-gated file. The bracketed-host checks are the
+Python release's (3.11 before 3.11.4 had none), so every row whose URL holds
+a bracket goes to the file gated on the Python release and the Unicode data.
+Under 3.11.15, 3.12.13 and 3.13.13 every row of all three files is the same;
+the gate is a precaution for releases not checked.
 
-- The port reads `str.strip`, `str.lower` and NFKC from the crate's Unicode
-  15.1 tables, so rows past ASCII go to a Unicode-gated file.
-- The bracketed-host checks are the Python release's (3.11 before 3.11.4
-  had none), so every row whose URL holds a bracket goes to the file gated
-  on the Python release (and the Unicode data, since some hold text past
-  ASCII). Under 3.11.15, 3.12.13 and 3.13.13 every row of all three files
-  is the same; the gate is a precaution for releases not checked.
-- The port is never read: `ParseResult.port` is not consulted by the
-  reference, so a port past 65535 parses.
-
-### What the reference does that looks wrong (not changed)
-
-- The scp host keeps its case while the URL host is lowered:
-  `GitHub.com:o/n` gives `('GitHub.com', 'o', 'n')` and
-  `https://GitHub.com/o/n` gives `('github.com', 'o', 'n')`, though git
-  and DNS compare hosts without case. A false negative only.
-- The scp form keeps a doubled slash in the name: `hh:o//n` gives
-  `('hh', 'o', '/n')`, while `https://h//o/n` gives `('h', 'o', 'n')`.
-- The scp host may hold a newline or a space (`h x:o/n` gives
-  `('h x', 'o', 'n')`), and a name may end in NUL
-  (`https://h/o/n\x00` gives `('h', 'o', 'n\x00')`).
-- A one-character scp host is refused even after a user prefix
-  (`git@h:o/n` gives None), which the comment justifies only for drive
-  letters.
-
-### Tests
-
-`origin_remote.jsonl` (`gen_origin_remote.py`, 256 KB, not gated),
-`origin_remote_unicode.jsonl` (13 KB, Unicode) and
-`origin_remote_python.jsonl` (15 KB, Python and Unicode) hold 2,185
-`_parse_remote` cases, 1,204 `urlparse` cases and 400 each of
-`_canonicalize` and `_canonicalize_azure`. `golden_origin_remote` checks
-every case of each file and its counts. `origin_remote_kills` (6 tests)
-holds remotes a plausible wrong port answers otherwise: a greedy name, a
-lowered scp host, a newline at `$`, tab kept, a bracketed IPv4, a lowered
-zone, the vendor strip on any host or scheme, NFKC unchecked (U+2100,
-U+FE13, U+FF1A), ASCII whitespace, the final sigma, an IPvFuture with
-nothing after its dot, a second `%` in a scope id, and a leading space
-kept by `urlparse`. These run on every machine, so the bracketed-host
-rules of the Python-gated file are also pinned without it. `origin_remote_robustness` (3 tests): eight
-megabyte shapes with the reference's answer lengths (release at most
-60 ms each, the reference up to 743 ms), 10,000 nested brackets, the
+`origin_remote.jsonl` (`gen_origin_remote.py`, not gated),
+`origin_remote_unicode.jsonl` (Unicode) and `origin_remote_python.jsonl`
+(Python and Unicode) hold the `urlparse` and `one_spelling` cases.
+`golden_origin_remote` checks every case of each file and its counts.
+`origin_remote_kills` holds addresses a plausible wrong port answers
+otherwise, the bracketed-host rules among them, on every machine.
+`origin_remote_robustness`: megabyte addresses, 10,000 nested brackets, the
 address grammar's bounds, and 50,000 random texts over the delimiters and
-surrogates without a panic. Outside the fixture, random remotes
-(200,000) were compared with the reference, none differing.
-
-`origin_match::OriginMatcher::repos_match` uses these triples to compare a
-memory's repository with the caller's current remote and alternate spellings.
-
-## Caller repository and worktree matching
-
-`origin_match::process_matcher()` gives capture, health and recall a shared
-owner for remote spellings. Registering a URL updates its ordered alternate
-list, including an empty list. The registry evicts the oldest inserted URL
-after 32 distinct entries. A supplied list takes precedence over the stored
-one. The memory's URL and a caller spelling compare by their lowercased
-parsed triples, or by the original text when a triple cannot be parsed.
-
-`should_include_for_caller` computes the legacy rc3 shadow field recorded
-alongside the current membership result. After the repository matches,
-`worktrees_match` checks the caller's linked primary checkout before asking
-whether the memory's worktree has disappeared. The primary checkout comes
-from its Git marker, with a 64-entry least-recently-used cache that also
-holds missing answers. POSIX `NativeWorktrees` performs the actual file
-reads and path resolution. A configured DEBUG callback receives the
-unmodified path and OS error when existence is indeterminate. Other hosts
-can supply those operations through `WorktreeReads`.
+surrogates without a panic.
 
 ## The remote rules
 
@@ -29895,8 +29815,7 @@ marker. Discovery without a Git directory returns the base signature.
 of at least zero and less than 600 seconds on each clock. Remembering a
 directory makes its capture the newest. Reading it preserves insertion
 order. The 257th distinct directory evicts the oldest. Clearing removes
-all entries. The entry holds the captured origin, its alternate remote
-spellings, the directory signature, and the times the capture began.
+all entries. The entry holds the captured origin, the directory signature, and the times the capture began.
 Running the capture probes and applying the current caller's source
 belong to the capture operation.
 
@@ -29915,7 +29834,7 @@ read at 4b649982): `capture` (120-268), `_resolved` (271-289) and
 `_remember`, 445-462) wired to `origin_cache::OriginCache`, and the
 count `_UNANSWERED` (465-474) read through the runner. The probes
 are `origin_git`'s, the signature, the cache type and the hit test
-`origin_cache`'s, the alternates' registry `origin_match`'s and the
+`origin_cache`'s and the
 declaration `identity`'s; this unit orders them as `capture` does.
 
 | function | reference lines | needs from the machine | status |
@@ -29936,15 +29855,14 @@ declaration `identity`'s; this unit orders them as `capture` does.
   reference's text, code point for code point.
 - T2: the same origin as `memory_show` and `memory_write` render it, and
   what the auto-scope filter of search and recall reads (`repo`,
-  `worktree_root`); the alternates registered decide `repos_match`.
-- T3: the three private fields (`repo_url_alternates`,
-  `git_indeterminate`, `git_refusal`), the cache's hit and keep, the
+  `worktree_root`).
+- T3: the two private fields (`git_indeterminate`, `git_refusal`), the cache's hit and keep, the
   probes run and their order. No answer differs between a hit and a
   miss, field for field.
 
 **What each function reproduces.**
 
-- `capture(cwd, source, reads, cache, matcher)`: `cwd` is `str(cwd)`,
+- `capture(cwd, source, reads, cache)`: `cwd` is `str(cwd)`,
   None standing for the reference's `cwd is None`. Without a `cwd` the
   declaration is read first; a declaration replaces both the directory
   and the source (a passed source is dropped); with none and no source,
@@ -29958,7 +29876,7 @@ declaration `identity`'s; this unit orders them as `capture` does.
   `origin.py` 194-196, ENG-207). A hit is `OriginEntry::matches` (at
   least zero and under 600 seconds on both clocks, an equal signature):
   the root, indeterminate flag, repository and branch of the cached
-  origin and the entry's alternates, no refusal, nothing kept, so a hit
+  origin, no refusal, nothing kept, so a hit
   never moves the entry's clocks. A miss reads the count, then
   `probe_worktree_root`; only where it answered a root that is not
   indeterminate, the remote (its unread flag joining the indeterminate
@@ -29967,8 +29885,7 @@ declaration `identity`'s; this unit orders them as `capture` does.
   move, and a second signature, read with `reuse` false, equals the
   first; each test is read only where the one before held. The origin's
   `cwd` is the resolved text and its source this call's, on a hit too.
-  Where it has a repository, its alternates are registered and carried
-  (`repo_url_alternates`), on a hit as on a miss. A kept capture is
+  A kept capture is
   remembered with a full copy of the origin, private fields included
   (`model_copy`), and the clocks read at its start.
 - `resolved(cwd, reads)`: the text of `cwd`, else `str(Path.cwd())`
@@ -29982,16 +29899,14 @@ declaration `identity`'s; this unit orders them as `capture` does.
 - `capture_caller(cwd, ...)`: `capture()` without a `cwd`, else the
   capture of `cwd` with the source `process-cwd`.
 - `process_origin_cache()` is the process's cache, a static
-  `LazyLock<Mutex<OriginCache>>` beside `origin_match::process_matcher`,
-  registered with `caches` on first use; `clear_origin_cache()` empties
+  `LazyLock<Mutex<OriginCache>>`, registered with `caches` on first use; `clear_origin_cache()` empties
   it.
 
 **The reads.** `CaptureReads` has one method per read the reference
 makes: `declaration`, `process_cwd`, `realpath`, `flavour`, `monotonic`,
 `wall`, `signature`, `unanswered`, `probe_worktree_root`,
-`remote_url_and_alternates` and `branch`. Paths reach it as text (the
-`str` of the reference's `Path`). `Registry` takes the registration;
-`OriginMatcher` implements it with `register_caller_alternates`. `Live`
+`remote_url` and `branch`. Paths reach it as text (the
+`str` of the reference's `Path`). `Live`
 is the production binding: `identity::workspace_declaration` over the
 published caller, an environment lookup and a `config::Fs`; `os.getcwd`
 as a function (`std_getcwd`); `host_realpath`, CPython 3.13.13's
@@ -30014,9 +29929,6 @@ the host's `os.fsencode` for the runner and the signature.
   takes the lock to store. A poisoned lock is taken as it stands
   (`PoisonError::into_inner`): neither the lookup nor the remember can
   panic, so the cache is whole whatever panicked elsewhere.
-- The registry is a trait, not `&OriginMatcher`: the golden test logs
-  each registration beside the reads, which shows a hit registering, and
-  `origin_match.rs` is not edited.
 - An error of a read propagates as the reference's raise does: the
   declaration's RuntimeError (no home), a probe's error
   (`origin_git::Error`) and the signature's (`SignatureError`), each
@@ -30065,12 +29977,10 @@ each read with its arguments. A step with a tree runs the real
 and `os.getcwd` scripted (each argument encoded by `os.fsencode` as the
 real calls encode it); the trees hold no loop a walk would `lstat`
 through, so 3.11, 3.12, 3.13 and 3.14 answer each alike. The cache is
-the real `_ORIGIN_CACHE`, cleared before each row, and
-`_register_caller_alternates` the real one over an empty registry, its
-calls logged. A row is a sequence of captures over one cache; each step
-records the calls in order, the origin (its five fields and three
+the real `_ORIGIN_CACHE`, cleared before each row. A row is a sequence of captures over one cache; each step
+records the calls in order, the origin (its five fields and two
 private ones) or the class raised, and the cache's change (each entry
-remembered, with its clocks as `repr`, alternates, signature token and
+remembered, with its clocks as `repr`, signature token and
 origin, and each key evicted). The rows: a declaration with and without
 a passed source; no declaration with and without one; an explicit cwd
 with and without one, and beside a declaration; a NUL in an explicit, a
@@ -30083,8 +29993,7 @@ this call's source; a hit never refreshing its entry; a hit at once, at
 599.9 seconds and a miss at 600 on each clock; each clock gone back; a
 changed signature; the second signature differing; no repository, kept;
 a refused root and a missing directory, never kept, with no remote or
-branch asked; an unread remote; a remote's alternates registered on a
-miss and a hit; a remote without alternates; the root, remote and branch
+branch asked; an unread remote; a remote on a miss and a hit; the root, remote and branch
 probes each leaving the count moved; a probe and the signature raising;
 a surrogate-escaped cwd (ENG-267's case as the reference at 4b649982
 answers it); `realpath` over trees: a name spelled by the escapes of
@@ -36223,8 +36132,7 @@ their own counter and logging behavior. `Counts` is passed between
 runners serving a single thread. The process-wide unanswered count
 comes from `git_calls::UNANSWERED`.
 
-The branch and remote probes keep significant whitespace and retain
-the order of alternative URLs. The root probe compares Git’s answer
+The branch and remote probes keep significant whitespace. The root probe compares Git’s answer
 with the checkout membership follows. It consults the file reader after
 a nonzero exit and reports the first stderr line when Git refused the
 repository. `RepositoryFiles` connects these calls to the existing
@@ -36661,7 +36569,7 @@ size past `u128` is held as `u128::MAX`.
 `origin_reach` is unit origin-3a of `src/bettermemory/origin.py` (line
 numbers at v9's 2f78d303, 1,860 lines): the repository root and head reads,
 `commit_reachable` and the reachable walk. The module's other units are
-built elsewhere (`origin_git`, `origin_match`, `origin_cache`) or left:
+built elsewhere (`origin_git`, `origin_cache`) or left:
 
 | unit | functions (reference lines) | needs from the machine | status |
 | --- | --- | --- | --- |
@@ -49051,7 +48959,7 @@ What the reference has and this build does not, by area:
   daemon's schedule calling `optimize_apart`.
 - Checkout capture's orchestration in `origin.py` (`capture`,
   `_resolved`, `capture_caller` and their cache wiring, origin-1) is built
-  in `origin_capture`, over `origin_match`'s caller matching, `origin_git`'s
+  in `origin_capture`, over `origin_git`'s
   Git probes, `origin_cache`'s signature and cache, `origin_reach`'s root,
   head and reachable-walk reads (origin-3a), `origin_reach::walk`'s walk
   since an anchor with its memo (origin-3b) and `origin_pathspecs`' claim

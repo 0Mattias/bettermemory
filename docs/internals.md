@@ -2631,8 +2631,8 @@ whose origin follows a `.git` file to a git directory kept apart that no
 record names the folder for resolves its caller, whose capture makes
 the record, and captures the origin again (`origin.follow_unsettled`).
 No capture of such a follow is kept, so where the state directory
-refuses the record every capture there runs git: four processes, 37 ms
-against 0.6 ms for a kept capture on the author's machine.
+refuses the record every capture there runs git, in three processes, where
+a kept capture takes 0.6 ms on the author's machine.
 
 **Read path.** `handlers/search.py` and `handlers/show.py` read the
 pool the store's FTS5 index draws (`handlers.search.resolve_search_pool`),

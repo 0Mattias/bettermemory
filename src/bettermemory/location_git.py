@@ -725,7 +725,7 @@ def _spellings(
 
 def _main_urls(remotes: Mapping[str, Sequence[bytes]]) -> Sequence[bytes]:
     """The URLs of a repository's main remote, the one a memory names as its
-    repository (`origin._git_remote_url_and_alternates`, and 8.x before it):
+    repository (`origin._git_remote_url`, and 8.x before it):
     ``origin``, or where there is none the first by name."""
     if not remotes:
         return ()

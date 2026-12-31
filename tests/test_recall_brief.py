@@ -246,7 +246,6 @@ def test_the_brief_shape_and_its_event(world: _World) -> None:
     assert event["chars"] == len(result.stdout)
     assert event["rule"] == "rs-v9"
     assert event["checkout"] == world.home.checkout
-    assert event["rc3_admitted"] == [rule.id, note.id]
     assert event["triggered_from"] == "session_hook"
     assert event["session"] == "transcript-brief"
     assert event["transcript_path"] == unwritten

@@ -155,7 +155,6 @@ HAND = frozenset(
         "membership_lines.py:_REFERENCE",
         "models.py:_SCOPE_RE",
         "models.py:_ULID_RE",
-        "origin_remote.py:_SSH_REMOTE_RE",
         "search_lane.py:_CONV_AGO_RE",
         "search_lane.py:_CONV_ANCHOR_HEAD_RE",
         "search_lane.py:_CONV_DATE_RE",

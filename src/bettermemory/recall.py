@@ -125,8 +125,6 @@ from .recall_admission import (
     _contradiction_open,
     _delivery_membership,
     _open_store,
-    _rc3_admitted,
-    _rc3_in_project as _rc3_in_project,
     _resolve_caller,
     _unless_standing,
     admission_for,
@@ -970,9 +968,7 @@ def _brief_in_segment(
     on what; nothing is recorded when the selection itself is empty.
 
     From rs-v5 every row carries the caller's ``checkout`` and
-    ``membership_rule`` (`_delivery_membership`) and ``rc3_admitted``:
-    the printed ids rc3's rule would have delivered (`_rc3_admitted`,
-    design 8.11), empty on the row of a caller admitted nothing.
+    ``membership_rule`` (`_delivery_membership`).
 
     The lists are ranked by the owner's words in the transcript before
     this start (`transcript.owner_words`, the newest `BRIEF_PROBE_CHARS`).
@@ -1009,7 +1005,6 @@ def _brief_in_segment(
             extra={
                 "omitted": [],
                 "membership": admitted_nothing(admission.nothing),
-                "rc3_admitted": [],
             },
             event_id=brief_event_id,
         )
@@ -1206,9 +1201,6 @@ def _print_brief(
                 "omitted": omitted,
                 "probe_query": redact_query(probe),
                 "ranked_by": selection.ranked_by,
-                "rc3_admitted": _rc3_admitted(
-                    [*standing, *work], caller, project_only=True
-                ),
             },
             event_id=event_id,
             segment=segment,
@@ -1443,12 +1435,7 @@ def prompt_recall(
     the result carries the exchange's next question in ``membership``.
 
     From rs-v5 the row carries the caller's ``checkout`` and
-    ``membership_rule`` (`_delivery_membership`) and ``rc3_admitted``
-    (design 8.11): of the hits every gate but the admission passed, the
-    ones rc3's rule would have delivered (`_rc3_admitted`; under
-    ``"project"`` rc3's project test, under ``"everywhere"`` rc3's
-    auto-scope), less any pointer the render or the cooldown dropped from
-    this delivery."""
+    ``membership_rule`` (`_delivery_membership`)."""
     resolved = _prompt_turn(
         HookResult.empty("prompt_recall"),
         prompt=prompt,
@@ -1502,16 +1489,14 @@ def prompt_recall(
     model = turn.admission.model
     if model is None or turn.resolution is None:
         return empty
-    chosen, suppressed, rc3_candidates = _choose_hits(
+    chosen, suppressed = _choose_hits(
         turn, report, view, model, turn.resolution, own_since=own_since, recent=recent
     )
     if not chosen:
         return recorded_hold("every_hit_held", suppressed)
     # A chosen id the segment has shown is one another session changed since.
     state.show_again(turn.key, view, [memory.id for _hit, memory, _row, _f in chosen])
-    return _deliver_recall(
-        turn, report, state, chosen, suppressed, rc3_candidates, recorded_hold
-    )
+    return _deliver_recall(turn, report, state, chosen, suppressed, recorded_hold)
 
 
 def _caller_resolution(
@@ -1674,8 +1659,8 @@ def _choose_hits(
     *,
     own_since: datetime,
     recent: list[dict[str, Any]],
-) -> tuple[list[_Chosen], list[dict[str, str]], list[Memory]]:
-    """Take the probe's hits; return (chosen, held entries, rc3's candidates)."""
+) -> tuple[list[_Chosen], list[dict[str, str]]]:
+    """Take the probe's hits; return (chosen, held entries)."""
     store, admission = turn.store, turn.admission
     admitted = model.admit_recall(
         resolution,
@@ -1713,11 +1698,6 @@ def _choose_hits(
     lapsed = lapsed_ids(store, heads, now=turn.now)
     chosen: list[_Chosen] = []
     suppressed: list[dict[str, str]] = []
-    # The hits every gate but the admission passes, in rank order: the
-    # candidates rc3's rule is asked about for the rc3_admitted column
-    # (design 8.11), so the column differs from the delivery by the
-    # admission alone.
-    rc3_candidates: list[Memory] = []
 
     def gate(memory: Memory, row: TrustRow | None) -> str | None:
         if row is None or row.provenance not in _DELIVERED_PROVENANCE:
@@ -1738,8 +1718,6 @@ def _choose_hits(
             continue
         row = trust.get(hit.id) if trust is not None else None
         held = gate(memory, row)
-        if held is None and len(rc3_candidates) < RECALL_MAX_POINTERS:
-            rc3_candidates.append(memory)
         forced_entry = forced.get(hit.id)
         if forced_entry is not None and forced_entry.held:
             # The slot's record is held out of force (ENG-200): the hit
@@ -1778,7 +1756,7 @@ def _choose_hits(
             continue
         assert row is not None and memory is not None
         chosen.append((hit, memory, row, forced_entry))
-    return chosen, suppressed, rc3_candidates
+    return chosen, suppressed
 
 
 def _deliver_recall(
@@ -1787,7 +1765,6 @@ def _deliver_recall(
     state: RecallState,
     chosen: list[_Chosen],
     suppressed: list[dict[str, str]],
-    rc3_candidates: list[Memory],
     hold: Callable[[str, Sequence[Mapping[str, str]]], HookResult],
 ) -> HookResult:
     """Take the chosen hits; return the block claimed and recorded, or a hold."""
@@ -1843,9 +1820,7 @@ def _deliver_recall(
         shown_ids=shown_ids,
         event_id=event_id,
         segment=segment,
-        chosen=chosen,
         suppressed=suppressed,
-        rc3_candidates=rc3_candidates,
     )
     return HookResult(
         stdout=block,

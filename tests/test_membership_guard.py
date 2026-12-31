@@ -1,14 +1,8 @@
 """The guard on membership decisions (design 8.2): every site that decides
-whether a record reaches a caller decides through `membership.admitted`,
-and rc3's origin tests decide nothing outside the places that keep them
-as data.
+whether a record reaches a caller decides through `membership.admitted`.
 
 The guard reads the source of every module under src/bettermemory and
-src/bettermemory/handlers. It fails when a call to one of rc3's origin
-tests (`should_include_for_caller`, `worktrees_match`, `repos_match`,
-`in_repository`, `in_project`) appears anywhere the allow-list below does
-not name (origin.py and the rc3_admitted helper, by name), with
-the reason per entry, and when a membership site of
+src/bettermemory/handlers. It fails when a membership site of
 design 8.2 does not import `admitted` from membership or `Admission` from
 admission. Unit RS-F7 adds two (P12): a global record's named projects
 are read in membership.py and admission.py alone, and the walk over a
@@ -26,34 +20,6 @@ from pathlib import Path
 import pytest
 
 _SRC = Path(__file__).resolve().parents[1] / "src" / "bettermemory"
-
-#: rc3's origin tests: membership by the origin columns.
-_ORIGIN_TESTS = frozenset(
-    {
-        "should_include_for_caller",
-        "worktrees_match",
-        "repos_match",
-        "in_repository",
-        "in_project",
-    }
-)
-
-#: Modules that may call them anywhere, with the reason.
-_MODULES: dict[str, str] = {
-    "origin.py": "defines the origin tests, kept as data for the rc3_admitted "
-    "shadow column (design 8.11)",
-}
-
-#: The prefix of the helper that computes the rc3_admitted shadow column
-#: (design 8.11, phase 6c): rc3's answer computed beside the membership
-#: one and recorded, never delivered by. Allowed by name, in any module.
-_RC3_HELPER = "_rc3_"
-
-
-def _rc3_function(function: str | None) -> bool:
-    """Whether `function` is the rc3_admitted helper (`_RC3_HELPER`)."""
-    return function is not None and function.startswith(_RC3_HELPER)
-
 
 #: The membership sites of design 8.2. Each imports `membership.admitted`
 #: or the `admission.Admission` that caches its answers, except where
@@ -99,57 +65,6 @@ def _called(node: ast.Call) -> str | None:
     if isinstance(func, ast.Attribute):
         return func.attr
     return None
-
-
-class _Calls(ast.NodeVisitor):
-    """Every call to an origin test, with the function it sits in."""
-
-    def __init__(self) -> None:
-        self.stack: list[str] = []
-        self.found: list[tuple[str | None, str, int]] = []
-
-    def _function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
-        self.stack.append(node.name)
-        self.generic_visit(node)
-        self.stack.pop()
-
-    visit_FunctionDef = _function
-    visit_AsyncFunctionDef = _function
-
-    def visit_Call(self, node: ast.Call) -> None:
-        name = _called(node)
-        if name in _ORIGIN_TESTS:
-            outer = self.stack[0] if self.stack else None
-            self.found.append((outer, name, node.lineno))
-        self.generic_visit(node)
-
-
-def test_no_module_decides_membership_by_origin() -> None:
-    """Design 8.2: no module but those the allow-lists name calls rc3's
-    origin tests; each entry carries its reason."""
-    offenders: list[str] = []
-    for path in _modules():
-        module = _name(path)
-        if module in _MODULES:
-            continue
-        visitor = _Calls()
-        visitor.visit(ast.parse(path.read_text(encoding="utf-8")))
-        for function, called, line in visitor.found:
-            if _rc3_function(function):
-                continue
-            offenders.append(f"{module}:{line} {function or '<module>'} calls {called}")
-    assert not offenders, "\n".join(offenders)
-
-
-def test_allow_lists_name_real_places_with_reasons() -> None:
-    """The allow-list is origin.py, existing and with its
-    reason (decision B23: the verification path compares no
-    remotes)."""
-    names = {_name(path) for path in _modules()}
-    assert set(_MODULES) == {"origin.py"}
-    for module, reason in _MODULES.items():
-        assert module in names, module
-        assert reason.strip(), module
 
 
 def _imports(module: str) -> set[tuple[str, str]]:

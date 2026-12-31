@@ -1,13 +1,10 @@
 //! Every case of `origin_remote.jsonl`, `origin_remote_unicode.jsonl` and
-//! `origin_remote_python.jsonl`: the reference's `_parse_remote`,
-//! `urlparse` (with `hostname`), `_canonicalize` and `_canonicalize_azure`
-//! against the native ones.
+//! `origin_remote_python.jsonl`: `urlparse` (with `hostname`) and the
+//! reference's `one_spelling` against the native ones.
 
 mod common;
 
-use bettermemory_core::origin_remote::{
-    canonicalize, canonicalize_azure, hostname, parse_remote, urlparse, Triple, UrlError,
-};
+use bettermemory_core::origin_remote::{hostname, one_spelling, urlparse, UrlError};
 use common::jsonl;
 use common::parity::Ledger;
 use serde_json::{json, Value};
@@ -32,34 +29,18 @@ fn spell(cps: &[u32]) -> Value {
     }
 }
 
-fn spell_triple(t: Option<Triple>) -> Value {
-    match t {
-        Some((h, o, n)) => json!([spell(&h), spell(&o), spell(&n)]),
-        None => Value::Null,
-    }
-}
-
-fn triple(value: &Value) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
-    let v = value.as_array().expect("a triple");
-    (text(&v[0]), text(&v[1]), text(&v[2]))
-}
-
 fn every_case(file: &str, test: &str) {
     let lines = jsonl(file);
     let header = &lines[0];
     assert_eq!(header["fixture"], file.trim_end_matches(".jsonl"));
     let ledger = Ledger::new(test, file);
     let mut failures = Vec::new();
-    let mut counts = [0u64; 4];
+    let mut counts = [0u64; 2];
     for (i, row) in lines[1..].iter().enumerate() {
         let row = row.as_array().expect("a row");
         let got = match row[0].as_str().expect("a kind") {
-            "p" => {
-                counts[0] += 1;
-                spell_triple(parse_remote(&text(&row[1])))
-            }
             "u" => {
-                counts[1] += 1;
+                counts[0] += 1;
                 match urlparse(&text(&row[1])) {
                     Ok(p) => json!([
                         spell(&p.scheme),
@@ -79,23 +60,19 @@ fn every_case(file: &str, test: &str) {
                     }),
                 }
             }
-            "c" => {
-                counts[2] += 1;
-                let (h, o, n) = triple(&row[1]);
-                spell_triple(Some(canonicalize(&h, &o, &n)))
-            }
-            "z" => {
-                counts[3] += 1;
-                let (h, o, n) = triple(&row[1]);
-                spell_triple(canonicalize_azure(&h, &o, &n))
+            "o" => {
+                counts[1] += 1;
+                let web = row[3].as_bool().unwrap();
+                let (h, p) = one_spelling(&text(&row[1]), &text(&row[2]), web);
+                json!([spell(&h), spell(&p)])
             }
             other => panic!("no kind {other}"),
         };
-        if got != row[2] {
+        if got != *row.last().unwrap() {
             failures.push(format!("#{i} {}: native {got}", Value::Array(row.clone())));
         }
     }
-    for (k, n) in ["p", "u", "c", "z"].iter().zip(counts) {
+    for (k, n) in ["u", "o"].iter().zip(counts) {
         assert_eq!(header[k].as_u64(), Some(n), "{file}: count of {k}");
     }
     let total: u64 = counts.iter().sum();

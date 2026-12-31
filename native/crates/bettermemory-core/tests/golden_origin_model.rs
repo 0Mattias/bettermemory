@@ -1,5 +1,5 @@
 //! `origin_model.jsonl`: a fresh `Origin`'s private capture state is
-//! empty, False and None, and its dump holds none of the three.
+//! False and None, and its dump holds neither.
 
 mod common;
 
@@ -24,10 +24,6 @@ fn origin_model_every_case() {
         worktree_root: s("/w"),
         source: s("env"),
     });
-    assert_eq!(
-        case["alternates"].as_array().unwrap().len(),
-        captured.repo_url_alternates.len()
-    );
     assert_eq!(
         case["indeterminate"].as_bool().unwrap(),
         captured.git_indeterminate()

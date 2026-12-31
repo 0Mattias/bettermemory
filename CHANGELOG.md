@@ -624,6 +624,8 @@ at the default it had.
 - The folder around a bare clone and its worktrees (`.bare`, and a `.git` file
   that names it) belongs to that repository. What was saved there showed in
   every project, and nothing of the project's came up.
+- A prompt no longer waits on a network drive that does not answer because a
+  memory was saved in a worktree there.
 - `membership import` reads a file that `>` in Windows PowerShell wrote.
 - The first line in a folder deleted and made again many times names its last
   two former projects and counts the rest.

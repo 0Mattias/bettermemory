@@ -315,7 +315,6 @@ def test_a_delivery_block_and_event(world: PromptWorld) -> None:
     assert event["suppressed_ids"] == []
     assert event["rule"] == "rs-v9"
     assert event["checkout"] == world.home.checkout
-    assert event["rc3_admitted"] == [memory.id]
     assert event["chars"] == event["injected_chars"] == len(result.stdout)
     assert event["segment"] == 0
     assert event["delivered_reason"] == "project"

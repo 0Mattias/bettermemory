@@ -6,8 +6,8 @@
 //!
 //! The store's reads are `recall_settle::SettleStore`; the session joins
 //! (`sessions.bridged_session`, `_disabled_scopes_from_events`) are
-//! [`PromptSessions`]; `recall_admission._delivery_membership` and
-//! `_rc3_admitted` are [`DeliveryGate`]; `Admission.on`,
+//! [`PromptSessions`]; `recall_admission._delivery_membership` is
+//! [`DeliveryGate`]; `Admission.on`,
 //! `recall_settle.settle_interrupted` and `recall_settle._probe_message`
 //! are closures; the recorder is built by a factory closure over
 //! `recall_settle::RecorderSpec`, and the row's event id is minted by a
@@ -16,12 +16,11 @@
 use std::collections::BTreeSet;
 
 use crate::audit::report::{
-    prompt_recall_fields, recall_held_fields, AuditError, Entry, MissHit, MissReport,
-    PromptRecallOptions, RecallTail,
+    prompt_recall_fields, recall_held_fields, AuditError, Entry, MissReport, PromptRecallOptions,
+    RecallTail,
 };
 use crate::datetime::DateTime;
 use crate::events::{row_class, RowClass};
-use crate::in_force::InForce;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::recall_settle::{
     previous_audit_at, Key, Recorder, RecorderSpec, SegmentView, SettleError, SettleState,
@@ -57,7 +56,7 @@ pub enum PromptError {
 /// admission and the caller are opaque here: [`DeliveryGate`] and the
 /// closures read them. The worktree root is read from the caller
 /// ([`TurnCaller`]), as the reference reads `caller.worktree_root`, so
-/// the rows and the rc3 admission cannot see two roots.
+/// the rows cannot see two roots.
 /// `caller.worktree_root`: the one root a turn's caller holds.
 pub trait TurnCaller {
     fn worktree_root(&self) -> Option<&[u32]>;
@@ -109,15 +108,14 @@ pub trait PromptSessions {
     ) -> BTreeSet<PyStr>;
 }
 
-/// `recall_admission._delivery_membership` and `_rc3_admitted`.
-pub trait DeliveryGate<R, A, C, M> {
+/// `recall_admission._delivery_membership`.
+pub trait DeliveryGate<R, A> {
     /// The `checkout` and `membership_rule` keys, in order.
     fn delivery_membership(
         &mut self,
         resolution: Option<&R>,
         admission: &A,
     ) -> Vec<(PyValue, PyValue)>;
-    fn rc3_admitted(&mut self, memories: &[M], caller: &C, project_only: bool) -> Vec<PyStr>;
 }
 
 /// What `_prompt_window` answers: (own cut, log, server session, scopes off).
@@ -367,13 +365,13 @@ fn dict(value: &PyValue) -> Vec<(PyValue, PyValue)> {
 /// the row is `recall_held_fields` with the surface as `admission` and
 /// the delivery's membership keys.
 #[allow(clippy::too_many_arguments)]
-pub fn record_hold<S, A, R, C: TurnCaller, M, Rec: Recorder>(
+pub fn record_hold<S, A, R, C: TurnCaller, Rec: Recorder>(
     turn: &PromptTurn<S, A, R, C>,
     report: &MissReport,
     segment: i64,
     cause: &[u32],
     entries: &[Entry],
-    gate: &mut dyn DeliveryGate<R, A, C, M>,
+    gate: &mut dyn DeliveryGate<R, A>,
     make_recorder: impl FnOnce(&RecorderSpec<'_>) -> Rec,
     mint: &mut dyn FnMut() -> String,
 ) -> Result<(), PromptError> {
@@ -409,32 +407,25 @@ pub fn record_hold<S, A, R, C: TurnCaller, M, Rec: Recorder>(
         .map_err(PromptError::Raised)
 }
 
-/// A chosen hit: the hit, the record that takes its slot, that record's
-/// trust row, and its in-force entry.
-pub type Chosen<M, T> = (MissHit, M, T, Option<InForce>);
-
 /// `_record_delivery`'s keyword arguments.
-pub struct Delivery<'a, M, T> {
+pub struct Delivery<'a> {
     pub block: &'a [u32],
     pub shown_ids: &'a [PyStr],
     pub event_id: &'a [u32],
     pub segment: i64,
-    pub chosen: &'a [Chosen<M, T>],
     pub suppressed: &'a [Entry],
-    pub rc3_candidates: &'a [M],
 }
 
 /// `_record_delivery`: the `prompt_recall` row with the delivery's event
-/// id, its admission, its membership keys and the rc3 column less the
-/// chosen pointers not shown; a row that cannot be recorded forgets the
+/// id, its admission and its membership keys; a row that cannot be recorded forgets the
 /// session's held state and raises.
 #[allow(clippy::too_many_arguments)]
-pub fn record_delivery<S, A, R, C: TurnCaller, M, T, Rec: Recorder>(
+pub fn record_delivery<S, A, R, C: TurnCaller, Rec: Recorder>(
     turn: &PromptTurn<S, A, R, C>,
     report: &MissReport,
     state: &mut dyn SettleState,
-    d: &Delivery<'_, M, T>,
-    gate: &mut dyn DeliveryGate<R, A, C, M>,
+    d: &Delivery<'_>,
+    gate: &mut dyn DeliveryGate<R, A>,
     make_recorder: impl FnOnce(&RecorderSpec<'_>) -> Rec,
     mint: &mut dyn FnMut() -> String,
 ) -> Result<PyValue, PromptError> {
@@ -470,25 +461,6 @@ pub fn record_delivery<S, A, R, C: TurnCaller, M, T, Rec: Recorder>(
     for (k, v) in gate.delivery_membership(turn.resolution.as_ref(), &turn.admission) {
         set(&mut fields, k, v);
     }
-    let shown: BTreeSet<&PyStr> = d.shown_ids.iter().collect();
-    let dropped: BTreeSet<&PyStr> = d
-        .chosen
-        .iter()
-        .map(|(hit, ..)| &hit.id)
-        .filter(|id| !shown.contains(id))
-        .collect();
-    let project_only = turn.surface == cps(PROMPT_RECALL);
-    let admitted: Vec<PyValue> = gate
-        .rc3_admitted(d.rc3_candidates, &turn.caller, project_only)
-        .into_iter()
-        .filter(|id| !dropped.contains(id))
-        .map(PyValue::Str)
-        .collect();
-    set(
-        &mut fields,
-        PyValue::str("rc3_admitted"),
-        PyValue::List(admitted),
-    );
     if let Err(exc) = recorder.try_record("prompt_recall", fields.clone()) {
         state.forget(&turn.key);
         return Err(PromptError::Raised(exc));

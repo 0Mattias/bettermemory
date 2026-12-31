@@ -733,8 +733,8 @@
 //!   `cli::log_verify`, with its test seam `verify_with` and stated
 //!   difference D1, ENG-320: a write between the private copy and the head
 //!   read ends with the kept-changing line);
-//! - [`origin_remote`]: a remote URL read into the triple `origin`
-//!   compares, with `urllib.parse.urlparse` as CPython 3.13.13 has it;
+//! - [`origin_remote`]: the one name a hosted repository's addresses share,
+//!   and `urllib.parse.urlparse` as CPython 3.13.13 has it;
 //! - [`credentials`]: the write gate's credential detectors, whole: the
 //!   vendor-prefixed shapes, the value gate, the generic keyword rule and
 //!   the URI password on the engine, and the spans, snippets and markers;
@@ -952,7 +952,6 @@ pub mod origin_dates;
 pub mod origin_git;
 pub mod origin_gitfiles;
 pub mod origin_history;
-pub mod origin_match;
 pub mod origin_model;
 pub mod origin_patch;
 pub mod origin_pathspecs;
