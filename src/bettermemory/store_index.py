@@ -53,7 +53,15 @@ from .identity import Actor
 from .log import INDEX_REBUILT, STORE_CREATED
 from .search import fts_index_text, fts_match_query, tokenizer_fingerprint
 from .store_schema import _PROVENANCE_BATCH
-from .store_rows import _dt, _iso, _load_json, _load_scopes, readable, text_of, whole
+from .store_rows import (
+    NotText,
+    _dt,
+    _iso,
+    _load_json,
+    _load_scopes,
+    readable,
+    text_of,
+)
 
 if TYPE_CHECKING:
     from .doctor import Check
@@ -340,7 +348,7 @@ def links_for_many(
         ids,
     ):
         out[row["source_id"]][0].append(
-            (row["type"], row["target_id"], whole(row["note"]))
+            (row["type"], row["target_id"], readable(row["note"]))
         )
     for row in self._conn.execute(
         "SELECT target_id, type, source_id, note FROM memory_links "
@@ -348,7 +356,7 @@ def links_for_many(
         ids,
     ):
         out[row["target_id"]][1].append(
-            (row["type"], row["source_id"], whole(row["note"]))
+            (row["type"], row["source_id"], readable(row["note"]))
         )
     return out
 
@@ -887,6 +895,7 @@ def pending_conflict_pairs(self: Store) -> list[tuple[str, str, str]]:
         for row in self._conn.execute(
             "SELECT a_id, b_id, id FROM conflicts WHERE status = 'pending' ORDER BY id"
         )
+        if not any(isinstance(value, NotText) for value in row)
     ]
 
 
@@ -926,7 +935,7 @@ def open_conflict_pairs(self: Store) -> list[tuple[str, str, str]]:
     return [
         (str(row["a_id"]), str(row["b_id"]), str(row["id"]))
         for row in rows
-        if row["id"] not in changed
+        if row["id"] not in changed and not isinstance(row["id"], NotText)
     ]
 
 

@@ -24,7 +24,7 @@ from .store_schema import (
     _PATH_TARGET_FIELDS,
     NotFoundError,
 )
-from .store_rows import _iso, _load_json, _verification_row, whole
+from .store_rows import NotText, _iso, _load_json, _verification_row, whole
 
 if TYPE_CHECKING:
     from .store import Store
@@ -146,11 +146,13 @@ def put_conflict(
 
 
 def list_conflicts(self: Store) -> list[dict[str, Any]]:
+    # A row with a damaged column names no pair: a scan files the pair again.
     return [
-        {c: whole(row[c]) for c in _CONFLICT_COLUMNS}
+        {c: row[c] for c in _CONFLICT_COLUMNS}
         for row in self._conn.execute(
             f"SELECT {', '.join(_CONFLICT_COLUMNS)} FROM conflicts ORDER BY created, id"
         )
+        if not any(isinstance(value, NotText) for value in row)
     ]
 
 

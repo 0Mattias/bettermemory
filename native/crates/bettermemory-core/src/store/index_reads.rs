@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use rusqlite::types::ValueRef;
 use rusqlite::{CachedStatement, Connection, Rows, ToSql};
 
 use super::provenance::BATCH;
@@ -297,9 +298,14 @@ pub fn links_for_many(conn: &Connection, memory_ids: &[PyStr]) -> Result<RawLink
         let mut rows = statement.query(params.as_slice())?;
         while let Some(row) = rows.next()? {
             let mut cells = Vec::with_capacity(4);
-            for i in 0..4 {
+            for i in 0..3 {
                 cells.push(sql_value(row.get_ref(i)?)?);
             }
+            // A note that is no UTF-8 is none: the link stands without it.
+            cells.push(match row.get_ref(3)? {
+                ValueRef::Text(raw) if std::str::from_utf8(raw).is_err() => SqlValue::Null,
+                sound => sql_value(sound)?,
+            });
             let mut cells = cells.into_iter();
             let mut next = || cells.next().unwrap_or(SqlValue::Null);
             let (id, kind, other, note) = (next(), next(), next(), next());

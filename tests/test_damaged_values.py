@@ -312,3 +312,32 @@ def test_a_folder_name_no_file_system_spells_is_shown_as_unreadable() -> None:
     assert shown is not None and shown["cwd"] is None
     assert "cwd_bytes_base64" not in shown
     json.dumps(shown).encode("utf-8")
+
+
+@pytest.mark.parametrize("column", ["id", "a_id", "detector", "note", "verdict_hash_a"])
+async def test_a_dispute_that_is_no_text_leaves_the_others_and_the_search(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, column: str
+) -> None:
+    fix_origin_and_identity(monkeypatch, tmp_path)
+    h = Harness(tmp_path / "store", monkeypatch)
+    ids = [
+        (await h.write(f"The {name} press runs at noon.", scopes=["tools"]))["id"]
+        for name in ("red", "blue", "green")
+    ]
+    row = {
+        **dict.fromkeys(("summary_a", "summary_b", "method", "detector"), "x"),
+        **{"similarity": 0.5, "status": "pending", "created": "2026-01-01T00:00:00Z"},
+    }
+    for at, b in enumerate(ids[1:]):
+        h.store.put_conflict({"id": f"c{at}", "a_id": ids[0], "b_id": b, **row})
+    note = "INSERT INTO memory_links VALUES (?, 'related', ?, CAST(x'ff41' AS TEXT))"
+    _edit(
+        h.store.path,
+        (f"UPDATE conflicts SET {column} = CAST(x'ff41' AS TEXT) WHERE id = 'c0'", ()),
+        (note, (ids[0], ids[1])),
+    )
+    assert [c["id"] for c in h.store.list_conflicts()] == ["c1"]
+    assert (ids[0], ids[2], "c1") in h.store.pending_conflict_pairs()
+    assert (ids[0], ids[2], "c1") in h.store.open_conflict_pairs()
+    found = await call_tool(h.server, "memory_search", {"query": "press"})
+    assert {hit["id"] for hit in found["result"]} == set(ids)
