@@ -39468,11 +39468,9 @@ which native takes from the caller as `Relink { strict, unaccounted }`
 A source whose label reads `unaccounted`, or whose rows carry fields this
 build does not define, is passed over; the rest are put again unchanged
 through `_put_memory` with the `relink` mark, keeping their labels. A
-payload a source's rows point at nested past the parser's limit makes
-`_unknown_record_fields` raise RecursionError, which it does not catch:
-the reference's restore raises and writes nothing, and so does native's
-(`fold::unknown_record_fields_raising`; the fold's own use keeps passing
-such a payload over).
+payload a source's rows point at that is nested past the parser's limit
+names no such field (`_unknown_record_fields` passes it over, as one that
+is no JSON), here and where a forget or a prune asks the same.
 
 Refusal texts, by one rule for both fixtures: a text that is the
 product's own or pydantic's first line is carried and compared; a text
@@ -39515,8 +39513,9 @@ memories, tombstones, memory_links and returned), `store_records_d_cross.rs`
 copy: a broken pointer, a refold's ids, a deep payload behind a linking
 record), `store_records_d_robustness.rs` (deep arguments and deep stored
 links on a 512 KiB thread, hostile ids, wrong types, the checks before a
-held lock with no clock read, the RecursionError of the relink at the
-parser's limit with every file of the store unchanged after a refusal,
+held lock with no clock read, a payload on both sides of the parser's limit
+behind a linking record with every file of the store unchanged after the
+refusal,
 and a `ConnSource` seeing its own transaction's uncommitted row).
 
 ## The record writers inside a batch

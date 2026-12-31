@@ -995,9 +995,7 @@ fn linking(
     let reader = Provenance::new(&source, &ring, true, reads.strict).map_err(provenance_failed)?;
     let mut out = Vec::new();
     for (id, log_mac) in sources {
-        let unknown = super::fold::unknown_record_fields_raising(conn, &PyValue::str(&id))?
-            .map_err(py_failed)?;
-        if !unknown.is_empty() {
+        if !super::fold::unknown_record_fields(conn, &PyValue::str(&id))?.is_empty() {
             continue;
         }
         let pointer = SqlValue::Text(log_mac);

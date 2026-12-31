@@ -183,6 +183,39 @@ fn deep_stored_values_keep_no_other_record_from_the_rename() {
     }
 }
 
+/// The signed row of a removed record nested past the parser's limit says
+/// nothing of fields a later build added: the prune takes that record with
+/// the others.
+#[test]
+fn a_deep_payload_keeps_no_tombstone_from_the_prune() {
+    for depth in [9_998usize, 9_999, 100_000] {
+        on_small_stack(move || {
+            let dir = scratch("bulk-robust-deep-prune");
+            let mut store = fresh(&dir.0, 0, 3);
+            // `depth` levels in all: the object, then lists.
+            let deep = format!(
+                "{{\"tombstone\": {}1{}}}",
+                "[".repeat(depth - 1),
+                "]".repeat(depth - 1)
+            );
+            store
+                .connection()
+                .execute(
+                    "UPDATE log SET payload = ? WHERE mac = \
+                     (SELECT log_mac FROM tombstones WHERE id = ?)",
+                    rusqlite::params![deep, ulid(100, "01J")],
+                )
+                .expect("payload");
+            let pruned = store
+                .prune_tombstones(&mut steady(), 0, None, Relink::default(), None)
+                .expect("the prune")
+                .value;
+            let all: Vec<_> = (100..103).map(|n| unicode::cps(&ulid(n, "01J"))).collect();
+            assert_eq!(pruned, all, "{depth}");
+        });
+    }
+}
+
 #[test]
 fn a_run_of_a_hundred_thousand_items() {
     let dir = scratch("bulk-robust-long");

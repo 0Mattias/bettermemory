@@ -825,25 +825,6 @@ pub(crate) fn unknown_record_fields(
     conn: &Connection,
     id: &PyValue,
 ) -> rusqlite::Result<Vec<PyStr>> {
-    Ok(unknown_fields_of(conn, id, false)?.unwrap_or_default())
-}
-
-/// [`unknown_record_fields`] as the reference's relink meets it: a
-/// payload nested past the parser's limit raises RecursionError, which
-/// `_unknown_record_fields` does not catch (it catches ValueError and
-/// AttributeError), so the call leaves with it (`Ok(Err)`).
-pub(crate) fn unknown_record_fields_raising(
-    conn: &Connection,
-    id: &PyValue,
-) -> rusqlite::Result<Result<Vec<PyStr>, PyError>> {
-    unknown_fields_of(conn, id, true)
-}
-
-fn unknown_fields_of(
-    conn: &Connection,
-    id: &PyValue,
-    raise_deep: bool,
-) -> rusqlite::Result<Result<Vec<PyStr>, PyError>> {
     let id = bind(id).map_err(|_| rusqlite::Error::InvalidQuery)?;
     let mut statement = conn.prepare(
         "SELECT kind, payload FROM log WHERE mac IN (\
@@ -862,12 +843,11 @@ fn unknown_fields_of(
         let Ok(Some(payload)) = row.get::<usize, Option<String>>(1) else {
             continue;
         };
-        // `json.loads(payload).get(key)`: a payload that does not parse, or
-        // is not an object, is passed over (ValueError, AttributeError).
-        let value = match json::loads(&unicode::cps(&payload)) {
-            Ok(value @ PyValue::Dict(_)) => value,
-            Err(PyError::RecursionError) if raise_deep => return Ok(Err(PyError::RecursionError)),
-            _ => continue,
+        // `json.loads(payload).get(key)`: a payload that does not parse, is
+        // nested past the parser's limit or is not an object is passed over
+        // (ValueError, RecursionError, AttributeError).
+        let Ok(value @ PyValue::Dict(_)) = json::loads(&unicode::cps(&payload)) else {
+            continue;
         };
         let Some(PyValue::Dict(record)) = value.get(key) else {
             continue;
@@ -886,7 +866,7 @@ fn unknown_fields_of(
         }
     }
     unknown.sort();
-    Ok(Ok(unknown))
+    Ok(unknown)
 }
 
 /// `UnknownFieldsError`'s text.
