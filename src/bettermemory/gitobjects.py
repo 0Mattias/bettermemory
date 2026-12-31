@@ -40,6 +40,7 @@ caller asks git.
 from __future__ import annotations
 
 import hashlib
+import mmap
 import os
 import re
 import stat
@@ -114,6 +115,10 @@ _ALT_DEPTH = 5
 # ``st_file_attributes`` on Windows.
 _SF_DATALESS = 0x40000000
 _RECALL_ON_DATA_ACCESS = 0x00400000
+# A pack index longer than this is mapped, not read: a lookup takes some
+# twenty names of it, and one of ten million objects is 280 MB. A shorter one
+# reads in under a millisecond.
+_MAP_PAST = 1 << 20
 
 # Flags for every open: no wait on a FIFO, binary mode on Windows, no
 # inheritance by child processes.
@@ -536,8 +541,8 @@ class ObjectReader:
             self._link_alternates(path, depth + 1, out, seen)
 
     def _list_new(self) -> list[_PackIndex]:
-        """The pack indexes in the object directories not listed before,
-        each read whole. One beside a missing pack is passed over, as git's
+        """The pack indexes in the object directories not listed before.
+        One beside a missing pack is passed over, as git's
         ``add_packed_git`` passes over it; one that cannot be read or parsed
         leaves the reader incomplete."""
         hash_len = self._hash_len
@@ -560,7 +565,7 @@ class ObjectReader:
                 pack_path = idx_path[: -len(b".idx")] + b".pack"
                 if not os.path.isfile(pack_path):
                     continue
-                data = self._read_whole(idx_path)
+                data = self._read_index(idx_path)
                 index = (
                     None if data is None else _parse_index(data, pack_path, hash_len)
                 )
@@ -595,6 +600,21 @@ class ObjectReader:
                 return None
 
     # -- objects ----------------------------------------------------------------
+    def _read_index(self, path: bytes) -> bytes | mmap.mmap | None:
+        """A pack index's bytes, mapped where it is long (`_MAP_PAST`).
+        Windows would not let git remove a mapped file, so it is read
+        there."""
+        fh = self._open(path)
+        if fh is None:
+            return None
+        with fh:
+            try:
+                if os.name == "nt" or os.fstat(fh.fileno()).st_size <= _MAP_PAST:
+                    return fh.readall()
+                return mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+            except (OSError, ValueError):
+                return None
+
 
     def _raw(self, sha: str) -> bytes | None:
         self._load()
@@ -728,7 +748,7 @@ class ObjectReader:
 
 
 class _PackIndex:
-    """One pack index, version 2, held in memory, beside its pack."""
+    """One pack index, version 2, beside its pack."""
 
     __slots__ = (
         "_data",
@@ -742,7 +762,7 @@ class _PackIndex:
 
     def __init__(
         self,
-        data: bytes,
+        data: bytes | mmap.mmap,
         fanout: tuple[int, ...],
         pack: bytes,
         hash_len: int,
@@ -822,7 +842,9 @@ class _PackIndex:
         return int(large) if large < 1 << 63 else None
 
 
-def _parse_index(data: bytes, pack: bytes, hash_len: int) -> _PackIndex | None:
+def _parse_index(
+    data: bytes | mmap.mmap, pack: bytes, hash_len: int
+) -> _PackIndex | None:
     """A version 2 pack index whose size is one git accepts
     (``check_packed_git_idx``: the fixed tables, both trailing checksums,
     and a whole number of 64-bit offsets, at most one per object but the

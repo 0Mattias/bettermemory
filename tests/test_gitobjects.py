@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import collections
 import hashlib
+import mmap
 import os
 import random
 import shutil
@@ -297,6 +298,26 @@ def test_packed_objects_agree_with_git(
 
 
 def test_thin_fetched_pack_holds_both_delta_types(tmp_path: Path) -> None:
+@pytest.mark.skipif(os.name == "nt", reason="read whole on Windows")
+def test_a_long_pack_index_is_mapped_and_outlives_a_repack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading it whole cost each search the index's size in memory. git
+    replaces an index and never cuts one, so a mapped one stays readable."""
+    monkeypatch.setattr(gitobjects, "_MAP_PAST", 0)
+    repo = _history(tmp_path / "repo")
+    _git(repo, "repack", "-a", "-d", "-q")
+    objects = _assert_agrees_with_git(repo)
+    reader = ObjectReader(_common_dir(repo))
+    head = _sha(repo, "rev-parse", "HEAD")
+    assert reader.commit(head) is not None
+    assert [type(pack._data) for pack in reader._packs] == [mmap.mmap]
+    (repo / "more.txt").write_text("more\n")
+    _commit_all(repo, "one more")
+    _git(repo, "repack", "-a", "-d", "-f", "-q")
+    assert reader.has_many(objects) == set(objects)
+
+
     """A fetch kept as a pack (``fetch.unpackLimit=1``) is a thin pack that
     ``index-pack --fix-thin`` completed: deltas between new objects are
     OFS_DELTA, deltas against the bases it appended are REF_DELTA, in one
