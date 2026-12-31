@@ -71,6 +71,7 @@ from ._shared import caller_held
 from .write_matches import (
     Sight,
     in_force_in_any,
+    _one_spelling,
     replaces_memory,
     states_another_value,
 )
@@ -613,8 +614,7 @@ def _set_aside(
     the other's (`_own_side`). The write takes it back (`give_back`): under
     the id of the other side's value it would leave with that side when the
     merge is undone, and this one would open with the value from before. None
-    for a rule,
-    or beside one, and where a value waits for the user."""
+    for a rule or beside one, and where a value waits for the user."""
     by = {memory.id for memory in held}
     if not held or read_outside(store):
         return None
@@ -1435,7 +1435,7 @@ def read_alike(
         memory.id
         for memory in memories
         if states_another_value(body, memory)
-        or opposing_clause(body, memory.body) is not None
+        or opposing_clause(_one_spelling(body), _one_spelling(memory.body)) is not None
     ]
     rules: list[str] = []
     if disputed and _standing.asking():

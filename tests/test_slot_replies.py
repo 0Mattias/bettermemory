@@ -120,6 +120,7 @@ async def test_a_state_that_comes_round_is_stored(h: Harness) -> None:
         ("The timeout is 30 seconds.", "The timeout is 30s."),
         ("The timeout is 30s.", "The timeout is 30 seconds."),
         ("Tokens live 24 hours.", "Tokens live 24h."),
+        ("The cache expires after 30 minutes.", "The cache expires after 30 min."),
     ],
 )
 async def test_a_value_spelled_another_way_is_a_repeat(
@@ -129,6 +130,7 @@ async def test_a_value_spelled_another_way_is_a_repeat(
     again = await h.write(other)
     assert again["status"] == "duplicate"
     assert again["matches"][0]["id"] == first
+    assert again["corroborations"] == 1
     assert (await h.write(other.replace("30", "45").replace("24", "48")))[
         "status"
     ] == "committed"
