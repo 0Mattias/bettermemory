@@ -335,5 +335,19 @@ def test_a_reworded_use_counts_in_any_language(body: str, reply: str) -> None:
     assert [m.memory_id for m in attribute_uses({"m": body}, reply)] == ["m"]
 
 
+def test_an_unrelated_hindi_reply_is_no_use() -> None:
+    """A vowel sign is no word character and cut each word to its consonants,
+    which any longer reply holds."""
+    body = "बैकअप की फ़ाइलें हर रविवार की रात को दिल्ली के सर्वर में रखी जाती हैं।"
+    unrelated = (
+        "मुझे खेद है, परीक्षण अभी पूरे नहीं हुए। नई तालिका में तीन कॉलम हैं और हर "
+        "पंक्ति की जाँच की गई है। वेब पेज अब जल्दी खुलता है, और लॉगिन की समस्या भी "
+        "ठीक हो गई। अगर आप चाहें तो मैं रंग बदल दूँ या बटन को दाईं ओर रख दूँ।"
+    )
+    reworded = "हर रविवार की रात को बैकअप की फ़ाइलें दिल्ली के सर्वर में रखी जाती हैं।"
+    assert attribute_uses({"m": body}, unrelated) == []
+    assert [m.memory_id for m in attribute_uses({"m": body}, reworded)] == ["m"]
+
+
 def test_another_value_in_a_short_japanese_sentence_is_no_use() -> None:
     assert attribute_uses({"m": "予備は夜に作る。"}, "予備は朝に作る。") == []

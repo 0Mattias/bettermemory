@@ -266,35 +266,41 @@ def _english(token: str, stem: Callable[[str], str]) -> tuple[str, ...]:
     if len(token) < 2 or token in _WHOLE or not (token.isascii() and token.isalpha()):
         return ()
     out: dict[str, None] = {}
+    irregular, _ = _kin(stem)
     for base in _bases(token, stem):
-        for form in (*_inflected(base), *_kin(stem).get(base, ())):
+        for form in (*_inflected(base), *irregular.get(base, ())):
             if form not in _WHOLE:
                 out[form] = None
     return tuple(out)
 
 
 @lru_cache(maxsize=4)
-def _kin(stem: Callable[[str], str]) -> dict[str, tuple[str, ...]]:
+def _kin(
+    stem: Callable[[str], str],
+) -> tuple[dict[str, tuple[str, ...]], dict[str, str]]:
     """`_IRREGULAR` in `stem`'s spelling: a word's forms by the word, and
     the word by each of them."""
-    kin: dict[str, tuple[str, ...]] = {}
-    for word, others in _IRREGULAR.items():
-        kin[stem(word)] = tuple(stem(other) for other in others.split())
-        for other in others.split():
-            kin[stem(other)] = (stem(word),)
-    return kin
+    forms = {
+        stem(word): tuple(stem(other) for other in others.split())
+        for word, others in _IRREGULAR.items()
+    }
+    return forms, {form: word for word, others in forms.items() for form in others}
 
 
 def _bases(token: str, stem: Callable[[str], str]) -> list[str]:
     """What `token`'s endings stand on, in `stem`'s spelling: several where
     the ending can be cut in two places ("installation" is "install", and
-    "migration" is "migrat")."""
+    "migration" is "migrat"). A noun in "-ion" or "-ment" may be a verb
+    itself ("partition", "implement"), so it stands for itself as well."""
+    _, words = _kin(stem)
+    if token in words:
+        return [words[token]]
     cut: list[str] = []
     if token.endswith("ing"):
         cut = _undoubled(token[:-3])
     elif token.endswith("eed"):
         cut = [token[:-1]] if len(token) > 5 else []
-    elif token.endswith("ed"):
+    elif token.endswith("ed") and token != "embed":
         cut = _undoubled(token[:-2])
     elif token.endswith("ion") and len(token) >= 8:
         cut = [token[:-3]]
@@ -311,8 +317,8 @@ def _bases(token: str, stem: Callable[[str], str]) -> list[str]:
         for rest in cut
         if len(rest) >= 3 and _VOWEL.search(rest)
     ]
-    irregular = _kin(stem).get(token, ())
-    bases = bases or [token if len(irregular) != 1 else irregular[0]]
+    if not bases or token.endswith(("ion", "ment")):
+        bases.append(token)
     for base in tuple(bases):
         # British and American: "organise", "organize".
         if len(base) > 5 and base.endswith(("is", "iz")):

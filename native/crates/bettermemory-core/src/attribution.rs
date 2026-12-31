@@ -221,11 +221,13 @@ pub fn normalize(text: &[u32]) -> PyStr {
     strip(&out).to_vec()
 }
 
-/// `_content_token_set(text)`: the `\w+` runs of the normalized text, a run
-/// of a script without spaces in pairs of characters, stopwords dropped.
+/// `_content_token_set(text)`: the `\w+` runs of the normalized text without
+/// its marks, a run of a script without spaces in pairs of characters,
+/// stopwords dropped.
 pub fn content_token_set(text: &[u32]) -> TokenSet {
-    let normalized = normalize(text);
-    normalized
+    let mut letters = normalize(text);
+    letters.retain(|&c| !unicode::category(c).starts_with('M'));
+    letters
         .split(|&c| !unicode::is_word(c))
         .filter(|run| !run.is_empty())
         .flat_map(crate::lexicon::unspaced_segments)

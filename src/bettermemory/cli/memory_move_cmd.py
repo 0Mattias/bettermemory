@@ -23,6 +23,8 @@ import argparse
 import sys
 from typing import TYPE_CHECKING
 
+from ._common import typed_id
+
 if TYPE_CHECKING:
     from ..membership import Home, Membership
     from ..store import Store
@@ -44,7 +46,9 @@ def add_subparser(
         "names that project from here on, with a log row naming you."
     )
     move = memory_sub.add_parser("move", help=text, description=text)
-    move.add_argument("record", metavar="RECORD_ID", help="A memory or episode id.")
+    move.add_argument(
+        "record", type=typed_id, metavar="RECORD_ID", help="A memory or episode id."
+    )
     move.add_argument(
         "--project",
         required=True,
@@ -65,7 +69,9 @@ def add_subparser(
     history = memory_sub.add_parser(
         "history", help=history_text, description=history_text
     )
-    history.add_argument("record", metavar="RECORD_ID", help="A memory or episode id.")
+    history.add_argument(
+        "record", type=typed_id, metavar="RECORD_ID", help="A memory or episode id."
+    )
     history.add_argument(
         "--diff",
         action="store_true",
@@ -94,7 +100,9 @@ def _add_verify(
         "no other, each list replacing the memory's own."
     )
     verify = memory_sub.add_parser("verify", help=text, description=text)
-    verify.add_argument("record", metavar="RECORD_ID", help="A memory id.")
+    verify.add_argument(
+        "record", type=typed_id, metavar="RECORD_ID", help="A memory id."
+    )
     for flag, metavar, said in (
         ("--path", "PATH", "A path you checked, which exists."),
         ("--absent", "PATH", "A path that is missing on purpose."),
@@ -294,8 +302,6 @@ def _history(
     # A record id is a ULID. Anything else is refused before the log is
     # scanned: the scan is a substring test, and a short or empty needle
     # would match rows that have nothing to do with any one record.
-    # An id typed or pasted in lower case is the same id.
-    record_id = record_id.upper()
     if not is_valid_ulid(record_id):
         parser.error(f"{record_id!r} is not a record id (a 26-character ULID)")
     # The config without its first-run write. A read-only open: reading

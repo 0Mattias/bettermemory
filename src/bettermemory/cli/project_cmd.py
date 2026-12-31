@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, NoReturn, TypeVar
 from .._printable import printable, quoted
 from .._paths import basename
 from ..native_text import utf8_text
+from ._common import typed_id
 
 _T = TypeVar("_T")
 
@@ -88,7 +89,9 @@ def add_subparser(
         "in, the rule that decided it and every log row behind it."
     )
     why = project_sub.add_parser("why", help=text, description=text)
-    why.add_argument("record", metavar="RECORD_ID", help="A memory or episode id.")
+    why.add_argument(
+        "record", type=typed_id, metavar="RECORD_ID", help="A memory or episode id."
+    )
 
     text = (
         "Every open question with its line, which names the call that answers "

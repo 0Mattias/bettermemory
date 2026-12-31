@@ -114,18 +114,35 @@ def test_a_group_without_a_command_prints_its_help_and_exits_2(
     assert f"usage: bettermemory {group}" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    ("argv", "said"),
+    [
+        (["memory", "history", "ID"], "ID: memory, active"),
+        (["memory", "verify", "ID"], "Checked ID"),
+        (["memory", "move", "ID", "--project", "global"], "ID is already in"),
+        (["project", "why", "ID"], "ID: every project"),
+        (["review", "standing", "--answer", "ID=0.1"], "Answered: 1"),
+        (["tombstones", "restore", "ID"], "Restored ID"),
+    ],
+)
 def test_an_id_in_lower_case_names_its_record(
-    store: Store, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    store: Store,
+    argv: list[str],
+    said: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """As the file names of a mirror spell it."""
     memory = store.write(content="The build runs on Tuesdays.", scopes=["tools"])
-    monkeypatch.setattr(
-        sys, "argv", ["bettermemory", "memory", "history", memory.id.lower()]
-    )
+    if argv[0] == "tombstones":
+        store.tombstone(memory.id, reason="asked to", session="s1")
+    typed = [part.replace("ID", memory.id.lower()) for part in argv]
+    monkeypatch.setattr(sys, "argv", ["bettermemory", *typed])
     try:
         main()
     except SystemExit as exc:
         assert exc.code in (None, 0)
-    assert memory.id in capsys.readouterr().out
+    assert said.replace("ID", memory.id) in capsys.readouterr().out
 
 
 @pytest.mark.skipif(

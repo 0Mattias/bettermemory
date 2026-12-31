@@ -20,7 +20,8 @@ import json
 import sys
 from typing import Any, TextIO
 
-from ._common import cli_context, cli_recorder
+from .._printable import printable
+from ._common import cli_context, cli_recorder, typed_id
 
 HELP = (
     "Review the memories written in a session that read outside content "
@@ -50,7 +51,7 @@ def add_subparser(
     confirming = outside_sub.add_parser(
         "confirm", help=confirm_help, description=confirm_help
     )
-    confirming.add_argument("id", metavar="ID", help="The memory's id.")
+    confirming.add_argument("id", type=typed_id, metavar="ID", help="The memory's id.")
     return parser
 
 
@@ -96,8 +97,8 @@ def _list(*, json_out: bool) -> None:
         print("No memories are waiting for your confirmation.")
         return
     for row in rows:
-        print(f"{row['id']}  after {', '.join(row['tools'])}")
-        print(f"    {row['summary']}")
+        print(printable(f"{row['id']}  after {', '.join(row['tools'])}"))
+        print(printable(f"    {row['summary']}"))
 
 
 def confirm(memory_id: str, *, stdin: TextIO, stdout: TextIO) -> int:
@@ -129,17 +130,22 @@ def confirm(memory_id: str, *, stdin: TextIO, stdout: TextIO) -> int:
     if label is None:
         print(f"{memory_id} is not waiting for confirmation.", file=stdout)
         return 0
-    print(f"Written after: {', '.join(label.tools) or 'an outside tool'}", file=stdout)
+    # What outside content may have put there: a control sequence in it could
+    # hide from the owner what they are asked to confirm.
+    after = printable(", ".join(label.tools) or "an outside tool")
+    print(f"Written after: {after}", file=stdout)
     print("", file=stdout)
-    print(memory.body, file=stdout)
+    for line in memory.body.split("\n"):
+        print(printable(line), file=stdout)
     print("", file=stdout)
     before = beside(ctx.store, read_model(ctx), memory)
     for held in before:
-        print(f"It takes the place of {held.id}: {_first_line(held.body)}", file=stdout)
+        said = printable(_first_line(held.body))
+        print(f"It takes the place of {held.id}: {said}", file=stdout)
         print("", file=stdout)
     print("Type the id to confirm, anything else to cancel: ", end="", file=stdout)
     stdout.flush()
-    if stdin.readline().strip() != memory_id:
+    if typed_id(stdin.readline().strip()) != memory_id:
         print("Not confirmed.", file=stdout)
         return 2
     links = [

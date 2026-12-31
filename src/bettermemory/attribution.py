@@ -337,13 +337,20 @@ def _content_token_set(text: str) -> frozenset[str]:
     still overlaps it. Stopwords are dropped so common filler doesn't inflate
     the overlap.
 
-    Tokenization runs on the NFC-normalized text (via ``_normalize``): a
-    precomposed "café" is one run and a decomposed one ends at its combining
-    mark, so without it the two accent forms never overlap.
+    Tokenization runs on the NFC-normalized text (via ``_normalize``), so
+    the two accent forms of "café" are one token, and without the marks that
+    are left in it. Most vowels of Hindi and Thai are such marks and no word
+    characters: each would end the run, and the single letters between them
+    are in every reply.
     """
+    letters = "".join(
+        char
+        for char in _normalize(text)
+        if not unicodedata.category(char).startswith("M")
+    )
     return frozenset(
         token
-        for run in _TOKEN_RE.findall(_normalize(text))
+        for run in _TOKEN_RE.findall(letters)
         for token in _segment_unspaced(run)
         if token not in _STOPWORDS
     )

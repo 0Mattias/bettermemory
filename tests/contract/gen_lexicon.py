@@ -170,6 +170,8 @@ _WORD_FORMS = (
     "last time long morning",
     "chosen kept paid removal delivery indices",
     "run set go",
+    "implement document partition embed",
+    "bring build index pay decision",
     "payment service",
     "PaymentService",
     "get user by id",

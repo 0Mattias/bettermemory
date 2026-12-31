@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from ._printable import printable
 from .history import SlotValue, slot_values
 from .identity import actor_matches
 from .lifetimes import key_of
@@ -532,7 +533,7 @@ def render_text(report: RollbackReport) -> str:
             "Dry run — nothing was removed. Re-run with --apply --yes to commit."
         )
     lines.extend(held_lines(report.held))
-    return "\n".join(lines) + "\n"
+    return "\n".join(printable(line) for line in lines) + "\n"
 
 
 def render_json(report: RollbackReport) -> str:

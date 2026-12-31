@@ -35,7 +35,9 @@ impl Clocks {
     fn of(case: &Value) -> Clocks {
         let list = |k: &str| {
             let stamps = case[k].as_array().expect(k).iter();
-            stamps.map(|t| instant(t.as_str().expect("stamp"))).collect()
+            stamps
+                .map(|t| instant(t.as_str().expect("stamp")))
+                .collect()
         };
         Clocks {
             log: list("log_clock"),
@@ -122,7 +124,11 @@ fn run(case: &Value, header: &Value) -> Result<(), String> {
             &a[0]
         })
         .collect();
-    let keys = ["min_reader_revision", "min_writer_revision", "usage_emptied"];
+    let keys = [
+        "min_reader_revision",
+        "min_writer_revision",
+        "usage_emptied",
+    ];
     let moved = keys.iter().map(|k| ((*k).to_owned(), meta(&conn, k)));
     let moved: serde_json::Map<String, Value> = moved.filter(|(_, v)| !v.is_null()).collect();
     for (part, got) in [
@@ -135,7 +141,9 @@ fn run(case: &Value, header: &Value) -> Result<(), String> {
         }
     }
     if !clocks.log.is_empty() || !clocks.wall.is_empty() {
-        return Err(format!("{name}: a clock was read less than the reference's"));
+        return Err(format!(
+            "{name}: a clock was read less than the reference's"
+        ));
     }
     Ok(())
 }
