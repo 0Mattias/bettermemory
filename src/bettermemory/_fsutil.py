@@ -389,6 +389,27 @@ def replace_atomic(src: Path, dst: Path) -> None:
             delay *= 2
 
 
+def read_bytes_retrying(path: Path) -> bytes:
+    """``path.read_bytes()`` with `replace_atomic`'s bounded, Windows-only
+    retry: the other side of the same race.
+
+    While `replace_atomic` puts a new file over an old one, Windows refuses
+    to open the name, a ``PermissionError``, for the moment the exchange
+    takes. POSIX opens the old file or the new one, so it calls straight
+    through, and only ``PermissionError`` retries. After the budget the
+    original error propagates: a file its reader may not open still says
+    so."""
+    if sys.platform == "win32":
+        delay = _REPLACE_BACKOFF_S
+        for _ in range(_REPLACE_ATTEMPTS - 1):
+            try:
+                return path.read_bytes()
+            except PermissionError:
+                time.sleep(delay)
+                delay *= 2
+    return path.read_bytes()
+
+
 def unlink_retrying(path: Path, still: Callable[[], bool] | None = None) -> None:
     """``os.unlink(path)`` with `replace_atomic`'s bounded, Windows-only
     retry.
@@ -863,6 +884,7 @@ __all__ = [
     "flock_excl",
     "fsync_dir",
     "fsync_file",
+    "read_bytes_retrying",
     "replace_atomic",
     "sqlite_file_uri",
     "unlink_retrying",

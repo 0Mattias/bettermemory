@@ -7,7 +7,7 @@ mod timing;
 use std::io::Read;
 
 use bettermemory_core::fsutil::{
-    bounded_stream_read, unlink_retrying_by, Remover, StreamReadError,
+    bounded_stream_read, read_retrying_by, unlink_retrying_by, Remover, StreamReadError,
 };
 
 struct Endless;
@@ -87,4 +87,38 @@ fn failing_remover_is_bounded() {
     assert_eq!(unlink_retrying_by(&mut r, true, Some(&mut still)), Err(()));
     assert_eq!(r.0, 5);
     assert!((r.1 - 0.15).abs() < 1e-12);
+}
+
+/// Reads that fail with `errors` in turn and then answer: the answer, how
+/// many reads there were and the pauses between them.
+fn read_past(windows: bool, errors: &[i32]) -> (Result<u8, Option<i32>>, usize, Vec<f64>) {
+    let (mut reads, mut pauses) = (0, Vec::new());
+    let answer = read_retrying_by(
+        windows,
+        || {
+            reads += 1;
+            match errors.get(reads - 1) {
+                Some(code) => Err(std::io::Error::from_raw_os_error(*code)),
+                None => Ok(7),
+            }
+        },
+        |seconds| pauses.push(seconds),
+    );
+    (answer.map_err(|e| e.raw_os_error()), reads, pauses)
+}
+
+/// 5 is access denied and 32 a sharing violation, what Windows answers
+/// while a writer replaces the file; 2 is a file that is not there.
+#[test]
+fn a_file_being_replaced_is_read_again() {
+    let waits = [0.01, 0.02, 0.04, 0.08];
+    assert_eq!(read_past(true, &[]), (Ok(7), 1, vec![]));
+    assert_eq!(read_past(true, &[5, 32]), (Ok(7), 3, waits[..2].to_vec()));
+    assert_eq!(read_past(true, &[5; 4]), (Ok(7), 5, waits.to_vec()));
+    assert_eq!(
+        read_past(true, &[32; 9]),
+        (Err(Some(32)), 5, waits.to_vec())
+    );
+    assert_eq!(read_past(true, &[2]), (Err(Some(2)), 1, vec![]));
+    assert_eq!(read_past(false, &[5]), (Err(Some(5)), 1, vec![]));
 }

@@ -209,6 +209,47 @@ pub fn unlink_retrying(
     unlink_retrying_by(&mut StdRemover { path }, cfg!(windows), still)
 }
 
+/// `read` with the bounded, Windows-only retry of `read_bytes_retrying`:
+/// while a writer puts a new file over an old one, Windows refuses to open
+/// the name for a moment. Up to [`REPLACE_ATTEMPTS`] reads with `pause`
+/// between them, 0.01 s doubling; only an error Python raises as
+/// `PermissionError` is tried again, and the last one propagates.
+pub fn read_retrying_by<T>(
+    windows: bool,
+    mut read: impl FnMut() -> std::io::Result<T>,
+    mut pause: impl FnMut(f64),
+) -> std::io::Result<T> {
+    let mut delay = REPLACE_BACKOFF_S;
+    for _ in 1..if windows { REPLACE_ATTEMPTS } else { 1 } {
+        match read() {
+            Err(error) if refused(&error) => pause(delay),
+            answer => return answer,
+        }
+        delay *= 2.0;
+    }
+    read()
+}
+
+/// Whether a Windows error is one Python raises as `PermissionError`.
+fn refused(error: &std::io::Error) -> bool {
+    match error.raw_os_error() {
+        Some(code) => u32::try_from(code).is_ok_and(winerror_is_eacces),
+        None => error.kind() == ErrorKind::PermissionDenied,
+    }
+}
+
+/// [`read_retrying_by`] on this machine.
+pub fn read_retrying<T>(read: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    read_retrying_by(cfg!(windows), read, |seconds| {
+        std::thread::sleep(std::time::Duration::from_secs_f64(seconds));
+    })
+}
+
+/// `_fsutil.read_bytes_retrying(path)`.
+pub fn read_bytes_retrying(path: &Path) -> std::io::Result<Vec<u8>> {
+    read_retrying(|| std::fs::read(path))
+}
+
 /// Why [`bounded_stream_read`] gave no bytes.
 #[derive(Debug)]
 pub enum StreamReadError {

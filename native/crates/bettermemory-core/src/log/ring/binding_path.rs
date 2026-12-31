@@ -198,7 +198,7 @@ pub(crate) fn same_identity(a: &Path, b: &Path) -> bool {
 /// Read the binding's contents. A missing file, or one that does not read
 /// as a binding, is absent; other OS errors are told to each caller.
 pub fn read(path: &Path, flavour: Flavour) -> Result<Option<BindingPath>, BindingError> {
-    let bytes = match fs::read(path) {
+    let bytes = match crate::fsutil::read_bytes_retrying(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         result => result?,
     };
