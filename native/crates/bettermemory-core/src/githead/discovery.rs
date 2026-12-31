@@ -334,8 +334,8 @@ fn probe<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized>(
 }
 
 /// `_ceiling_offset(path)`: git's `longest_ancestor_length` over the
-/// ceilings, each resolved strictly (one that does not resolve declines
-/// the whole discovery); -1 where none is a strict ancestor.
+/// ceilings, each resolved strictly (one that does not resolve is
+/// dropped); -1 where none is a strict ancestor.
 fn ceiling_offset<F: Fs + ?Sized>(
     ctx: &Ctx<'_, F>,
     env: &Env,
@@ -361,7 +361,10 @@ fn ceiling_offset<F: Fs + ?Sized>(
         let ceiling = if verbatim {
             entry.to_vec()
         } else {
-            real(ctx, entry)?
+            match real(ctx, entry) {
+                Err(Failure::Unsettled) => continue,
+                found => found?,
+            }
         };
         let length = if ceiling.ends_with(b"/") {
             ceiling.len() - 1

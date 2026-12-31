@@ -337,8 +337,8 @@ def _ceiling_offset(path: str) -> int:
     """git's ``longest_ancestor_length`` over the ``GIT_CEILING_DIRECTORIES``
     entries as git canonicalises them: the length of the longest entry
     that is a strict ancestor of `path`, -1 when none is. Relative entries
-    are dropped, and an empty entry leaves the entries after it
-    unresolved."""
+    and those that do not resolve are dropped, and an empty entry leaves
+    the entries after it unresolved."""
     raw = os.environ.get("GIT_CEILING_DIRECTORIES")
     if not raw or path == "/":
         return -1
@@ -350,7 +350,10 @@ def _ceiling_offset(path: str) -> int:
             continue
         if not os.path.isabs(entry):
             continue
-        ceiling = entry if verbatim else _real(entry)
+        try:
+            ceiling = entry if verbatim else _real(entry)
+        except _Unsettled:
+            continue  # git drops one that does not resolve
         length = len(ceiling) - 1 if ceiling.endswith("/") else len(ceiling)
         if (
             len(path) > length + 1
