@@ -28,12 +28,7 @@ and calls `orphan_notice` under the row's environment. A row:
 - ``home``: ``HOME`` (absent: unset); ``pw``: with ``HOME`` unset, what
   the patched ``pwd.getpwuid`` answers as ``pw_dir`` (null: KeyError);
 - ``r`` (or ``r_cps``): the notice, or ``x``: the class raised. A raise
-  is an outcome row: its message is the interpreter's or sqlite3's. A
-  row of a stated difference (``difference``, named in the header's
-  ``stated_differences``) holds this build's notice under ``r`` and the
-  reference's answer under ``reference``: D1, no home at all, where the
-  reference raises RuntimeError and this build shows the path without
-  ``~`` (computed by `_d1_no_home`).
+  is an outcome row: its message is the interpreter's or sqlite3's.
 
 The header holds `_NOTICE_PATH_CHARS`, `shlex._find_unsafe`'s pattern
 and flags, ``safe`` (every code point `shlex.quote` leaves unquoted,
@@ -218,23 +213,6 @@ class _Pw:
         self.pw_dir = home
 
 
-#: The differences this build states (README, "Unit recall_brief-3").
-STATED_DIFFERENCES = {
-    "D1": (
-        "no home (HOME unset, no user-table entry): the notice shows the "
-        "path without ~ where the reference raises RuntimeError"
-    ),
-}
-
-
-def _d1_no_home(store: Store, environ: dict[str, str]) -> str:
-    """D1: the notice with no home to write as ``~``. The reference's own
-    notice under a home of ``/``, which its guard leaves every path
-    under as it is."""
-    with mock.patch.dict(os.environ, {**environ, "HOME": "/"}, clear=True):
-        return rb.orphan_notice(store)
-
-
 def _run(case: dict[str, Any], root: Path, keys: Path) -> dict[str, Any]:
     text = str(root)
     _build(root, case)
@@ -272,15 +250,6 @@ def _run(case: dict[str, Any], root: Path, keys: Path) -> dict[str, Any]:
         ):
             try:
                 notice = rb.orphan_notice(store)
-            except RuntimeError:
-                # `Path.home` found no home: D1.
-                fixed = _d1_no_home(store, environ)
-                return {
-                    **meta,
-                    **text_field("r", fixed.replace(text, "@")),
-                    "reference": {"x": "RuntimeError"},
-                    "difference": "D1",
-                }
             except Exception as exc:  # noqa: BLE001 - the class is the answer
                 return {**meta, "x": type(exc).__name__}
     finally:
@@ -323,7 +292,6 @@ def _file() -> bytes:
         "unsafe_flags": unsafe.flags,
         "safe": _safe(),
         "quote": [[t, shlex.quote(t)] for t in QUOTED],
-        "stated_differences": STATED_DIFFERENCES,
     }
     return jsonl([header, *rows])
 

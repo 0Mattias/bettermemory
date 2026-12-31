@@ -61,7 +61,7 @@ fn the_home_matches_only_up_to_a_separator() {
     // The guard: the root and the empty text leave the path as it is.
     assert_eq!(tilde("/h/u/s", "/"), "/h/u/s");
     assert_eq!(tilde("/h/u/s", ""), "/h/u/s");
-    // D2: a home of slashes only is guarded as `/` is (the reference
+    // D1: a home of slashes only is guarded as `/` is (the reference
     // answers `~/h/u/s`, every absolute path under it).
     assert_eq!(tilde("/h/u/s", "//"), "/h/u/s");
     assert_eq!(tilde("/h/u/s", "///"), "/h/u/s");
@@ -219,8 +219,7 @@ fn the_newest_orphan_on_disk_is_named() {
         own_home: &mut own_home,
     };
     let notice = text(&orphan_notice(&conn, &store, &mut host).expect("a notice"));
-    // D1: with no home at all the alarm still shows, the path as it is
-    // (the reference raises RuntimeError from `Path.home`).
+    // With no home at all the alarm still shows, the path as it is.
     let mut no_home = || None;
     let mut homeless = NoticeHost {
         fs: &StdFs,
