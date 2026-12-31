@@ -214,13 +214,13 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
         sub_parser.print_help()
         raise SystemExit(2)
     if command == "list":
-        _list()
+        _list(sub_parser)
     elif command == "show":
-        _show(args.id)
+        _show(args.id, sub_parser)
     elif command == "why":
-        _why(args.record)
+        _why(args.record, sub_parser)
     elif command == "pending":
-        _pending()
+        _pending(sub_parser)
     elif command == "folder":
         _folder(args.id, sub_parser)
     elif command == "join":
@@ -380,6 +380,22 @@ def context() -> CliContext:
     from ._common import cli_context
 
     return cli_context()
+
+
+def reading(parser: argparse.ArgumentParser) -> CliContext:
+    """`_common.read_only_context` for what reads the projects. A store from
+    before they were kept is not given their tables by a reading open."""
+    from ._common import read_only_context
+
+    ctx = read_only_context(parser)
+    if not ctx.store.conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'homes'"
+    ).fetchone():
+        refuse(
+            f"the store at {quoted(str(ctx.store.path))} keeps no projects yet: "
+            "the next session that opens it adds them"
+        )
+    return ctx
 
 
 def open_model(ctx: CliContext) -> Membership:
@@ -546,8 +562,8 @@ def _checkouts_by_project(model: Membership) -> dict[str, list[Checkout]]:
     return out
 
 
-def _list() -> None:
-    ctx = context()
+def _list(parser: argparse.ArgumentParser) -> None:
+    ctx = reading(parser)
     model = read_model(ctx)
     projects = model.projects()
     if not projects:
@@ -563,10 +579,10 @@ def _list() -> None:
             print(f"  {checkout_line(model, k)}")
 
 
-def _show(project_id: str) -> None:
+def _show(project_id: str, parser: argparse.ArgumentParser) -> None:
     from ..membership_records import SYNC_NAMES
 
-    ctx = context()
+    ctx = reading(parser)
     model = read_model(ctx)
     pid = project_or_refuse(model, project_id)
     p = model.project(pid)
@@ -621,8 +637,8 @@ def _show(project_id: str) -> None:
         print(f"    {pr.id} in checkout {pr.checkout}: {pr.line}")
 
 
-def _why(record_id: str) -> None:
-    ctx = context()
+def _why(record_id: str, parser: argparse.ArgumentParser) -> None:
+    ctx = reading(parser)
     model = read_model(ctx)
     why = model.why(record_id)
     print(why.text)
@@ -658,8 +674,8 @@ def _shown_json(value: object) -> str:
     return json.dumps(value)
 
 
-def _pending() -> None:
-    ctx = context()
+def _pending(parser: argparse.ArgumentParser) -> None:
+    ctx = reading(parser)
     model = read_model(ctx)
     asked = model.pending()
     if not asked:
@@ -688,9 +704,8 @@ def _folder(ref: str, parser: argparse.ArgumentParser) -> None:
     """
     from .. import location
     from ..membership import Membership
-    from ._common import open_read_only, read_only_store_path
 
-    with open_read_only(parser, read_only_store_path(parser)) as store:
+    with reading(parser).store as store:
         folder = _question_folder(Membership(store, location.process_machine().id), ref)
     if not os.path.isabs(folder) or "\0" in folder:
         refuse(f"the stored folder {quoted(folder)} is not an absolute directory path")

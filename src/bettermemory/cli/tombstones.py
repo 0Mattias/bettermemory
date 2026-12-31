@@ -11,7 +11,7 @@ from typing import Any
 from .._printable import printable
 from ..models import utcnow, validate_scope
 from .._response import isoformat
-from ._common import MAX_DAYS, cli_context, cli_recorder, typed_id
+from ._common import MAX_DAYS, cli_context, cli_recorder, read_only_context, typed_id
 
 
 def add_subparser(
@@ -140,7 +140,7 @@ def _cli_tombstones_list(
     *,
     json_out: bool,
     scopes: list[str] | None,
-    parser: Any = None,
+    parser: argparse.ArgumentParser,
 ) -> None:
     """`bettermemory tombstones list`: print the removed memories, and the
     facts held because what replaced them was removed. `tombstones restore`
@@ -150,22 +150,12 @@ def _cli_tombstones_list(
     from .. import standing as _standing
     from ..models import first_summary_line
 
-    ctx = cli_context()
-    store = ctx.store
     if scopes:
-        # `validate_scope` raises ValueError on a malformed --scope
-        # (uppercase, spaces, illegal chars). Route it through
-        # `parser.error(...)` for a clean `bettermemory: error: …` + exit
-        # 2 instead of an uncaught traceback that leaks internal paths —
-        # mirroring `_cli_export`. The `parser is None` fallback (direct
-        # callers / tests) re-raises so programmatic callers still see the
-        # exception.
         try:
             scopes = [validate_scope(s) for s in scopes]
         except ValueError as exc:
-            if parser is not None:
-                parser.error(str(exc))
-            raise
+            parser.error(str(exc))
+    store = read_only_context(parser).store
     summaries = store.list_tombstones(scopes=scopes)
     held = [
         memory
@@ -345,7 +335,7 @@ def _cli_tombstones_prune(
     from ..store_forget import has_residue, leftover_ids
     from ..store_schema import PairedStoreError
 
-    ctx = cli_context()
+    ctx = read_only_context(parser) if dry_run else cli_context()
     days = (
         older_than_days
         if older_than_days is not None

@@ -104,6 +104,7 @@ def run(
             note=args.note,
             limit=args.limit,
             json_out=args.json,
+            parser=sub_parser,
         )
         return
     if args.review_cmd == "standing":

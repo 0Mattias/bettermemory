@@ -239,7 +239,7 @@ def _dispatch(
         tombstones.run(args, root_parser=parser, sub_parser=subparsers["tombstones"])
         return
     if cmd == "rollback":
-        rollback.run(args)
+        rollback.run(args, sub_parser=subparsers["rollback"])
         return
     if cmd == "episodes":
         episodes.run(args, sub_parser=subparsers["episodes"])

@@ -21,7 +21,7 @@ import sys
 from typing import Any, TextIO
 
 from .._printable import printable
-from ._common import cli_context, cli_recorder, typed_id
+from ._common import cli_context, cli_recorder, read_only_context, typed_id
 
 HELP = (
     "Review the memories written in a session that read outside content "
@@ -58,7 +58,7 @@ def add_subparser(
 def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> None:
     """Dispatch ``bettermemory outside``."""
     if args.outside_cmd == "list":
-        _list(json_out=args.json)
+        _list(json_out=args.json, parser=sub_parser)
         return
     if args.outside_cmd == "confirm":
         code = confirm(args.id, stdin=sys.stdin, stdout=sys.stdout)
@@ -74,10 +74,10 @@ def _first_line(body: str, limit: int = 100) -> str:
     return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
-def _list(*, json_out: bool) -> None:
+def _list(*, json_out: bool, parser: argparse.ArgumentParser) -> None:
     from ..outside_input import pending
 
-    store = cli_context().store
+    store = read_only_context(parser).store
     labels = pending(store)
     rows: list[dict[str, Any]] = []
     for memory in store.load_many(sorted(labels)):

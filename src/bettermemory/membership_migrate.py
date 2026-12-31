@@ -424,8 +424,10 @@ def run_command(*, dry_run: bool) -> None:
     from .backup import bundle_refusal
     from .cli._common import exit_if_key_unreadable
     from .config import STORE_FILENAME, load_config
+    from .history import printable
+    from .store_keys import StoreKeylessError
 
-    config = load_config()
+    config = load_config(create=not dry_run)
     path = config.resolved_directory() / STORE_FILENAME
     if not path.is_file():
         sys.stderr.write(f"bettermemory: no bettermemory 9 store at {path}\n")
@@ -435,9 +437,10 @@ def run_command(*, dry_run: bool) -> None:
         sys.stderr.write(f"bettermemory: {refusal}\n")
         raise SystemExit(2)
     # The migration writes, from the owner's process: a store whose key
-    # moved is rekeyed here as `open_or_create` would.
+    # moved is rekeyed here as `open_or_create` would. A dry run leaves the
+    # key and the log as they are, and says so when it cannot do without.
     with exit_if_key_unreadable(exit_code=2):
-        store = Store.open(path, allow_rekey=True)
+        store = Store.open(path, allow_rekey=not dry_run)
     try:
         report = migrate(
             store,
@@ -446,6 +449,9 @@ def run_command(*, dry_run: bool) -> None:
             write_token=config.membership.write_token,
             strict=config.membership.strict,
         )
+    except StoreKeylessError as exc:
+        sys.stderr.write(f"bettermemory: {printable(str(exc))}\n")
+        raise SystemExit(2) from None
     finally:
         store.close()
     for line in report.lines():

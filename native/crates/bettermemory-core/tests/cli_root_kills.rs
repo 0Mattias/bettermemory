@@ -29,9 +29,7 @@ fn tail(err: &serde_json::Value) -> String {
 fn every_arm_passes_the_reference_parsers() {
     let both = ["migrate", "tombstones"];
     let root = ["rename-scope", "completion"];
-    let none = [
-        "init", "rollback", "try", "doctor", "up", "down", "status", "serve",
-    ];
+    let none = ["init", "try", "doctor", "up", "down", "status", "serve"];
     for name in COMMANDS {
         let want = if name == "hook" {
             None

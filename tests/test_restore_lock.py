@@ -258,7 +258,7 @@ def test_serve_and_a_writing_command_are_refused_while_a_restore_runs(
         assert "Traceback" not in server.text
 
         listed = subprocess.run(
-            _bettermemory("episodes", "list"),
+            _bettermemory("episodes", "prune"),
             env=child_env,
             capture_output=True,
             text=True,
@@ -273,7 +273,7 @@ def test_serve_and_a_writing_command_are_refused_while_a_restore_runs(
     assert result["status"] == "restored", result["detail"]
 
     listed = subprocess.run(
-        _bettermemory("episodes", "list"),
+        _bettermemory("episodes", "prune"),
         env=child_env,
         capture_output=True,
         text=True,
@@ -337,7 +337,7 @@ def test_a_restore_that_died_refuses_writers_until_backup_unlock(
     assert "bettermemory backup unlock --yes" in said
 
     listed = subprocess.run(
-        _bettermemory("episodes", "list"),
+        _bettermemory("episodes", "prune"),
         env=child_env,
         capture_output=True,
         text=True,

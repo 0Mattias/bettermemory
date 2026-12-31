@@ -21,7 +21,7 @@ from typing import Any
 from .._response import isoformat
 from ..history import printable
 from ..store import DEFAULT_EPISODE_TTL_DAYS
-from ._common import cli_context, whole_days
+from ._common import cli_context, read_only_context, whole_days
 
 
 def add_subparser(
@@ -97,6 +97,7 @@ def run(
         _cli_episodes_list(
             session_id=args.session_id,
             json_out=args.json,
+            parser=sub_parser,
         )
         return
     if args.episodes_cmd == "prune":
@@ -104,18 +105,20 @@ def run(
             ttl_days=args.ttl_days,
             dry_run=args.dry_run,
             json_out=args.json,
+            parser=sub_parser,
         )
         return
     sub_parser.print_help()
     raise SystemExit(2)
 
 
-def _cli_episodes_list(*, session_id: str | None, json_out: bool) -> None:
+def _cli_episodes_list(
+    *, session_id: str | None, json_out: bool, parser: argparse.ArgumentParser
+) -> None:
     """`bettermemory episodes list [session_id]` — print episodes."""
     import json as _json
 
-    ctx = cli_context()
-    ep_store = ctx.store
+    ep_store = read_only_context(parser).store
 
     rows: list[dict[str, Any]] = []
     if session_id is not None:
@@ -153,12 +156,13 @@ def _cli_episodes_list(*, session_id: str | None, json_out: bool) -> None:
         sys.stdout.write("".join(f"{printable(line)}\n" for line in lines))
 
 
-def _cli_episodes_prune(*, ttl_days: int, dry_run: bool, json_out: bool) -> None:
+def _cli_episodes_prune(
+    *, ttl_days: int, dry_run: bool, json_out: bool, parser: argparse.ArgumentParser
+) -> None:
     """`bettermemory episodes prune` — hard-delete old session directories."""
     import json as _json
 
-    ctx = cli_context()
-    ep_store = ctx.store
+    ep_store = (read_only_context(parser) if dry_run else cli_context()).store
 
     if dry_run:
         # `prunable_session_ids` is the shared predicate — read-only (it
