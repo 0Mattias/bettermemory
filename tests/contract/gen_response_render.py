@@ -61,7 +61,7 @@ _DRIFT_FIELDS = (
 )
 
 
-def _parse_claim(raw: str) -> Any:
+def _parse_claim(raw: str, *, cap: int = 0) -> Any:
     for kind in ("path", "absent", "symbol"):
         if raw.startswith(kind + ":"):
             rel = raw[len(kind) + 1 :]

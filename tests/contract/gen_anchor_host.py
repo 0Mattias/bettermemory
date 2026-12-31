@@ -5,7 +5,7 @@ The native build reads them in
 the reference's own `verify_anchoring.detect_path_drift`, with its real
 module functions (`_claim_key`, `_path_exists`, `_absent_by_sparsity`,
 `_resolves_under`, `_worktree_root_is_live`, `_is_multi_segment_routelike`,
-``os.path.isdir`` and `_RELATIVE_CITATION_RE`), over a scratch tree the
+``os.path.isdir`` and `_CITED_FILE_RE`), over a scratch tree the
 first row describes (``@`` stands for its resolved root): plain files, a
 linked file, a dangling link, a linked root, a missing root and a sparse
 checkout. ``HOME`` is the row's (``home``), the working directory is the

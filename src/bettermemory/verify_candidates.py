@@ -261,9 +261,6 @@ _ALONE = (
     r"[\w.][\w.\-]{0,63}\.[A-Za-z][A-Za-z0-9_]{1,9}"
     r"|[\w][\w\-]{1,63}\.[cChHmrRdsS]"
 )
-_RELATIVE_CITATION_RE = re.compile(
-    r"(?<![\w/~.\\\-\])])(" + _FOLDERED + r"|" + _ALONE + r")(?![\w/]|\.\w)"
-)
 
 # Cap on relative-citation anchors folded in per body — layered on top of
 # `_MAX_PATHS_PER_BODY` (which caps the absolute/`~` extractor). Higher
@@ -315,8 +312,8 @@ _EXTENSIONLESS_FILES = frozenset(
     "Jenkinsfile Vagrantfile Procfile Gemfile Rakefile Brewfile Caddyfile".split()
 )
 
-# What the citation pass and the commit anchors read: a `_RELATIVE_CITATION_RE`
-# match, or one of `_EXTENSIONLESS_FILES` with or without folders before it.
+# What the citation pass and the commit anchors read: a file in folders, a file
+# name alone, or one of `_EXTENSIONLESS_FILES` with or without folders before it.
 _CITED_FILE_RE = re.compile(
     r"(?<![\w/~.\\\-\])])("
     + _FOLDERED

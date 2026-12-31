@@ -24,7 +24,7 @@ cli/completion_cmd.py:191 ``_summary.text``, search_lexicon.py:1013
 ``_spelling_tables.fts5``, credentials.py:238 ``_GENERIC_KEYWORD_RE``,
 :262 ``_URI_USERINFO_RE``, :442 the second ``_looks_like_secret`` pattern,
 verify_candidates.py:87 ``_BACKTICK_RE``, :107 ``_BARE_RE``, :184
-``_DOMAIN_ROUTE_RE``, :238 ``_RELATIVE_CITATION_RE``, symbols.py:152
+``_DOMAIN_ROUTE_RE``, :238 ``_CITED_FILE_RE``, symbols.py:152
 ``_SYMBOL_IN_MODULE``, handlers/write_gates.py:50 ``_SENTENCE_SPLIT_RE``,
 :56 ``_LIST_PREFIX_RE``, :59 ``_PREFERENCE_RE``, :321 ``_USER_CLAIM_RE``,
 store_schema.py:1183 ``_V8_MEMORY_NAME``, machine.py:202
@@ -210,7 +210,7 @@ FAMILIES: list[tuple[str, str, str, str, str, str, int, str, str]] = [
     ),
     (
         "verify_candidates.py:238",
-        "verify_candidates.py:_RELATIVE_CITATION_RE",
+        "verify_candidates.py:_CITED_FILE_RE",
         "",
         "finditer",
         "",
@@ -221,7 +221,7 @@ FAMILIES: list[tuple[str, str, str, str, str, str, int, str, str]] = [
     ),
     (
         "verify_candidates.py:238",
-        "verify_candidates.py:_RELATIVE_CITATION_RE",
+        "verify_candidates.py:_CITED_FILE_RE",
         "",
         "finditer",
         "",
