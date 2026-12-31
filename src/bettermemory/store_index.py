@@ -53,7 +53,7 @@ from .identity import Actor
 from .log import INDEX_REBUILT, STORE_CREATED
 from .search import fts_index_text, fts_match_query, tokenizer_fingerprint
 from .store_schema import _PROVENANCE_BATCH
-from .store_rows import _dt, _iso, _load_json
+from .store_rows import _dt, _iso, _load_json, _load_scopes
 
 if TYPE_CHECKING:
     from .doctor import Check
@@ -561,10 +561,10 @@ def _advanced_inputs(
     version = entry.version + 1
     changed = list(entry.changed)
     for rid, scopes_text, home_project, client, model, length in rows:
-        scopes = _load_json(scopes_text, None)
+        scopes = _load_scopes(scopes_text)
         position = index.get(rid)
         if position is None:
-            if not isinstance(scopes, list):
+            if scopes is None:
                 continue
             position = len(index)
             index[rid] = position
@@ -579,7 +579,7 @@ def _advanced_inputs(
             group_of[position] = -1
             length_of[position] = 0
         changed.append((version, rid, position))
-        if not isinstance(scopes, list):
+        if scopes is None:
             continue
         group_key = (scopes_text, home_project, client, model)
         number = number_of.get(group_key)
@@ -810,8 +810,8 @@ def _admitted_rows_read(
             row = rows.get(rid)
             if row is None:
                 continue
-            scopes = _load_json(row["scopes_json"], None)
-            if not isinstance(scopes, list):
+            scopes = _load_scopes(row["scopes_json"])
+            if scopes is None:
                 continue
             client, model = row["actor_client"], row["actor_model"]
             actor = (
@@ -867,8 +867,8 @@ def declared_scopes(self: Store, record_ids: Sequence[str]) -> dict[str, list[st
                 f"SELECT id, scopes_json FROM {table} WHERE id IN ({placeholders})",
                 batch,
             ):
-                scopes = _load_json(row["scopes_json"], None)
-                if isinstance(scopes, list):
+                scopes = _load_scopes(row["scopes_json"])
+                if scopes is not None:
                     out[str(row["id"])] = [str(scope) for scope in scopes]
     return out
 
@@ -1351,7 +1351,7 @@ def reconciles_tokenizer(open_: Callable[_P, Store]) -> Callable[_P, Store]:
 
 def _spelled(row: sqlite3.Row) -> tuple[str, str]:
     """A memory row's index text as this build spells it."""
-    scopes = " ".join(_load_json(row["scopes_json"], []))
+    scopes = " ".join(_load_scopes(row["scopes_json"]) or [])
     return fts_index_text(str(row["body"])), fts_index_text(scopes)
 
 

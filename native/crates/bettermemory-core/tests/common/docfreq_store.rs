@@ -553,7 +553,7 @@ pub fn want_warnings(want: &Value) -> Value {
             .filter(|w| {
                 !w[1]
                     .as_str()
-                    .is_some_and(|format| format.starts_with("memory %s: its links column"))
+                    .is_some_and(|format| format.starts_with("memory %s: its row in the store"))
             })
             .map(|w| {
                 let format = w[1].as_str().expect("format");

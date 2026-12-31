@@ -1766,8 +1766,8 @@ def _truncation_gate(
     # common update shape on the dogfood store.
     #
     # A text too long for one answer (`answer_size`) reaches the caller in
-    # parts, and a part can end at the end of a sentence. An edit that keeps
-    # the start of such a text and is shorter is held for the same question.
+    # parts, and a part can end at the end of a sentence. An edit that starts
+    # with words of such a text and is shorter is held for the same question.
     cut = looks_truncated(new_body) or _is_a_part(existing.body, new_body)
     if (
         len(new_body.strip()) < len(existing.body.strip())
@@ -1793,8 +1793,8 @@ def _truncation_gate(
                     "middle of a sentence, as one cut off on its way here does."
                     if looks_truncated(new_body)
                     else "Not updated. This memory is too long for one "
-                    "answer, and the new text starts as it does and is shorter, "
-                    "as a part of it is."
+                    "answer, and the new text is shorter and starts with words "
+                    "of it, as a part of it does."
                 )
                 + " Send the whole text again. If it does end there, send this "
                 "call again with acknowledge_truncation=True."
@@ -1815,16 +1815,16 @@ def _truncation_gate(
     return None, truncation_acknowledged
 
 
-#: How much of its start an edit keeps for it to read as a part of the text.
-_KEPT_START = 200
+#: How much of the start of an edit is looked for in the text it replaces.
+_PART_START = 200
 
 
 def _is_a_part(held: str, new: str) -> bool:
-    """Whether `new` may be the part of `held` that one answer carried."""
-    start = held.strip()[:_KEPT_START]
+    """Whether `new` may be a part of `held` that one answer carried, the first
+    or a later one: a later part sent back as the whole loses all before it."""
     return (
         len(held.encode("utf-8", "surrogatepass")) > ANSWER_TEXT_BYTES
-        and new.strip()[:_KEPT_START] == start
+        and new.strip()[:_PART_START] in held
     )
 
 

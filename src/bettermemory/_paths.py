@@ -14,12 +14,16 @@ translates the path: the two must agree on what "below the root" means on
 every host (ENG-166). It lives apart from both so that the verify family,
 on the hook path, reads the rule without importing the membership family
 and the store behind it. `home_folder` is the one read of the home folder
-that answers where there is none. It imports the standard library alone.
+that answers where there is none, and `app_folder` the one place that
+asks `platformdirs`, imported only then: the module itself imports the
+standard library alone.
 """
 
 from __future__ import annotations
 
+import contextlib
 from pathlib import Path
+from typing import Literal
 
 
 def home_folder() -> str | None:
@@ -85,6 +89,31 @@ def below_home(path: Path, source: str) -> Path:
             what = f"{source} is {path}, and there is no such home folder"
             fix = "write the whole path, or ~ alone for your own home folder"
         raise PathRefusedError(what, fix) from exc
+
+
+def app_folder(kind: Literal["config", "state"]) -> Path:
+    """This account's own folder for bettermemory's settings and keys
+    (``config``) or for what a running daemon keeps (``state``), where
+    `platformdirs` places it. `PathRefusedError` where that is under a home
+    that is not known: it raises there, and its earlier versions gave a
+    folder named ``~`` in the working directory."""
+    import platformdirs
+
+    find = (
+        platformdirs.user_config_dir
+        if kind == "config"
+        else platformdirs.user_state_dir
+    )
+    folder = "~"
+    with contextlib.suppress(RuntimeError):
+        folder = find("bettermemory")
+    if folder.startswith("~"):
+        raise PathRefusedError(
+            "no home folder is known for this account, and bettermemory's own "
+            f"{kind} folder needs one",
+            "set HOME to a folder this account can write",
+        )
+    return Path(folder)
 
 
 def norm(path: str) -> str:

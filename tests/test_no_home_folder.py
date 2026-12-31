@@ -10,7 +10,15 @@ from pathlib import Path
 
 import pytest
 
-from bettermemory import _paths, recall_brief, scope_match
+from bettermemory import (
+    _daemon_client,
+    _entry,
+    _paths,
+    log,
+    recall_brief,
+    scope_match,
+)
+from bettermemory import config as _config
 from bettermemory._paths import PathRefusedError
 from bettermemory.config import Config, StorageConfig
 from bettermemory.location import resolve_caller
@@ -21,6 +29,11 @@ from .test_membership_security import checkout, neutral_git
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="the password file is POSIX only"
 )
+
+
+#: As the program has them: every test runs with its own in their place.
+CONFIG_PATH = _config.default_config_path
+KEYS_DIR = log.default_keys_dir
 
 
 def _homeless(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -83,10 +96,59 @@ def test_a_store_with_no_place_says_what_to_set(
             Config(storage=storage).resolved_directory(tmp_path)
 
 
+@pytest.mark.parametrize("earlier", [False, True], ids=["raises", "keeps the tilde"])
+def test_the_programs_own_folders_say_what_to_set(
+    monkeypatch: pytest.MonkeyPatch, earlier: bool
+) -> None:
+    """`platformdirs` raises where no home is known; an earlier release of
+    it, which the requirement allows, answers ``~/.config`` as it stands."""
+    import platformdirs
+
+    def place(app: str) -> str:
+        if earlier:
+            return f"~/.config/{app}"
+        raise RuntimeError("could not determine the home directory")
+
+    monkeypatch.setattr(platformdirs, "user_config_dir", place)
+    monkeypatch.setattr(platformdirs, "user_state_dir", place)
+    monkeypatch.delenv(_daemon_client.STATE_DIR_ENV, raising=False)
+    for kind, resolve in (
+        ("config", CONFIG_PATH),
+        ("config", KEYS_DIR),
+        ("state", _daemon_client.resolve_state_dir),
+    ):
+        with pytest.raises(PathRefusedError, match=f"own {kind} folder") as raised:
+            resolve()
+        assert raised.value.fix is not None and "set HOME" in raised.value.fix
+
+
+def test_doctor_and_a_command_name_the_missing_home(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from bettermemory import doctor
+
+    def unknown() -> Path:
+        raise PathRefusedError("no home folder is known", "set HOME")
+
+    monkeypatch.setattr(_config, "default_config_path", unknown)
+    [check] = [c for c in doctor.run_checks() if c.id == "config"]
+    assert (check.summary, check.remedy) == ("no home folder is known", "set HOME")
+
+    _homeless(monkeypatch)
+    [check] = [c for c in doctor.run_checks() if c.id == "clients"]
+    assert check.status == "warn" and "no home folder" in check.summary, check
+
+    monkeypatch.setattr(sys, "argv", ["bettermemory", "project", "list"])
+    with pytest.raises(SystemExit) as ended:
+        _entry.main()
+    said = f"{ended.value.code} {capsys.readouterr().err}"
+    assert "no home folder is known: set HOME" in said
+
+
 def test_a_home_set_to_nothing_is_the_accounts_home(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from bettermemory import _entry, cli
+    from bettermemory import cli
 
     seen: list[Path] = []
     monkeypatch.setattr(cli, "main", lambda: seen.append(Path.home()))

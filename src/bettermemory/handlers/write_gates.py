@@ -31,7 +31,7 @@ from ..durability import (
     in_quoted_span,
     quoted_spans,
 )
-from ..models import Category, Memory, SimilarHit
+from ..models import Category, Memory, SimilarHit, Source
 from ..scope_match import (
     project_scopes_and_roots,
     detect_scope_mismatch,
@@ -670,6 +670,12 @@ ENDED_HINT = (
     "where yours says it better. If yours says something else, send this call "
     "again with force=True."
 )
+#: The same where the write gives as the user's own what is stored as inferred.
+CONFIRMED_HINT = (
+    "Not written. The first memory under `matches` says this already, in the same "
+    "words, as inferred. If the user said it, send this same call again with "
+    'supersedes=["{id}"]{said}.'
+)
 #: The reply to a write that reads like a stored memory.
 NEARLY_THE_SAME_HINT = (
     "Not written. The first memory under `matches` says nearly this. If yours says "
@@ -691,8 +697,7 @@ HUNCH_HINT = (
     "which only a search shows. If it is established now, confirm it: "
     'memory_update(id="{id}", content=<this body>, category="{category}"{more}).'
 )
-#: The reply to a claim about the user stored as something else, which no
-#: update makes one.
+#: The reply to a claim about the user stored as something else.
 CLAIM_HINT = (
     "Not written. The first memory under `matches` says this already, as "
     "`{category}`. To keep it as a claim about the user instead, re-send this "
@@ -763,6 +768,11 @@ def _duplicate_hint(
         return KEY_HINT
     held = deps.store.get_many([top])
     if held and _words(held[0].body) == _words(gc.payload["content"]):
+        if held[0].source == Source.INFERRED and gc.payload["source"] != Source.INFERRED:
+            # A rule is replaced on the user's words alone.
+            rule = _standing.guarded_ids(deps.store, [top])
+            said = " and the user's words in `review.said`" if rule else ""
+            return CONFIRMED_HINT.format(id=top, said=said)
         nothing_left = until is None or until == ends
         return SAME_WORDS_HINT + (NOTHING_LEFT_HINT if nothing_left else "")
     return NEARLY_THE_SAME_HINT

@@ -24,7 +24,8 @@ use crate::datetime::{self, DateTime};
 use crate::float_repr;
 use crate::json as text_json;
 use crate::pyvalue::{PyStr, PyValue};
-use crate::records::rows::load_json;
+use crate::records::rows::load_scopes;
+use crate::records::Confidence;
 use crate::scope_match::detect::{ComputedScopes, ScopeMemoKey, ScopesAndRoots};
 use crate::search_dedup::{Computed, MemoKey, SimilarHit, TokenSet};
 use crate::store::caller::bytes_repr;
@@ -177,10 +178,6 @@ fn dt(value: &SqlValue) -> Result<DateTime, ReadError> {
     }
 }
 
-fn json(value: &SqlValue) -> Result<PyValue, ReadError> {
-    load_json(value, PyValue::List(Vec::new())).map_err(|e| ReadError::Raised(e.class()))
-}
-
 /// `digest_tokens_of(ids, removed=removed)`: the digest's token set of
 /// each record among `ids`, by `str(id)`; a record it does not hold is
 /// absent.
@@ -206,7 +203,7 @@ pub fn digest_tokens_of(
 }
 
 /// One row of `digest_scope_groups` as the reference builds it:
-/// `list(_load_json(scopes, []))`, `str(cwd)` and `int(count)`. Which items
+/// `_load_scopes(scopes) or []`, `str(cwd)` and `int(count)`. Which items
 /// a caller takes as scopes is the caller's.
 pub type RawScopeGroup = (Vec<PyValue>, PyStr, i64);
 
@@ -226,17 +223,6 @@ fn no_answer<T>() -> Answer<T> {
     Answer {
         rows: None,
         warning: None,
-    }
-}
-
-/// `list(value)` of a JSON value: a list's items, a dict's keys, a text's
-/// characters; anything else is not iterable (TypeError).
-fn listed(mut value: PyValue) -> Result<Vec<PyValue>, ReadError> {
-    match &mut value {
-        PyValue::List(items) => Ok(std::mem::take(items)),
-        PyValue::Dict(pairs) => Ok(std::mem::take(pairs).into_iter().map(|(k, _)| k).collect()),
-        PyValue::Str(chars) => Ok(chars.iter().map(|&c| PyValue::Str(vec![c])).collect()),
-        _ => Err(ReadError::Raised("TypeError")),
     }
 }
 
@@ -263,7 +249,7 @@ pub fn digest_scope_groups<M: MarkSource + ?Sized>(
     };
     let mut groups = Vec::with_capacity(rows.len());
     for row in rows {
-        let scopes = listed(json(&row[0])?)?;
+        let scopes = load_scopes(&row[0]).unwrap_or_default();
         let count = match row[2] {
             SqlValue::Integer(n) => n,
             _ => return Err(ReadError::Raised("TypeError")),
@@ -336,8 +322,7 @@ pub fn digest_unanswered_ids<M: MarkSource + ?Sized>(
 }
 
 /// `LightRecord`: the fields a similar hit is built from, as read. The
-/// scopes are the column's JSON value whatever its shape, and the reason
-/// the raw column (NULL for an active record).
+/// scopes are the column's JSON list, and the reason the raw column (NULL for an active record).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LightRecord {
     pub id: PyStr,
@@ -352,8 +337,9 @@ pub struct LightRecord {
 
 /// `light_records(ids, removed=removed)`: the records among `ids` from
 /// `memories` in row order, or from `tombstones` most recently removed
-/// first (`(str(removed), rowid)` descending). An id that does not encode
-/// as UTF-8 raises UnicodeEncodeError as it binds.
+/// first (`(str(removed), rowid)` descending). One that cannot be read is
+/// left out. An id that does not encode as UTF-8 raises UnicodeEncodeError
+/// as it binds.
 pub fn light_records(
     conn: &Connection,
     ids: &[PyStr],
@@ -392,29 +378,40 @@ pub fn light_records(
     }
     let mut out = Vec::with_capacity(found.len());
     for row in &mut found {
-        let scopes = json(&row[2])?;
-        let created = dt(&row[5])?;
-        let updated = dt(&row[6])?;
-        let (removed, removed_reason) = if removed {
-            (
-                Some(dt(&row[7])?),
-                std::mem::replace(&mut row[8], SqlValue::Null),
-            )
-        } else {
-            (None, SqlValue::Null)
-        };
-        out.push(LightRecord {
-            id: unicode::cps(&text(&row[1])),
-            scopes,
-            confidence: unicode::cps(&text(&row[3])),
-            body: unicode::cps(&text(&row[4])),
-            created,
-            updated,
-            removed,
-            removed_reason,
-        });
+        match light_record(row, removed) {
+            // `UNREADABLE`: a damaged record keeps no text from being saved.
+            Err(ReadError::Raised(class)) if class != "AttributeError" => {}
+            read => out.push(read?),
+        }
     }
     Ok(out)
+}
+
+/// `_light_record`: one row of [`light_records`]' statement.
+fn light_record(row: &mut [SqlValue], removed: bool) -> Result<LightRecord, ReadError> {
+    let confidence = text(&row[3]);
+    if !Confidence::MEMBERS
+        .iter()
+        .any(|(value, _)| *value == confidence)
+    {
+        return Err(ReadError::Raised("ValueError"));
+    }
+    Ok(LightRecord {
+        id: unicode::cps(&text(&row[1])),
+        scopes: load_scopes(&row[2])
+            .map(PyValue::List)
+            .ok_or(ReadError::Raised("ValueError"))?,
+        confidence: unicode::cps(&confidence),
+        body: unicode::cps(&text(&row[4])),
+        created: dt(&row[5])?,
+        updated: dt(&row[6])?,
+        removed: removed.then(|| dt(&row[7])).transpose()?,
+        removed_reason: if removed {
+            std::mem::replace(&mut row[8], SqlValue::Null)
+        } else {
+            SqlValue::Null
+        },
+    })
 }
 
 /// `bodies_of(ids)`: the bodies of the active records among `ids`, by

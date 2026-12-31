@@ -217,6 +217,12 @@ pub(super) fn to_memory(row: &Row) -> Result<Memory, ReadError> {
     rows::memory(row).map_err(ReadError::Record)
 }
 
+/// `_light_memory`: the memory of a row read without its signed payload,
+/// which only a row that cannot be read needs.
+pub(super) fn light_memory(conn: &Connection, row: &Row) -> Result<Memory, ReadError> {
+    to_memory(row).or_else(|_| get_memory(conn, &py_text(col(row, "id"))?))
+}
+
 pub(super) fn not_found(memory_id: &str) -> ReadError {
     ReadError::raised("NotFoundError", memory_id)
 }
@@ -319,7 +325,7 @@ pub(super) fn marks(n: usize) -> String {
 /// `rowids`, each once, in the order first asked, without the signed
 /// row's fields; unknown row numbers skipped.
 pub fn light_many(conn: &Connection, rowids: &[i64]) -> Result<Vec<Memory>, ReadError> {
-    light_many_with(conn, rowids, to_memory)
+    light_many_with(conn, rowids, |row| light_memory(conn, row))
 }
 
 /// [`light_many`]'s read, each row through `convert` as it is filed: the
@@ -670,9 +676,7 @@ fn standing_row(columns: &[(String, SqlValue)]) -> Result<StandingRowRead, ReadE
         id: py_text(at(0))?,
         category: text_opt(at(1))?,
         updated: py_text(at(2))?,
-        scopes: py_items(
-            rows::load_json(at(3), PyValue::List(Vec::new())).map_err(ReadError::Record)?,
-        )?,
+        scopes: rows::load_scopes(at(3)).unwrap_or_default(),
         recorded: text_opt(at(4))?,
         log_mac: text_opt(at(5))?,
         probability: match at(6) {

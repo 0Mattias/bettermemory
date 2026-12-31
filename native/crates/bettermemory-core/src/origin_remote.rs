@@ -524,15 +524,23 @@ pub fn parse_remote(url: &[u32]) -> Option<Triple> {
     Some(canonicalize(&host, owner, name))
 }
 
-/// `_HOST_ALIASES`: the first-party SSH-over-443 hosts.
-fn alias(host_lower: &[u32]) -> Option<&'static str> {
-    if eq(host_lower, "ssh.github.com") {
-        Some("github.com")
-    } else if eq(host_lower, "altssh.gitlab.com") {
-        Some("gitlab.com")
-    } else {
-        None
-    }
+/// `HOST_ALIASES`: the other names a hosting service documents for its one
+/// host.
+const HOST_ALIASES: [(&str, &str); 6] = [
+    ("ssh.github.com", "github.com"),
+    ("www.github.com", "github.com"),
+    ("altssh.gitlab.com", "gitlab.com"),
+    ("www.gitlab.com", "gitlab.com"),
+    ("altssh.bitbucket.org", "bitbucket.org"),
+    ("www.bitbucket.org", "bitbucket.org"),
+];
+
+/// The host a lowercase name is another name of ([`HOST_ALIASES`]).
+pub(crate) fn alias(host_lower: &[u32]) -> Option<&'static str> {
+    HOST_ALIASES
+        .iter()
+        .find(|(other, _)| eq(host_lower, other))
+        .map(|&(_, name)| name)
 }
 
 /// `_canonicalize(host, owner, name)`.

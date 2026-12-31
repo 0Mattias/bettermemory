@@ -29722,7 +29722,7 @@ surrogate.
 | function | reference lines | needs from the machine | status |
 | --- | --- | --- | --- |
 | `_SSH_REMOTE_RE` | 48-50 | nothing | built (`scp_match`, by hand) |
-| `_HOST_ALIASES`, `_VENDOR_ROUTE_PREFIXES` | 57-78 | nothing | built (`alias`, `vendor_hint`) |
+| `HOST_ALIASES`, `_VENDOR_ROUTE_PREFIXES` | 57-78 | nothing | built (`alias`, `vendor_hint`) |
 | `_parse_remote` | 81-136 | nothing | built (`parse_remote`) |
 | `urllib.parse.urlparse`, `.hostname` | CPython 3.13.13 | nothing | built (`urlparse`, `hostname`) |
 | `ipaddress.ip_address` of a bracketed host | CPython 3.13.13 | nothing | built (`ipv4`, `ipv6`, validity only) |

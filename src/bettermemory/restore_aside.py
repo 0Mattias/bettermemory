@@ -102,7 +102,10 @@ def unlock(store_file: Path, *, apply: bool) -> dict[str, Any]:
     named any more. So the file goes back before the record is removed. A
     record that names none (written by a build before this check) beside a
     ``pre-restore`` file is refused, naming the file: which store it holds is
-    the user's to say."""
+    the user's to say. Where the store is a link, all of this is read of the
+    file the record lies beside (`restore_lock.recorded_file`): the link is
+    still there when what it leads to was moved aside."""
+    store_file = restore_lock.recorded_file(store_file)
     lock = restore_lock.lock_path(store_file)
     report: dict[str, Any] = {"put_back": [], "aside": [], "detail": None}
     if os.path.lexists(store_file) or restore_lock.read_marker(store_file) is None:

@@ -246,6 +246,15 @@ pub(crate) fn load_json(v: &SqlValue, default: PyValue) -> Result<PyValue, Recor
     }
 }
 
+/// `store_rows._load_scopes`: the scopes a row's `scopes_json` spells, None
+/// where it holds no list of them.
+pub(crate) fn load_scopes(v: &SqlValue) -> Option<Vec<PyValue>> {
+    match &mut load_json(v, PyValue::None).ok()? {
+        PyValue::List(items) => Some(std::mem::take(items)),
+        _ => None,
+    }
+}
+
 /// Python's `==` between a JSON value and a column value.
 fn py_eq(a: &PyValue, b: &SqlValue) -> bool {
     let number = |v: &PyValue| -> Option<Num> {
@@ -438,30 +447,6 @@ fn actor(row: &Row) -> Result<Owned, RecordError> {
     }
 }
 
-/// `store_rows._row_links`: the links column; where it cannot be read, the
-/// links the signed record beside it carries, or none. The reference warns
-/// there; the native reads have no log.
-fn links(row: &Row) -> Result<Owned, RecordError> {
-    let none = || PyValue::List(Vec::new());
-    let sound = |value: &PyValue| match value {
-        PyValue::List(entries) => entries
-            .iter()
-            .all(|entry| super::MemoryLink::from_value(entry).is_ok()),
-        _ => false,
-    };
-    // Cloned only once every entry is a link: a deep value is never walked.
-    let column = load_json(row.at("links_json")?, none()).ok();
-    if let Some(value) = column.filter(|value| sound(value)) {
-        return Ok(Owned::Py(value));
-    }
-    let signed = signed_record(row, |record| {
-        dict_get(record, "links")
-            .filter(|value| sound(value))
-            .cloned()
-    })?;
-    Ok(Owned::Py(signed.flatten().unwrap_or_else(none)))
-}
-
 fn origin_value(origin: Option<Origin>) -> PyValue {
     origin.map_or(PyValue::None, |o| o.dump(false))
 }
@@ -531,7 +516,10 @@ fn record_kwargs(row: &Row, tombstone: bool) -> Result<Vec<(&'static str, Owned)
         kw.push(("removed_reason", raw(row.at("removed_reason")?)));
         kw.push(("removed_session", raw(row.at("removed_session")?)));
     } else {
-        kw.push(("links", links(row)?));
+        kw.push((
+            "links",
+            Owned::Py(load_json(row.at("links_json")?, PyValue::List(Vec::new()))?),
+        ));
         kw.push((
             "corroborations",
             Owned::Py(py_int(row.at("corroborations")?)?),
@@ -553,16 +541,33 @@ fn fields_of<'a>(kw: &'a [(&'static str, Owned)]) -> Fields<'a> {
     fields
 }
 
+/// `store_rows._as_signed`: the record of a row one column of which cannot be
+/// read, as the signed payload beside it has it, and `cause` where there is
+/// none beside it. The reference warns there; the native reads have no log.
+fn as_signed<T>(
+    row: &Row,
+    cause: RecordError,
+    read: impl FnOnce(&PyValue) -> Result<T, RecordError>,
+) -> Result<T, RecordError> {
+    // A column the statement did not select is no damage (`UNREADABLE`).
+    if matches!(cause.class(), "IndexError" | "AttributeError") {
+        return Err(cause);
+    }
+    signed_record(row, read)?.unwrap_or(Err(cause))
+}
+
 /// `store_rows._row_to_memory`.
 pub fn memory(row: &Row) -> Result<Memory, RecordError> {
-    let kw = record_kwargs(row, false)?;
-    Memory::validate(&fields_of(&kw))
+    record_kwargs(row, false)
+        .and_then(|kw| Memory::validate(&fields_of(&kw)))
+        .or_else(|cause| as_signed(row, cause, Memory::from_payload))
 }
 
 /// `store_rows._row_to_tombstone`.
 pub fn tombstone(row: &Row) -> Result<Tombstone, RecordError> {
-    let kw = record_kwargs(row, true)?;
-    Tombstone::validate(&fields_of(&kw))
+    record_kwargs(row, true)
+        .and_then(|kw| Tombstone::validate(&fields_of(&kw)))
+        .or_else(|cause| as_signed(row, cause, Tombstone::from_payload))
 }
 
 /// `store_rows._row_to_episode`.

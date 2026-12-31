@@ -252,11 +252,12 @@ def _missing_store_checks(
             _not_checked("key", "the store does not open", "fix the store first"),
         ]
     from .restore_aside import stopped_at
-    from .restore_lock import UNFINISHED, restore_state
+    from .restore_lock import UNFINISHED, recorded_file, restore_state
 
-    state, marker = restore_state(path)
+    recorded = recorded_file(path)
+    state, marker = restore_state(recorded)
     if state == UNFINISHED:
-        aside = stopped_at(path, marker)
+        aside = stopped_at(recorded, marker)
         where = "" if aside is None else f": the store is in {aside}"
         return [
             Check(

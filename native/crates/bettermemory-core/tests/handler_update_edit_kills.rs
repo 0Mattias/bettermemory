@@ -228,6 +228,33 @@ fn the_shrink_is_strict_and_counted_in_code_points() {
 }
 
 #[test]
+fn any_part_of_a_text_too_long_for_one_answer_is_asked_about() {
+    let long: String = (0..2_000)
+        .map(|i| format!("Line {i} of the importer's notes. "))
+        .collect();
+    let at = |i: usize| long.find(&format!("Line {i} ")).unwrap();
+    for part in [&long[..at(1_200)], &long[at(1_200)..], &long[at(1_999)..]] {
+        let text = cps(part);
+        let (refused, _) = truncation_gate(&mem(&long), &text, false);
+        let hint = key(&refused.expect("a part"), "hint");
+        let PyValue::Str(hint) = &hint else {
+            panic!()
+        };
+        let hint: String = hint.iter().filter_map(|&c| char::from_u32(c)).collect();
+        assert!(hint.contains("as a part of it does"), "{hint}");
+        assert_eq!(truncation_gate(&mem(&long), &text, true), (None, true));
+    }
+    // Words of its own, and the same edit of a text one answer carries.
+    let own = cps("The notes moved to the wiki.");
+    assert_eq!(truncation_gate(&mem(&long), &own, false), (None, false));
+    let short = cps("Line 0 of the importer's notes.");
+    assert_eq!(
+        truncation_gate(&mem(&long[..2_000]), &short, false),
+        (None, false)
+    );
+}
+
+#[test]
 fn ends_with_is_the_last_sixty_code_points() {
     let body = format!("{}{}", "a".repeat(10), "\u{1F600}".repeat(60));
     let (refused, _) = truncation_gate(&mem(&"y".repeat(200)), &cps(&format!("{body}\n")), false);

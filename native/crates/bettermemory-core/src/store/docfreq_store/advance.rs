@@ -7,12 +7,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{
-    actor_of, cells, digest_row, home_key, scopes, source, sqlite_class, value, StoreDocFreq,
-};
+use super::{actor_of, cells, digest_row, home_key, source, sqlite_class, value, StoreDocFreq};
 use crate::json::{self, LoadError};
 use crate::pyvalue::{self, PyError, PyStr, PyValue};
-use crate::store::docfreq::{DocActor, DocFreqError, DocFreqInputs, Group, GroupKey, Head, Mask};
+use crate::store::docfreq::{
+    load_scopes, DocActor, DocFreqError, DocFreqInputs, Group, GroupKey, Head, Mask,
+};
 use crate::store::{provenance, SqlValue};
 use crate::unicode;
 
@@ -239,7 +239,7 @@ pub(super) fn advanced_inputs(
     let index_error = || DocFreqError::IndexError;
     let overflow = || DocFreqError::Py(PyError::OverflowError);
     for (rid, scopes_text, home, client, model, length) in read {
-        let scopes = scopes(&scopes_text)?;
+        let scopes = load_scopes(&scopes_text);
         let position = match index.get(&rid).copied() {
             None => {
                 if scopes.is_none() {

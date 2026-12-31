@@ -236,9 +236,9 @@ def resolve_state_dir() -> Path:
     override = os.environ.get(STATE_DIR_ENV)
     if override:
         return Path(override).expanduser()
-    import platformdirs
+    from ._paths import app_folder
 
-    return Path(platformdirs.user_state_dir("bettermemory"))
+    return app_folder("state")
 
 
 def _folded_entry(directory: str, name: str, entries: list[str]) -> str | None:

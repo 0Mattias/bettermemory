@@ -352,6 +352,8 @@ def _triples() -> Iterator[_Triple]:
         "SSH.GITHUB.COM",
         "altssh.gitlab.com",
         "AltSSH.GitLab.com",
+        "WWW.github.com",
+        "altssh.bitbucket.org",
         "ssh.github.com.",
         "dev.azure.com",
         "Dev.Azure.com",

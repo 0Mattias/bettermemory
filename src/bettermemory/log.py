@@ -153,14 +153,13 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-import platformdirs
-
 from ._fsutil import (
     atomic_write_bytes,
     ensure_owner_only_dir,
     flock_excl,
     replace_atomic,
 )
+from ._paths import app_folder
 from .time_utils import isoformat_utc
 
 if TYPE_CHECKING:
@@ -391,7 +390,7 @@ def default_keys_dir() -> Path:
     """Where keys and heads live: the user's config directory, never the
     store. Patched by tests; the store honours ``BETTERMEMORY_KEYS_DIR``
     ahead of it (`store_schema.resolve_keys_dir`), and the CLI takes that."""
-    return Path(platformdirs.user_config_dir("bettermemory")) / "keys"
+    return app_folder("config") / "keys"
 
 
 @dataclass(frozen=True)

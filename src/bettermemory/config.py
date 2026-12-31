@@ -40,17 +40,16 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
 
-import platformdirs
-
 if TYPE_CHECKING:
     import logging
 
 from . import managed as _managed
 from ._fsutil import atomic_write_bytes
 from ._paths import (
-    below_home,
     KEPT_THERE,
     PathRefusedError,
+    app_folder,
+    below_home,
     names_a_variable,
     refuse_a_variable,
 )
@@ -975,7 +974,7 @@ def _coerce_acknowledge_names(
 
 
 def default_config_path() -> Path:
-    return Path(platformdirs.user_config_dir("bettermemory")) / CONFIG_FILENAME
+    return app_folder("config") / CONFIG_FILENAME
 
 
 # The one-shot guard of the config notices: (resolved config, key) pairs

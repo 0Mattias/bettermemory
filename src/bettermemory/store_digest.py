@@ -68,8 +68,9 @@ from .search_lexicon import (
     tokenizer_fingerprint,
 )
 from .log import is_erased
+from .models import Confidence
 from .native_text import encoded_json, has_surrogates
-from .store_rows import _dt, _load_json, body_sha256
+from .store_rows import UNREADABLE, _dt, _load_scopes, body_sha256
 
 if TYPE_CHECKING:
     from .models import Memory, TombstonedMemory
@@ -853,7 +854,7 @@ def digest_scope_groups(self: Store) -> list[tuple[list[str], str, int]] | None:
         log.warning("store %s: the digest could not be read (%s)", self._path, exc)
         return None
     return [
-        (list(_load_json(row[0], [])), _cwd_from(str(row[1])), int(row[2]))
+        (_load_scopes(row[0]) or [], _cwd_from(str(row[1])), int(row[2]))
         for row in rows
     ]
 
@@ -961,7 +962,8 @@ def light_records(
 ) -> list[LightRecord]:
     """`LightRecord`s of the records among `ids`, in the order the full
     loaders give them: row order for active records (`load_all`), most
-    recently removed first for tombstones (`load_tombstones`)."""
+    recently removed first for tombstones (`load_tombstones`). One that
+    cannot be read is left out."""
     wanted = list(dict.fromkeys(ids))
     table = "tombstones" if removed else "memories"
     extra = ", removed, removed_reason" if removed else ""
@@ -982,19 +984,30 @@ def light_records(
         )
     else:
         found.sort(key=lambda row: int(row["rowid"]))
-    return [
-        LightRecord(
+    read = (_light_record(row, removed=removed) for row in found)
+    return [record for record in read if record is not None]
+
+
+def _light_record(row: sqlite3.Row, *, removed: bool) -> LightRecord | None:
+    """The row's fields, or None where one of them cannot be read: a record
+    damaged in the store's file is like no text, and keeps none from being
+    saved."""
+    scopes = _load_scopes(row["scopes_json"])
+    if scopes is None:
+        return None
+    try:
+        return LightRecord(
             id=str(row["id"]),
-            scopes=_load_json(row["scopes_json"], []),
-            confidence=str(row["confidence"]),
+            scopes=scopes,
+            confidence=Confidence(row["confidence"]).value,
             body=str(row["body"]),
             created=_dt(row["created"]),
             updated=_dt(row["updated"]),
             removed=_dt(row["removed"]) if removed else None,
             removed_reason=row["removed_reason"] if removed else None,
         )
-        for row in found
-    ]
+    except UNREADABLE:
+        return None
 
 
 def bodies_of(self: Store, ids: Iterable[str]) -> dict[str, str]:

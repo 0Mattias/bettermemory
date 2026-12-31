@@ -9,7 +9,7 @@
 //! over a connection with the admission a closure. `StoreSource` and
 //! `DefaultStoreSource` are the per-request store seam.
 //!
-//! A scope list is read with `store_rows._load_json` ([`load_json`]), so
+//! A scope list is read with `store_rows._load_scopes` ([`load_scopes`]), so
 //! its items are any JSON value, as the reference hands them to `admit`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -21,7 +21,7 @@ use rusqlite::Connection;
 use super::{sql_value, SqlValue, StoreError};
 use crate::identity::Actor;
 use crate::pyvalue::{self, PyError, PyStr, PyValue};
-use crate::records::rows::load_json;
+use crate::records::rows::load_scopes;
 use crate::records::RecordError;
 use crate::{float_repr, unicode};
 
@@ -289,15 +289,6 @@ fn columns(row: &rusqlite::Row<'_>, count: usize) -> Result<Vec<SqlValue>, ReadE
     (0..count).map(|i| value(row.get_ref(i)?)).collect()
 }
 
-/// A scope list as `_load_json(text, None)` gives it: None when it is not
-/// a list.
-fn scopes_of(v: &SqlValue) -> Result<Option<Vec<PyValue>>, ReadError> {
-    Ok(match &mut load_json(v, PyValue::None)? {
-        PyValue::List(items) => Some(std::mem::take(items)),
-        _ => None,
-    })
-}
-
 /// A column pydantic's `str | None` field reads: None, a text, or a
 /// ValidationError.
 fn actor_field(v: &SqlValue) -> Result<Option<PyStr>, ReadError> {
@@ -356,7 +347,7 @@ pub fn document_frequencies(
         } else {
             None
         };
-        let Some(scopes) = scopes_of(&cols[2])? else {
+        let Some(scopes) = load_scopes(&cols[2]) else {
             continue;
         };
         if admit(&scopes, &cols[3], actor.as_ref()) {
@@ -477,7 +468,7 @@ pub fn scope_counts(
     let mut at: HashMap<(u8, String), usize> = HashMap::new();
     while let Some(row) = rows.next()? {
         let cols = columns(row, 2)?;
-        let Some(scopes) = scopes_of(&cols[0])? else {
+        let Some(scopes) = load_scopes(&cols[0]) else {
             continue;
         };
         if !admit(&scopes, &cols[1]) {
@@ -522,7 +513,7 @@ pub fn scopes_for(
         let mut rows = statement.query(rusqlite::params_from_iter(chunk.iter()))?;
         while let Some(row) = rows.next()? {
             let cols = columns(row, 2)?;
-            let scopes = match scopes_of(&cols[1])? {
+            let scopes = match load_scopes(&cols[1]) {
                 Some(items) => items
                     .iter()
                     .map(pyvalue::py_str)
@@ -558,7 +549,7 @@ fn admitted_ids(
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
         let cols = columns(row, 3)?;
-        let scopes = match scopes_of(&cols[1])? {
+        let scopes = match load_scopes(&cols[1]) {
             Some(items) => items,
             None if empty_for_other => Vec::new(),
             None => continue,

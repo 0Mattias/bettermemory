@@ -1614,13 +1614,19 @@ def check_orphan_keys(
 def _guarded(check_ids: Sequence[str], run: Callable[[], list[Check]]) -> list[Check]:
     """`run`'s checks, or one failure per id when it raised: a doctor that
     stopped at the first unexpected state would hide every later check.
-    Two kinds are the machine's answer, not doctor's fault, and are named
-    as such: an OSError (`Path.exists` and `is_file` re-raise EACCES on
-    3.11 to 3.13, so a store under a directory this user cannot search
-    lands here) and an ImportError (an install that lost a dependency,
-    which the install check reports too)."""
+    Three kinds are the machine's answer, not doctor's fault, and are named
+    as such: a path no store is opened on (`PathRefusedError`, as where no
+    home folder is known), an OSError (`Path.exists` and `is_file` re-raise
+    EACCES on 3.11 to 3.13, so a store under a directory this user cannot
+    search lands here) and an ImportError (an install that lost a
+    dependency, which the install check reports too)."""
+    from ._paths import PathRefusedError, home_folder
+
     try:
         return run()
+    except PathRefusedError as exc:
+        remedy = exc.fix or "set the path it names"
+        return [Check(check_id, FAIL, exc.what, remedy) for check_id in check_ids]
     except OSError as exc:
         if exc.filename:
             summary = f"the check could not read {exc.filename}"
@@ -1653,6 +1659,9 @@ def _guarded(check_ids: Sequence[str], run: Callable[[], list[Check]]) -> list[C
             for check_id in check_ids
         ]
     except Exception as exc:  # noqa: BLE001 - the report is the error path
+        if isinstance(exc, RuntimeError) and home_folder() is None:
+            why = "no home folder is known for this account"
+            return [_not_checked(each, why, "set HOME") for each in check_ids]
         return [
             Check(
                 check_id,

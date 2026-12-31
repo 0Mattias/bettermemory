@@ -37,6 +37,7 @@ _NAMED = re.compile(rf"\b({'|'.join(_TOOLS)})\(")
 _FLAG = re.compile(
     r"\b(force|everywhere|acknowledge_\w+)=(True|False)|\b(category)='([\w-]+)'"
 )
+_REPLACES = re.compile(r'call again with supersedes=\["(\w+)"\]')
 _SHELL = re.compile(r"`(bettermemory [^`]+)`")
 _HOLE = re.compile(r"<([^<>]*)>")
 _SCORED = '"standing": 1 in `review`'
@@ -147,6 +148,11 @@ def _calls(reply: Reply) -> list[tuple[str, dict[str, Any]]]:
             if category and _SCORED in text:
                 added["review"] = {**reply.sent["review"], "standing": 1}
             found.append((reply.tool, {**reply.sent, **added}))
+        for match in _REPLACES.finditer(text):
+            again = {**reply.sent, "supersedes": [match.group(1)]}
+            if "`review.said`" in text:
+                again["review"] = {**again["review"], "said": "always do that"}
+            found.append((reply.tool, again))
     return found
 
 
@@ -200,6 +206,18 @@ def _of_a_hunch(content: str, category: str, **review: float) -> Scene:
         await _write(h, content, category="hunch", acknowledge_user_claim=True)
         sent, got = await _write(h, content, category=category, review=review)
         assert got["status"] == "duplicate", got
+        return Reply("memory_write", sent, got, text=content)
+
+    return scene
+
+
+def _said_by_the_user(content: str, **review: float) -> Scene:
+    """What an agent stored as inferred, given again as the user's own words."""
+
+    async def scene(h: Harness) -> Reply:
+        await _write(h, content, review=review)
+        sent, got = await _write(h, content, source="explicit-statement", review=review)
+        assert "nothing left to do" not in got["hint"]
         return Reply("memory_write", sent, got, text=content)
 
     return scene
@@ -296,6 +314,14 @@ SCENES: dict[str, tuple[str | None, Scene]] = {
     "the same words": (
         "duplicate",
         _writes("Rates come from the bank.", "Rates come from the bank."),
+    ),
+    "the same words, now the user's own": (
+        "duplicate",
+        _said_by_the_user("Rates come from the bank."),
+    ),
+    "the same rule, now the user's own": (
+        "duplicate",
+        _said_by_the_user("Always squash before merging.", standing=1),
     ),
     "nearly the same": (
         "duplicate",

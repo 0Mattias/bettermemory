@@ -1235,7 +1235,7 @@ impl<'a> Admission<'a> {
             }
         }
         for text in lists {
-            let Ok(Some(scopes)) = pool::scope_list(&text) else {
+            let Some(scopes) = pool::scope_list(&text) else {
                 continue;
             };
             if out.global_rows.contains_key(&scopes) {

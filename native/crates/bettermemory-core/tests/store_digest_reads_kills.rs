@@ -184,14 +184,17 @@ fn scopes_are_list_of_the_json_value() {
         .unwrap()
         .rows
         .unwrap();
-    let s = |t: &str| PyValue::Str(cps(t));
-    assert_eq!(groups[0].0, vec![s("k2"), s("k1")]);
-    assert_eq!(groups[1].0, vec![s("a"), s("b")]);
+    // What is no list names no scope: a damaged value, not an answer.
+    assert_eq!(groups[0].0, vec![]);
+    assert_eq!(groups[1].0, vec![]);
     assert_eq!(groups[2], (vec![], cps("4"), 1));
-    conn.execute_batch("UPDATE digest_records SET scopes = '3' WHERE rid = 2")
+    conn.execute_batch("UPDATE digest_records SET scopes = '[\"k2\", 3]' WHERE rid = 2")
         .unwrap();
-    let e = digest_scope_groups(&conn, "S", &mut m).unwrap_err();
-    assert_eq!(e, ReadError::Raised("TypeError"));
+    let groups = digest_scope_groups(&conn, "S", &mut m).unwrap();
+    assert_eq!(
+        groups.rows.unwrap()[1].0,
+        vec![PyValue::Str(cps("k2")), PyValue::Int("3".into())]
+    );
 }
 
 #[test]
@@ -280,21 +283,27 @@ fn an_undecodable_column_warns_with_sqlite3s_message() {
 }
 
 #[test]
-fn a_light_record_raises_in_sorted_row_then_field_order() {
+fn a_light_record_that_cannot_be_read_is_left_out() {
     let conn = store();
     conn.execute_batch(
         "INSERT INTO memories (rowid, id, scopes_json, created, updated) VALUES (9, 'late', 'nope', 'x', 'x');
-         INSERT INTO memories (rowid, id, scopes_json, created, updated) VALUES (2, 'early', '[]', 5, 'x');
+         INSERT INTO memories (rowid, id, scopes_json, confidence, created, updated) VALUES (2, 'early', '[]', 'high', 5, 'x');
          INSERT INTO memories (rowid, id, scopes_json, created, updated) VALUES (3, 'both', 'nope', 5, 'x');",
     )
     .unwrap();
+    memory(&conn, 4, "sound", "2026-01-02T03:04:05Z");
     let read = |ids: &[&str]| {
         let ids: Vec<PyStr> = ids.iter().map(|i| cps(i)).collect();
-        light_records(&conn, &ids, false).unwrap_err().class()
+        light_records(&conn, &ids, false)
     };
-    assert_eq!(read(&["late", "early"]), "AttributeError");
-    assert_eq!(read(&["late"]), "JSONDecodeError");
-    assert_eq!(read(&["both"]), "JSONDecodeError");
+    // A number where the time stands is no damage a file has.
+    assert_eq!(
+        read(&["late", "early"]).unwrap_err().class(),
+        "AttributeError"
+    );
+    let found = read(&["late", "both", "sound"]).unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, cps("sound"));
     let surrogate = vec![cps("late"), vec![0xD800]];
     assert_eq!(
         light_records(&conn, &surrogate, false).unwrap_err().class(),

@@ -67,9 +67,9 @@ fn all(_: &[PyValue], _: Option<&str>, _: Option<&DocActor>) -> bool {
 }
 
 #[test]
-fn deep_scopes_raise_and_do_not_overflow_the_stack() {
+fn deep_scopes_are_none_and_do_not_overflow_the_stack() {
     let deep = "[".repeat(100_000) + &"]".repeat(100_000);
-    assert!(matches!(load_scopes(&deep), Err(DocFreqError::Py(_))));
+    assert_eq!(load_scopes(&deep), None);
 }
 
 #[test]
