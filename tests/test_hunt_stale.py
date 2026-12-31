@@ -222,6 +222,19 @@ async def test_a_stale_removal_gives_no_more_text_than_one_answer_holds(
     assert f"start={reply['part']['to']}" in reply["part"]["read_on"]
 
 
+async def test_a_reason_that_is_no_text_is_refused_for_that(
+    store: Store, opened: Open
+) -> None:
+    ours = opened("ours")
+    id = (await _call(ours, "memory_write", content=READ, scopes=["shop"]))["id"]
+    with pytest.raises(Exception, match="surrogates not allowed") as refused:
+        await _call(
+            ours, "memory_remove", id=id, restorable=True, reason="sold \ud83d out"
+        )
+    assert "Shrink" not in str(refused.value)
+    assert store.has_memory(id)
+
+
 async def test_a_removal_is_asked_about_once_more_as_it_is_made(
     store: Store, opened: Open, monkeypatch: pytest.MonkeyPatch
 ) -> None:
