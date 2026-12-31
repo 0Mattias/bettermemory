@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use bettermemory_core::claims::oracle::{check_claim, Bindings, ModuleBindings};
+use bettermemory_core::claims::oracle::{check_claim, Assign, Bindings, ModuleBindings};
 use bettermemory_core::claims::parse_claim;
 use bettermemory_core::fsdata::{Flavour, Fs};
 use bettermemory_core::handler_claims::posix_path_text;
@@ -34,7 +34,11 @@ fn bindings_of(value: &Value) -> Option<Bindings> {
             .as_array()
             .unwrap()
             .iter()
-            .map(|pair| (text(&pair[0]), (!pair[1].is_null()).then(|| text(&pair[1]))))
+            .map(|one| Assign {
+                name: text(&one[0]),
+                value: (!one[1].is_null()).then(|| text(&one[1])),
+                annotated: one[2].as_bool().unwrap(),
+            })
             .collect(),
     })
 }
@@ -74,6 +78,9 @@ impl ModuleBindings for Replay {
     }
 }
 
+/// The answers of a case: the key they stand under and `annotated`.
+pub const READS: [(&str, bool); 2] = [("r", false), ("s", true)];
+
 /// Each claim of the case checked over `fs`, with `here` the case's
 /// directory and the working directory: the reason as the fixture
 /// spells it (null where the claim holds), or the decline.
@@ -83,6 +90,7 @@ pub fn run<F: Fs + ?Sized>(
     flavour: Flavour,
     here: &str,
     modules: &Replay,
+    annotated: bool,
 ) -> Vec<Result<Value, Declined>> {
     let root = posix_path_text(&root_of(&case["w"], here));
     let machine = Machine {
@@ -96,7 +104,7 @@ pub fn run<F: Fs + ?Sized>(
         .iter()
         .map(|raw| {
             let claim = parse_claim(&text(raw)).expect("a claim that parses");
-            check_claim(&claim, &root, &machine, modules)
+            check_claim(&claim, &root, &machine, modules, annotated)
                 .map(|reason| reason.map_or(Value::Null, |r| spelled(&r)))
         })
         .collect()

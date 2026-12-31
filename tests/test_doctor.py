@@ -1843,10 +1843,11 @@ def test_other_hooks_are_not_counted(env: Env) -> None:
     assert "no bettermemory hooks" in check.summary
 
 
-def test_an_unreadable_settings_file_warns(env: Env) -> None:
+@pytest.mark.parametrize("text", ["{not json", "[" * 200_000], ids=["torn", "deep"])
+def test_an_unreadable_settings_file_warns(env: Env, text: str) -> None:
     path = env.home / ".claude" / "settings.json"
     path.parent.mkdir(parents=True)
-    path.write_text("{not json", encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
     check = env.checks()["claude_code"]
     assert check.status == "warn"
     summaries = [finding["summary"] for finding in check.details["findings"]]

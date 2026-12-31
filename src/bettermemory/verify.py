@@ -202,6 +202,7 @@ from .verify_candidates import (
 from .verify_candidates import (
     _ANCHORS as _ANCHORS,
     _CANDIDATES as _CANDIDATES,
+    _CITED_FILE_RE as _CITED_FILE_RE,
     _DOMAIN_ROUTE_RE as _DOMAIN_ROUTE_RE,
     _MAX_ANCHORED_CITATION_STATS as _MAX_ANCHORED_CITATION_STATS,
     _MAX_ANCHOR_CITATIONS as _MAX_ANCHOR_CITATIONS,
@@ -209,7 +210,6 @@ from .verify_candidates import (
     _MAX_PATH_LENGTH as _MAX_PATH_LENGTH,
     _PLACEHOLDER_PATHS as _PLACEHOLDER_PATHS,
     _PLACEHOLDER_PREFIXES as _PLACEHOLDER_PREFIXES,
-    _RELATIVE_CITATION_RE as _RELATIVE_CITATION_RE,
     _body_key as _body_key,
     _clear_body_parses as _clear_body_parses,
     _extract_candidates as _extract_candidates,
@@ -338,7 +338,7 @@ def commit_drift_anchor_paths(
     2. absolute/`~` path candidates cited in the body (the same
        extractor path drift uses, `_extract_candidates`);
     3. repo-relative citations (`src/x.py:12`, `docs/y.md`,
-       `CHANGELOG.md`) via `_RELATIVE_CITATION_RE` — the dominant
+       `CHANGELOG.md`, `Makefile`) via `_CITED_FILE_RE` — the dominant
        citation style in real bodies, invisible to path drift (nothing
        to stat without a root) but first-class here (the origin repo IS
        the root).
@@ -402,7 +402,7 @@ def _anchor_paths(body: str, attested: tuple[str, ...]) -> tuple[str, ...]:
         for path, _, _ in _extract_candidates(body):
             _add(path)
         relative_added = 0
-        for match in _RELATIVE_CITATION_RE.finditer(_bounded_scan_text(body)):
+        for match in _CITED_FILE_RE.finditer(_bounded_scan_text(body)):
             if relative_added >= _MAX_ANCHOR_CITATIONS:
                 break
             cited = match.group(1)

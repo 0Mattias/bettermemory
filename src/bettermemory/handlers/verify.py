@@ -120,7 +120,7 @@ def _refuse_stale_stored_claims(
     failures = [
         (claim.render(), reason)
         for claim in load_claims(stored)
-        if (reason := check_claim(claim, root)) is not None
+        if (reason := check_claim(claim, root, annotated=True)) is not None
     ]
     # The root was readable, so the guard above passed; the claimed FILE
     # one level down may still not be. That is not "no longer hold" —
@@ -643,7 +643,10 @@ def _all_here(
     if cites_unknown(memory.body, anchor):
         return False
     root = Path(anchor.root)
-    return all(check_claim(claim, root) is None for claim in load_claims(claims))
+    return all(
+        check_claim(claim, root, annotated=True) is None
+        for claim in load_claims(claims)
+    )
 
 
 def _verified_head(

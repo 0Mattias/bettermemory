@@ -5652,7 +5652,7 @@ reference's re-exports of `Anchoring`, `PathDriftReport`,
 | `_weak_tier_evaluation` | `verify.py` 455-576 | git (`DriftGit`), the spellings (`Spelling`), the literal reader (`LiteralLines`) | built (`verify::weak`) |
 | `resolve_commit_drift` | `verify.py` 595-671 | as above, and `resolve_commit_drift_count` (a closure) | built (`verify::legs`) |
 | `_claim_legs`, `_resolve_reachable`, `_resolve_with_claims` | `verify.py` 705-921 | as above | built (`verify::legs`) |
-| `commit_drift_anchor_paths`, `_anchor_paths`, `_attested_anchor` | `verify.py` 325-433 | the home and user lookup of the candidate scan; `_RELATIVE_CITATION_RE` on `pyre::Regex` | built (`verify::anchors`) |
+| `commit_drift_anchor_paths`, `_anchor_paths`, `_attested_anchor` | `verify.py` 325-433 | the home and user lookup of the candidate scan; `_CITED_FILE_RE` on `pyre::Regex` | built (`verify::anchors`) |
 | `resolve_commit_drift_count` | `verify.py` 924-1059 | git (`CountGit`, which extends `DriftGit`) | built (`verify::count`) |
 | `_quiescent_drift_applicable`, `_anchor_specs`, `applicable_unread` | `verify.py` 1062-1199 | as above | built (`verify::count`) |
 | `compute_commit_drift` (under `git_read_budget.unread`), `_narrow_commit_drift` | `verify.py` 1201-1411 | as above, the walk (`AnchorWalk`, `Unwalked`), the dates, the anchor's `commit_root` and `project_commit_anchors` (closures), the read budget (`Scope`) | built (`verify::count`) |
@@ -5783,9 +5783,9 @@ over them, up to the `memory_show` block `compute_commit_drift` answers.
 - `interpret_path` in the `literal` and `reference` modes asks no host,
   so `_anchor_paths` calls `literal_path` and `reference_path` directly
   (`attested_anchor` is the latter).
-- `_RELATIVE_CITATION_RE` runs on the engine (`pyre::regex::Regex`, built
+- `_CITED_FILE_RE` runs on the engine (`pyre::regex::Regex`, built
   once from the reference's pattern text with no flags, `finditer`), in
-  `anchors::relative_citations`, whose shape is `verify_anchoring`'s
+  `anchors::cited_files`, whose shape is `verify_anchoring`'s
   `CitationMatches` closure so its wiring can reuse it. It is a literal
   `re.compile` of the reference, already in the engine's inventory
   through the `ast` scan of `gen_pyre_atom`. No pattern is matched by

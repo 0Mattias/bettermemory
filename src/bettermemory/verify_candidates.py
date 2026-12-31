@@ -283,7 +283,7 @@ _MAX_ANCHORED_CITATION_STATS = _MAX_ANCHOR_CITATIONS
 
 # Extensions a relative citation must carry to be existence-checked.
 #
-# `_RELATIVE_CITATION_RE` accepts ANY letter-first extension
+# `_CITED_FILE_RE` accepts ANY letter-first extension
 # because over-match is the cheap direction for commit anchors (a phantom
 # anchor touches no commit and is verdict-neutral). Existence checking
 # inverts that: a phantom stat's `missing` is a fabricated drift signal
@@ -315,9 +315,8 @@ _EXTENSIONLESS_FILES = frozenset(
     "Jenkinsfile Vagrantfile Procfile Gemfile Rakefile Brewfile Caddyfile".split()
 )
 
-# What the citation pass reads: a `_RELATIVE_CITATION_RE` match, or one of
-# `_EXTENSIONLESS_FILES` with or without folders before it. Apart from that
-# pattern because commit anchors take every match of it.
+# What the citation pass and the commit anchors read: a `_RELATIVE_CITATION_RE`
+# match, or one of `_EXTENSIONLESS_FILES` with or without folders before it.
 _CITED_FILE_RE = re.compile(
     r"(?<![\w/~.\\\-\])])("
     + _FOLDERED
@@ -925,6 +924,7 @@ def _normalize_candidate(raw: str, *, named: bool = False) -> str | None:
     line_suffix = _LINE_SUFFIX_RE.match(s)
     if line_suffix:
         s = line_suffix.group(1)
+    s = _without_address(s)
 
     # Glob patterns (`/var/log/app/*.log`) and template placeholders
     # (`~/.config/<app>/settings.toml`, `/opt/stacks/{service}/data`) are
@@ -939,6 +939,24 @@ def _normalize_candidate(raw: str, *, named: bool = False) -> str | None:
         return None
 
     return _anchored_candidate(s)
+
+
+def _without_address(s: str) -> str:
+    """`s` without what names a place in the file: `app.py::handler`,
+    `app.py:1,3`, `notes.md#setup`. Outside backticks a path ends there
+    anyway (`_BARE_RE`). Both marks may stand in a file's name too
+    (`libc6:amd64.list`), so only behind a name with an extension, or one
+    of `_EXTENSIONLESS_FILES`."""
+    start = max(s.rfind("/"), s.rfind("\\")) + 1
+    end = min((at for mark in ":#" if (at := s.find(mark, start)) > start), default=-1)
+    if end == -1:
+        return s
+    name = s[start:end]
+    _, dot, ending = name.rpartition(".")
+    extension = dot and ending.isascii() and ending.isalnum() and ending[0].isalpha()
+    if (extension and len(ending) <= 10) or name in _EXTENSIONLESS_FILES:
+        return s[:end]
+    return s
 
 
 def _refused_spelling(s: str) -> bool:

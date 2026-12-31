@@ -125,7 +125,7 @@ def trust_strip_for(
             parsed = load_claims([raw])
             if not parsed:
                 continue
-            reason = check_claim(parsed[0], root_path)
+            reason = check_claim(parsed[0], root_path, annotated=True)
             # Dropped only on a CONTRADICTION. A claim whose file this
             # process could not read is one the tree said nothing
             # about, and a restore that strips it — and clears the
@@ -176,7 +176,7 @@ def _anchored_strip(tombstone: TombstonedMemory, anchor: ClaimAnchor) -> TrustSt
             parsed = load_claims([raw])
             if not parsed:
                 continue
-            reason = check_claim(parsed[0], root_path)
+            reason = check_claim(parsed[0], root_path, annotated=True)
             if reason is not None and not claim_reason_is_indeterminate(reason):
                 dropped_claims.append(raw)
     dropped_paths = (

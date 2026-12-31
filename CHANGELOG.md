@@ -1903,6 +1903,19 @@ Fixed:
   is no longer sent back and forth between two categories.
 - A claim about the code that is false now says so on a memory that was checked
   before, too, and before the change is committed.
+- A false claim is found also among many on one large file.
+- A claim whose value is too long once it is kept is refused. It was stored and
+  never read, so its memory read `fresh` whatever the file said.
+- A checked memory that names a `Makefile`, a `Dockerfile` or another file
+  without an extension asks for a new check after a commit to that file.
+- A claim whose value in the file reads "could not be read" is called false, not
+  unchecked.
+- A type added to a claimed line no longer makes a check or a restore call the
+  claim false.
+- `bettermemory security audit` and `doctor` read on past a Claude Code settings
+  file with a zero byte in a path or thousands of nested brackets.
+- `/repo/app.py::handler`, `:1,3` and `#L3` behind a full path in backticks name
+  the file, which was called missing.
 - A search that finds nothing says why, and what would find something: another
   project's memories, or the search without its filters.
 - A search gives a memory of up to 600 characters whole, and marks a longer one

@@ -153,6 +153,9 @@ __all__ = [
 # manifest, and a claim is a short address, not prose.
 MAX_CLAIMS = 64
 MAX_CLAIM_LEN = 1024
+#: The longest a claim of `MAX_CLAIM_LEN` is once kept: an invisible character
+#: is written with up to ten (`\U000e0001`). A store may hold such claims.
+_MAX_KEPT_LEN = 10 * MAX_CLAIM_LEN
 
 # Record separator for `git log` patch streams. A control character
 # rather than a text marker so it can never collide with source content
@@ -248,7 +251,7 @@ def _canonical_repr(value: Any) -> str:
     return repr(value)
 
 
-def parse_claim(raw: str) -> Claim:
+def parse_claim(raw: str, *, cap: int = MAX_CLAIM_LEN) -> Claim:
     """Parse one wire string into a `Claim`, or raise ValueError.
 
     The error messages name the exact defect — these surface verbatim in
@@ -262,9 +265,9 @@ def parse_claim(raw: str) -> Claim:
     text = raw.strip()
     if not text:
         raise ValueError("a claim cannot be empty")
-    if len(text) > MAX_CLAIM_LEN:
+    if len(text) > cap:
         raise ValueError(
-            f"claim is {len(text)} chars — cap is {MAX_CLAIM_LEN}. Claims "
+            f"claim is {len(text)} chars — cap is {cap}. Claims "
             "are short path/symbol addresses, not prose."
         )
     absent = text.startswith("!")
@@ -352,7 +355,8 @@ def parse_claims(raw: list[str]) -> list[Claim]:
     """Parse a wire list, enforcing the count cap and per-entry syntax.
 
     Duplicates (after normalization) collapse silently — attesting the
-    same fact twice is redundancy, not an error. A path holding a control
+    same fact twice is redundancy, not an error. The length cap holds for
+    the form that is kept too, which can be the longer one. A path holding a control
     character (`control_character`) or a lone surrogate (`lone_surrogate`)
     is refused: the declaration's rule, which `load_claims` leaves to the
     read side for a claim stored before it, since the drift readers
@@ -384,6 +388,13 @@ def parse_claims(raw: list[str]) -> list[Claim]:
                 "claim. Claim the path as its name is spelled."
             )
         rendered = claim.render()
+        if len(rendered) > MAX_CLAIM_LEN:
+            raise ValueError(
+                f"claim on `{claim.name}` is {len(rendered)} chars as it is "
+                "kept, each line break and invisible character written out — "
+                f"cap is {MAX_CLAIM_LEN}. Claim the path alone "
+                f"(`{claim.rel_path}`)."
+            )
         if rendered in seen:
             continue
         seen.add(rendered)
@@ -397,14 +408,16 @@ def load_claims(raw: list[str] | tuple[str, ...]) -> list[Claim]:
     The lenient mirror of `parse_claims`: declaration refuses a bad
     entry, but the read side never crashes on a hand-edited frontmatter
     list — an invalid entry contributes nothing to drift detection
-    rather than poisoning retrieval for the whole record.
+    rather than poisoning retrieval for the whole record. A claim kept
+    longer than one may be declared is read, not dropped: dropped, it would
+    never be asked again and its memory would read fresh.
     """
     out: list[Claim] = []
     for entry in raw:
         if not isinstance(entry, str):
             continue
         try:
-            out.append(parse_claim(entry))
+            out.append(parse_claim(entry, cap=_MAX_KEPT_LEN))
         except ValueError:
             continue
     return out
@@ -630,12 +643,22 @@ def _is_regular_file(target: Path) -> bool:
 # the same reasons, stays byte-identical; the three sites below bind it
 # by name so the marker and the prose cannot drift apart.
 INDETERMINATE_REASON_MARKER = "could not be read"
+#: What stands before a value in a reason. The value is the file's own text,
+#: and can hold any of these phrases.
+_CURRENTLY = " is currently `"
 
 
 def claim_reason_is_indeterminate(reason: str) -> bool:
     """True when `reason` says the oracle could not look — never that it
     looked and the claim failed."""
-    return INDETERMINATE_REASON_MARKER in reason
+    return _reason_says(reason, INDETERMINATE_REASON_MARKER)
+
+
+def _reason_says(reason: str, *phrases: str) -> bool:
+    """Whether `reason` holds one of `phrases` in its own words, before the
+    value it quotes."""
+    own = reason.partition(_CURRENTLY)[0]
+    return any(phrase in own for phrase in phrases)
 
 
 #: What a byte that is no UTF-8 reads as (`module_text`).
@@ -647,9 +670,10 @@ _UNDECODED = "\ufffd"
 _NOT_PARSED = "does not parse as Python"
 _TOO_LARGE = "is too large to AST-check"
 _NAMES_UNREAD = "names after `::` are checked only in Python files"
+_SAYS_NOTHING = (INDETERMINATE_REASON_MARKER, _NOT_PARSED, _TOO_LARGE, _NAMES_UNREAD)
 
-#: How much source one call of `claims_gone_false` reads, over all its
-#: records. Parsing takes about a second for 2 MiB, and a search waits.
+#: How much source one call of `claims_gone_false` parses, over all its
+#: records (`_Parsed`). It takes about a second for 2 MiB, and a search waits.
 _GONE_FALSE_BYTES = 1024 * 1024
 
 _PYTHON_SUFFIXES = (".py", ".pyi", ".pyw")
@@ -745,23 +769,30 @@ def check_claim(claim: Claim, root: Path, *, annotated: bool = False) -> str | N
         return reason
     if claim.kind == "path":
         return None
+    parsed = _parsed_module(target, claim.rel_path)
+    if isinstance(parsed, str):
+        return parsed
+    return _check_bindings(claim, parsed, annotated=annotated)
+
+
+def _parsed_module(target: Path, rel_path: str) -> ast.Module | str:
+    """The file `target` parsed, or why no name in it can be checked."""
     try:
         if target.stat().st_size > _MAX_MODULE_BYTES:
-            return f"{claim.rel_path!r} {_TOO_LARGE} (> {_MAX_MODULE_BYTES} bytes)"
+            return f"{rel_path!r} {_TOO_LARGE} (> {_MAX_MODULE_BYTES} bytes)"
         source = module_text(target.read_bytes())
     except (OSError, ValueError):
-        return f"{claim.rel_path!r} {INDETERMINATE_REASON_MARKER}"
+        return f"{rel_path!r} {INDETERMINATE_REASON_MARKER}"
     try:
-        parsed = ast.parse(source)
+        return ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
         # Not just SyntaxError: a NUL byte raised ValueError before
         # 3.12, and deeply nested literals raise RecursionError. A file
         # that does not parse cannot support a claim about its bindings.
-        return _names_unread(claim.rel_path) or (
-            f"{claim.rel_path!r} {_NOT_PARSED}, so no name in it "
-            f"can be checked — claim the path alone (`{claim.rel_path}`)"
+        return _names_unread(rel_path) or (
+            f"{rel_path!r} {_NOT_PARSED}, so no name in it "
+            f"can be checked — claim the path alone (`{rel_path}`)"
         )
-    return _check_bindings(claim, parsed, annotated=annotated)
 
 
 def claim_false_in(claim: Claim, source: bytes) -> bool:
@@ -834,8 +865,8 @@ def _check_bindings(
                 "no encoding"
             )
         return (
-            f"`{claim.name}` in {claim.rel_path!r} is currently "
-            f"`{current}`, not `{claim.value}` — update the "
+            f"`{claim.name}` in {claim.rel_path!r}{_CURRENTLY}"
+            f"{current}`, not `{claim.value}` — update the "
             "claim (and the body, if it states the old value)"
         )
     return _names_unread(claim.rel_path) or (
@@ -876,21 +907,52 @@ def module_text(data: bytes) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
-def _checked(claim: Claim, root: Path, target: Path, st: os.stat_result) -> str | None:
-    """`check_claim` of a claim on a name in the file `target`, whose stat was
-    `st` before; kept while the file keeps that stat."""
-    key = (
+class _Parsed:
+    """The files one `claims_gone_false` parsed: each once, however many
+    claims and records ask of it, and `_GONE_FALSE_BYTES` in all. The first
+    is read whatever its size, as one over that would never be."""
+
+    def __init__(self) -> None:
+        self._left = _GONE_FALSE_BYTES
+        self._files: dict[tuple[object, ...], ast.Module | str] = {}
+
+    def module(
+        self, file: tuple[object, ...], target: Path, size: int, rel_path: str
+    ) -> ast.Module | str | None:
+        """`_parsed_module`, or None where no more is read in this call."""
+        if file not in self._files:
+            if self._files and size > self._left:
+                return None
+            self._left -= size
+            self._files[file] = _parsed_module(target, rel_path)
+        return self._files[file]
+
+
+def _checked(
+    claim: Claim, target: Path, st: os.stat_result, parsed: _Parsed
+) -> str | None:
+    """What `check_claim` says of a stored claim on a name in the file
+    `target`, whose stat was `st` before; kept while the file keeps that stat.
+    None too where `parsed` reads no more."""
+    file = (
         str(target),
-        claim.render(),
         *(st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns),
     )
+    key = (claim.render(), *file)
     with _CHECKED_LOCK:
         if key in _CHECKED:
             _CHECKED.move_to_end(key)
             return _CHECKED[key]
     settled = time.time_ns() - max(st.st_mtime_ns, st.st_ctime_ns) > _SETTLED_NS
-    reason = check_claim(claim, root, annotated=True)
-    if settled and not (reason and INDETERMINATE_REASON_MARKER in reason):
+    module = parsed.module(file, target, st.st_size, claim.rel_path)
+    if module is None:
+        return None
+    reason = (
+        module
+        if isinstance(module, str)
+        else _check_bindings(claim, module, annotated=True)
+    )
+    if settled and not (reason and claim_reason_is_indeterminate(reason)):
         with _CHECKED_LOCK:
             _CHECKED[key] = reason
             while len(_CHECKED) > _CHECKED_CLAIMS:
@@ -919,13 +981,13 @@ def _says(claim: Claim, reason: str) -> str:
     """What the tree says of `claim`, out of `check_claim`'s `reason`: without
     the advice to whoever declares it, with the start of a long value alone,
     and with no credential the file holds under that name now."""
-    head, quotes, rest = reason.partition(" is currently `")
+    head, quotes, rest = reason.partition(_CURRENTLY)
     if claim.kind != "literal" or not quotes:
         return reason.partition(" — ")[0].partition(" (annotated")[0]
     value = rest.rpartition(f"`, not `{claim.value}`")[0]
     if secret_spans(f"{claim.name} = {value}"):
         return f"{head} has another value, which reads as a credential"
-    return f"{head} is currently `{_clipped(value)}`, not `{_clipped(claim.value)}`"
+    return f"{head}{_CURRENTLY}{_clipped(value)}`, not `{_clipped(claim.value)}`"
 
 
 def _clipped(value: str) -> str:
@@ -948,13 +1010,14 @@ def claims_gone_false(
     out; the path drift names one only where the text cites it. A file that
     is there convicts a name when it was read for its names: one that could
     not be read, does not parse, is over the size `check_claim` reads or past
-    this call's `_GONE_FALSE_BYTES` says nothing."""
-    left = _GONE_FALSE_BYTES
+    this call's `_GONE_FALSE_BYTES` says nothing. The next call goes on from
+    there, since what was asked is kept (`_CHECKED`)."""
+    parsed = _Parsed()
     found: dict[str, list[FalseClaim]] = {}
     for record_id, stored, base in records:
         try:
             claims = load_claims(stored)
-            said, left = _gone_false(claims, Path(base), left, left_out)
+            said = _gone_false(claims, Path(base), parsed, left_out)
         except Exception:  # noqa: BLE001 - one record's, never the whole read's
             _LOG.warning("a memory's claims could not be read again", exc_info=True)
             continue
@@ -966,11 +1029,11 @@ def claims_gone_false(
 def _gone_false(
     claims: list[Claim],
     root: Path,
-    left: int,
+    parsed: _Parsed,
     left_out: Callable[[str], bool],
-) -> tuple[list[FalseClaim], int]:
+) -> list[FalseClaim]:
     """`claims_gone_false` for one record: what the tree at `root` says
-    against its claims, and how much of `left` is left to read."""
+    against its claims."""
     said: list[FalseClaim] = []
     for claim in claims:
         if claim.kind == "absent":
@@ -991,23 +1054,12 @@ def _gone_false(
             st = target.stat()
         except (OSError, ValueError):
             continue
-        if st.st_size > left:
-            continue
-        left -= st.st_size
-        reason = _checked(claim, root, target, st)
-        if reason is None or any(
-            mark in reason
-            for mark in (
-                INDETERMINATE_REASON_MARKER,
-                _NOT_PARSED,
-                _TOO_LARGE,
-                _NAMES_UNREAD,
-            )
-        ):
+        reason = _checked(claim, target, st, parsed)
+        if reason is None or _reason_says(reason, *_SAYS_NOTHING):
             continue
         stated = replace(claim, value=_clipped(claim.value)).render()
         said.append(FalseClaim(f"{stated}: {_says(claim, reason)}"))
-    return said, left
+    return said
 
 
 def _binding_token(content: str) -> tuple[str, str] | None:

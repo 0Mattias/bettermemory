@@ -106,6 +106,19 @@ async def test_a_claim_the_tree_now_contradicts_leaves_with_the_stamp(
     assert "attestations_dropped" not in event
 
 
+async def test_a_claim_whose_line_gained_an_annotation_stays(
+    memory_dir: Path, tmp_path: Path
+) -> None:
+    root = _tree(tmp_path)
+    store = Store(memory_dir)
+    mid = _seed(store, root, claims=["pkg/mod.py::TIMEOUT=30"])
+    (root / "pkg" / "mod.py").write_text("TIMEOUT: int = 30\n", encoding="utf-8")
+
+    res = await _call(_build(memory_dir), "memory_admin", action="restore", id=mid)
+    assert res["status"] == "committed" and "trust_stripped" not in res
+    assert store.load_one(mid).claims == ["pkg/mod.py::TIMEOUT=30"]
+
+
 async def test_an_attested_path_that_vanished_leaves_with_the_stamp(
     memory_dir: Path, tmp_path: Path
 ) -> None:
