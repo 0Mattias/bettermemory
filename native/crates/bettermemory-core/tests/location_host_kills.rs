@@ -764,10 +764,12 @@ mod live {
     }
 
     /// `_DISCOVERY_ENV` is any of `GIT_DIR`, `GIT_WORK_TREE` and
-    /// `GIT_COMMON_DIR` set and not empty: an empty one keeps the capture
-    /// against the signature a plain environment reads (an empty
-    /// `GIT_COMMON_DIR` is not handed to discovery either), and a set
-    /// `GIT_COMMON_DIR` keeps nothing though discovery would read it.
+    /// `GIT_COMMON_DIR` set and not empty: an empty `GIT_WORK_TREE` or
+    /// `GIT_COMMON_DIR` keeps the capture against the signature a plain
+    /// environment reads (neither is handed to discovery), and a set
+    /// `GIT_COMMON_DIR` keeps nothing though discovery would read it. An
+    /// empty `GIT_DIR` keeps nothing either: git dies on it in every
+    /// folder, so discovery does.
     #[test]
     fn the_discovery_variables_are_read_as_the_reference_reads_them() {
         let scratch = Scratch::new("vars");
@@ -793,7 +795,12 @@ mod live {
             git_dir: Some(Vec::new()),
             ..DiscoveryEnv::default()
         };
-        assert_eq!(signature(&empty_dir), plain);
+        assert_eq!(signature(&empty_dir), None);
+        let empty_tree = DiscoveryEnv {
+            git_work_tree: Some(Vec::new()),
+            ..DiscoveryEnv::default()
+        };
+        assert_eq!(signature(&empty_tree), plain);
         let empty_common = DiscoveryEnv {
             git_common_dir: Some(Vec::new()),
             ..DiscoveryEnv::default()
