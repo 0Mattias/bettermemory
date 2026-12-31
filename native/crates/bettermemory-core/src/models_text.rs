@@ -4,12 +4,11 @@
 //!
 //! Text is a `str` as code points, indexed by code point as Python
 //! indexes it. `str.strip`, `str.lower`, `str.isalnum` and `re`'s `\s` and
-//! `\d` are the crate's `unicode` tables (Unicode 15.1.0). The three
-//! patterns of these lines (`_SLUG_WORD_RE`, `_LEADING_DATE_RE`,
-//! `_SENTENCE_END_RE`) are matched by hand. Integer parameters are Python
-//! ints the callers pass; the port takes them as `i64` and computes in
-//! `i128`, so no value of an `i64` overflows, and slices follow Python's
-//! rules for a negative bound.
+//! `\d` are the crate's `unicode` tables (Unicode 15.1.0). The two
+//! patterns of these lines (`_LEADING_DATE_RE`, `_SENTENCE_END_RE`) are
+//! matched by hand. Integer parameters are Python ints the callers pass; the
+//! port takes them as `i64` and computes in `i128`, so no value of an `i64`
+//! overflows, and slices follow Python's rules for a negative bound.
 
 use crate::datetime::{year_field, DateTime, STRFTIME_PADS_YEAR};
 use crate::pyvalue::PyStr;
@@ -138,15 +137,19 @@ fn plain_letters(c: u32) -> Option<&'static str> {
     })
 }
 
-/// `_slug_letters(text)`: its Latin letters plain, the letters of other
-/// scripts as they are, in NFC.
+/// `" ".join(_slug_words(text))`, with every space that splits the words: its
+/// Latin letters plain, the letters of other scripts with their marks, in NFC.
 fn slug_letters(text: &[u32]) -> PyStr {
     let mut plain = PyStr::new();
     for c in unicode::normalize(Form::Nfkd, text) {
         if let Some(letters) = plain_letters(c) {
             plain.extend(letters.bytes().map(u32::from));
-        } else if unicode::combining(c) == 0 || plain.last().is_none_or(|&last| last >= 0x80) {
-            plain.push(c);
+        } else if unicode::category(c).starts_with('M') {
+            if plain.last().is_some_and(|&last| last >= 0x80) {
+                plain.push(c);
+            }
+        } else {
+            plain.push(if unicode::is_alnum(c) { c } else { 0x20 });
         }
     }
     unicode::normalize(Form::Nfc, &plain)
@@ -168,7 +171,7 @@ pub fn make_slug(content: &[u32], max_words: i64, max_chars: i64) -> PyStr {
     let line = &line[leading_date(line).unwrap_or(0)..];
     let line = slug_letters(line);
     let mut words: Vec<&[u32]> = line
-        .split(|&c| !unicode::is_word(c) || c == 0x5F)
+        .split(|&c| c == 0x20)
         .filter(|w| !w.is_empty())
         .collect();
     let fallback = unicode::cps("memory");

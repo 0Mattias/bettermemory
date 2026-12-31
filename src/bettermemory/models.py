@@ -902,7 +902,6 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-_SLUG_WORD_RE = re.compile(r"\w+")
 # Letters that Unicode takes for one of their own, by the plain ones they are
 # written with where they can't be typed.
 _SLUG_LETTERS = str.maketrans(
@@ -918,16 +917,20 @@ _LEADING_DATE_RE = re.compile(
 )
 
 
-def _slug_letters(text: str) -> str:
-    """`text` with its Latin letters plain ("Façade" reads "facade") and the
-    letters of other scripts as they are, in the form most file systems keep."""
+def _slug_words(text: str) -> list[str]:
+    """The words of `text`, their Latin letters plain ("Façade" reads
+    "facade") and the letters of other scripts as they are, in the form most
+    file systems keep. A mark goes with the letter it stands on: a vowel of
+    Hindi or Thai is one, and an accent on a plain letter is dropped."""
     plain = unicodedata.normalize("NFKD", text).translate(_SLUG_LETTERS)
     out: list[str] = []
     for char in plain:
-        if unicodedata.combining(char) and out and out[-1].isascii():
-            continue
-        out.append(char)
-    return unicodedata.normalize("NFC", "".join(out))
+        if unicodedata.category(char).startswith("M"):
+            if out and not out[-1].isascii():
+                out.append(char)
+        else:
+            out.append(char if char.isalnum() else " ")
+    return unicodedata.normalize("NFC", "".join(out)).split()
 
 
 def make_slug(content: str, max_words: int = 6, max_chars: int = 60) -> str:
@@ -939,7 +942,7 @@ def make_slug(content: str, max_words: int = 6, max_chars: int = 60) -> str:
     # date prefix. If the body is *only* a date, fall through to the
     # `["memory"]` fallback below.
     text = _LEADING_DATE_RE.sub("", text)
-    words = _SLUG_WORD_RE.findall(_slug_letters(text).replace("_", " ")) or ["memory"]
+    words = _slug_words(text) or ["memory"]
     slug = "-".join(words[:max_words])[:max_chars]
     # A file name is bounded in bytes, and a Japanese character takes three.
     slug = slug.encode()[: 2 * max_chars].decode(errors="ignore").strip("-")

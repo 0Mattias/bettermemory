@@ -5,7 +5,7 @@ The native build reads them in
 ``native/crates/bettermemory-core/src/models_text.rs``. This pins it to
 `models`' `make_slug`, `build_filename`, `_word_ending_at`,
 `looks_truncated`, `first_summary_line`, `snippet_for`, `snippet_window`
-and `_truncate_at_word`, and through them `_SLUG_WORD_RE`, `_LEADING_DATE_RE`,
+and `_truncate_at_word`, and through them `_LEADING_DATE_RE`,
 `_SENTENCE_END_RE`, `_ABBREVIATIONS` and `_BODY_TERMINALS`.
 
 Each line after the header is one case, by ``k``, with the text ``t``
@@ -269,6 +269,8 @@ def _cases() -> _Cases:
         c.slug("ab cd ef gh ij kl mn", w, mc)
     c.slug("ab-cd", 1, 3)
     c.slug("Ünïcödé façade naïve", 6, 60)
+    c.slug("हिन्दी का नक़्शा แผนที่ กรุงเทพ")
+    c.slug("\u2764\ufe0f step 1\ufe0f\u20e3 done \u0301x a\u0903 _y_")
     c.slug("İstanbul KELVIN K", 6, 60)
     c.slug("٠١٢٣-01-02 arabic digits")
     c.slug("2024-01-02　ideographic space")
