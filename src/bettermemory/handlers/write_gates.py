@@ -776,7 +776,7 @@ def _duplicate_hint(
             rule = _standing.guarded_ids(deps.store, [top])
             said = " and the user's words in `review.said`" if rule else ""
             return CONFIRMED_HINT.format(id=top, said=said)
-        nothing_left = until is None or until == ends
+        nothing_left = "valid_until" not in gc.payload or until == ends
         return SAME_WORDS_HINT + (NOTHING_LEFT_HINT if nothing_left else "")
     return NEARLY_THE_SAME_HINT
 

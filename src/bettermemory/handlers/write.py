@@ -658,6 +658,8 @@ async def memory_write(
             f"until={ends!r} is over already, so the memory would never come up. "
             "Save what holds now, or give a day to come."
         )
+    # A day, or `none` for no last day; empty where the call says neither.
+    end = {"valid_until": ends} if (until or "").strip() else {}
     deciding = _Deciding()
     reply = _settle.decided(
         deps,
@@ -680,16 +682,17 @@ async def memory_write(
             supersedes=supersedes,
             review=review,
             everywhere=everywhere,
-            end={"valid_until": ends} if (until or "").strip() else {},
+            end=end,
         ),
     )
     if reply is None:
         raise ValueError(
             "the store changed under every try of this write; send it again"
         )
-    if ends is not None and reply.get("status") == "duplicate":
+    if end and reply.get("status") == "duplicate":
         top = str(reply["matches"][0]["id"])
-        sets_it = f'memory_update(id="{top}", until="{ends}")'
+        said = ends or _lifetimes.NO_END
+        sets_it = f'memory_update(id="{top}", until="{said}")'
         if deps.store.ends_of([top]).get(top) != ends and sets_it not in reply["hint"]:
             reply = _everywhere.with_hint(
                 reply, f"The end date was not saved: {sets_it} sets it."

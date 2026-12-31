@@ -208,6 +208,16 @@ def test_a_repeat_with_the_date_that_is_kept_leaves_nothing_to_do(desk: Desk) ->
     assert "nothing left to do" not in moved and "not saved" in moved
 
 
+def test_a_repeat_without_an_end_says_how_the_stored_end_goes(desk: Desk) -> None:
+    text = "The staging cluster is frozen for the audit."
+    id = desk.write(text, until=_day(3))["id"]
+    hint = desk.write(text, until="none")["hint"]
+    assert f'memory_update(id="{id}", until="none")' in hint
+    assert "nothing left to do" not in hint
+    desk.call("memory_update", id=id, until="none")
+    assert "nothing left to do" in desk.write(text, until="none")["hint"]
+
+
 def test_a_repeat_of_what_has_ended_says_how_it_holds_again(desk: Desk) -> None:
     text = "Never merge to main during the freeze."
     rule = {
