@@ -543,6 +543,48 @@ pub(crate) fn alias(host_lower: &[u32]) -> Option<&'static str> {
         .map(|&(_, name)| name)
 }
 
+/// `one_spelling(host, path, web=web)`: the one name every address of a
+/// hosted repository goes by, both inputs in lower case.
+pub fn one_spelling(host: &[u32], path: &[u32], web: bool) -> (PyStr, PyStr) {
+    let host = alias(host).map_or_else(|| host.to_vec(), cps);
+    let parts = split(path, SLASH);
+    if parts.iter().any(|p| p.is_empty()) {
+        return (host, path.to_vec());
+    }
+    if web && parts.len() > 2 && vendor_hint(parts[0]).is_some_and(|v| contains(&host, &cps(v))) {
+        return (host, path[parts[0].len() + 1..].to_vec());
+    }
+    let git = |p: &[u32]| eq(p, "_git");
+    // The older host names the organization, and its path a collection or not.
+    let old = host
+        .strip_suffix(cps(".visualstudio.com").as_slice())
+        .filter(|org| !org.is_empty() && !has(org, '.' as u32) && !eq(org, "vs-ssh"));
+    let found = match (parts.as_slice(), old) {
+        (&[v3, org, project, repo], _)
+            if eq(v3, "v3")
+                && (eq(&host, "ssh.dev.azure.com") || eq(&host, "vs-ssh.visualstudio.com")) =>
+        {
+            Some([org, project, repo])
+        }
+        (&[org, project, mark, repo], _) if git(mark) && eq(&host, "dev.azure.com") => {
+            Some([org, project, repo])
+        }
+        (&[project, mark, repo], Some(org)) if git(mark) && !eq(project, "defaultcollection") => {
+            Some([org, project, repo])
+        }
+        (&[first, project, mark, repo], Some(org))
+            if git(mark) && eq(first, "defaultcollection") =>
+        {
+            Some([org, project, repo])
+        }
+        _ => None,
+    };
+    match found {
+        Some(names) => (cps("dev.azure.com"), names.join(&SLASH)),
+        None => (host, path.to_vec()),
+    }
+}
+
 /// `_canonicalize(host, owner, name)`.
 pub fn canonicalize(host: &[u32], owner: &[u32], name: &[u32]) -> Triple {
     let h = lower(host);

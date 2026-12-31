@@ -619,7 +619,8 @@ at the default it had.
 - Saves and searches work in a folder whose name is not UTF-8 and that holds a
   `bettermemory.toml`.
 - A repository reached at `ssh.github.com`, `www.github.com`, or GitLab's and
-  Bitbucket's `altssh` addresses is the same project as at the usual one.
+  Bitbucket's `altssh` addresses is the same project as at the usual one. So is
+  one on Azure DevOps or Bitbucket Server cloned by SSH and by HTTPS, as in 8.x.
 - The folder around a bare clone and its worktrees (`.bare`, and a `.git` file
   that names it) belongs to that repository. What was saved there showed in
   every project, and nothing of the project's came up.

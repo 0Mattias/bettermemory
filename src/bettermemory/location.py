@@ -171,7 +171,7 @@ from .location_git import (
 # What a capture reads of whether its git directory's file system keeps
 # FILETIME's ticks (ENG-235) lives in `location_stamps`.
 from .location_stamps import capture_ticks, stat_each
-from .origin_remote import HOST_ALIASES
+from .origin_remote import one_spelling
 
 # The witness exchange's messages live in `location_witness`, which
 # imports nothing from here. The names both modules read are not patch
@@ -383,9 +383,8 @@ _PATH = os.path
 
 def remote_key(url: str | None, base: str | None = None) -> str | None:
     """``host/owner/name``, lower case, without a ``.git`` suffix: the
-    spelling two URLs of one hosted repository share, by whichever name of
-    the service's they go (`HOST_ALIASES`). A ``file://`` URL or
-    a path is ``local:<absolute path>``, a relative path taken from `base`
+    spelling two URLs of one hosted repository share, by whichever address
+    of the service's they go (`one_spelling`). A ``file://`` URL or a path is ``local:<absolute path>``, a relative path taken from `base`
     (the repository's top level), as the prototype keys them. A file URL
     names the path `_file_url_path` reads from it, so it keys the same as
     that path written plainly: ``file:///D:/a/repo`` and ``D:\\a\\repo`` on
@@ -411,8 +410,9 @@ def remote_key(url: str | None, base: str | None = None) -> str | None:
     rest = rest.strip("/")
     if rest.endswith(".git"):
         rest = rest[:-4]
-    host = host.lower()
-    return f"{HOST_ALIASES.get(host, host)}/{rest.lower()}"
+    web = m is not None and text.partition(":")[0].lower() in ("http", "https")
+    host, rest = one_spelling(host.lower(), rest.lower(), web=web)
+    return f"{host}/{rest}"
 
 
 def _local(path: str, base: str | None) -> str:

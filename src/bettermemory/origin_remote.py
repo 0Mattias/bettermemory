@@ -101,6 +101,50 @@ def without_login(text: str) -> str:
     return _PASSWORD_RE.sub(r"\1@", _WEB_LOGIN_RE.sub(r"\1", text))
 
 
+def one_spelling(host: str, path: str, *, web: bool) -> tuple[str, str]:
+    """`host` and `path` of a hosted remote, both lower case, under the one
+    name `location.remote_key` keys every address of that repository by:
+    the host's own name (`HOST_ALIASES`), a routing prefix gone from a web
+    address (`_VENDOR_ROUTE_PREFIXES`), and Azure DevOps' clone addresses
+    as ``dev.azure.com/{org}/{project}/{repo}``:
+
+      git@ssh.dev.azure.com:v3/{org}/{project}/{repo}
+      https://{org}@dev.azure.com/{org}/{project}/_git/{repo}
+      https://{org}.visualstudio.com/[DefaultCollection/]{project}/_git/{repo}
+      {org}@vs-ssh.visualstudio.com:v3/{org}/{project}/{repo}
+
+    A path of any other shape stays as it is, so two repositories never
+    share a name."""
+    host = HOST_ALIASES.get(host, host)
+    parts = path.split("/")
+    if not all(parts):
+        return host, path
+    vendor = _VENDOR_ROUTE_PREFIXES.get(parts[0])
+    if web and vendor is not None and vendor in host and len(parts) > 2:
+        return host, "/".join(parts[1:])
+    # The older host names the organization, and its path a collection or not.
+    old, domain, tail = host.partition(".visualstudio.com")
+    if old and domain and not tail and "." not in old and old != "vs-ssh":
+        rest = parts[1:] if parts[0] == "defaultcollection" else parts
+        parts = ["dev.azure.com", old, *rest]
+    else:
+        parts = [host, *parts]
+    match parts:
+        case ["dev.azure.com", org, project, "_git", repo]:
+            pass
+        case [
+            "ssh.dev.azure.com" | "vs-ssh.visualstudio.com",
+            "v3",
+            org,
+            project,
+            repo,
+        ]:
+            pass
+        case _:
+            return host, path
+    return "dev.azure.com", f"{org}/{project}/{repo}"
+
+
 def _parse_remote(url: str) -> tuple[str, str, str] | None:
     """Parse a remote URL into (host, owner, name). Returns None when the
     URL can't be parsed — caller falls back to raw string comparison.
