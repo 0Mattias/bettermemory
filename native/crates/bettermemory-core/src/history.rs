@@ -11,7 +11,7 @@
 //! - the readers of one row's payload: [`payload`], [`mapping`],
 //!   [`subject`], [`names_as_event`], [`link_types`];
 //! - [`RowVerifier`]: a row's MAC checked under the key of the chain
-//!   segment it sits in (`_RowVerifier`), and [`set`] (`_set`).
+//!   segment it sits in (`log.RowCheck`), and [`set`] (`_set`).
 //!
 //! The store is its connection ([`rusqlite::Connection`]): the read-only
 //! one of [`crate::store::StoreFile`], or a writing open's. The file was

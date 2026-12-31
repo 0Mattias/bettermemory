@@ -4,7 +4,7 @@
 //! `_record_row` and `_link_change_rows`.
 //!
 //! What a later unit owns comes in as arguments: whether a row's MAC
-//! checks (`_RowVerifier.verified`, unit 2) as `verified`, and the kinds
+//! checks (`log.RowCheck.stands`, unit 2) as `verified`, and the kinds
 //! of a row's neighbours in the found rows (`_read_history`'s `adjacent`,
 //! unit 4) as `before` and `after`, already looked up.
 //!

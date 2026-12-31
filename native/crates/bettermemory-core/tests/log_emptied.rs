@@ -87,7 +87,7 @@ fn verified(p: &Paired) -> (&'static str, usize, [Vec<i64>; 3]) {
         .expect("in batches");
     assert_eq!(batched.emptied, report.chain.emptied);
     let conn = Connection::open(&p.file).expect("open");
-    let mut rows_of = RowVerifier::new(&conn, &ring, &name).expect("a verifier");
+    let rows_of = RowVerifier::new(&conn, &ring, &name).expect("a verifier");
     let fallen = rows(&file)
         .iter()
         .filter(|row| rows_of.verified(row) == Some(false))
