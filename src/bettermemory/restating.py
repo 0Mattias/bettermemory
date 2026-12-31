@@ -23,8 +23,9 @@ __all__ = ["about_one_thing", "restates"]
 
 #: What says no more than that a rule holds.
 _FIRM = frozenset("a an the always must should shall please ever".split())
-#: What a rule may open with before it says anything.
-_WHO = frozenset("i we you".split())
+#: What a rule may open with before it says anything. Not "I": "I push the
+#: tags" is the user's own part, and "push the tags" the agent's.
+_WHO = frozenset("we you".split())
 #: What forbids, where nothing stands before it but the words above.
 _DENIES = frozenset("never no not don't dont mustn't shouldn't cannot can't".split())
 #: "Do not", "must not be": the verb beside a denial.
