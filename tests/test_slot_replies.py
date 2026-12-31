@@ -82,6 +82,14 @@ async def test_a_rule_under_a_key_is_no_passing_state(h: Harness) -> None:
     assert passing["status"] == "committed"
     rule = await h.write(text, scopes=["key:other"], review={"standing": 0.9})
     assert rule["status"] == "transient_warning"
+    # Nor does an edit make it one unread; a rule there already keeps its key.
+    args: dict[str, Any] = {"id": passing["id"], "standing": 0.9}
+    made = await _tool(h, "memory_update", **args)
+    assert made["status"] == "transient_warning"
+    args["acknowledge_transient"] = True
+    assert (await _tool(h, "memory_update", **args))["status"] == "committed"
+    tagged = {"id": passing["id"], "scopes": [*KEY, "ci"]}
+    assert (await _tool(h, "memory_update", **tagged))["status"] == "committed"
 
 
 async def test_a_key_renamed_to_a_plain_scope_says_what_becomes_lasting(
