@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from bettermemory.answer_size import ANSWER_TEXT_BYTES
 from bettermemory.config import Config, StorageConfig, TelemetryConfig
 from bettermemory.events import Recorder
 from bettermemory.handlers import _guard
@@ -204,6 +205,21 @@ async def test_a_removal_from_an_old_read_gives_the_text_back_first(
 
     assert (await _call(ours, "memory_remove", id=id, **how))["removed"] == id
     assert not store.has_memory(id)
+
+
+async def test_a_stale_removal_gives_no_more_text_than_one_answer_holds(
+    opened: Open,
+) -> None:
+    ours, theirs = opened("ours"), opened("theirs")
+    long = " ".join(f"Step {n} runs job {n}." for n in range(3_000))
+    id = (await _call(theirs, "memory_write", content=long, scopes=["shop"]))["id"]
+    await _call(ours, "memory_show", id=id)
+    await _call(theirs, "memory_update", id=id, content=f"{long} Then it ends.")
+
+    reply = await _call(ours, "memory_remove", id=id)
+    assert reply["status"] == "stale"
+    assert len(reply["body"]) <= ANSWER_TEXT_BYTES < len(long)
+    assert f"start={reply['part']['to']}" in reply["part"]["read_on"]
 
 
 async def test_a_removal_is_asked_about_once_more_as_it_is_made(

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import standing as _standing
 from .._response import isoformat
+from ..answer_size import Room
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
 from ..mirror_format import TOMBSTONE_DIR, tombstone_filename
@@ -225,11 +226,13 @@ def _changed_reply(deps: ToolHandlers, id: str) -> dict[str, Any] | None:
     deps.recorder.record("remove", id=id, status="stale")
     deps.recorder.record("show", id=id)
     note_overtaken(deps, [id], read_at)
+    text, part = Room().take(id, existing.body)
     return {
         "status": "stale",
         "memory_id": id,
         "current_updated": isoformat(existing.updated),
-        "body": existing.body,
+        "body": text,
+        **({"part": part} if part is not None else {}),
         "hint": _STALE_HINT,
     }
 
