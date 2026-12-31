@@ -638,6 +638,23 @@ _FRONT: tuple[tuple[str, str, str, dict[str, Any], dict[str, Any]], ...] = (
         {"query": "vault quill", "auto_scope": False, "max_results": 6},
         {},
     ),
+    (
+        "big: more than a pool",
+        "big",
+        "beta/unscoped",
+        {
+            "query": "ledger quill vault harbor cobalt",
+            "auto_scope": False,
+            "max_results": 6,
+        },
+        {
+            "sql": [
+                "INSERT INTO homes(record_id, kind, project, checkout, rule, decided) "
+                "SELECT id, 'memory', 'P001', 'K001', 'new', '2026-06-01T12:00:00Z' "
+                "FROM memories WHERE id NOT IN (SELECT record_id FROM homes)"
+            ],
+        },
+    ),
     ("big: newest", "big", "beta/unscoped", {"query": "", "auto_scope": False}, {}),
     (
         "big: excluded",
