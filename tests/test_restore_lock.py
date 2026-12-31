@@ -818,6 +818,14 @@ def test_a_read_only_command_is_refused_while_a_restore_runs(
             text=True,
             timeout=_CHILD_SECONDS,
         )
+        out = store_file.parents[1] / "bundles-made-meanwhile"
+        backed_up = subprocess.run(
+            _bettermemory("backup", "create", "--out", str(out)),
+            env=child_env,
+            capture_output=True,
+            text=True,
+            timeout=_CHILD_SECONDS,
+        )
     finally:
         go.set()
         thread.join(_CHILD_SECONDS)
@@ -831,6 +839,9 @@ def test_a_read_only_command_is_refused_while_a_restore_runs(
     assert "tampered" not in verified.stderr and "Traceback" not in verified.stderr
     assert counted.returncode == 75, counted.stdout + counted.stderr
     assert said in counted.stderr
+    assert (backed_up.returncode, backed_up.stdout) == (1, ""), backed_up.stderr
+    assert said in backed_up.stderr
+    assert list(out.iterdir()) == []
     assert result["status"] == "restored", result["detail"]
 
     after = subprocess.run(
