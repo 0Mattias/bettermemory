@@ -8,12 +8,11 @@ but not placeable there is unknown, never an empty/non-applicable leg.
 from __future__ import annotations
 
 import ntpath
-import os
 import posixpath
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from ._paths import inside
+from ._paths import expand_home, inside
 from .attestation_paths import absolute_spelling
 
 if TYPE_CHECKING:
@@ -75,7 +74,7 @@ def project_commit_anchors(
     out: list[str] = []
     unmapped = False
     for path in paths:
-        spelled = os.path.expanduser(path)
+        spelled = expand_home(path)
         expected = expected_home(spelled, roots)
         recorded = next(
             (

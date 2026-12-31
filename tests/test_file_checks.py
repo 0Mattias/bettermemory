@@ -60,6 +60,22 @@ def test_an_office_lock_file_is_a_file_of_the_project(shop: Shop) -> None:
     assert "Attested absent but present" in shown["reason"]
 
 
+def test_an_office_lock_file_opens_no_home_where_any_name_has_one(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows takes every name behind ``~`` for an account's, beside one's
+    own, and looked for the file there."""
+    real = os.path.expanduser
+
+    def beside(path: str | os.PathLike[str]) -> str:
+        text = os.fspath(path)
+        named = text[:1] == "~" and text[1:2] not in ("", "/", os.sep)
+        return real("~") + "/../" + text[1:] if named else real(text)
+
+    monkeypatch.setattr(os.path, "expanduser", beside)
+    test_an_office_lock_file_is_a_file_of_the_project(shop)
+
+
 def test_a_home_nobody_has_does_not_end_a_search(shop: Shop) -> None:
     shop.commit({"README.md": "shop\n"})
     id = shop.write("Old mail lies in the home of the former admin.")
@@ -114,7 +130,7 @@ def test_a_deleted_file_is_noticed_wherever_the_project_lies(
     for id in told:
         shown = shop.call("memory_show", id=id)
         assert shown["staleness_verdict"] != FRESH, id
-        assert "src/pool.py" in shown["reason"]
+        assert "src/pool.py" in shown["reason"].replace(os.sep, "/")
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +264,7 @@ def test_a_claim_is_shown_on_the_file_it_names(shop: Shop) -> None:
     shop.commit({"a.py": "N = 1\n", "sub/a.py": "N = 1\n"})
     id = shop.write("The limits stand in sub/a.py for the import.", "a.py")
     paths = shop.call("memory_show", id=id)["paths"]
-    assert paths == {f"{shop.root}/sub/a.py": "present", "a.py": "claimed present"}
+    assert paths == {str(shop.root / "sub/a.py"): "present", "a.py": "claimed present"}
     (shop.root / "a.py").unlink()
     (shop.root / "sub/a.py").unlink()
     shown = shop.call("memory_show", id=id)
@@ -261,10 +277,10 @@ def test_a_file_in_a_dot_folder_is_listed_once(shop: Shop) -> None:
     shop.commit({ci: "on: push\n"})
     id = shop.checked(f"The tests run on every push ({ci}).")
     paths = shop.call("memory_show", id=id)["paths"]
-    assert paths == {f"{shop.root}/{ci}": "present, attested"}
+    assert paths == {str(shop.root / ci): "present, attested"}
     (shop.root / ci).unlink()
     paths = shop.call("memory_show", id=id)["paths"]
-    assert paths == {f"{shop.root}/{ci}": "missing, attested or anchored"}
+    assert paths == {str(shop.root / ci): "missing, attested or anchored"}
 
 
 # ---------------------------------------------------------------------------

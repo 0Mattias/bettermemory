@@ -39,7 +39,7 @@ from .attestation_paths import (
 )
 from . import _caches, gitconfig, gitfile_rule
 from .commit_anchors import expected_home, relative_under
-from ._paths import inside
+from ._paths import expand_home, inside
 from .disk_answers import answers
 from .githead import GitDir, Stamp, head_sha, head_unborn, locate, stamp
 from .gitobjects import ObjectReader, read_regular
@@ -615,7 +615,7 @@ class Anchoring:
         a backslash path below it when the record is read on POSIX too."""
         hit = self._translated.get(path)
         if hit is None:
-            expanded = os.path.expanduser(path)
+            expanded = expand_home(path)
             if any(inside(expanded, view) for view in self._view_paths()):
                 hit = self.model.translate(expanded, self.caller)
             else:
@@ -976,7 +976,7 @@ def _nearest_checkout(path: str) -> tuple[GitDir, str, list[str]] | None:
     """The working tree `path` lies in, found from the nearest folder at or
     above it that is there: its git directory, that folder, and the names
     from the folder down to `path`. None outside any repository."""
-    start = os.path.expanduser(path)
+    start = expand_home(path)
     tail: list[str] = []
     while not os.path.isdir(start):
         parent, name = os.path.split(start)
@@ -1020,7 +1020,7 @@ def _once_here(path: str) -> bool:
     (a disk not mounted)."""
     place = _nearest_checkout(path)
     if place is None:
-        return os.path.isdir(os.path.dirname(os.path.expanduser(path)))
+        return os.path.isdir(os.path.dirname(expand_home(path)))
     found, start, tail = place
     if not tail:
         return False
@@ -1851,7 +1851,7 @@ def _resolves_under(path: str, root: Path) -> bool:
     case) is not under any root here; joining it onto the cwd would
     manufacture a phantom.
     """
-    expanded = os.path.expanduser(path)
+    expanded = expand_home(path)
     if not os.path.isabs(expanded):
         return False
     try:

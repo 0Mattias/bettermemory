@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal
 from pathlib import Path
 
+from ._paths import expand_home
 from .claims import load_claims
 from .verify_candidates import (
     _escapes_root,
@@ -285,7 +286,7 @@ def compile_targets(
             # lexical evidence must survive reference normalization.
             chosen = literal_path(raw)
         if chosen is not None and chosen.startswith("~"):
-            chosen = os.path.normpath(os.path.expanduser(chosen))
+            chosen = os.path.normpath(expand_home(chosen))
         targets[raw] = chosen
         reference = reference_path(raw)
         if chosen is None:

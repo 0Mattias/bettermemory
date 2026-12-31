@@ -41,6 +41,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
+from ._paths import expand_home
 from .claims import Claim, claim_false_in, path_key
 from .commit_anchors import relative_under
 from .githead import locate
@@ -373,7 +374,7 @@ def _holds_no_crlf(trees: Trees, commit: str, path: str) -> bool:
 def _as_spelled(anchors: Sequence[str], toplevel: Path) -> Iterable[str]:
     """The anchors below `toplevel` as they are written, no link followed."""
     for anchor in anchors:
-        path = os.path.expanduser(anchor)
+        path = expand_home(anchor)
         if os.path.isabs(path):
             below = relative_under(path, str(toplevel))
         else:

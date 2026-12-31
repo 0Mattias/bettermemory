@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from . import _caches
+from ._paths import expand_home
 from .disk_answers import GONE, absence, answers
 
 
@@ -379,12 +380,12 @@ def _normalize_for_compare(raw: str) -> str:
     existence is the responsibility of the disk check that runs
     separately).
 
-    A ``~name`` whose home is unknown (``~$report.docx``, the lock file an
-    office program leaves) is that spelling and nothing more:
-    `Path.expanduser` raises RuntimeError for it.
+    A ``~name`` whose home is unknown is that spelling and nothing more
+    (`Path.expanduser` raises RuntimeError for it), as is what `expand_home`
+    leaves alone.
     """
-    if not raw:
-        return ""
+    if not raw or raw.startswith("~$"):
+        return raw
     try:
         return str(Path(raw).expanduser())
     except (OSError, ValueError, RuntimeError):
@@ -422,7 +423,7 @@ def _claim_key(path: str) -> str:
         return ""
     if _refused_spelling(path):
         return os.path.normcase(path)
-    expanded = os.path.expanduser(path)
+    expanded = expand_home(path)
     if not os.path.isabs(expanded):
         return os.path.normcase(expanded)
     if not answers(expanded):
@@ -469,7 +470,7 @@ class _ClaimKeys:
             return ""
         if _refused_spelling(path):
             return os.path.normcase(path)
-        expanded = os.path.expanduser(path)
+        expanded = expand_home(path)
         if not os.path.isabs(expanded):
             return os.path.normcase(expanded)
         if not answers(expanded):
@@ -1108,7 +1109,7 @@ def _is_under_home(s: str) -> bool:
     home = _fold_altsep(home, os.sep, os.altsep)
     if home == os.sep:
         return False
-    expanded = _fold_altsep(os.path.expanduser(s), os.sep, os.altsep)
+    expanded = _fold_altsep(expand_home(s), os.sep, os.altsep)
     prefix = home if home.endswith(os.sep) else home + os.sep
     if expanded == home or expanded.startswith(prefix):
         return True
@@ -1277,7 +1278,7 @@ def _is_multi_segment_routelike(s: str) -> bool:
     # parent can never raise out of a read-only drift check. It also keeps
     # this helper independent of the module-level `Path` symbol, which the
     # suite patches wholesale when exercising the stat-failure path.
-    return not os.path.isdir(os.path.expanduser(parent))
+    return not os.path.isdir(expand_home(parent))
 
 
 def _is_placeholder_path(s: str) -> bool:
@@ -1314,6 +1315,8 @@ def _path_exists(candidate: str) -> bool:
     found, which is no more than that until `_unread` was asked: a refused
     look and a disk that says nothing end here too, and neither ends a
     search."""
+    if candidate.startswith("~$"):
+        return False
     try:
         path = str(Path(candidate).expanduser())
     except (OSError, ValueError, RuntimeError):
@@ -1324,5 +1327,5 @@ def _path_exists(candidate: str) -> bool:
 def _unread(candidate: str) -> str | None:
     """Why nobody can tell whether `candidate`, which `_path_exists` did not
     find, is there (`disk_answers.absence`), or None when it is gone."""
-    why = absence(os.path.expanduser(candidate))
+    why = absence(expand_home(candidate))
     return None if why == GONE else why

@@ -22,6 +22,7 @@ standard library alone.
 from __future__ import annotations
 
 import contextlib
+import os
 from pathlib import Path
 from typing import Literal
 
@@ -73,6 +74,13 @@ def refuse_a_variable(source: str, path: str) -> None:
             f"{source} is set to {path}, and nothing expands a variable there: "
             f"write the whole path, or one that begins with ~ ({KEPT_THERE})"
         )
+
+
+def expand_home(path: str) -> str:
+    """`os.path.expanduser` of a path a memory names. ``~$`` opens no home:
+    an office program names its lock files so (``~$report.docx``), and on
+    Windows any name behind the ``~`` reads as an account's."""
+    return path if path.startswith("~$") else os.path.expanduser(path)
 
 
 def below_home(path: Path, source: str) -> Path:
