@@ -102,8 +102,6 @@ def run(store, c):
         text = str(exc)
         if type(exc).__name__ == "ValidationError":
             text = text.splitlines()[0]
-        if isinstance(exc, RecursionError):
-            text = None  # the interpreter's wording; the class is compared
         return {"written": False, "refusal": {"class": type(exc).__name__, "text": text}}
 
 def fixed_run(store, calls, first):
@@ -512,9 +510,8 @@ fn native_restore_continues_on_the_reference_and_the_reverse() {
 }
 
 /// A store native built, then on each build's own copy opened, edited by
-/// hand as `edit` says (on the open connection: the reference's open reads
-/// the payloads written since its digest mark, so a deep one edited in
-/// first would stop the open itself), refolded when asked and restored:
+/// hand as `edit` says (on the open connection: an open reads what was
+/// written since its digest mark), refolded when asked and restored:
 /// the outcomes, the refolds' ids, the log's length and (when written)
 /// the stores after are the same. Returns the outcome.
 fn same_restore(python: &Path, root: &Path, name: &str, edit: &[String], refold: bool) -> Value {
@@ -675,8 +672,8 @@ fn hand_edited_sources_restore_as_the_reference() {
     let out = same_restore(&python, &root, "memo", &[edited], true);
     assert_eq!(out["written"], true);
     // A source's tombstone row pointing at a payload nested past the
-    // parser's limit: `_unknown_record_fields` raises RecursionError, the
-    // restore writes nothing.
+    // parser's limit: `_unknown_record_fields` passes over the payload, and
+    // the put of the source finds it removed. The restore writes nothing.
     let deep = format!(
         "{{\"tombstone\": {}1{}}}",
         "[".repeat(100_000),
@@ -692,6 +689,6 @@ fn hand_edited_sources_restore_as_the_reference() {
         k(4)
     );
     let out = same_restore(&python, &root, "deep", &[payload, moved], false);
-    assert_eq!(out["refusal"]["class"], "RecursionError", "{out}");
+    assert_eq!(out["refusal"]["class"], "TombstonedError", "{out}");
     parity_record(test, "reference Python", "i", 4, &[], &[]);
 }

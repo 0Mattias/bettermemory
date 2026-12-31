@@ -508,6 +508,43 @@ fn a_forgotten_memory_is_not_an_unknown_id() {
     assert_eq!(said(&never), ("MemoryNotFoundError".to_owned(), unknown));
 }
 
+/// A record that links to the forgotten one is put again without the link,
+/// but for one whose signed row was changed in the file: nested past the
+/// parser's limit too, it is left as it is and stops nothing.
+#[test]
+fn a_deep_row_of_a_linking_record_stops_no_forget() {
+    let (_f, mut store) = fresh("deep");
+    three(&mut store);
+    let linking = |n: u64| {
+        let mut r = record(n, &format!("note {n}"));
+        r["links"] = json!([{"type": "extends", "target_id": ulid(1, "01M")}]);
+        r
+    };
+    let records = json!({"edit": "active", "records": [linking(4), linking(5)]});
+    bulk::setup(&records, &mut store, instant(SETUP));
+    let deep = format!(
+        "{{\"memory\": {}1{}}}",
+        "[".repeat(100_000),
+        "]".repeat(100_000)
+    );
+    store
+        .connection()
+        .execute(
+            "UPDATE log SET payload = ? WHERE mac = (SELECT log_mac FROM memories WHERE id = ?)",
+            [deep, ulid(4, "01M")],
+        )
+        .expect("the deep row");
+    let (done, _) = store
+        .forget(
+            &mut provider(),
+            &both()[..1],
+            Relink::default(),
+            Some("s1"),
+        )
+        .expect("forget");
+    assert_eq!(done.unlinked, [ulid(5, "01M")]);
+}
+
 /// The versions of a forgotten memory leave the table and the log, salt and
 /// commitment with them; another memory's stay.
 #[test]

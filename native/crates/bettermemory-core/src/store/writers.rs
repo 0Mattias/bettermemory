@@ -1892,12 +1892,11 @@ pub(super) fn relink(
 /// `_put_relinked` (706-741) inside `tx`: each record of `sources` (its
 /// id, then the record whose rows it puts back, in the mapping's order)
 /// put again unchanged with the relink mark, unless its label reads
-/// `unaccounted` or its rows carry fields this build does not define (a
-/// payload nested past the parser's limit there raises RecursionError and
-/// the transaction writes nothing), or it is no longer active. The labels
-/// are read once, before any put, on the transaction's own connection,
-/// verified under the ring's current key (the writer's), with the
-/// caller's `strict_provenance` and refold's ids. Returns the ids put.
+/// `unaccounted` or its rows carry fields this build does not define, or it
+/// is no longer active. The labels are read once, before any put, on the
+/// transaction's own connection, verified under the ring's current key (the
+/// writer's), with the caller's `strict_provenance` and refold's ids.
+/// Returns the ids put.
 ///
 /// In a paired store a record that was changed in the file is left as well:
 /// put again it would be in the log, and go to the other devices.
@@ -1932,10 +1931,8 @@ pub(crate) fn put_relinked(
         if label.is_some_and(|(_, l)| l == super::provenance::UNACCOUNTED) {
             continue;
         }
-        let unknown =
-            super::fold::unknown_record_fields_raising(tx.connection(), &PyValue::str(source_id))?
-                .map_err(py_failed)?;
-        if !unknown.is_empty() {
+        let source = PyValue::str(source_id);
+        if !super::fold::unknown_record_fields(tx.connection(), &source)?.is_empty() {
             continue;
         }
         let Some(row) = one_row(tx.connection(), MEMORY_ONE, source_id)? else {

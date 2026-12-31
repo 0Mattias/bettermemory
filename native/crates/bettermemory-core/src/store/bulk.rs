@@ -450,9 +450,7 @@ fn still_due(conn: &Connection, id: &str, cutoff: &DateTime) -> Result<bool, Rec
     if !earlier(&dead.removed, cutoff)?.1 {
         return Ok(false);
     }
-    let unknown =
-        super::fold::unknown_record_fields_raising(conn, &PyValue::str(id))?.map_err(py_failed)?;
-    Ok(unknown.is_empty())
+    Ok(super::fold::unknown_record_fields(conn, &PyValue::str(id))?.is_empty())
 }
 
 fn text(id: &[u32]) -> Result<String, RecordWriteError> {
