@@ -379,6 +379,18 @@ def test_the_hook_word_parses_and_is_in_the_harness_table() -> None:
         ("cd docs\ntee plan.md <<'EOF' > /dev/null\nx\nEOF", ["plan.md"]),
         ("echo '== tests =='\npytest -q > out.txt", []),
         ("ls # don't\necho hi > a.md # why\ngit add a.md", ["a.md"]),
+        # A heredoc by any name its last line has, and what only looks like one.
+        ("cat > a.md <<'END-1'\nit's > b.md\nEND-1", ["a.md"]),
+        ('cat > a.md <<"PLAN.md"\nit\'s\nPLAN.md\necho x > b.md', ["a.md", "b.md"]),
+        ("cat > a.md <<\\EOF\nit's\nEOF", ["a.md"]),
+        ("cat > a.md <<-EOF\n\tit's\n\tEOF", ["a.md"]),
+        ("cat <<A <<B > a.md\nit's\nA\nit's\nB\necho x > b.md", ["a.md", "b.md"]),
+        ("grep -q x <<<word\necho hi > a.md", ["a.md"]),
+        ("cat <<<word > a.md", ["a.md"]),
+        ("x=$((1<<N))\necho hi > a.md", ["a.md"]),
+        ("echo hi &> a.md", ["a.md"]),
+        ("echo hi | tee a.md &> /dev/null", ["a.md"]),
+        ("pytest &> log.txt", []),
         # Unless a backslash or a pipe goes on with it.
         ("echo hi \\\n  > a.md", ["a.md"]),
         ("echo hi |\n  tee a.md", ["a.md"]),

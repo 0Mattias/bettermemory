@@ -10,8 +10,10 @@ from typing import Any
 import pytest
 
 from bettermemory import cli, standing
+from bettermemory.handlers.rules_broken import rules_broken
 from bettermemory.location import resolve_caller
 from bettermemory.models import Category, LinkType
+from bettermemory.store import StandingAnswer
 
 from ._mcp import call_tool
 from ._review_rows import NO_SCORES, Harness, fix_origin_and_identity, set_tau
@@ -172,3 +174,21 @@ async def test_the_users_own_commands_do_as_told_and_name_the_rule(
         "memory", "move", moved, *to
     )
     assert "the opposite" not in bettermemory("memory", "move", fine, *to)
+
+
+def test_the_rules_of_other_projects_do_not_hide_this_ones(
+    h: Harness, tmp_path: Path
+) -> None:
+    text = "The staging database for the shop listens on port {}."
+    for n in range(6):
+        folder = str(checkout(tmp_path / f"other-{n}"))
+        home = resolve_caller(h.store, h.config, folder).home()
+        other = h.store.write(
+            content=text.format(6000 + n), scopes=["tools"], home=home
+        )
+        h.store.put_standing(other.id, StandingAnswer(0.9, "asked", "test/test"))
+    rule = h.seed_rule("The staging database of the shop always listens on port 5432.")
+    fact = h.store.load_one(h.seed(text.format(5433)))
+    model = resolve_caller(h.store, h.config, str(Path.cwd())).model
+    found = rules_broken(h.store, h.config, model, fact)
+    assert [line["id"] for line in found] == [rule]

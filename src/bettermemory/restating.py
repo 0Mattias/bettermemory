@@ -19,7 +19,7 @@ import re
 
 from .opposition import aligned, one_word, statements
 
-__all__ = ["about_one_thing", "restates"]
+__all__ = ["PROTOCOLS", "about_one_thing", "restates"]
 
 #: What says no more than that a rule holds.
 _FIRM = frozenset("a an the always must should shall please ever".split())
@@ -30,6 +30,8 @@ _WHO = frozenset("we you".split())
 _DENIES = frozenset("never no not don't dont mustn't shouldn't cannot can't".split())
 #: "Do not", "must not be": the verb beside a denial.
 _HELPS = frozenset("do does".split())
+#: A protocol and its secure form, two values that differ by an "s".
+PROTOCOLS = frozenset("amqp ftp http imap ldap mqtt smtp".split())
 #: A repeat is this short: a long text has room to say one thing more.
 _WORDS = 25
 _LEAST = 2
@@ -63,7 +65,9 @@ def _same(word: str, other: str) -> bool:
     if word == other or one_word(word, other):
         return True
     short, long = sorted((word, other), key=len)
-    return len(short) > _LEAST and long in (f"{short}s", f"{short}es")
+    if len(short) <= _LEAST or short in PROTOCOLS:
+        return False
+    return long in (f"{short}s", f"{short}es")
 
 
 def restates(text: str, stored: str) -> bool:

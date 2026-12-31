@@ -129,8 +129,8 @@ class GateContext:
     # Whether the duplicate gate's first match states another value: two
     # statements, and no recurrence of one.
     top_disputed: bool = False
-    # Whether it holds the body's words in another order, or a number more
-    # or less (`write_matches.rearranges`): a repeat or a correction.
+    # Whether it holds the body's words but for their order or one small thing
+    # (`write_matches.rearranges`): a repeat or a correction.
     top_rearranged: bool = False
     # The write's own standing score, None where the call gives none that can
     # be read yet: the review refuses a malformed one after the gates.
@@ -860,37 +860,45 @@ class DedupActiveGate(WriteGate):
         # listed as related all the same: the settlement refuses the write
         # for some of them, not for all.
         similar = [hit for hit in similar if hit.id not in alike.apart]
+        high = [
+            h
+            for h in similar
+            if h.relevance == "high"
+            and h.id not in alike.rules
+            and gc.holder_id is None
+        ]
+        read = deps.store.get_many([h.id for h in high]) if reads and high else []
+        turned = {m.id for m in read if rearranges(gc.payload["content"], m)}
         # The memories that say the same lead the ones that differ, and a
         # write that changes a slot's value is no repeat, whatever else holds
         # the value. One that holds everywhere already comes before a
         # project's.
-        high = sorted(
-            (
-                h
-                for h in similar
-                if h.relevance == "high"
-                and h.id not in alike.rules
-                and gc.holder_id is None
-            ),
-            key=lambda h: (h.id in alike.disputed, h.id in alike.widens),
+        high.sort(
+            key=lambda h: (
+                h.id in alike.disputed,
+                h.id in turned,
+                h.id in alike.widens,
+            )
         )
-        keyed = _lifetimes.key_of(gc.payload["scopes"]) is not None
+        # A hunch takes no slot, so its key makes no value of it.
+        keyed = (
+            _lifetimes.key_of(gc.payload["scopes"]) is not None
+            and gc.payload["category"] != Category.HUNCH
+        )
         if keyed:
             # The first value of a slot says what holds now, so only a memory
             # that says the same, and can take the key, stands in for it.
             high = [
                 h
                 for h in high
-                if h.id in alike.takes_key and h.id not in alike.disputed
+                if h.id in alike.takes_key
+                and h.id not in alike.disputed
+                and h.id not in turned
             ]
         if high:
             top = high[0].id
             gc.top_disputed = top in alike.disputed
-            if reads and not gc.top_disputed and not keyed:
-                gc.top_rearranged = any(
-                    rearranges(gc.payload["content"], memory)
-                    for memory in deps.store.get_many([top])
-                )
+            gc.top_rearranged = top in turned and not gc.top_disputed
             response: dict[str, Any] = {"status": "duplicate"}
             deps.responses.add_similar(response, "matches", high)
             says_it = not gc.top_disputed and not gc.top_rearranged

@@ -46,15 +46,14 @@ _FILE_TOOLS: dict[str, str] = {
     "NotebookEdit": "notebook_path",
 }
 
-# A heredoc's delimiter, bare or in matching quotes. Each quote is its own
-# choice rather than a backreference: the native engine refuses
-# backreferences, and these three choices match exactly what
-# ``(['"]?)NAME\1`` matches.
+# A heredoc's delimiter, bare or in matching quotes; ``<<<`` opens none. Each
+# quote is its own choice rather than a backreference: the native engine
+# refuses backreferences.
 _HEREDOC = re.compile(
-    r"<<-?\s*(?:'([A-Za-z_][A-Za-z0-9_]*)'"
-    r'|"([A-Za-z_][A-Za-z0-9_]*)"'
-    r"|([A-Za-z_][A-Za-z0-9_]*))"
+    r"(?<!<)<<(?!<)-?[ \t]*(?:'([^'\n]+)'|" r'"([^"\n]+)"|' r"\\?([\w.-]+))"
 )
+#: What sends a program's output to a file.
+_REDIRECTS = frozenset({">", ">>", ">|", "&>", "&>>"})
 _AUTHORING_COMMANDS = frozenset({"echo", "printf"})
 _SEPARATORS = frozenset({";", "&&", "||", "|", "&", "(", ")", "\n"})
 
@@ -86,20 +85,21 @@ def _strip_heredoc_bodies(command: str) -> tuple[str, bool]:
     """The command with heredoc bodies removed, and whether it had one.
 
     A body is the model's own text: a ``>`` inside Markdown or JSON is
-    not a redirect and must not be read as one."""
+    not a redirect and must not be read as one. What no later line closes is
+    no heredoc: ``1<<N`` shifts a number."""
     lines = command.split("\n")
+    last = {line.strip(): at for at, line in enumerate(lines)}
     kept: list[str] = []
     pending: list[str] = []
     found = False
-    for line in lines:
+    for at, line in enumerate(lines):
         if pending:
             if line.strip() == pending[0]:
                 pending.pop(0)
             continue
         kept.append(line)
-        delimiters = [
-            m.group(1) or m.group(2) or m.group(3) for m in _HEREDOC.finditer(line)
-        ]
+        named = (m[1] or m[2] or m[3] for m in _HEREDOC.finditer(line))
+        delimiters = [name for name in named if last.get(name, 0) > at]
         if delimiters:
             found = True
             pending.extend(delimiters)
@@ -197,7 +197,7 @@ def bash_authored_targets(command: str) -> list[str]:
         i = 0
         while i < len(statement):
             token = statement[i]
-            if token in {">", ">>", ">|"} and i + 1 < len(statement):
+            if token in _REDIRECTS and i + 1 < len(statement):
                 target = statement[i + 1]
                 # `>&2` / `2>&1` arrive as `>` `&` ... ; a bare `&` or a
                 # punctuation token is never a filename.
@@ -209,7 +209,7 @@ def bash_authored_targets(command: str) -> list[str]:
                 j = i + 1
                 while j < len(statement) and statement[j] not in _SEPARATORS:
                     arg = statement[j]
-                    if arg in {">", ">>", "<", "<<"}:
+                    if arg in _REDIRECTS or arg.startswith("<"):
                         break
                     if not arg.startswith("-"):
                         out.append(arg)

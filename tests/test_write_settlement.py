@@ -132,6 +132,13 @@ async def test_a_hunch_takes_no_slot_and_holds_none(h: Harness) -> None:
     assert again["id"] == fact["id"]
 
 
+async def test_a_hunch_sent_again_with_its_key_is_a_repeat(h: Harness) -> None:
+    first = await h.write(STEP_ONE, scopes=KEY, category="hunch")
+    again = await h.write(STEP_ONE, scopes=KEY, category="hunch")
+    assert again["status"] == "duplicate"
+    assert h.store.memory_ids() == [first["id"]]
+
+
 async def test_a_rule_in_a_slot_is_replaced_only_on_the_users_words(h: Harness) -> None:
     rule = await h.write(
         "Ledger releases go out on Tuesday.",
@@ -878,6 +885,26 @@ async def test_a_rule_is_found_whatever_else_the_two_say(
     refused = await h.write(body, force=True)
     assert refused["status"] == "refused_standing", refused
     assert [line["id"] for line in refused["standing"]] == [stored]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "The staging database for the shop listens on port 5433.",
+        "The staging database for the shop moved to port 5433.",
+    ],
+)
+async def test_facts_that_disagree_more_closely_do_not_hide_a_rule(
+    h: Harness, body: str
+) -> None:
+    for n in range(6):
+        h.seed(f"The staging database for the shop listens on port {6000 + n}.")
+    rule = h.seed_rule(
+        "The staging database of the shop always listens on port 5432, by day and night."
+    )
+    refused = await h.write(body, force=True)
+    assert refused["status"] == "refused_standing", refused
+    assert [line["id"] for line in refused["standing"]] == [rule]
 
 
 async def test_the_rules_refuse_with_write_supersession_off(

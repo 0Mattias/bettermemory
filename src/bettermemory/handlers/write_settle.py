@@ -1249,10 +1249,14 @@ def rules_against(
     if not _standing.asking():
         return {}
     excluded = set(exclude_ids)
-    report = _seen_report(deps, body, excluded, view)
-    apart = list(report.conflicts)
-    if not deps.config.behavior.write_supersession:
-        apart += report.supersedes
+    # The cue code stops at a few, so what is no rule here is left out before
+    # it runs: a fact that disagrees more closely would hide a rule.
+    close = _supersession.reachable_ids(deps.store, body) or []
+    others = set(close).difference(_in_force_here(deps.store, close, view))
+    report = _seen_report(deps, body, excluded | others, view)
+    # What the body says it replaces is read by `cue_report` too, but behind a
+    # fact with another old value it names no rule.
+    apart = [*report.conflicts, *report.supersedes]
     # A value that stands only in what somebody is quoted with, or in the line
     # that says who and when, is none the body gives.
     own = own_words(body)

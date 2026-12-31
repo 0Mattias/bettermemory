@@ -613,6 +613,21 @@ at the default it had.
 - One damaged value in a store or beside it no longer keeps the store from
   opening or a search from answering: it is read as missing and named in the
   log.
+- The same words saved again under a `key:` with another last day take that day,
+  and a value that had ended holds again. The old day stayed, under a reply that
+  said the write was saved.
+- A disagreement you dismissed is no longer named as filed when the next value of
+  its `key:` is said to disagree again.
+- A hunch saved again with the same `key:` is a repeat. Each time stored another
+  copy.
+- The check of your rules before a file is written sees the file after a heredoc
+  named `END-1`, a `<<<`, a `1<<N` and in `&> PLAN.md`.
+- "The flag is off" is no longer counted as "the flag is on" said again, nor
+  "use HTTPS" as "use HTTP", "€20" as "$20", "-0.5" as "0.5" or "was" as "is".
+  The reply asks the agent to compare the two.
+- A rule is heard however many plain facts, or memories of other projects,
+  disagree with the write more closely. With five of them the write went in, and
+  `memory move` and `tombstones restore` named no rule.
 - A store opened through a symbolic link is held back while a restore replaces
   the file behind it, so nothing written meanwhile is lost, and `backup unlock`
   finds the store that a stopped restore moved aside there.
