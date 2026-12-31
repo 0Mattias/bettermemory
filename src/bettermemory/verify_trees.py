@@ -37,7 +37,7 @@ import stat
 import struct
 import unicodedata
 from collections import deque
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import NamedTuple
 
@@ -273,7 +273,10 @@ def settle(
                 trees, resolved, cwd, toplevel, head, verified_head, cited, asked,
                 len(claims), walked, blobs,
             )  # fmt: skip
-        if _the_same(trees, verified_head, head, cited, asked, blobs):
+        waiting = _waiting(
+            trees, cwd, toplevel, head, verified_head, cited, asked, walked, blobs
+        )
+        if _the_same(trees, verified_head, head, cited, asked, blobs, waiting):
             return ResolvedCommitDrift(0, len(claims), (), BASIS_CONTENT)
     except (_Unread, *_FAILED):
         pass
@@ -379,6 +382,35 @@ def _as_spelled(anchors: Sequence[str], toplevel: Path) -> Iterable[str]:
             yield below
 
 
+def _waiting(
+    trees: Trees,
+    cwd: Path,
+    toplevel: Path,
+    head: str,
+    before: str,
+    cited: Sequence[str],
+    asked: Sequence[Claim],
+    walked: Walked | None,
+    blobs: Blobs,
+) -> set[str]:
+    """The files whose checked text is still to be committed, as while the
+    files of one check are committed a few at a time: HEAD holds what the
+    stamp's commit does, and no commit between changed that and back."""
+    still = [
+        path
+        for path in {*cited, *(claim.rel_path for claim in asked)}
+        if path in blobs and not trees.moved(before, head, path)
+    ]
+    if not still:
+        return set()
+    walk = commits_since_anchor(
+        cwd, before, toplevel=toplevel, head=head, walked=walked
+    )
+    if walk is None or len(walk.commits) > _MAX_COMMITS:
+        return set()
+    return {path for path in still if not _moving(trees, walk.commits, [path])}
+
+
 def _the_same(
     trees: Trees,
     before: str,
@@ -386,16 +418,21 @@ def _the_same(
     cited: Sequence[str],
     asked: Sequence[Claim],
     blobs: Blobs,
+    waiting: Collection[str],
 ) -> bool:
-    """Whether every cited file is at HEAD as it was checked, and every claim
-    on a name reads there as it did. At least one of them must be in the
-    trees: a path neither knows says nothing."""
-    known = False
+    """Whether every cited file is at HEAD as it was checked, or `waiting` to
+    be, and every claim on a name reads there as it did. At least one of them
+    must be in the trees: a path neither knows says nothing."""
+    known = bool(waiting)
     for path in cited:
+        if path in waiting:
+            continue
         if trees.checked(before, path, blobs) != trees.at(head, path):
             return False
         known = known or trees.at(head, path) is not None
     for claim in asked:
+        if claim.rel_path in waiting:
+            continue
         if trees.false_at(head, claim):
             return False
         # Of a file that changed, only a value that still reads as claimed is

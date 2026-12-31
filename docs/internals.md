@@ -40,7 +40,7 @@ counted commit is drift, and files that are the same in both are none
 (`basis: "content"`). A file that was not committed when it was checked is
 compared as it was then: the stamp keeps the id git gives its text
 (`verified_blobs`), so the usual order, edit, check, commit, leaves the
-memory fresh. A filter of the repository's own is not run for that id;
+memory fresh, also while only some of its files are committed yet. A filter of the repository's own is not run for that id;
 such a file asks for one more check. The difference between the two counts is a
 merge: a branch authored before the stamp and merged after it is inside
 the range and outside the author-date window, so the author-date count

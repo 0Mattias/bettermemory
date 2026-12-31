@@ -369,6 +369,22 @@ def test_the_commit_of_a_checked_file_is_no_drift(
     assert shop.verdict(id) == RECOMMENDED
 
 
+@pytest.mark.parametrize("claims", [(), ("a.py::A=2", "b.py::B=2")])
+def test_checked_files_may_be_committed_one_after_another(
+    shop: Shop, claims: tuple[str, ...]
+) -> None:
+    shop.commit({"a.py": "A = 1\n", "b.py": "B = 1\n"})
+    shop.put({"a.py": "A = 2\n", "b.py": "B = 2\n"})
+    id = shop.checked("Both are two, see a.py and b.py.", *claims)
+    shop.git("commit", "-q", "-m", "the first", "a.py")
+    assert shop.verdict(id) == FRESH
+    shop.git("commit", "-q", "-m", "the second", "b.py")
+    assert shop.verdict(id) == FRESH
+    shop.commit({"b.py": "B = 1\n"})
+    # As the stamp's commit has it, and committed otherwise in between.
+    assert shop.verdict(id) == RECOMMENDED
+
+
 def test_a_checked_file_committed_with_another_text_asks_for_a_check(
     shop: Shop,
 ) -> None:
