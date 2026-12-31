@@ -30,7 +30,7 @@ build creates is about 650 KB of 8 KB pages):
 
 - ``store_real.sqlite`` and ``store_real.json``: one file as the reference's
   SQLite wrote it (``--real``), kept as bytes so the claim that a file
-  written by SQLite 3.50.4 reads the same under the native build's bundled
+  written by SQLite 3.53.1 reads the same under the native build's bundled
   SQLite stays tested; its document records the SQLite that wrote it (and
   checks the file header agrees), its keys, and the answers about it.
 

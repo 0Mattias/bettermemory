@@ -9756,7 +9756,7 @@ the same rows, order and `bm25()` bits. Every case of `store_files.jsonl`
 (rebuilt by 3.54.1 here, by 3.50.4 for the reference) reads the same. And
 one file is kept as bytes: `store_real.sqlite` (95,744 bytes, page size 512,
 VACUUMed, WAL mode, the intact records and the FTS corpus), written by the
-reference's SQLite 3.50.4 (`--real`; the header's writer version is checked)
+SQLite 3.53.1 of a newer reference Python (`--real`; the header's writer version is checked)
 and read as it is by `the_reference_written_file_reads_the_same`: all 1,793
 answers equal, the 32 FTS prefilter queries' rows and `bm25()` bits and the
 FTS shadow tables' schema rows included. Its bytes are not reproducible, so
@@ -23590,13 +23590,12 @@ for each file its size, SHA-256, whether it is byte-identical to the
 committed one and, if not, how many lines differ and where (the
 `_differing` detail of `tests/test_contract_golden.py`, now
 `tests/contract/_diff.py`).
-`store_real.sqlite` is a store file SQLite 3.50.4 wrote once; it cannot be
+`store_real.sqlite` is a store file SQLite 3.53.1 wrote once; it cannot be
 written again byte for byte, so every generator run, the as-found one
 included, copies the committed file and records in `store_real.json` its
-SHA-256, its writer (3.50.4, always) and its answers as the running
-Python's SQLite reads them. The native test checks the writer is 3.50.4 in
-every set (the first CI run wrongly expected the manifest's SQLite, 3.53.1
-on the runners) and reads the file against those answers; its PARITY line
+SHA-256, its writer (3.53.1, always) and its answers as the running
+Python's SQLite reads them. The native test checks the writer is 3.53.1 in
+every set, whatever the manifest's SQLite, and reads the file against those answers; its PARITY line
 names both SQLites. On this Mac the as-found set is byte-identical to the
 committed one.
 

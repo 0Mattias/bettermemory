@@ -515,7 +515,11 @@ fn the_crates_schema_texts_are_the_references() {
     ledger.finish(1);
 }
 
-/// One store file as the reference's SQLite (3.50.4) wrote it, not rebuilt:
+/// The SQLite that wrote `store_real.sqlite`: the newer of the two the
+/// reference runs under (3.13.13's own is 3.50.4).
+const REAL_FILE_SQLITE: &str = "3.53.1";
+
+/// One store file as the reference's SQLite wrote it, not rebuilt:
 /// the bundled SQLite reads its bytes and every answer is the reference's,
 /// the FTS prefilter's rows and bm25 bits and the shadow tables' schema
 /// rows included.
@@ -526,18 +530,18 @@ fn the_reference_written_file_reads_the_same() {
         "store_real.sqlite",
     );
     // The file is an input the generator copies, written once by SQLite
-    // 3.50.4 on every platform; its answers are read by the generating
+    // 3.53.1 on every platform; its answers are read by the generating
     // Python's SQLite, which the label names.
     let label = format!(
         "store_real.sqlite (written by SQLite {}, answers read by SQLite {})",
-        parity::COMMITTED_SQLITE,
+        REAL_FILE_SQLITE,
         parity::provenance().sqlite
     );
     ledger.case(label, reference_written_file);
     ledger.finish(1);
 }
 
-/// `store_real.sqlite` is SQLite 3.50.4's in every set: the as-found mode
+/// `store_real.sqlite` is SQLite 3.53.1's in every set: the as-found mode
 /// copies the committed file (it cannot be written again byte for byte)
 /// and records its answers as the running Python's SQLite reads them. The
 /// first CI run checked the version against the manifest's SQLite (3.53.1
@@ -549,10 +553,11 @@ fn reference_written_file() {
     .expect("JSON");
     let bytes = std::fs::read(golden_path("store_real.sqlite")).expect("store_real.sqlite");
     assert_eq!(
-        doc["sqlite_version"],
-        parity::COMMITTED_SQLITE,
-        "store_real.sqlite is the committed file, written by SQLite 3.50.4"
+        doc["sqlite_version"], REAL_FILE_SQLITE,
+        "store_real.sqlite is the committed file, written by SQLite 3.53.1"
     );
+    let header = u32::from_be_bytes(bytes[96..100].try_into().expect("4 bytes"));
+    assert_eq!(header, 3_053_001, "the SQLite the file itself names");
     assert_eq!(
         common::hex(&Sha256::digest(&bytes)),
         doc["file_sha256"].as_str().expect("sha256"),

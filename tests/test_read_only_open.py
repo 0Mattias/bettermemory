@@ -237,9 +237,11 @@ def test_the_command_leaves_the_store_as_it_was(
     assert out or err
     for part in ("bytes", "mode", "mtime", "beside", "directory_mtime"):
         assert after[part] == before[part], part
-    # Windows removes the copy once the store that reads it is collected; the
-    # command's own process does that as it ends.
-    gc.collect()
+    # Windows keeps the copy until its store closes, which the end of the
+    # command's own process does. Here the run's fixture still holds the store.
+    for each in gc.get_objects():
+        if type(each) is Store:
+            each.close()
     assert list(scratch.iterdir()) == []
 
 

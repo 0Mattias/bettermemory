@@ -338,17 +338,19 @@ fn the_steps_with_the_memo_on_are_pinned() {
 const STEPS_ON: [u64; 2] = [1_163_479, 22_997_316];
 
 /// A pattern with no loop over a group runs on a 64 KiB thread: the Rust
-/// call stack does not grow with the text, the memo or the matches.
+/// call stack does not grow with the text, the memo or the matches. Only the
+/// calls: reading a pattern recurses as deep as its groups nest.
 #[test]
 fn a_small_thread_suffices() {
     let rows = rows();
+    let family = rows.into_iter().filter(|r| r["part"] == "memo.family");
+    let calls: Vec<(Value, Regex)> = family.map(|r| (r.clone(), regex(&r))).collect();
     let handle = std::thread::Builder::new()
         .stack_size(64 * 1024)
         .spawn(move || {
-            for row in rows.iter().filter(|r| r["part"] == "memo.family") {
-                let re = regex(row);
+            for (row, re) in &calls {
                 let method = row["method"].as_str().expect("method");
-                call(&re, method, &recipe(row, 20_000));
+                call(re, method, &recipe(row, 20_000));
             }
         })
         .expect("a thread");
