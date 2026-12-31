@@ -40,14 +40,10 @@ def populated_store(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[Path, Store]:
     """A store with two active memories and one tombstone, with
-    `bettermemory.config.load_config` monkeypatched to return a Config
-    pinned to tmp_path so `_cli_export` doesn't read the real user
-    config. Pre-Round-3 this patched ``bettermemory.server.load_config``
-    (a re-export) — the canonical home is ``bettermemory.config``, and
-    ``cli/export.py`` now imports from there directly so the back-edge
-    through ``server`` is gone."""
+    the config the CLI loads pinned to tmp_path, so `_cli_export` doesn't
+    read the real user config."""
     monkeypatch.setattr(
-        "bettermemory.config.load_config", lambda: _config_for(tmp_path)
+        "bettermemory.cli._common.load_config", lambda **_: _config_for(tmp_path)
     )
     store = Store(tmp_path)
     store.write(
@@ -475,14 +471,18 @@ def test_export_to_file_bare_filename_does_not_raise(
 
 
 def test_json_export_creates_no_store_where_none_exists(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """An export reads; it never writes a store into being (ENG-32)."""
     monkeypatch.setattr(
-        "bettermemory.config.load_config", lambda: _config_for(tmp_path)
+        "bettermemory.cli._common.load_config", lambda **_: _config_for(tmp_path)
     )
-    with pytest.raises(FileNotFoundError, match="no bettermemory 9 store"):
+    with pytest.raises(SystemExit) as refused:
         _cli_export(output=None, include_tombstones=True, scopes=None)
+    assert refused.value.code == 2
+    assert "no bettermemory 9 store" in capsys.readouterr().err
     assert not (tmp_path / "memory.sqlite").exists()
 
 

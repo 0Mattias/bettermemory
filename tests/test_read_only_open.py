@@ -79,6 +79,9 @@ COMMANDS: dict[str, list[str]] = {
     "project pending": ["project", "pending"],
     "project folder": ["project", "folder", "Q001"],
     "review conflicts": ["review", "conflicts"],
+    "export": ["export"],
+    "export --mirror": ["export", "--mirror", "{mirror}"],
+    "membership export": ["membership", "export"],
 }
 SHAPES = ("current", "older", "live")
 
@@ -171,7 +174,11 @@ def _state(path: Path) -> dict[str, object]:
 
 
 def _argv(command: str, store: Path, record: str) -> list[str]:
-    return [part.format(store=store, record=record) for part in COMMANDS[command]]
+    mirror = store.parents[2] / "mirror"
+    return [
+        part.format(store=store, record=record, mirror=mirror)
+        for part in COMMANDS[command]
+    ]
 
 
 def _run(

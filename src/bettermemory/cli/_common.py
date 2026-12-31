@@ -165,6 +165,7 @@ def open_read_only(
     path: Path,
     *,
     exit_code: int = 2,
+    named: bool = False,
 ) -> Store:
     """The store at `path`, opened for reading: ``read_only=True``, so
     a missing key is reported, never replaced, no rekey row is written,
@@ -187,6 +188,8 @@ def open_read_only(
     the file out first), as every command refuses it: this open leaves
     the snapshot as it is, but a bundle is checked with `backup verify`,
     and a writing command's open would rewrite the snapshot's header.
+    `named` says the user gave the file on the command line, which chooses
+    the remedy for one with other names.
 
     A store a restore holds is not read: the open takes the restore lock
     shared, and keeps every restore off until the store closes
@@ -207,7 +210,7 @@ def open_read_only(
         _refuse(parser, f"cannot read the store at {path}: {exc}", exit_code)
     if not stat.S_ISREG(mode):
         parser.error(f"no bettermemory 9 store at {path}")
-    refusal = bundle_refusal(path)
+    refusal = bundle_refusal(path, named=named)
     if refusal is not None:
         _refuse(parser, refusal, exit_code)
     try:

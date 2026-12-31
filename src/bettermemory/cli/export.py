@@ -14,6 +14,7 @@ from ..models import Memory, TombstonedMemory, utcnow, validate_scope
 from .._fsutil import atomic_write_bytes
 from .._response import isoformat
 from ..store import STORE_FILENAME, Store
+from ._common import open_read_only, read_only_context, read_only_store_path
 
 
 def add_subparser(
@@ -101,8 +102,7 @@ def add_subparser(
         help=(
             "With --mirror: the store file to read. Default: memory.sqlite in "
             "the resolved store directory. A file inside a backup bundle, or "
-            "one with other names (hard links), is refused: opening it would "
-            "change it and fail the bundle's hash, so copy it out first."
+            "one with other names (hard links), is refused: copy it out first."
         ),
     )
     return parser
@@ -146,29 +146,12 @@ def _cli_export_mirror(
     store: str | None,
     parser: argparse.ArgumentParser,
 ) -> None:
-    """`bettermemory export --mirror DIR` — the store as a v8 directory.
-    The store is opened without its key when the key is absent: an
-    export reads and never rekeys. A store file inside a backup bundle,
-    and a `--store` file with other names (hard links), is refused with
-    exit 2, the code for a store this command cannot read
-    (`backup.bundle_refusal`): opening it would change the bundle's
-    snapshot and fail its hash."""
-    from ..backup import bundle_refusal
-    from ..config import load_config as _load_config
+    """`bettermemory export --mirror DIR` — the store as a v8 directory,
+    read as every read-only command reads it (`_common.open_read_only`)."""
     from ..mirror import MirrorRefused, write_mirror
-    from ..store import STORE_FILENAME, Store
 
-    store_path = (
-        Path(store).expanduser()
-        if store
-        else _load_config().resolved_directory() / STORE_FILENAME
-    )
-    if not store_path.is_file():
-        parser.error(f"no bettermemory 9 store at {store_path} ({STORE_FILENAME})")
-    refusal = bundle_refusal(store_path, named=bool(store))
-    if refusal is not None:
-        parser.error(refusal)
-    with Store.open(store_path, allow_rekey=False) as opened:
+    store_path = Path(store).expanduser() if store else read_only_store_path(parser)
+    with open_read_only(parser, store_path, named=bool(store)) as opened:
         try:
             report = write_mirror(opened, Path(mirror))
         except MirrorRefused as exc:
@@ -188,36 +171,6 @@ def _membership_part(store: Store, record_ids: list[str]) -> dict[str, Any] | No
         return portable_export(store, record_ids)
     except (sqlite3.Error, RuntimeError):
         return None
-
-
-def _open_export_store(parser: argparse.ArgumentParser | None) -> tuple[Path, Store]:
-    """Open the configured store read-only, refusing a missing store or a bundle; returns its directory and the store."""
-    # Lazy import keeps the module-import cost of ``bettermemory.cli``
-    # off the hot path; ``load_config`` reads TOML and only matters when
-    # ``export`` actually runs.
-    from ..backup import bundle_refusal
-    from ..config import load_config as _load_config
-
-    config = _load_config()
-    directory = config.resolved_directory()
-    # Read-only, as the mirror is: no store is created where none exists,
-    # and a store whose key is absent is read without rekeying it.
-    path = directory / STORE_FILENAME
-    if not path.is_file():
-        msg = f"no bettermemory 9 store at {path} ({STORE_FILENAME})"
-        if parser is not None:
-            parser.error(msg)
-        raise FileNotFoundError(msg)
-    # A store directory that is a backup bundle: even this read-only open
-    # switches the snapshot to WAL, and the bundle then fails its hash.
-    # Exit 2, the code this command gives for a store it cannot read.
-    refusal = bundle_refusal(path)
-    if refusal is not None:
-        if parser is not None:
-            parser.error(refusal)
-        raise ValueError(refusal)
-    store = Store.open(path, allow_rekey=False)
-    return directory, store
 
 
 def _export_scope_set(
@@ -438,7 +391,10 @@ def _cli_export(
     """
     import json as _json
 
-    directory, store = _open_export_store(parser)
+    opened = read_only_context(
+        parser or argparse.ArgumentParser(prog="bettermemory export")
+    )
+    directory, store = opened.directory, opened.store
 
     if output:
         from .log_cmd import store_file_refusal

@@ -1706,6 +1706,8 @@ Fixed:
 - A command that only reads (`tombstones list`, `project list`, `rollback`
   without `--apply`, any `--dry-run`) no longer makes an empty store in a
   mistyped folder, or a new key while the keys folder is away.
+- `export` and `export --mirror` read a store on a read-only disk, and name a
+  store they can't read in one line.
 - `backup verify` says when it has no room to check a bundle.
 - `backup create` after an interrupted `key rotate` writes a signed bundle.
 - On a full or failing disk, searches, shows and the session start go on
