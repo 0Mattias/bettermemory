@@ -581,6 +581,11 @@ def run_up(args: argparse.Namespace) -> None:
         failure.update(error=str(exc), exit_status=exc.status, log_file=str(exc.log))
         _emit(failure, json_out=json_out, text=f"bettermemory: {exc}", err=True)
         raise SystemExit(1) from None
+    except OSError as exc:
+        # The state directory is not this account's to write.
+        failure["error"] = f"bettermemory: no daemon could be started: {exc}"
+        _emit(failure, json_out=json_out, text=failure["error"], err=True)
+        raise SystemExit(1) from None
     if state is None:
         message = f"bettermemory: no daemon could be started for {store_path}"
         held = held_lock_reason(
