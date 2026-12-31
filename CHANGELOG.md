@@ -610,8 +610,8 @@ at the default it had.
 - With no home folder (a container under a bare user id, or `HOME` set to
   nothing), saves and searches work where the folders are named, and every
   command and `doctor` say what to set where one is not.
-- One damaged value in a store or beside it no longer keeps the store from
-  opening, a search from answering or a memory from being forgotten. A damaged
+- One damaged value in a memory, or in a file beside the store, no longer
+  keeps the store from opening, a search from answering or a memory from being forgotten. A damaged
   memory is read from the signed log, any other value as missing, and the log
   file names it.
 - A session that starts while `config.toml` does not load is told that it has no
