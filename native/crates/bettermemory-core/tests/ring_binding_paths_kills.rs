@@ -3,7 +3,7 @@ mod common;
 
 use bettermemory_core::fsdata::Flavour;
 use bettermemory_core::log::ring::binding_path::BindingPath;
-use bettermemory_core::log::ring::{KeyFiles, RingError};
+use bettermemory_core::log::ring::KeyFiles;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::unicode::cps;
 use std::fs;
@@ -50,6 +50,7 @@ fn a_document_nested_too_deep_is_no_binding_and_is_written_over() {
 #[cfg(unix)]
 #[test]
 fn exact_previous_and_unrepresentable_compatibility_result() {
+    use bettermemory_core::log::ring::RingError;
     use std::io::ErrorKind;
     use std::os::unix::ffi::OsStrExt;
 
