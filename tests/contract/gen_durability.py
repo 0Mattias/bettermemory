@@ -875,7 +875,7 @@ def generate_capture_unicode() -> dict[str, bytes]:
 # - ``{"k": "hits", "t": text, "o": [{"m": marker, "s": snippet}, ...]}``:
 #   `find_transient_markers`;
 # - ``{"k": "anc", "t": text, "s": start, "o": bool}``:
-#   `_anchored_new_reference` of the match ``the new`` at ``s``;
+#   `_anchored_new_reference` of the sentence of ``the new`` at ``s``;
 # - ``{"k": "sweep", "seed", "count", "most", "words", "seps", "markers",
 #   "sha"}`` (first file only): 20,000 bodies drawn by the LCG of the
 #   capture sweep from a word pool rich in the phrases, pinned by count,
@@ -1123,7 +1123,7 @@ def _anc_rows(texts: list[str]) -> list[dict[str, Any]]:
                     "k": "anc",
                     **text_field("t", t),
                     "s": m.start(),
-                    "o": d._anchored_new_reference(t, m),
+                    "o": d._anchored_new_reference(d.sentence_around(t, m.start())),
                 }
             )
     return rows
