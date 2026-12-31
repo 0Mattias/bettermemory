@@ -91,8 +91,9 @@ fn same(p: &[u8]) -> Vec<u8> {
     p.to_vec()
 }
 
+/// As git reads it, which ends a line at a newline alone.
 #[test]
-fn a_lone_carriage_return_ends_a_line() {
+fn a_lone_carriage_return_ends_no_line() {
     let mut fs = MemFs::new(Flavour::Posix);
     repo(
         &mut fs,
@@ -102,7 +103,7 @@ fn a_lone_carriage_return_ends_a_line() {
     );
     let fs = Moving::new(fs);
     with(&fs, Flavour::Posix, |rule| {
-        assert!(sparse_enabled(rule.ctx, &gd("/w/r")));
+        assert!(!sparse_enabled(rule.ctx, &gd("/w/r")));
     });
 }
 

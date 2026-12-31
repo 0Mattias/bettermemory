@@ -9,6 +9,8 @@
 //! and the guard's collaborators come through [`UpdateReads`] and
 //! [`GuardDeps`]. No pattern is matched here.
 
+use std::collections::hash_map::{Entry, HashMap};
+
 use crate::answer_size::Room;
 use crate::control_tokens::{
     find_control_tokens, refuse_control_tokens, BARE_NAME_REMEDY, FIELD_WHY,
@@ -530,7 +532,8 @@ pub fn parse_link(i: usize, entry: &PyValue) -> Result<MemoryLink, UpdateError> 
 
 /// `_new_links(id, existing, links)`: the record's links when the call
 /// gives none; else each entry parsed, its note checked for control
-/// tokens, the self-link refused, and after the loop the 64-entry cap.
+/// tokens, the self-link refused, one link said twice kept once with its last
+/// note, and after the loop the 64-entry cap.
 pub fn new_links(
     id: &[u32],
     existing: &Memory,
@@ -539,7 +542,8 @@ pub fn new_links(
     let Some(links) = links else {
         return Ok(existing.links.clone());
     };
-    let mut parsed = Vec::with_capacity(links.len().min(MAX_LINKS + 1));
+    let mut parsed: Vec<MemoryLink> = Vec::with_capacity(links.len().min(MAX_LINKS + 1));
+    let mut places = HashMap::new();
     for (i, entry) in links.iter().enumerate() {
         let link = parse_link(i, entry)?;
         let field = cps(&format!("links[{i}].note"));
@@ -555,7 +559,13 @@ pub fn new_links(
                 "links[{i}].target_id cannot equal the memory's own id (self-links are incoherent)"
             ))));
         }
-        parsed.push(link);
+        match places.entry((link.link_type, link.target_id.clone())) {
+            Entry::Occupied(place) => parsed[*place.get()] = link,
+            Entry::Vacant(place) => {
+                place.insert(parsed.len());
+                parsed.push(link);
+            }
+        }
     }
     if parsed.len() > MAX_LINKS {
         return Err(value_error(cps(&format!(

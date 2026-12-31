@@ -487,7 +487,7 @@ fn ulid(arg: Arg<'_>) -> Result<PyStr, Vec<LineError>> {
 macro_rules! str_enum {
     ($(#[$doc:meta])* $name:ident { $($variant:ident = $value:literal),* $(,)? }) => {
         $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub enum $name { $($variant),* }
 
         impl $name {

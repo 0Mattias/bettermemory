@@ -1132,6 +1132,26 @@ def _cited_files(body: str) -> list[str]:
     return sorted(cited, key=lambda rel: "/" not in rel)
 
 
+def cites_unknown(body: str, anchor: ClaimAnchor) -> bool:
+    """Whether `body` cites, with its folder, a file the checkout at `anchor`
+    neither has nor tracks below another folder. A read passes most of them
+    over (`_once_here`): the file may be another branch's. So it is, for the
+    caller who asks whether what the text speaks of was here to be looked at."""
+    if anchor.root is None:
+        return False
+    cited = [rel for rel in _cited_files(body) if "/" in rel]
+    for rel in cited[:_MAX_ANCHORED_CITATION_STATS]:
+        path = _join_under(anchor.root, anchor.placed(rel))
+        if path is None or _path_exists(path):
+            continue
+        place = _nearest_checkout(path)
+        parts = None if place is None else _place_below(place)
+        index = _skip_index(place[0]) if place is not None and parts else None
+        if index is None or not parts or not index.keeps_below_a_folder(parts):
+            return True
+    return False
+
+
 def detect_path_drift(
     body: str,
     *,

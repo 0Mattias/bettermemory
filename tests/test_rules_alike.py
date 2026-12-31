@@ -58,6 +58,7 @@ def test_the_same_rule_in_other_words_is_a_repeat(stored: str, again: str) -> No
         ("Always use tabs, never spaces.", "Always use tabs, never spaces."),
         ("Only deploy on Fridays.", "Deploy on Fridays."),
         ("You may push to main.", "Push to main."),
+        ("I push the release tags.", "Push the release tags."),
         ("Keep 5 backups.", "Keep 7 backups."),
         ("Never push.", "Don't push."),
         ("", ""),

@@ -63,7 +63,7 @@ from ._shared import (
     request_cwd,
 )
 
-from ..verify_anchoring import _is_absolute_attestation
+from ..verify_anchoring import _is_absolute_attestation, cites_unknown
 from ..verify_candidates import _claim_key, _unread
 from ..verify_trees import uncommitted
 
@@ -632,13 +632,15 @@ def _all_here(
     absent: tuple[str, ...],
     claims: list[str],
 ) -> bool:
-    """Whether the checkout at `anchor` has every file the record names and
-    holds every claim. A stand-in's absence convicts nobody, so nothing else
-    says that a file named here was not seen by this check."""
+    """Whether the checkout at `anchor` has every file the record names by its
+    path and holds every claim. A stand-in's absence convicts nobody, so
+    nothing else says that a file named here was not seen by this check."""
     report = detect_path_drift(
         memory.body, verified_paths=paths, absent_paths=absent, anchor=anchor
     )
     if report.failed or report.missing or report.unconfirmed or anchor.root is None:
+        return False
+    if cites_unknown(memory.body, anchor):
         return False
     root = Path(anchor.root)
     return all(check_claim(claim, root) is None for claim in load_claims(claims))

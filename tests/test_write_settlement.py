@@ -691,6 +691,17 @@ TWO_IN_ONE = [
 ]
 
 
+async def test_the_half_a_change_is_not_about_is_found_in_either_place(
+    h: Harness,
+) -> None:
+    """The change shares as many words with the one half as with the other."""
+    rule = "Lamps are packed in paper and shipped on Monday."
+    stored = h.seed_rule(rule)
+    said = {"relation": {stored: "update"}, "said": "ship them on tuesday"}
+    res = await h.write("Lamps are now shipped on Tuesday.", review=said)
+    assert res["status"] == "refused_standing" and res["standing"][0]["more"] is True
+
+
 @pytest.mark.parametrize(("rule", "body"), TWO_IN_ONE)
 @pytest.mark.parametrize("door", ["words", "relation", "key"])
 async def test_a_sentence_that_says_two_things_is_not_replaced_for_one(
@@ -1622,7 +1633,7 @@ async def test_words_added_to_one_side_leave_a_dispute_open(h: Harness) -> None:
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ("We use Sentry for error tracking.", "We stopped using Sentry."),
+        ("We use Sentry for error tracking.", "We stopped using Sentry here."),
         ("Tom owns the parser.", "Tom handed the parser over to Ana."),
         ("Checkout uses Stripe.", "Checkout doesn't use Stripe anymore."),
         ("The CLI is written in Go.", "The CLI was rewritten in Rust."),
@@ -1661,6 +1672,8 @@ async def test_a_change_in_free_words_names_what_it_may_be_about(
         ("Paul drinks his coffee black.", "Nora no longer drinks her coffee black."),
         ("We use Sentry for the backend.", "Have we stopped using Sentry?"),
         ("We use Sentry for the backend.", "We use Sentry for the frontend."),
+        ("Logs are kept in Loki.", "We have not dropped Loki."),
+        ("The sidebar shows a map.", "The sidebar is left of the map."),
     ],
 )
 async def test_a_change_of_something_else_names_nothing(

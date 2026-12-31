@@ -23,7 +23,7 @@ __all__ = ["Told", "may_be_about", "read_change"]
 #: What is given up stands right behind these.
 _GIVES_UP = (
     r"stopped (?:using |(?=\w+ing\b))|dropped (?:support for )?|no longer (?:\w+ (?:on |by |in |for )?)?|"
-    r"gave up (?:on )?|got rid of |abandoned |removed |retired |replaced |left |"
+    r"gave up (?:on )?|got rid of |abandoned |removed |retired |replaced |left (?!of )|"
     r"(?:do|does|did)(?:n't| not) \w+ (?=[^.;]*\bany ?more\b)|"
     r"(?:moved|migrated|switched|changed|went)(?P<what>(?: [\w'-]+){0,4}?)"
     r" (?:away )?from "
@@ -36,8 +36,14 @@ _CHANGES = (
     r"handed(?: over)?(?P<passed>(?: [\w'-]+){1,4}?)(?: over)? to\b|"
     r"(?P<over>(?:is|are) gone)\b"
 )
+#: "We have not dropped Loki" tells none.
+_DENIED = re.compile(
+    r"(?:\b(?:not|never|nobody|cannot)|n't)(?: \w+)? \Z", re.IGNORECASE
+)
 _TOLD = re.compile(rf"\b(?:(?P<gone>{_GIVES_UP})|(?P<turn>{_CHANGES}))", re.IGNORECASE)
 _CLAUSE = re.compile(r"[,;:!?\n\u2013\u2014]|\.(?=\s|$)")
+#: How far before a change the word that denies it is looked for.
+_BEHIND = 40
 #: Where the words for the thing given up end.
 _ENDS = re.compile(
     r"\b(?:to|with|in|on|at|for|by|from|and|but|so|since|because|as|instead|now|"
@@ -57,7 +63,8 @@ _EMPTY = raw_content_tokens(
     "stopped using use uses used dropped support longer gave up got rid abandoned "
     "removed retired replaced left moved migrated switched changed went away renamed "
     "rewritten ported rebuilt handed over transferred relocated gone back now again "
-    "anymore more week month today yesterday since last year company team everything "
+    "here altogether entirely completely anymore more week month today yesterday "
+    "since last year company team everything "
     "monday tuesday wednesday thursday friday saturday sunday"
 )
 
@@ -81,10 +88,15 @@ def _tokens(text: str) -> frozenset[str]:
 def read_change(body: str) -> Told | None:
     """The change `body` tells, or None. The clause it stands in is read, and
     one of its own words."""
-    found = _TOLD.search(body.replace("\u2019", "'"))
+    body = body.replace("\u2019", "'")
+    told_at = (
+        change
+        for change in _TOLD.finditer(body)
+        if not _DENIED.search(body[max(change.start() - _BEHIND, 0) : change.start()])
+    )
+    found = next(told_at, None)
     if found is None or body.rstrip().endswith("?"):
         return None
-    body = body.replace("\u2019", "'")
     before = _CLAUSE.split(body[: found.start()])[-1]
     behind = _CLAUSE.split(body[found.end() :], maxsplit=1)[0]
     gone, rest = "", behind

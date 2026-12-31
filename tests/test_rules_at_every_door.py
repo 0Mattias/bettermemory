@@ -73,6 +73,13 @@ async def test_the_users_words_put_an_edited_fact_in_the_rules_place(
     assert standing.guarded_ids(h.store, [rule]) == []
 
 
+async def test_a_name_with_a_figure_in_it_is_a_value_of_a_rule(h: Harness) -> None:
+    rule = h.seed_rule("Staging runs in eu-west-1.")
+    refused = await h.write("Staging runs in us-east-1.")
+    assert refused["status"] == "refused_standing"
+    assert [r["id"] for r in refused["standing"]] == [rule]
+
+
 async def test_an_edit_that_says_the_rule_is_about_something_else_goes_in(
     h: Harness,
 ) -> None:

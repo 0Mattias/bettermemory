@@ -662,7 +662,7 @@ def give_back(store: Store, holder: Memory, by: Iterable[str]) -> None:
 def read_outside(store: Store) -> bool:
     """Whether this session read outside content (`outside_input`)."""
     session = identity.current_harness_session()
-    return bool(_outside.session_tools(store.path, session))
+    return bool(_outside.OUTSIDE.tools(store.path, session))
 
 
 def _slots_of(
@@ -1284,9 +1284,11 @@ def rules_against(
 def _one_kind(match: SupersessionMatch) -> bool:
     """Whether the two values can be two answers to one question: "PyPI" is no
     other value of "56 points". The cue code files such a pair to be looked at,
-    and a refusal needs more than that."""
+    and a refusal needs more than that. "eu-west-1" is a name with a figure in
+    it, and "us-east-1" another one."""
     return match.evidence == "kin" or not any(
-        c.isdigit() for c in f"{match.new_value}{match.old_value}"
+        value.lstrip("$\u20ac\u00a3#")[:1].isdigit()
+        for value in (match.new_value, match.old_value)
     )
 
 
@@ -1617,9 +1619,13 @@ def _untouched(sentence: str, body: str, *, rule: bool) -> bool:
         return True
     if not rule:
         return False
-    said.sort(key=lambda words: len(changed & words), reverse=True)
-    about = changed.union(said[0])
-    return any(len(words - about) >= _PART_WORDS for words in said[1:])
+    most = max(len(changed & words) for words in said)
+    return any(
+        len(words - changed - part) >= _PART_WORDS
+        for part in said
+        if len(changed & part) == most
+        for words in said
+    )
 
 
 def _leaves_out(memory: Memory, body: str, given_up: str | None) -> bool:
