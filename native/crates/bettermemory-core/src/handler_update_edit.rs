@@ -64,8 +64,8 @@ acknowledge_transient=True if the marker is genuinely durable in context.";
 const TRUNCATION_HINT: [&str; 3] = [
     "Not updated. The new text is shorter and ends in the middle of a sentence, as one cut off \
 on its way here does.",
-    "Not updated. This memory is too long for one answer, and the new text starts as it does \
-and is shorter, as a part of it is.",
+    "Not updated. This memory is too long for one answer, and the new text is shorter and \
+starts with words of it, as a part of it does.",
     " Send the whole text again. If it does end there, send this call again with \
 acknowledge_truncation=True.",
 ];
@@ -335,20 +335,19 @@ pub fn user_claim_gate(
     Ok((None, if acknowledge { phrases } else { Vec::new() }))
 }
 
-/// `_KEPT_START`: how much of its start an edit keeps for it to read as a part.
-const KEPT_START: usize = 200;
+/// `_PART_START`: how much of the start of an edit is looked for in the text
+/// it replaces.
+const PART_START: usize = 200;
 
-/// `_is_a_part(held, new)`: whether `new` may be the part of `held` that one
-/// answer carried.
+/// `_is_a_part(held, new)`: whether `new` may be a part of `held` that one
+/// answer carried, the first or a later one.
 fn is_a_part(held: &[u32], new: &[u32]) -> bool {
-    let start = |t: &[u32]| {
-        let t = py_strip(t);
-        t[..t.len().min(KEPT_START)].to_vec()
-    };
+    let new = py_strip(new);
+    let start = &new[..new.len().min(PART_START)];
     let whole = Room::default()
         .take(&[], held, 0)
         .is_ok_and(|(_, part)| part.is_none());
-    !whole && start(held) == start(new)
+    !whole && (start.is_empty() || held.windows(start.len()).any(|at| at == start))
 }
 
 /// `_truncation_gate`: refused when the stripped body is shorter (in code

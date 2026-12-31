@@ -211,10 +211,15 @@ async def test_an_edit_made_from_a_part_is_not_taken_for_the_whole(
     shown = await call_tool(h.server, "memory_show", {"id": record})
     assert "part" in shown
     first = shown["body"].rpartition(".")[0] + "."
-    edit = {"id": record, "content": first, "standing": 0}
-    held = await _update(h, **edit)
-    assert held["status"] == "truncation_warning"
-    assert h.store.load_one(record).body.strip() == body.strip()
+    # The last part ends where the text does, and holds none of its start.
+    call = {"id": record, "start": shown["part"]["to"]}
+    last = (await call_tool(h.server, "memory_show", call))["body"]
+    for text in (last, first):
+        edit = {"id": record, "content": text, "standing": 0}
+        held = await _update(h, **edit)
+        assert held["status"] == "truncation_warning"
+        assert "part of it" in held["hint"]
+        assert h.store.load_one(record).body.strip() == body.strip()
     done = await _update(h, **edit, acknowledge_truncation=True)
     assert done["status"] == "committed"
 
