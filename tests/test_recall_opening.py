@@ -390,6 +390,19 @@ def test_a_subagent_starts_with_the_rules_and_nothing_else(world: _World) -> Non
     assert (rebuilt.shown, rebuilt.shown_by) == (before.shown, before.shown_by)
 
 
+def test_a_subagents_start_reads_no_search_pool(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given = _subagent(world).stdout
+    assert RULE in given
+
+    def read(*_args: Any, **_kw: Any) -> Any:
+        raise AssertionError("a pool was read for the rules alone")
+
+    monkeypatch.setattr("bettermemory.handlers.search.resolve_search_pool", read)
+    assert _subagent(world, agent_id="agent-other", state=RecallState()).stdout == given
+
+
 def test_a_subagent_started_again_is_given_the_rules_and_leaves_no_new_row(
     world: _World,
 ) -> None:

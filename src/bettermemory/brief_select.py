@@ -302,7 +302,12 @@ def _select_brief(
     without its key verifies no label, so it shows nothing."""
     # Imported here: the handlers import `recall`'s word table
     # (`handlers.questions`), so a module-level import would be a cycle.
-    from .handlers.search import POOL_SIZE, newest_within, resolve_search_pool
+    from .handlers.search import (
+        POOL_SIZE,
+        SearchPool,
+        newest_within,
+        resolve_search_pool,
+    )
 
     nothing = BriefSelection([], [], _ranked_by(probe))
     view = _rules.RuleView(admission, store)
@@ -325,7 +330,13 @@ def _select_brief(
     if not rules and not more_than_rules:
         return nothing
     prefilter = admission.on(POOL_PREFILTER)
-    pool = resolve_search_pool(store, probe, excluded_scopes=set(), admission=prefilter)
+    # The rules alone, with no words to rank them by, need no pool: a
+    # subagent's start spent more than half its time on one.
+    pool = SearchPool([], None)
+    if more_than_rules or probe.strip():
+        pool = resolve_search_pool(
+            store, probe, excluded_scopes=set(), admission=prefilter
+        )
     # The newest are read a pool's worth at a time, until enough of them
     # can be shown or there are no more: a store's worth is never read to
     # show eight. Of a read past the first pool only the rows the brief is
