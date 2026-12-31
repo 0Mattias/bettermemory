@@ -42,7 +42,8 @@
 //!
 //! The last tests are a pool's reads on stores whose rows are not what a
 //! store writes: the `store_created` payload as bytes, a payload that
-//! cannot be read, and two records that fail in different ways.
+//! names no tokenizer or cannot be read, and two records that fail in
+//! different ways.
 
 mod common;
 
@@ -645,12 +646,17 @@ struct Case {
 }
 
 /// The cases of one owner: `n` shapes for each `n` around the reference's
-/// boundary.
+/// boundary, and around this port's where it is another.
 fn cases_of(owner: &Owner) -> Vec<Case> {
     let boundary = CAPACITY - owner.statements;
     let native = CAPACITY - owner.native.unwrap_or(owner.statements);
     let last = |gone: bool| if gone { evicted() } else { kept() };
-    (boundary - 3..=boundary + 1)
+    let mut counts: Vec<usize> = (boundary - 3..=boundary + 1).collect();
+    if native != boundary {
+        counts.extend(native - 3..=native + 1);
+    }
+    counts
+        .into_iter()
         .map(|n| {
             let mut ops: Vec<Value> = owner.before.as_array().expect("ops").clone();
             ops.push(json!(["lookup"]));
@@ -977,14 +983,14 @@ fn other_stores() -> Vec<(&'static str, Fixture, Vec<Owner>, Vec<String>)> {
 /// The texts a first pool sends on a store whose digest is behind the log.
 /// The reference's read-only open tries to bring the digest current (its
 /// reads of the digest's state and the log, the write it begins and takes
-/// back) and then reads the memory rows: sixteen, with the memory head,
-/// the ranking and the stored tokenizer. This port reads the digest's
-/// state, the log row at its mark, its head, its rows and each mutated
-/// record's home, and brings them forward in memory: eight with the same
-/// three. So the lookup is dropped after 112 light reads there and 120
-/// here.
-const BEHIND_REFERENCE: usize = 16;
-const BEHIND_NATIVE: usize = 8;
+/// back) and then reads the memory rows: seventeen, with the memory head,
+/// the spellings held, the ranking and the stored tokenizer. This port
+/// reads the digest's state, the log row at its mark, its head, its rows
+/// and each mutated record's home, and brings them forward in memory: nine
+/// with the same four. So the lookup is dropped after 111 light reads there
+/// and 119 here.
+const BEHIND_REFERENCE: usize = 17;
+const BEHIND_NATIVE: usize = 9;
 
 #[test]
 fn the_other_stores_count_their_statements() {
@@ -1187,11 +1193,12 @@ fn set_created_payload(conn: &Connection, payload: &dyn rusqlite::ToSql) {
 }
 
 /// An edit of a store, by name, and the class of what reading its stored
-/// tokenizer then raises.
-type Unreadable = (&'static str, fn(&Connection), &'static str);
+/// tokenizer then raises, None where it names no tokenizer and meta's copy
+/// is read.
+type Unreadable = (&'static str, fn(&Connection), Option<&'static str>);
 
-/// Stores whose stored tokenizer cannot be read: a payload nested past any
-/// parser's depth, and one whose text is not UTF-8.
+/// Stores whose log names no tokenizer that can be read: a payload nested
+/// past any parser's depth, and one whose text is not UTF-8.
 fn unreadable_stamps() -> [Unreadable; 2] {
     [
         (
@@ -1200,7 +1207,7 @@ fn unreadable_stamps() -> [Unreadable; 2] {
                 let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
                 set_created_payload(conn, &deep);
             },
-            "RecursionError",
+            None,
         ),
         (
             "a payload that is not UTF-8",
@@ -1210,29 +1217,39 @@ fn unreadable_stamps() -> [Unreadable; 2] {
                 )
                 .expect("update");
             },
-            "OperationalError",
+            Some("OperationalError"),
         ),
     ]
 }
 
-/// A record the model refuses: its confidence is none of the three.
-const BAD_CONFIDENCE: &str = "UPDATE memories SET confidence = 'bogus' WHERE rowid = 2";
+/// A record the model refuses: its confidence is none of the three, and it
+/// names no log row that would have it as it was signed.
+const BAD_CONFIDENCE: &str =
+    "UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 2";
 
-/// Every pool on a store whose stored tokenizer cannot be read: one that
-/// reads no record, and one whose only record the model refuses.
-fn unreadable_cases(name: &str, class: &str) -> Vec<Case> {
-    let raised = json!({"raised": class});
-    [NO_HIT, "postgres", ""]
-        .iter()
-        .map(|query| Case {
+/// Every pool on such a store: one that reads no record, and two that reach
+/// the record the model refuses. Where the tokenizer raises, that error;
+/// else the records' own answer.
+fn unreadable_cases(name: &str, class: Option<&str>) -> Vec<Case> {
+    let refused = json!({"raised": "ValidationError"});
+    [
+        (NO_HIT, json!([])),
+        ("postgres", refused.clone()),
+        ("", refused),
+    ]
+    .into_iter()
+    .map(|(query, records)| {
+        let answer = class.map_or(records, |class| json!({"raised": class}));
+        Case {
             plan: json!({
                 "name": format!("{name}: a pool for {query:?}"),
                 "opens": [[["pool", query, 2]]],
             }),
-            reference: raised.clone(),
-            native: raised.clone(),
-        })
-        .collect()
+            reference: answer.clone(),
+            native: answer,
+        }
+    })
+    .collect()
 }
 
 fn unreadable_fixture(edit: fn(&Connection)) -> Fixture {
@@ -1243,12 +1260,13 @@ fn unreadable_fixture(edit: fn(&Connection)) -> Fixture {
 }
 
 #[test]
-fn a_pool_raises_what_reading_the_stored_tokenizer_raises_before_its_records() {
+fn a_pool_reads_the_stored_tokenizer_before_its_records() {
     for (name, edit, class) in unreadable_stamps() {
         let fixture = unreadable_fixture(edit);
         for case in unreadable_cases(name, class) {
-            // The stamp's error, for a pool with no record too, and not
-            // the refused record's ValidationError, which comes after it.
+            // The stamp's error where it raises, for a pool with no record
+            // too, and not the refused record's ValidationError, which
+            // comes after it.
             let got = native(&fixture, &case.plan);
             assert_eq!(got, json!([case.native]), "{}", case.plan["name"]);
         }
@@ -1256,12 +1274,12 @@ fn a_pool_raises_what_reading_the_stored_tokenizer_raises_before_its_records() {
 }
 
 #[test]
-fn the_reference_raises_the_same_for_a_stored_tokenizer_it_cannot_read() {
+fn the_reference_answers_the_same_for_a_stored_tokenizer_it_cannot_read() {
     // The reference reads the stamp when it opens the store, so its open
     // raises what this port's pool does (`StoreFile::open` does not read
     // it): the same class, one step earlier.
     let Some(python) =
-        python("the_reference_raises_the_same_for_a_stored_tokenizer_it_cannot_read")
+        python("the_reference_answers_the_same_for_a_stored_tokenizer_it_cannot_read")
     else {
         return;
     };
@@ -1409,18 +1427,19 @@ fn the_reference_reads_a_stored_tokenizer_in_bytes_the_same() {
 /// Two records that fail differently, in row order: `(name, the edits,
 /// what the newest pool raises)`. A cursor's rows are decoded and
 /// converted one at a time, so the first row's failure is the one raised.
+/// The refused record names no log row: one that does is read from there.
 fn failing_rows() -> [(&'static str, &'static str, &'static str); 2] {
     [
         (
             "a refused record before one that is not UTF-8",
-            "UPDATE memories SET confidence = 'bogus' WHERE rowid = 2;
+            "UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 2;
              UPDATE memories SET body = CAST(x'ff41' AS TEXT) WHERE rowid = 3;",
             "ValidationError",
         ),
         (
             "a record that is not UTF-8 before a refused one",
             "UPDATE memories SET body = CAST(x'ff41' AS TEXT) WHERE rowid = 2;
-             UPDATE memories SET confidence = 'bogus' WHERE rowid = 3;",
+             UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 3;",
             "OperationalError",
         ),
     ]

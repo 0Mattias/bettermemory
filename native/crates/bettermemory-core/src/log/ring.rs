@@ -66,8 +66,8 @@ impl std::fmt::Display for KeyUnreadable {
 }
 
 /// What a ring operation raised: `KeyUnreadableError`, another OSError,
-/// or the reference's own exception (RecursionError from an anchor or a
-/// binding nested past `json::MAX_DEPTH`, which no `except` catches).
+/// or the reference's own exception (ValueError from a store path that does
+/// not resolve, which no `except` catches).
 #[derive(Debug)]
 pub enum RingError {
     KeyUnreadable(KeyUnreadable),

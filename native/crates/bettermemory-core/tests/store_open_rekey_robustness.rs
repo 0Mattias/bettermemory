@@ -238,10 +238,11 @@ fn twenty_thousand_segments_rekey_in_linear_time() {
     );
 }
 
-/// A rekey payload nested past the JSON limit: RecursionError out of the
-/// dispatch, before any key is retired or drawn; never a panic.
+/// A rekey payload nested past the JSON limit names no key, as one that is
+/// not JSON: the open goes on to retire the foreign key and draw a new one;
+/// never a panic.
 #[test]
-fn nested_payloads_raise_recursion_before_any_key_moves() {
+fn nested_payloads_name_no_key_and_the_store_is_rekeyed() {
     for deep in [100_000, 1_000_000] {
         let dir = scratch("rekey-nested");
         let c = store(
@@ -257,10 +258,16 @@ fn nested_payloads_raise_recursion_before_any_key_moves() {
                 [format!("{}{}", "[".repeat(deep), "]".repeat(deep))],
             )
             .expect("nested");
-        let e = open(&c, DRAWN).expect_err("raises");
-        assert_eq!(e.class(), "RecursionError");
-        assert_eq!(key_file(&c), Some(vec![0xee; 32]));
-        assert_eq!(rekey_rows(&c), 1);
+        open(&c, DRAWN).expect("opens").close().expect("close");
+        assert_eq!(key_file(&c), Some(vec![DRAWN; 32]));
+        let retired = c.join("keys").join(format!(
+            "{}.{}.key",
+            store_id(),
+            &fingerprint(&[0xee; 32])[..16]
+        ));
+        assert_eq!(fs::read(retired).ok(), Some(vec![0xee; 32]));
+        assert_eq!(meta_key(&c), fingerprint(&[DRAWN; 32]));
+        assert_eq!(rekey_rows(&c), 2);
     }
 }
 

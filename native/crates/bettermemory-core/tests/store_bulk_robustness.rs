@@ -104,12 +104,13 @@ fn on_small_stack(f: impl FnOnce() + Send + 'static) {
 }
 
 #[test]
-fn deep_stored_values_are_typed_errors_on_a_small_stack() {
+fn deep_stored_values_keep_no_other_record_from_the_rename() {
     for depth in [9_998usize, 100_000] {
         on_small_stack(move || {
             let dir = scratch("bulk-robust-deep");
             let mut store = fresh(&dir.0, 5, 2);
             let deep = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+            let id = |n: u64| unicode::cps(&ulid(n, "01J"));
             // A removed record's links: read by the rename of removed ones.
             store
                 .connection()
@@ -126,17 +127,23 @@ fn deep_stored_values_are_typed_errors_on_a_small_stack() {
                 true,
                 None,
             );
-            // The active chunks commit; the removed record raises or is
-            // renamed with its links as read: either way no panic.
-            let after = log_len(&store);
-            assert!(
-                after >= before + 5,
-                "the active chunks: {after} after {before}"
+            // The removed record does not stand as the log has it, so it is
+            // left and named; the others are renamed, a row each.
+            let got = got.expect("the rename").value;
+            assert_eq!(got.active, (1..=5).map(id).collect::<Vec<_>>());
+            assert_eq!(got.tombstoned, [id(101)]);
+            assert_eq!(
+                got.failed,
+                [(
+                    id(100),
+                    Some(unicode::cps(
+                        "changed in the store's file, around bettermemory"
+                    ))
+                )]
             );
-            if let Err(e) = &got {
-                assert!(!e.class().is_empty());
-            }
-            // An active record's scopes: read by the listing, before any lock.
+            assert_eq!(log_len(&store), before + 6);
+            // An active record's scopes: the listing reads them as the
+            // signed log has them, and the write is refused.
             store
                 .connection()
                 .execute(
@@ -152,12 +159,19 @@ fn deep_stored_values_are_typed_errors_on_a_small_stack() {
                 true,
                 None,
             );
-            assert!(got.is_err(), "a record whose scopes do not read");
-            assert_eq!(
-                log_len(&store),
-                before,
-                "the listing failed before any chunk"
+            let got = got.expect("the rename").value;
+            assert_eq!(got.active, (2..=5).map(id).collect::<Vec<_>>());
+            assert_eq!(got.tombstoned, [id(101)]);
+            let [(refused, Some(reason))] = got.failed.as_slice() else {
+                panic!("{:?}", got.failed);
+            };
+            assert_eq!(*refused, id(1));
+            let reason = unicode::to_string(reason).expect("text");
+            assert!(
+                reason.contains("does not stand as the store's log has it"),
+                "{reason}"
             );
+            assert_eq!(log_len(&store), before + 5);
             // The prune reads every tombstone (the deep links among them
             // are not parsed): it prunes the two.
             let pruned = store
