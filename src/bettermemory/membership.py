@@ -912,20 +912,6 @@ class Membership:
             )
         )
 
-    def _close_found(self, project_id: str) -> None:
-        """Close the migration's ``legacy`` questions about records that are
-        in a live project now: joined elsewhere, or their repository has come
-        back. A later yes would merge that project into the asking one.
-        Nothing where the project has no live checkout yet."""
-        if all(k.legacy for k in self._checkouts_of(project_id)):
-            return
-        for pr in self._open_proposals():
-            if pr.kind != LEGACY or pr.reason != LEGACY_NO_LIVE_CHECKOUT:
-                continue
-            legacy = pr.evidence.get("unresolved_project")
-            if isinstance(legacy, str) and self._canon(legacy) == project_id:
-                self._close(pr, "new", LEGACY_FOUND)
-
     def _put_checkout(self, k: Checkout) -> Checkout:
         self._put("checkout", _checkout_row(k))
         return k
@@ -1594,6 +1580,7 @@ class Membership:
     _declared = membership_declare._declared
     _question_of = membership_declare._question_of
     _settle_part_questions = membership_declare._settle_part_questions
+    _close_found = membership_declare._close_found
     _declare = membership_declare._declare
     _declare_below_root = membership_declare._declare_below_root
     _declare_subproject = membership_declare._declare_subproject

@@ -37,6 +37,8 @@ from .membership_records import (
     IMPORT,
     INDETERMINATE,
     LEGACY,
+    LEGACY_FOUND,
+    LEGACY_NO_LIVE_CHECKOUT,
     OPEN,
     REMOTE_DIVERGED,
     REPLACED,
@@ -166,6 +168,21 @@ def _settle_part_questions(self: Membership, checkout: Checkout) -> None:
         bound = self._file_binding(file_id) if isinstance(file_id, str) else None
         if bound is not None and root in self.chain_of(bound):
             self._close(question, f"join:{bound}", "rule:subproject_joined")
+
+
+def _close_found(self: Membership, project_id: str) -> None:
+    """Close the questions about another project's records (`_SUBJECT`) that
+    are in this live project now: joined elsewhere, or, for the migration's,
+    their repository has come back. A later yes would merge that project into
+    the asking one. Nothing where the project has no live checkout yet."""
+    if all(k.legacy for k in self._checkouts_of(project_id)):
+        return
+    for pr in self._open_proposals():
+        about = pr.evidence.get(_SUBJECT.get(pr.kind, ""))
+        if not isinstance(about, str) or self._canon(about) != project_id:
+            continue
+        if about != project_id or pr.reason == LEGACY_NO_LIVE_CHECKOUT:
+            self._close(pr, "new", LEGACY_FOUND)
 
 
 def _join_question(

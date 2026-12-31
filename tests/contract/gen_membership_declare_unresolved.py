@@ -524,6 +524,7 @@ def _answer_cases() -> list[dict[str, Any]]:
         _c(au, t, pr="Q1", k="K1", a=[by, False]),
         _c(au, t, pr="Q14", k="K1", a=[by, True]),
         _c(au, t, pr="Q6", k="K1", a=[by, True], decl={"target": "P99"}),
+        _c(au, t, pr="Q6", k="K1", a=[by, True], decl={"target": "P6"}),
         _c(ai, t, pr="Q2", k="K1", a=[by, True]),
         _c(ai, t, pr="Q2", k="K1", a=[by, True], decl={"target": "P10"}),
         _c(ai, t, pr="Q2", k="K1", a=[by, True], decl={"target": "P2"}),

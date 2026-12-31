@@ -24,6 +24,7 @@ use crate::membership_lines::line_legacy;
 use crate::membership_records::legacy_asks;
 use crate::membership_records::paths::{basename, dir_below, dir_key};
 use crate::membership_records::records::{Checkout, Proposal, LEGACY};
+use crate::membership_shared::SUBJECT;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::store::caller::Resolution;
 use crate::unicode::{cps, to_string};
@@ -153,21 +154,25 @@ impl<S: MembershipStore> Membership<S> {
         })
     }
 
-    /// `_close_found(project_id)`: the migration's questions about records
-    /// that are in the live project now closed, joined elsewhere or their
-    /// repository back. Nothing where it has no live checkout yet.
+    /// `_close_found(project_id)`: the questions about another project's
+    /// records that are in the live project now closed: joined elsewhere or,
+    /// for the migration's, their repository back. Nothing where it has no
+    /// live checkout yet.
     pub fn close_found(&mut self, project_id: &[u32]) -> Result2<(), S::Error> {
         if self.checkouts_of(project_id)?.iter().all(|k| k.legacy) {
             return Ok(());
         }
         for pr in self.open_proposals(None)? {
-            if !is(&pr.kind, LEGACY) || !is(&pr.reason, LEGACY_NO_LIVE_CHECKOUT) {
+            let Some((_, key)) = SUBJECT.iter().find(|(kind, _)| is(&pr.kind, kind)) else {
                 continue;
-            }
-            if let Some(PyValue::Str(legacy)) = ev_get(&pr.evidence, "unresolved_project")? {
-                if self.canon(legacy)? == project_id {
-                    self.close(&pr, &cps("new"), &cps(LEGACY_FOUND), None)?;
-                }
+            };
+            let Some(PyValue::Str(about)) = ev_get(&pr.evidence, key)? else {
+                continue;
+            };
+            if self.canon(about)? == project_id
+                && (about != project_id || is(&pr.reason, LEGACY_NO_LIVE_CHECKOUT))
+            {
+                self.close(&pr, &cps("new"), &cps(LEGACY_FOUND), None)?;
             }
         }
         Ok(())

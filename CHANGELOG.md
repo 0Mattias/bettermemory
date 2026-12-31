@@ -722,6 +722,8 @@ at the default it had.
   `project join` closed a question about a gone folder's or an imported
   project's memories with whatever project it was given, so they stayed out of
   sight or went to one nobody meant, and the checkout did not move.
+- A question about memories that were joined to another project since is closed.
+  A yes to it joined that whole project to the one that asked.
 - A `bettermemory.toml` written in a folder above a session counts for its
   next save, not ten minutes later.
 - `export --mirror` refuses a mirror that version 8 uses as its store, or

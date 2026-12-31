@@ -20,6 +20,7 @@ from bettermemory.membership import (
     OPEN,
     REMOTE_DIVERGED,
     SUBPROJECT_CONTRADICTION,
+    Declaration,
     Location,
     Membership,
 )
@@ -234,3 +235,21 @@ def test_a_split_leaves_a_question_about_other_records_open(
         written = project_file.parse(asked.repo.path / project_file.PROJECT_FILE_NAME)
         assert isinstance(written, project_file.ProjectFile)
         assert model.file_binding(written.id) == own
+
+
+@pytest.mark.parametrize("kind", [LEGACY, IMPORT])
+def test_a_question_about_records_joined_elsewhere_is_closed(
+    scene: Scene, kind: str
+) -> None:
+    """Left open, its yes merged the whole project that took them into the
+    asking one."""
+    asked = _asked(scene, kind)
+    third = scene.see(scene.repo("third", remote="example.invalid/acme/third"))
+    # `project merge` in the third checkout.
+    scene.model.declare(
+        Declaration(
+            "absorb", "os:tester", checkout=third.checkout, target=asked.subject
+        )
+    )
+    assert asked.held_by(scene.model) == third.project
+    assert scene.model.pending() == []
