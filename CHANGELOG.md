@@ -1863,6 +1863,8 @@ Fixed:
   never read, so its memory read `fresh` whatever the file said.
 - A checked memory that names a `Makefile`, a `Dockerfile` or another file
   without an extension asks for a new check after a commit to that file.
+- `/repo/app.py::handler`, `:1,3` and `#L3` behind a full path in backticks name
+  the file, which was called missing.
 - A search that finds nothing says why, and what would find something: another
   project's memories, or the search without its filters.
 - A search gives a memory of up to 600 characters whole, and marks a longer one

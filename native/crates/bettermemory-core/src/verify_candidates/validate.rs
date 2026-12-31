@@ -8,8 +8,8 @@
 //! by hand (`line_suffix`); `_DRIVE_PREFIX_RE` is two comparisons.
 
 use super::{
-    MAX_BODY_SCAN_BYTES, MAX_PATH_LENGTH, PLACEHOLDER_PATHS, PLACEHOLDER_PREFIXES, TRAILING_PUNCT,
-    WELLKNOWN_ROUTE_SEGMENTS,
+    EXTENSIONLESS_FILES, MAX_BODY_SCAN_BYTES, MAX_PATH_LENGTH, PLACEHOLDER_PATHS,
+    PLACEHOLDER_PREFIXES, TRAILING_PUNCT, WELLKNOWN_ROUTE_SEGMENTS,
 };
 use crate::unicode;
 
@@ -389,6 +389,41 @@ pub fn line_suffix(s: &[u32]) -> Option<&[u32]> {
     ok.then_some(&s[..g])
 }
 
+/// `_without_address`: `s` up to the first `:` or `#` of its last name,
+/// where what stands before it has an extension or is one of
+/// `_EXTENSIONLESS_FILES`.
+fn without_address(s: &[u32]) -> &[u32] {
+    let start = s.iter().rposition(|&c| is_sep(c)).map_or(0, |i| i + 1);
+    // A mark that opens the name is passed over, and the other one read.
+    let marks = [COLON, '#' as u32].into_iter().filter_map(|mark| {
+        let at = s[start..].iter().position(|&c| c == mark)?;
+        (at > 0).then_some(start + at)
+    });
+    let Some(end) = marks.min() else {
+        return s;
+    };
+    let name = &s[start..end];
+    let ascii = |c: u32| char::from_u32(c).filter(char::is_ascii);
+    let extension = name
+        .iter()
+        .rposition(|&c| c == '.' as u32)
+        .map(|dot| &name[dot + 1..])
+        .is_some_and(|ending| {
+            ending.len() <= 10
+                && ending
+                    .iter()
+                    .all(|&c| ascii(c).is_some_and(|c| c.is_ascii_alphanumeric()))
+                && ending
+                    .first()
+                    .is_some_and(|&c| ascii(c).is_some_and(|c| c.is_ascii_alphabetic()))
+        });
+    if extension || EXTENSIONLESS_FILES.iter().any(|w| eq(name, w)) {
+        &s[..end]
+    } else {
+        s
+    }
+}
+
 /// `_normalize_candidate`: the spelling a check reads, or None when the
 /// candidate is no path claim.
 pub fn normalize_candidate(raw: &[u32]) -> Option<Vec<u32>> {
@@ -421,6 +456,7 @@ fn normalized(raw: &[u32], named: bool) -> Option<Vec<u32>> {
     if let Some(group) = line_suffix(&s) {
         s = group.to_vec();
     }
+    s.truncate(without_address(&s).len());
     if s.iter()
         .any(|&c| "*?<>{}".chars().any(|g| c == u32::from(g)))
     {

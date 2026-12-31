@@ -9,6 +9,7 @@ that stayed true must not.
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -590,6 +591,26 @@ def test_a_commit_to_a_cited_file_asks_for_a_check(shop: Shop, name: str) -> Non
     assert shop.verdict(id) == FRESH
     shop.commit({name: "two\n"})
     assert shop.verdict(id) == RECOMMENDED
+
+
+@pytest.mark.parametrize(
+    "place", ["app.py::A", "app.py:1,3", "app.py#L3", "app.py:L3", "Makefile:all"]
+)
+def test_a_place_in_a_file_is_the_file(shop: Shop, place: str) -> None:
+    """As with the relative path, and with the full one outside backticks. The
+    full one in them was looked for by its whole spelling and called gone."""
+    shop.commit({"app.py": "A = 1\n", "Makefile": "all:\n", "b.txt": "b\n"})
+    id = shop.checked(f"The service starts in `{shop.root / place}`.")
+    shop.commit({"b.txt": "c\n"})
+    assert shop.verdict(id) == FRESH
+    shop.commit({"app.py": "A = 2\n", "Makefile": "none:\n"})
+    assert shop.verdict(id) == RECOMMENDED
+
+
+def test_a_mark_that_belongs_to_the_name_stays(shop: Shop) -> None:
+    name = "lib3.11:amd64.list" if os.name != "nt" else "lib3.11#amd64.list"
+    shop.commit({name: "x\n"})
+    assert shop.verdict(shop.write(f"The files are in `{shop.root / name}`.")) == FRESH
 
 
 # ---------------------------------------------------------------------------
