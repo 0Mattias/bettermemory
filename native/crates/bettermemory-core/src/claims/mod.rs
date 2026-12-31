@@ -22,6 +22,8 @@ use crate::unicode::{self, Form};
 pub const MAX_CLAIMS: usize = 64;
 /// `MAX_CLAIM_LEN`.
 pub const MAX_CLAIM_LEN: usize = 1024;
+/// `_MAX_KEPT_LEN`.
+pub const MAX_KEPT_LEN: usize = 10 * MAX_CLAIM_LEN;
 /// `COMMIT_MARK`: the record separator of a `git log` patch stream.
 pub const COMMIT_MARK: u32 = 0x01;
 /// `MAX_SPELLINGS`.

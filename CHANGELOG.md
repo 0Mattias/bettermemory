@@ -1859,6 +1859,8 @@ Fixed:
 - A claim about the code that is false now says so on a memory that was checked
   before, too, and before the change is committed.
 - A false claim is found also among many on one large file.
+- A claim whose value is too long once it is kept is refused. It was stored and
+  never read, so its memory read `fresh` whatever the file said.
 - A search that finds nothing says why, and what would find something: another
   project's memories, or the search without its filters.
 - A search gives a memory of up to 600 characters whole, and marks a longer one

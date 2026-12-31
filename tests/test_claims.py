@@ -26,6 +26,7 @@ from typing import Any
 import pytest
 
 from bettermemory.claims import (
+    MAX_CLAIM_LEN,
     MAX_CLAIMS,
     _parsed_module,
     Claim,
@@ -152,6 +153,22 @@ def test_parse_claims_deduplicates_after_normalization() -> None:
 def test_parse_claims_enforces_count_cap() -> None:
     with pytest.raises(ValueError, match="capped"):
         parse_claims([f"file{i}.py" for i in range(MAX_CLAIMS + 1)])
+
+
+def test_a_claim_is_no_longer_than_the_cap_as_it_is_kept() -> None:
+    """Each line break is kept as two characters. A claim over the cap in
+    that form was stored, then dropped at every read, so its memory read
+    fresh whatever the file said."""
+    raw = 'm.py::HELP="""' + "ab\n" * 330 + '"""'
+    kept = parse_claim(raw).render()
+    assert len(raw) < MAX_CLAIM_LEN < len(kept)
+    with pytest.raises(ValueError, match=r"as it is kept.*alone \(`m\.py`\)"):
+        parse_claims([raw])
+    # One that an earlier version stored is read.
+    assert [c.render() for c in load_claims([kept])] == [kept]
+    widest = parse_claim("m.py::N='" + "\U000e0001" * 1014 + "'").render()
+    assert [c.render() for c in load_claims([widest])] == [widest]
+    assert load_claims(["m.py::N='" + "x" * 20_000 + "'"]) == []
 
 
 def test_load_claims_skips_invalid_entries() -> None:

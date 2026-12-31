@@ -578,6 +578,8 @@ def _parse_claims_cases() -> None:
     lists.append(["bad\\"] * (cap - 1))
     lists.append(["p"] * cap)
     lists.append(["p::N=1"] * 200)
+    # Kept, a line break is two characters: at the cap, and over it.
+    lists += [["p::N='''" + "a\n" * n + "'''"] for n in (339, 340)]
     for raw in lists:
         assert all(_stable(x) for x in raw), raw
         _row("parse_claims", [_texts(raw)], _parse_list(raw))
@@ -589,6 +591,7 @@ def _load_claims_cases() -> None:
         ["a\x01", "\ud800", "a::X=foo", "a::X='foo'"], [None], [b"a"],
         ["a", "a", " a"], [("a",), "b"], ["!a::b", "!a"],
         [f"p{i}" for i in range(c.MAX_CLAIMS + 3)],
+        ["p::N='" + "x" * n + "'" for n in (1016, 10_233, 10_234)],
     ]  # fmt: skip
     for raw in lists:
         enc: list[Any] = []

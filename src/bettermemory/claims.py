@@ -153,6 +153,9 @@ __all__ = [
 # manifest, and a claim is a short address, not prose.
 MAX_CLAIMS = 64
 MAX_CLAIM_LEN = 1024
+#: The longest a claim of `MAX_CLAIM_LEN` is once kept: an invisible character
+#: is written with up to ten (`\U000e0001`). A store may hold such claims.
+_MAX_KEPT_LEN = 10 * MAX_CLAIM_LEN
 
 # Record separator for `git log` patch streams. A control character
 # rather than a text marker so it can never collide with source content
@@ -248,7 +251,7 @@ def _canonical_repr(value: Any) -> str:
     return repr(value)
 
 
-def parse_claim(raw: str) -> Claim:
+def parse_claim(raw: str, *, cap: int = MAX_CLAIM_LEN) -> Claim:
     """Parse one wire string into a `Claim`, or raise ValueError.
 
     The error messages name the exact defect — these surface verbatim in
@@ -262,9 +265,9 @@ def parse_claim(raw: str) -> Claim:
     text = raw.strip()
     if not text:
         raise ValueError("a claim cannot be empty")
-    if len(text) > MAX_CLAIM_LEN:
+    if len(text) > cap:
         raise ValueError(
-            f"claim is {len(text)} chars — cap is {MAX_CLAIM_LEN}. Claims "
+            f"claim is {len(text)} chars — cap is {cap}. Claims "
             "are short path/symbol addresses, not prose."
         )
     absent = text.startswith("!")
@@ -352,7 +355,8 @@ def parse_claims(raw: list[str]) -> list[Claim]:
     """Parse a wire list, enforcing the count cap and per-entry syntax.
 
     Duplicates (after normalization) collapse silently — attesting the
-    same fact twice is redundancy, not an error. A path holding a control
+    same fact twice is redundancy, not an error. The length cap holds for
+    the form that is kept too, which can be the longer one. A path holding a control
     character (`control_character`) or a lone surrogate (`lone_surrogate`)
     is refused: the declaration's rule, which `load_claims` leaves to the
     read side for a claim stored before it, since the drift readers
@@ -384,6 +388,13 @@ def parse_claims(raw: list[str]) -> list[Claim]:
                 "claim. Claim the path as its name is spelled."
             )
         rendered = claim.render()
+        if len(rendered) > MAX_CLAIM_LEN:
+            raise ValueError(
+                f"claim on `{claim.name}` is {len(rendered)} chars as it is "
+                "kept, each line break and invisible character written out — "
+                f"cap is {MAX_CLAIM_LEN}. Claim the path alone "
+                f"(`{claim.rel_path}`)."
+            )
         if rendered in seen:
             continue
         seen.add(rendered)
@@ -397,14 +408,16 @@ def load_claims(raw: list[str] | tuple[str, ...]) -> list[Claim]:
     The lenient mirror of `parse_claims`: declaration refuses a bad
     entry, but the read side never crashes on a hand-edited frontmatter
     list — an invalid entry contributes nothing to drift detection
-    rather than poisoning retrieval for the whole record.
+    rather than poisoning retrieval for the whole record. A claim kept
+    longer than one may be declared is read, not dropped: dropped, it would
+    never be asked again and its memory would read fresh.
     """
     out: list[Claim] = []
     for entry in raw:
         if not isinstance(entry, str):
             continue
         try:
-            out.append(parse_claim(entry))
+            out.append(parse_claim(entry, cap=_MAX_KEPT_LEN))
         except ValueError:
             continue
     return out
