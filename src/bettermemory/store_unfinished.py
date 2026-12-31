@@ -250,7 +250,7 @@ def imported_directories(conn: sqlite3.Connection) -> frozenset[str]:
     ):
         try:
             source = json.loads(text).get("source")
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, RecursionError):
             continue
         if isinstance(source, str):
             out.add(source)

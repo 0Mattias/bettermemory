@@ -1515,7 +1515,6 @@ pub(super) fn stored_fingerprint(conn: &Connection) -> Result<Option<PyStr>, Sto
         let payload = match text.as_deref().map(json::loads_detailed) {
             None => None,
             Some(Ok(v)) => Some(v),
-            Some(Err(LoadError::Recursion)) => return Err(PyError::RecursionError.into()),
             Some(Err(_)) => None,
         };
         if let Some(PyValue::Str(value)) = payload.as_ref().and_then(|p| p.get(key)) {

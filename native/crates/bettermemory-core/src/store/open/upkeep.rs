@@ -288,15 +288,6 @@ pub(super) fn last_rekey_name(conn: &Connection) -> Result<Option<PyStr>, StoreE
     Ok(Some(names.map_or_else(Vec::new, |(_, new)| new)))
 }
 
-/// The open's RecursionError, worded as `json.loads` words it for `text`;
-/// what the upkeep logged before it is joined by the open.
-pub(super) fn recursion(text: &'static str) -> OpenError {
-    OpenError::Recursion {
-        text,
-        logged: Vec::new(),
-    }
-}
-
 pub(super) fn files(store: &WritableStore) -> Result<KeyFiles, OpenError> {
     KeyFiles::new(store.keys_dir(), &PyValue::str(store.store_id()))
         .map_err(|_| not_ported(NotPorted::Unreadable("the key ring")))

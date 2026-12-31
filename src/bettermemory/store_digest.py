@@ -570,7 +570,7 @@ def digest_mark(self: Store, *, build: bool = True) -> str | None:
                 return None
             _ingest(conn, seen)
             return _mark(conn)
-    except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as exc:
+    except (sqlite3.Error, OSError, KeyError, *UNREADABLE) as exc:
         log.warning(
             "store %s: the digest could not be brought current (%s)", self._path, exc
         )

@@ -200,19 +200,18 @@ fn call(conn: &Connection, q: &Value, plain: &Plain) -> Value {
             }))
         }
         "restores" => {
-            let found: Result<Vec<h::Found>, PyError> = pick(conn, &q["from"])
+            let found: Vec<h::Found> = pick(conn, &q["from"])
                 .into_iter()
-                .map(|r| h::payload(&r).map(|p| (r, p)))
+                .map(|r| {
+                    let read = h::payload(&r);
+                    (r, read)
+                })
                 .collect();
-            answer(
-                found
-                    .map_err(StoreError::from)
-                    .and_then(|found| match found.first().map(|(row, _)| row.seq) {
-                        Some(after) => h::with_restores(conn, found, after),
-                        None => Ok(found),
-                    })
-                    .map(|f| found_out(&f, plain)),
-            )
+            let found = match found.first().map(|(row, _)| row.seq) {
+                Some(after) => h::with_restores(conn, found, after),
+                None => Ok(found),
+            };
+            answer(found.map(|f| found_out(&f, plain)))
         }
         "replaced" => {
             let mut out = Vec::new();
@@ -267,10 +266,7 @@ fn pure(case: &Value) -> Value {
         mac: "m".into(),
     };
     let err = |e: PyError| json!({ "raised": e.name() });
-    let read = match h::payload(&row) {
-        Ok(read) => read,
-        Err(e) => return err(e),
-    };
+    let read = h::payload(&row);
     let f = case["f"].as_str().expect("f");
     match f {
         "parsed" => return json!({ "r": read.is_some() }),

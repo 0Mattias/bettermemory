@@ -89,14 +89,10 @@ fn a_record_of_twenty_thousand_versions() {
     assert_eq!(h.rows[1].action, "updated");
 }
 
-/// The port's budget, `json::MAX_DEPTH`, raises RecursionError here on
-/// every host. The reference's answer at this depth follows the Python
-/// release and the system: CPython 3.13 and macOS raise RecursionError,
-/// CPython 3.14 on Linux reads the payload and the history continues. So
-/// this row matches the reference only where it raises (3.13.13 on
-/// macOS was seen), and no golden file holds it.
+/// A payload nested past the budget, `json::MAX_DEPTH`, names no record, as
+/// one that is no JSON: the history of the others goes on.
 #[test]
-fn a_payload_nested_past_the_budget_is_recursion_error_where_the_reference_raises() {
+fn a_payload_nested_past_the_budget_leaves_the_history_of_the_rest() {
     let deep = format!(
         r#"{{"id": "A", "x": {}0{}}}"#,
         "[".repeat(100_000),
@@ -109,14 +105,8 @@ fn a_payload_nested_past_the_budget_is_recursion_error_where_the_reference_raise
             ("memory_delete", deep.clone())
         }
     });
-    let got = read(&conn, &cps("A"));
-    assert!(
-        matches!(
-            got,
-            Err(HistoryError::Store(StoreError::Py(PyError::RecursionError)))
-        ),
-        "{got:?}"
-    );
+    let got = read(&conn, &cps("A")).expect("a history");
+    assert_eq!(got.rows[0].seq, 1);
     assert!(conn.is_autocommit());
 }
 

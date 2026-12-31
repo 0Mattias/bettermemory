@@ -395,7 +395,7 @@ def replaced_detail(kind: str, payload: Mapping[str, Any]) -> dict[str, Any]:
 def _payload(row: LogRow) -> dict[str, Any] | None:
     try:
         payload = json.loads(row.payload)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return payload if isinstance(payload, dict) else None
 

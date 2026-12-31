@@ -530,7 +530,7 @@ def _advanced_inputs(
             ids[str(record_id)] = None
             if len(ids) + len(entry.changed) > _ADVANCE_ROWS:
                 return None
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, RecursionError):
         return None
     if self.digest_mark(build=False) is None:
         return None
@@ -1025,7 +1025,7 @@ def _newest_stamps(
     ):
         try:
             fields = json.loads(row["payload"])
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         ids = read_ids(fields) if isinstance(fields, dict) else None
         if not isinstance(ids, list):
@@ -1189,7 +1189,7 @@ def stored_fingerprint(conn: sqlite3.Connection) -> str | None:
             continue
         try:
             payload = _load_json(row[1], None)
-        except ValueError:
+        except (ValueError, RecursionError):
             # Not JSON: `log verify` reads the row as tampered; the open
             # goes by the rows that name one.
             payload = None

@@ -190,7 +190,7 @@ pub fn with_linking_versions(
     let mut order: Vec<i64> = Vec::new();
     for row in rows {
         let seq = row.seq;
-        let read = payload(&row)?;
+        let read = payload(&row);
         if parsed.insert(seq, (row, read)).is_none() {
             order.push(seq);
         }
@@ -214,7 +214,7 @@ pub fn with_linking_versions(
     for source in &sources {
         for row in rows_naming(conn, source, &kinds)? {
             if let Entry::Vacant(slot) = parsed.entry(row.seq) {
-                let read = payload(&row)?;
+                let read = payload(&row);
                 slot.insert((row, read));
             }
         }
@@ -229,8 +229,7 @@ pub fn with_linking_versions(
 ///
 /// As the reference: the bound is the seq of the first item, not the
 /// lowest; a seq `found` already holds keeps its item (the last one given
-/// for that seq), but the replaced row's payload is parsed all the same,
-/// so its RecursionError is raised.
+/// for that seq).
 pub fn with_restores(
     conn: &Connection,
     found: Vec<Found>,
@@ -241,7 +240,7 @@ pub fn with_restores(
         rows.insert(item.0.seq, item);
     }
     replaced_rows(conn, after, &mut |row| {
-        let read = payload(&row)?;
+        let read = payload(&row);
         rows.entry(row.seq).or_insert((row, read));
         Ok(())
     })?;
@@ -269,16 +268,12 @@ pub fn replaced_rows(
 
 /// `_payload(row)`: the payload as `json.loads` reads it when it is a
 /// JSON object, else None (text that is not JSON, an integer of more
-/// than 4,300 digits, a value that is not an object). RecursionError,
-/// which the reference does not catch, for a text nested past
-/// [`json::MAX_DEPTH`].
-pub fn payload(row: &LogRow) -> Result<Option<PyValue>, PyError> {
-    match json::loads(&unicode::cps(&row.payload)) {
-        Ok(value @ PyValue::Dict(_)) => Ok(Some(value)),
-        Ok(_) => Ok(None),
-        Err(PyError::RecursionError) => Err(PyError::RecursionError),
-        Err(_) => Ok(None),
-    }
+/// than 4,300 digits or nested past [`json::MAX_DEPTH`], a value that is
+/// not an object).
+pub fn payload(row: &LogRow) -> Option<PyValue> {
+    json::loads(&unicode::cps(&row.payload))
+        .ok()
+        .filter(|value| matches!(value, PyValue::Dict(_)))
 }
 
 /// `_mapping(value)`: the value when it is a mapping (a `dict`).

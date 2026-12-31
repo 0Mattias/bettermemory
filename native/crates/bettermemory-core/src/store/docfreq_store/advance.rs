@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::{actor_of, cells, digest_row, home_key, source, sqlite_class, value, StoreDocFreq};
-use crate::json::{self, LoadError};
+use crate::json;
 use crate::pyvalue::{self, PyError, PyStr, PyValue};
 use crate::store::docfreq::{
     load_scopes, DocActor, DocFreqError, DocFreqInputs, Group, GroupKey, Head, Mask,
@@ -42,13 +42,14 @@ enum Named {
     /// The record it names, as `str()` of the payload's id.
     Id(PyStr),
     /// A kind the advance does not follow, or a payload that does not read
-    /// (KeyError, TypeError, ValueError, all caught): read again.
+    /// (KeyError, TypeError, ValueError, RecursionError, all caught): read
+    /// again.
     Stop,
 }
 
 /// The id a `memory_put`, `home_put` or `home_delete` row names:
 /// `json.loads(payload)` (a text, or bytes by their detected encoding),
-/// indexed by the kind's keys. RecursionError is not caught.
+/// indexed by the kind's keys.
 fn named(kind: &str, payload: &SqlValue) -> Result<Named, DocFreqError> {
     let path: &[&str] = match kind {
         "memory_put" => &["memory", "id"],
@@ -63,7 +64,6 @@ fn named(kind: &str, payload: &SqlValue) -> Result<Named, DocFreqError> {
     };
     let mut held = match loaded {
         Ok(v) => v,
-        Err(LoadError::Recursion) => return Err(DocFreqError::Py(PyError::RecursionError)),
         Err(_) => return Ok(Named::Stop),
     };
     for key in path {

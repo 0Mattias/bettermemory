@@ -154,15 +154,7 @@ fn ask_reference(python: &Path, home: &Path, file: &Path, keys: &Path, strict: b
     serde_json::from_slice(&out.stdout).expect("JSON")
 }
 
-fn compare(
-    label: &str,
-    python: &Path,
-    home: &Path,
-    file: &Path,
-    keys: &Path,
-    id: &str,
-    deep_raises: bool,
-) {
+fn compare(label: &str, python: &Path, home: &Path, file: &Path, keys: &Path, id: &str) {
     for strict in [false, true] {
         let want = ask_reference(python, home, file, keys, strict);
         // Each store here is the reader's own: it verifies.
@@ -177,25 +169,11 @@ fn compare(
         }
         let got = answers(file, keys, id, verifies, strict, &queries())
             .unwrap_or_else(|e| panic!("{label}: refused: {e}"));
-        // Native's own answer at each depth, whatever the reference's
-        // limit: it raises past json::MAX_DEPTH (9,998), CPython 3.13's
-        // release limit on Linux and macOS, and only there.
-        let raised = got[0].get("raised").map(|r| r[0].clone());
-        assert_eq!(
-            raised,
-            deep_raises.then(|| json!("RecursionError")),
-            "{label}: native {}",
-            got[0]
-        );
+        // Too deep a payload names no record, whatever depth that is.
+        assert!(got[0].get("raised").is_none(), "{label}: {}", got[0]);
         let want = want["answers"].as_array().expect("answers");
         assert_eq!(want.len(), got.len());
         for (q, (w, g)) in queries().iter().zip(want.iter().zip(&got)) {
-            // Where the reference raises RecursionError its limit decides
-            // (500 in a debug build, 3,000 on Windows, the real stack from
-            // 3.14): native's own answer is held above, not this one.
-            if w.get("raised").is_some_and(|r| r[0] == "RecursionError") {
-                continue;
-            }
             assert!(
                 same(w, g),
                 "{label} strict={strict} {q}:\n reference {w}\n native    {g}"
@@ -248,7 +226,6 @@ fn native_reads_a_store_the_reference_wrote_as_the_reference_does() {
             &file,
             &store_dir.join("keys"),
             &id,
-            depth.is_some_and(|d| d > 9_998),
         );
     }
 }
@@ -301,7 +278,6 @@ fn the_reference_reads_a_store_native_wrote_as_native_does() {
             &file,
             &keys,
             &id,
-            depth.is_some_and(|d| d > 9_998),
         );
     }
 }
