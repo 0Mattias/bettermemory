@@ -1220,8 +1220,10 @@ fn unreadable_stamps() -> [Unreadable; 2] {
     ]
 }
 
-/// A record the model refuses: its confidence is none of the three.
-const BAD_CONFIDENCE: &str = "UPDATE memories SET confidence = 'bogus' WHERE rowid = 2";
+/// A record the model refuses: its confidence is none of the three, and it
+/// names no log row that would have it as it was signed.
+const BAD_CONFIDENCE: &str =
+    "UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 2";
 
 /// Every pool on a store whose stored tokenizer cannot be read: one that
 /// reads no record, and one whose only record the model refuses.
@@ -1414,18 +1416,19 @@ fn the_reference_reads_a_stored_tokenizer_in_bytes_the_same() {
 /// Two records that fail differently, in row order: `(name, the edits,
 /// what the newest pool raises)`. A cursor's rows are decoded and
 /// converted one at a time, so the first row's failure is the one raised.
+/// The refused record names no log row: one that does is read from there.
 fn failing_rows() -> [(&'static str, &'static str, &'static str); 2] {
     [
         (
             "a refused record before one that is not UTF-8",
-            "UPDATE memories SET confidence = 'bogus' WHERE rowid = 2;
+            "UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 2;
              UPDATE memories SET body = CAST(x'ff41' AS TEXT) WHERE rowid = 3;",
             "ValidationError",
         ),
         (
             "a record that is not UTF-8 before a refused one",
             "UPDATE memories SET body = CAST(x'ff41' AS TEXT) WHERE rowid = 2;
-             UPDATE memories SET confidence = 'bogus' WHERE rowid = 3;",
+             UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 3;",
             "OperationalError",
         ),
     ]
