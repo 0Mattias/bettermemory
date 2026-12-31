@@ -1866,6 +1866,9 @@ def _new_links(
                     f"links[{i}].target_id cannot equal the memory's own id "
                     f"(self-links are incoherent)"
                 )
+        # One link said twice is one: the last note on it stands.
+        said = {(link.type, link.target_id): link for link in parsed_links}
+        parsed_links = list(said.values())
         # Mirror Memory._check_links's 64-entry cap. `memory_update`'s
         # `model_copy(update=...)` SKIPS field validators, so without this
         # check an over-cap links list writes to disk as status="committed"

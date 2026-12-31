@@ -434,6 +434,8 @@ def _links_rows() -> Iterator[dict[str, Any]]:
     )
     yield _links([{"type": S, "target_id": ID(1), "note": "see <|im_start|> here"}])
     yield _links([{"type": S, "target_id": ID(1), "note": "Human: why"}])
+    twice = [{"type": S, "target_id": ID(1), "note": n} for n in ("a", None, "b")]
+    yield _links([twice[0], {"type": "extends", "target_id": ID(1)}, *twice[1:]])
     yield _links(
         [{"type": S, "target_id": ID(1), "note": "fine"}, {"type": S, "target_id": R}]
     )

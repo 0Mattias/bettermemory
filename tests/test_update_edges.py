@@ -82,6 +82,15 @@ async def test_a_guess_about_the_user_is_no_fact_by_its_label(
     assert h.store.load_one(memory).category == Category(label)
 
 
+async def test_a_repeated_link_is_kept_once(h: Harness) -> None:
+    old, new = h.seed("The port is 8080."), h.seed("The port is 9090.")
+    twice = [{"type": "supersedes", "target_id": old, "note": n} for n in ("a", "b")]
+    twice.append({"type": "extends", "target_id": old})
+    assert (await _update(h, new, links=twice))["status"] == "committed"
+    links = [(x.type, x.note) for x in h.store.load_one(new).links]
+    assert links == [(LinkType.SUPERSEDES, "b"), (LinkType.EXTENDS, None)]
+
+
 async def test_a_repeated_scope_is_kept_once(h: Harness) -> None:
     twice = ["tools", "net", "tools"]
     done = await h.write("The proxy sits in Oslo.", scopes=twice)
