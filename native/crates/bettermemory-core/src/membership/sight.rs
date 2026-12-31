@@ -533,6 +533,8 @@ impl<S: MembershipLog> Membership<S> {
                 })?;
                 (k, with("rekeyed:"))
             };
+            // The path may be one it was seen at before another.
+            let k = self.touch_view(k, loc)?;
             let (k, more) = rungs.observe(self, k, loc, false, false)?;
             self.tell_left(&k, loc)?;
             let all: Vec<PyStr> = j.lines.iter().chain(&more).cloned().collect();

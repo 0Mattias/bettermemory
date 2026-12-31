@@ -304,6 +304,7 @@ impl<S: MembershipLog> Membership<S> {
                     ("evidence", PyValue::str("file and same path")),
                 ],
             )?;
+            let r = self.touch_view(r, loc)?;
             let rule = rule_of("rekeyed:", &codes);
             return self.call_silent(rungs, &r, loc, &rule, enclosing, None);
         }

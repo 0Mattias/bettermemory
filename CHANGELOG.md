@@ -727,6 +727,8 @@ at the default it had.
   space, so a rule scoped to a project named with one came up nowhere.
 - `project show`, and the question about memories an earlier folder left, no
   longer count the removed ones.
+- A clone moved and then put back where it was is known there at once, not one
+  prompt later; `project init` failed until then.
 - A question about memories that were joined to another project since is closed.
   A yes to it joined that whole project to the one that asked.
 - A `bettermemory.toml` written in a folder above a session counts for its
