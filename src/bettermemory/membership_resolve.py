@@ -21,7 +21,8 @@ and `_evicted` for the token read again, `_token_now`), `checkout_token`
 `prefetch_declared`, and of the token), `location_witness` (for the
 exchange's one question of the planned views, `prefetch_liveness`),
 `membership_alias` (an alias clone's join, `_observe`, ENG-207),
-`membership_shared`, and `membership` only under TYPE_CHECKING.
+`membership_shared`, `origin_remote` (for the key an address has now, of
+one the store keyed before), and `membership` only under TYPE_CHECKING.
 """
 
 from __future__ import annotations
@@ -138,6 +139,7 @@ from .membership_shared import (
     _view_made,
     retired_into,
 )
+from .origin_remote import spelled_now
 
 if TYPE_CHECKING:
     from .membership import Membership
@@ -1747,6 +1749,8 @@ def _observe(
         and last
         and not (remotes & last)
         and not (remotes & self._remotes_of(pid))
+        # An address the store keyed otherwise before is no other address.
+        and not (remotes & {spelled_now(key) for key in last})
     ):
         # Any other repository of the project that has an address: none names
         # this one, or the project would hold it. Asked only where one kept

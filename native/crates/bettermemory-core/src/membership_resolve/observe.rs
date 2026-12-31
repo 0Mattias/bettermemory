@@ -26,6 +26,7 @@ use crate::membership_records::records::{
 };
 use crate::membership_resolve::tally::{strength, tally_in_order};
 use crate::membership_rows::{root_file, signature};
+use crate::origin_remote::spelled_now;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::unicode::cps;
 
@@ -125,6 +126,8 @@ impl<S: MembershipLog> Membership<S> {
             && !last.is_empty()
             && remotes.is_disjoint(&last)
             && remotes.is_disjoint(&self.remotes_of(&pid)?)
+            // An address the store keyed otherwise before is no other address.
+            && !last.iter().any(|key| remotes.contains(&spelled_now(key)))
         {
             // Any other repository of the project that has an address, the
             // old one or another.

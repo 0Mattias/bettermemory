@@ -92,3 +92,10 @@ def one_spelling(host: str, path: str, *, web: bool) -> tuple[str, str]:
         case _:
             return host, path
     return "dev.azure.com", f"{org}/{project}/{repo}"
+
+
+def spelled_now(key: str) -> str:
+    """The key `location.remote_key` gives now to the address that it keyed
+    `key` before it read `one_spelling`: a store keeps the keys it was given."""
+    host, _, path = key.partition("/")
+    return "/".join(one_spelling(host, path, web=True))

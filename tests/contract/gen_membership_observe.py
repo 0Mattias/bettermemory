@@ -294,6 +294,13 @@ def _remote_cases() -> list[dict[str, Any]]:
         _case(
             n="diverged-elsewhere", keys=["new"], k={"remotes_json": ["kit"]}, **other
         ),
+        # An address keyed by an earlier spelling is the same address.
+        _case(
+            n="same-address-new-key",
+            keys=["dev.azure.com/o/p/r"],
+            k={"remotes_json": ["dev.azure.com/o/p/_git/r"]},
+            **other,
+        ),
         _case(
             n="diverged-no-address",
             keys=["new"],

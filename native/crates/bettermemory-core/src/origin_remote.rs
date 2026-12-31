@@ -389,6 +389,17 @@ fn alias(host_lower: &[u32]) -> Option<&'static str> {
         .map(|&(_, name)| name)
 }
 
+/// `spelled_now(key)`: the key an address has now that the store holds as
+/// `key`, from before [`one_spelling`] was read.
+pub fn spelled_now(key: &[u32]) -> PyStr {
+    let at = key.iter().position(|&c| c == SLASH).unwrap_or(key.len());
+    let path = key.get(at + 1..).unwrap_or_default();
+    let (mut out, path) = one_spelling(&key[..at], path, true);
+    out.push(SLASH);
+    out.extend(path);
+    out
+}
+
 /// `one_spelling(host, path, web=web)`: the one name every address of a
 /// hosted repository goes by, both inputs in lower case.
 pub fn one_spelling(host: &[u32], path: &[u32], web: bool) -> (PyStr, PyStr) {
