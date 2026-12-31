@@ -456,21 +456,24 @@ fn owners() -> Vec<Owner> {
         owner("scope_counts", none(), json!([["scope"]]), 1),
         // The window's floor and the rows from it.
         owner("events_since", none(), json!([["since"]]), 2),
+        // Each pool drawn for a text also asks the index which of the other
+        // spellings of its words a memory holds (`_match_query`), one text,
+        // counted below and not named again.
         // A pool whose admission inputs its reader does not hold yet:
         // the memory head, the digest's state, the log row at its mark,
         // the last record mutation and the digest's rows, then the
         // ranking and the stored tokenizer. Nothing matches, so no record
         // is read.
-        owner("search pool", none(), draw(NO_HIT), 7),
+        owner("search pool", none(), draw(NO_HIT), 8),
         // Inputs held from a pool drawn before the lookup was warmed: the
         // memory head, the ranking and the stored tokenizer.
-        owner("search pool again", draw(NO_HIT), draw(NO_HIT), 3),
+        owner("search pool again", draw(NO_HIT), draw(NO_HIT), 4),
         // One record, read by the `IN (?)` text the first shape sent.
         owner(
             "search pool of one record",
             draw("postgres"),
             draw("postgres"),
-            3,
+            4,
         ),
         // The newest two, read by the second shape's text.
         owner("newest pool", draw(""), draw(""), 3),
@@ -489,7 +492,7 @@ fn owners() -> Vec<Owner> {
                 "search pool after another connection's",
                 none(),
                 draw(NO_HIT),
-                3,
+                4,
             )
         },
         // A request the share says fills its pool from the index's best
@@ -503,7 +506,7 @@ fn owners() -> Vec<Owner> {
                 ["pool", "postgres", 2],
                 ["pool", "postgres", 2, ["nowhere"]]
             ]),
-            4,
+            5,
         ),
         // The pool and its statistics: the memory head, the ranking, the
         // stored tokenizer and the term's one read of the index.
@@ -511,7 +514,7 @@ fn owners() -> Vec<Owner> {
             "a pool ranked with its statistics",
             draw(NO_HIT),
             json!([["stats", "postgres", 2]]),
-            4,
+            5,
         ),
         // Inside a transaction no memo is read: the ranking, the record's
         // own admission inputs (`... WHERE m.rowid IN (?)`) and the stored
@@ -520,7 +523,7 @@ fn owners() -> Vec<Owner> {
             "a pool inside a transaction",
             json!([["begin"]]),
             draw("postgres"),
-            3,
+            4,
         ),
         // Its statistics too, uncached: the memory rows' admission inputs
         // and the term's matching ids, both through the statement cache.
@@ -528,7 +531,7 @@ fn owners() -> Vec<Owner> {
             "a pool ranked with its statistics inside a transaction",
             json!([["begin"]]),
             json!([["stats", "postgres", 2]]),
-            5,
+            6,
         ),
         // Inputs kept at the memory head another connection saw, then a
         // record mutation the digest has seen (the digest current, the
@@ -543,7 +546,7 @@ fn owners() -> Vec<Owner> {
                 "a pool whose kept inputs are advanced over the log",
                 none(),
                 json!([["pool", NO_HIT, 2], ["sql", ADVANCE_UNDONE]]),
-                8,
+                9,
             )
         },
         // The same entry over a digest that cannot serve the advance: its
@@ -580,7 +583,7 @@ fn unusable(how: &str, script: &str, undone: &str) -> Owner {
                 ["pool", NO_HIT, 2],
                 ["sql", format!("{undone} {ADVANCE_UNDONE}")]
             ]),
-            7,
+            8,
         )
     }
 }
@@ -1323,21 +1326,21 @@ fn blob_payloads() -> [InBytes; 7] {
             .collect()
     }
     [
-        ("UTF-8 bytes", |text| text.as_bytes().to_vec(), 3),
+        ("UTF-8 bytes", |text| text.as_bytes().to_vec(), 4),
         (
             "UTF-8 bytes after a BOM",
             |text| [b"\xef\xbb\xbf", text.as_bytes()].concat(),
-            3,
+            4,
         ),
         (
             "UTF-16 bytes after a BOM",
             |text| [&b"\xff\xfe"[..], &utf16(text, false)].concat(),
-            3,
+            4,
         ),
         (
             "UTF-16 bytes, big end first, no BOM",
             |text| utf16(text, true),
-            3,
+            4,
         ),
         (
             "UTF-32 bytes, little end first, no BOM",
@@ -1346,10 +1349,10 @@ fn blob_payloads() -> [InBytes; 7] {
                     .flat_map(|c| (c as u32).to_le_bytes())
                     .collect()
             },
-            3,
+            4,
         ),
-        ("bytes that are not UTF-8", |_| vec![0xff], 4),
-        ("bytes that are not JSON", |_| b"{".to_vec(), 4),
+        ("bytes that are not UTF-8", |_| vec![0xff], 5),
+        ("bytes that are not JSON", |_| b"{".to_vec(), 5),
     ]
 }
 

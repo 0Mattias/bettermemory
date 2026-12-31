@@ -80,8 +80,7 @@ const IN_CHUNK: usize = 500;
 
 /// `_PUT_ID`: the id of the memory a put holds, null for a payload that is
 /// no JSON.
-const PUT_ID: &str =
-    "CASE WHEN json_valid(payload) THEN json_extract(payload, '$.memory.id') END";
+const PUT_ID: &str = "CASE WHEN json_valid(payload) THEN json_extract(payload, '$.memory.id') END";
 
 /// `[seq, mac]` of a put that is emptied.
 type Repeat = (i64, String);
