@@ -25,7 +25,7 @@ use bettermemory_core::pyvalue::{PyError, PyStr, PyValue};
 use bettermemory_core::store::admission::{self, Refusal};
 use bettermemory_core::store::restore_lock::{Finding, State};
 use bettermemory_core::store::versions::StoreVersionError;
-use bettermemory_core::store::{StoreError, StoreFile};
+use bettermemory_core::store::{StoreError, StoreFile, SCHEMA_REVISION};
 
 const CHECK_THAT: &str = "check that /s/memory.sqlite and its directory are readable and \
 writable by this user and that no process holds the store locked, then run doctor again; \
@@ -617,10 +617,11 @@ fn a_later_store_under_an_undecodable_path_keeps_the_byte_one_character() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
     let mut conn = rusqlite::Connection::open_in_memory().expect("memory");
-    conn.execute_batch(
+    conn.execute_batch(&format!(
         "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); \
-         INSERT INTO meta VALUES('schema_revision','9'); CREATE VIEW v AS SELECT 1;",
-    )
+         INSERT INTO meta VALUES('schema_revision','{}'); CREATE VIEW v AS SELECT 1;",
+        SCHEMA_REVISION + 1
+    ))
     .expect("script");
     let deadline = admission::install(&mut conn).expect("install");
     let refusal = match admission::admit(&conn, &deadline) {
