@@ -35,8 +35,8 @@ The line schema (``bettermemory.audit/1``), one JSON object per row:
   hex, exactly as the log holds them. A consumer that keeps the last
   MAC it saw can check the next export's first ``prev_mac`` against it;
 * ``key_fingerprint``: the fingerprint of the key the row's segment is
-  signed with, read off the rekey rows the way `log.verify_chain` reads
-  them; null in a segment whose rekey row names no key;
+  signed with, by the map `log verify` checks the log under
+  (`log.RowCheck`); null in a segment whose rekey row names no key;
 * ``verified``: the row's MAC recomputed under that key and compared,
   true or false; null when this host does not hold the key. A row whose
   payload `Store.forget` replaced (``{"erased": true}``, or an event less
@@ -87,12 +87,9 @@ exported (`ExportSummary.through_seq`) and gets only what is new.
 
 from __future__ import annotations
 
-import bisect
-import contextlib
 import hashlib
 import json
 import re
-import sqlite3
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import timezone
@@ -102,24 +99,18 @@ from typing import Any
 from .erasure import REDACTED_FIELDS, record_ids
 from .log import (
     CONTROL_KINDS,
-    REKEY,
-    KeyRing,
+    MAX_SEQ,
     LogRow,
-    erasures_from,
+    RowCheck,
     history_replaced_kind,
     history_replaced_row,
-    row_stands,
+    read_snapshot,
 )
 from .origin_remote import without_login
 from .store import MEMBERSHIP_EVENT_KINDS, MUTATION_KINDS, Store
 from .time_utils import isoformat_utc, parse_event_ts
 
 AUDIT_SCHEMA = "bettermemory.audit/1"
-
-# The largest seq a range or an anchor can name: SQLite's largest
-# INTEGER. A larger Python int cannot be bound to a statement at all
-# (OverflowError), so it is refused as an argument instead.
-MAX_SEQ = 2**63 - 1
 
 # The deepest nesting a payload is exported as parsed JSON: a dict or a
 # list inside 127 others (the outermost is level 1, as `nests_deeper_than`
@@ -274,120 +265,11 @@ def utc_ts(value: str) -> str:
     return isoformat_utc(parsed.astimezone(timezone.utc))
 
 
-def _rekey_names(payload: str) -> tuple[str, str] | None:
-    """The old and new fingerprints a rekey row's payload names, read as
-    `log.verify_chain` reads them; None for a payload that names none."""
-    try:
-        names = json.loads(payload)
-        old = names["old_fingerprint"]
-        new = names["new_fingerprint"]
-    except (ValueError, KeyError, TypeError):
-        return None
-    if not isinstance(old, str) or not isinstance(new, str):
-        return None
-    return old, new
-
-
-@dataclass(frozen=True)
-class Segments:
-    """Which key signed which rows: ``starts[i]`` is the seq of the
-    rekey row that opens segment ``i``, ``fingerprints[i]`` the key it
-    names (None when its payload names none), and ``first`` the key of
-    every row before the first rekey row."""
-
-    first: str
-    starts: tuple[int, ...]
-    fingerprints: tuple[str | None, ...]
-
-    def fingerprint_for(self, seq: int) -> str | None:
-        index = bisect.bisect_right(self.starts, seq) - 1
-        return self.first if index < 0 else self.fingerprints[index]
-
-
-def segment_map(conn: sqlite3.Connection, *, current_fingerprint: str) -> Segments:
-    """The segments of the log on ``conn``, by the rules
-    `log.verify_chain` splits the chain with: the first rekey row's old
-    fingerprint names the key of the rows before it (the store's current
-    key when no rekey row exists, or when the first one names nothing),
-    and every rekey row opens a segment under the new fingerprint it
-    names. Reads the rekey rows only, through the kind index."""
-    first = current_fingerprint
-    starts: list[int] = []
-    fingerprints: list[str | None] = []
-    for seq, payload in conn.execute(
-        "SELECT seq, payload FROM log WHERE kind = ? ORDER BY seq", (REKEY,)
-    ):
-        names = _rekey_names(str(payload))
-        if not starts and names is not None:
-            first = names[0]
-        starts.append(int(seq))
-        fingerprints.append(None if names is None else names[1])
-    return Segments(first, tuple(starts), tuple(fingerprints))
-
-
-class _RowVerifier:
-    """One HMAC per row under its segment's key, each key looked up once."""
-
-    def __init__(
-        self, keyring: KeyRing, segments: Segments, conn: sqlite3.Connection
-    ) -> None:
-        self._keyring = keyring
-        self._segments = segments
-        self._keys: dict[str, bytes | None] = {}
-        self._erasures = erasures_from(conn, lambda row: self._key_for(row.seq)[1])
-
-    def _key_for(self, seq: int) -> tuple[str | None, bytes | None]:
-        """The fingerprint of the key the row at `seq` is signed with and
-        the key itself, None where the log names none or none is held."""
-        name = self._segments.fingerprint_for(seq)
-        if name is None:
-            return None, None
-        if name not in self._keys:
-            self._keys[name] = self._keyring.key_for_fingerprint(name)
-        return name, self._keys[name]
-
-    def check(
-        self,
-        *,
-        seq: int,
-        ts: str,
-        session: str | None,
-        kind: str,
-        payload: str,
-        prev_mac: str,
-        mac: str,
-    ) -> tuple[str | None, bool | None]:
-        """The segment's key fingerprint and whether the row stands
-        (`log.row_stands`): True or False, None when the key is not held
-        here."""
-        name, key = self._key_for(seq)
-        if key is None:
-            return name, None
-        row = LogRow(seq, ts, session, kind, payload, prev_mac, mac)
-        return name, row_stands(key, row, self._erasures)
-
-
 def dumps_line(line: Mapping[str, Any]) -> str:
     """One export line's text, newline included: sorted keys, no
     whitespace, ASCII only (a terminal or pipe in any locale can carry
     it, and every JSON reader decodes the escapes)."""
     return json.dumps(line, sort_keys=True, separators=(",", ":")) + "\n"
-
-
-@contextlib.contextmanager
-def read_snapshot(conn: sqlite3.Connection) -> Iterator[None]:
-    """One read transaction around the block, so every read in it sees
-    the same log however many rows the daemon appends meanwhile; rolled
-    back, since nothing in it writes. Inside a caller's transaction the
-    caller's snapshot serves."""
-    if conn.in_transaction:
-        yield
-        return
-    conn.execute("BEGIN")
-    try:
-        yield
-    finally:
-        conn.execute("ROLLBACK")
 
 
 @dataclass(frozen=True)
@@ -444,10 +326,8 @@ def _audit_lines(
     """The export's lines, one per row, read through one cursor. The
     caller holds the read snapshot."""
     conn = store.conn
-    verifier = _RowVerifier(
-        store.keyring,
-        segment_map(conn, current_fingerprint=store.key_fingerprint),
-        conn,
+    check = RowCheck(
+        conn, keyring=store.keyring, current_fingerprint=store.key_fingerprint
     )
     store_id = store.store_id
     sql, params = _select(since_seq, until_seq, kinds)
@@ -459,15 +339,7 @@ def _audit_lines(
         text = str(text)
         prev_mac = str(prev_mac)
         mac = str(mac)
-        fingerprint, verified = verifier.check(
-            seq=seq,
-            ts=ts,
-            session=session,
-            kind=kind,
-            payload=text,
-            prev_mac=prev_mac,
-            mac=mac,
-        )
+        segment = check.segment(seq)
         # A payload the store wrote is canonical JSON a few levels deep.
         # Text that is not JSON, or JSON nested past `MAX_PAYLOAD_DEPTH`
         # (or past what the parser or the redaction walk recurses
@@ -507,8 +379,10 @@ def _audit_lines(
             "payload": exported,
             "mac": mac,
             "prev_mac": prev_mac,
-            "key_fingerprint": fingerprint,
-            "verified": verified,
+            "key_fingerprint": (segment.key_fingerprint or None) if segment else None,
+            "verified": check.stands(
+                LogRow(seq, ts, session, kind, text, prev_mac, mac)
+            ),
         }
 
 
@@ -669,12 +543,10 @@ __all__ = [
     "MAX_SEQ",
     "REDACTED_FIELDS",
     "ExportSummary",
-    "Segments",
     "dumps_line",
     "export",
     "export_lines",
     "nests_deeper_than",
-    "read_snapshot",
     "rewinds_across",
     "record_actor",
     "record_ids",
@@ -683,6 +555,5 @@ __all__ = [
     "redact_text",
     "row_actor",
     "row_class",
-    "segment_map",
     "utc_ts",
 ]

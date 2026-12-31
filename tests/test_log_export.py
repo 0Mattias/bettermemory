@@ -535,34 +535,42 @@ def test_a_rekeyed_log_names_each_segment_and_verifies_with_retired_keys(
         rekeyed.close()
 
 
-def test_a_rekey_row_that_names_no_key_reads_null() -> None:
-    conn = sqlite3.connect(":memory:")
-    conn.execute(
-        "CREATE TABLE log (seq INTEGER PRIMARY KEY, ts TEXT, session TEXT, "
-        "kind TEXT, payload TEXT, prev_mac TEXT, mac TEXT)"
-    )
-    rows = [
-        (1, "store_created", "{}"),
-        (2, "rekey", "garbage"),
-        (3, "search", "{}"),
-        (4, "rekey", json.dumps({"old_fingerprint": "x", "new_fingerprint": "b"})),
-        (5, "search", "{}"),
-    ]
-    conn.executemany(
-        "INSERT INTO log VALUES (?, 't', NULL, ?, ?, '', '')",
-        rows,
-    )
-    segments = audit_export.segment_map(conn, current_fingerprint="cur")
+def test_a_rekey_row_that_names_no_key_reads_null(store: Store) -> None:
+    """One too deep to read names none either, and ends no export."""
+    store.put_memory(_memory("alpha"))
+    ends = store.log_rows()[-1].seq
+    named = json.dumps({"old_fingerprint": "x", "new_fingerprint": "ab" * 32})
+    for seq, kind, payload in (
+        (ends + 1, "rekey", "garbage"),
+        (ends + 2, "search", "{}"),
+        (ends + 3, "rekey", named),
+        (ends + 4, "rekey", "[" * 200_000),
+    ):
+        store.conn.execute(
+            "INSERT INTO log VALUES (?, 't', NULL, ?, ?, '', ?)",
+            (seq, kind, payload, "00" * 32),
+        )
+    lines = export_lines(store)
     # The first rekey row names nothing, so the first segment keeps the
-    # store's current key, as `log.verify_chain` reads it.
-    assert [segments.fingerprint_for(seq) for seq in range(1, 6)] == [
-        "cur",
-        None,
-        None,
-        "b",
-        "b",
+    # store's current key, as `log verify` reads it.
+    assert [(line["key_fingerprint"], line["verified"]) for line in lines] == [
+        *[(store.key_fingerprint, True)] * ends,
+        (None, None),
+        (None, None),
+        ("ab" * 32, None),
+        (None, None),
     ]
-    conn.close()
+
+
+@pytest.mark.parametrize("column", ["ts", "payload"])
+def test_a_value_that_is_not_text_ends_no_export(store: Store, column: str) -> None:
+    store.put_memory(_memory("alpha"))
+    store.put_memory(_memory("beta"))
+    store.conn.execute(f"UPDATE log SET {column} = CAST(x'61ff' AS TEXT) WHERE seq = 2")
+    out: list[str] = []
+    export(store, out.append)
+    lines = [json.loads(line) for line in out]
+    assert [line["verified"] for line in lines] == [True, False, True]
 
 
 def test_export_never_rekeys_or_writes_a_keyless_store(
@@ -654,20 +662,18 @@ def test_the_export_reads_one_snapshot_while_another_connection_writes(
     rows_before = len(store.log_rows())
     writer = Store.open(store.path, keys_dir=store.keys_dir)
     written: list[str] = []
-    real_segment_map = audit_export.segment_map
+    real_check = audit_export.RowCheck
 
-    def segment_map_then_write(
-        conn: sqlite3.Connection, *, current_fingerprint: str
-    ) -> audit_export.Segments:
+    def write_then_check(*args: Any, **kwargs: Any) -> audit_export.RowCheck:
         writer.put_memory(_memory("written before the rows are read"))
-        return real_segment_map(conn, current_fingerprint=current_fingerprint)
+        return real_check(*args, **kwargs)
 
     def write(line: str) -> None:
         if not written:
             writer.put_memory(_memory("written meanwhile"))
         written.append(line)
 
-    monkeypatch.setattr(audit_export, "segment_map", segment_map_then_write)
+    monkeypatch.setattr(audit_export, "RowCheck", write_then_check)
     try:
         summary = export(store, write)
     finally:
