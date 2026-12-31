@@ -1284,9 +1284,11 @@ def rules_against(
 def _one_kind(match: SupersessionMatch) -> bool:
     """Whether the two values can be two answers to one question: "PyPI" is no
     other value of "56 points". The cue code files such a pair to be looked at,
-    and a refusal needs more than that."""
+    and a refusal needs more than that. "eu-west-1" is a name with a figure in
+    it, and "us-east-1" another one."""
     return match.evidence == "kin" or not any(
-        c.isdigit() for c in f"{match.new_value}{match.old_value}"
+        value.lstrip("$\u20ac\u00a3#")[:1].isdigit()
+        for value in (match.new_value, match.old_value)
     )
 
 
