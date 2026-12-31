@@ -2212,8 +2212,8 @@ def _file_review_pairs(
         try:
             if in_batch:
                 deps.store.put_conflict(candidate.to_dict())
-            else:
-                queue.file_pair(candidate)
+            elif queue.file_pair(candidate) == "dismissed":
+                continue  # As in `_file_conflicts`.
         except (OSError, sqlite3.Error) as exc:
             log.warning(
                 "review filing for %s / %s failed (%s: %s)",

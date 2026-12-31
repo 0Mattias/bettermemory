@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
@@ -276,6 +277,22 @@ async def test_a_filed_pair_of_a_slot_asks_for_no_link_and_a_dismissed_one_is_qu
     again = await h.write(
         "Moved the staging API to port 9091 while measuring.", scopes=["key:wip"]
     )
+    assert again["status"] == "committed" and "conflicts_filed" not in again
+
+
+async def test_a_dismissed_pair_the_call_names_is_not_reported_as_filed(
+    h: Harness,
+) -> None:
+    port = await h.write("The billing service listens on port 9090 in every region.")
+    said: dict[str, Any] = {
+        "review": {"relation": {port["id"]: "conflict"}},
+        "scopes": ["key:load"],
+    }
+    first = await h.write("Billing load test runs against port 8088.", **said)
+    ConflictQueue(h.store).resolve(
+        first["conflicts_filed"][0]["pair_id"], status="dismissed", note="both hold"
+    )
+    again = await h.write("Billing load test runs against port 8099.", **said)
     assert again["status"] == "committed" and "conflicts_filed" not in again
 
 

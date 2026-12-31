@@ -616,6 +616,8 @@ at the default it had.
 - The same words saved again under a `key:` with another last day take that day,
   and a value that had ended holds again. The old day stayed, under a reply that
   said the write was saved.
+- A disagreement you dismissed is no longer named as filed when the next value of
+  its `key:` is said to disagree again.
 - "The flag is off" is no longer counted as "the flag is on" said again, nor
   "use HTTPS" as "use HTTP", "€20" as "$20", "-0.5" as "0.5" or "was" as "is".
   The reply asks the agent to compare the two.
