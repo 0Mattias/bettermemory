@@ -188,6 +188,18 @@ def test_a_paste_marked_with_an_id_ends_at_its_own_id() -> None:
     lost = '<pasted_content id="c3">'
     assert probe_text(f"see {lost} and {paste}") == f"see {lost} and  "
     assert probe_text(f'{TYPED} </pasted_content id="x">').startswith(TYPED)
+    # The same id twice: each ends at the closing tag after it.
+    assert probe_text(f"{paste} {TYPED} {paste}") == f"  {TYPED}  "
+
+
+def test_tags_of_pastes_that_never_close_are_read_in_one_go() -> None:
+    """A log of prompts pasted into one holds thousands, and each was looked
+    for to the end of the text while every session waited."""
+    tags = "".join(f'<pasted_content id="{n}">' for n in range(30_000))
+    text = f'{tags}</pasted_content id="none">'
+    began = time.process_time()
+    assert probe_text(text, cut=False) == text
+    assert time.process_time() - began < 0.5
 
 
 def test_an_unclosed_envelope_at_the_start_is_composed() -> None:

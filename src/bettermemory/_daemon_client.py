@@ -1669,9 +1669,18 @@ def _read_stdin_payload() -> dict[str, Any]:
         return {}
     for name in ("prompt", "last_assistant_message"):
         text = payload.get(name)
-        if isinstance(text, str) and len(text) > _POSTED_TEXT_CHARS:
+        if not isinstance(text, str) or len(text) <= _POSTED_TEXT_CHARS:
+            continue
+        if name == "prompt":
+            # Pastes make a prompt long, and cut in two one has no end: they
+            # go whole, as the daemon would take them out.
+            from .owner_prompt import probe_text
+
+            text = probe_text(text, cut=False)
+        if len(text) > _POSTED_TEXT_CHARS:
             half = _POSTED_TEXT_CHARS // 2
-            payload[name] = f"{text[:half]}\n{text[-half:]}"
+            text = f"{text[:half]}\n{text[-half:]}"
+        payload[name] = text
     return payload
 
 
