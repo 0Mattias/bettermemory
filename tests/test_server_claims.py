@@ -319,7 +319,7 @@ async def test_verify_refuses_when_stored_claim_went_false(
     cleared = await _call(
         server, "memory_verify", id=memory_id, claims=[], verified_paths=["pkg/mod.py"]
     )
-    assert cleared["claims"] == []
+    assert "claims" not in cleared
     assert cleared["verified_paths"] == ["pkg/mod.py"]
 
 

@@ -92,7 +92,7 @@ async def test_preserving_reverify_refuses_vanished_stored_attestation(
         verified_absent_paths=[str(attested)],
     )
     assert ok["verified"] == mid
-    assert ok["verified_paths"] == []
+    assert "verified_paths" not in ok
     assert ok["verified_absent_paths"] == [str(attested)]
 
 
@@ -371,7 +371,7 @@ async def test_a_memory_with_no_checkout_stamps_without_an_anchor(
     res = await _call(
         server, "memory_verify", id=no_repo.id, verified_paths=["notes.md"]
     )
-    assert res["verified_head"] is None
+    assert "verified_head" not in res
     assert store.load_one(no_repo.id).last_verified_at is not None
     assert store.load_one(no_repo.id).verified_head is None
 
@@ -385,7 +385,7 @@ async def test_a_memory_with_no_checkout_stamps_without_an_anchor(
         ),
     )
     res = await _call(server, "memory_verify", id=dead.id)
-    assert res["verified_head"] is None
+    assert "verified_head" not in res
     for event in _verify_events(store):
         assert "verified_head" not in event
 

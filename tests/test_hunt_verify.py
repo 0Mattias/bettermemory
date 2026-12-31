@@ -635,7 +635,7 @@ def test_a_path_behind_a_closed_folder_is_not_called_missing(
         shown = shop.call("memory_show", id=id)
         assert shown["staleness_verdict"] == FRESH
         assert shown["paths"] == {f"{closed}/backup.sh": "unconfirmed: not_readable"}
-        assert shop.check(id)["verified_absent_paths"] == []
+        assert "verified_absent_paths" not in shop.check(id)
     finally:
         closed.chmod(0o700)
     (closed / "backup.sh").unlink()

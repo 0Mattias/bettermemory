@@ -1940,7 +1940,7 @@ async def test_verify_stale_snapshot_returns_structured_stale_response(
     # Normalized to the canonical `Z` suffix (the same serializer every other
     # handler timestamp uses), not the raw `+00:00` offset form.
     assert res["current_updated"] == current.isoformat().replace("+00:00", "Z")
-    assert "Re-fetch with memory_show" in res["hint"]
+    assert "Read it with memory_show" in res["hint"]
 
 
 # ---------------------------------------------------------------------------
