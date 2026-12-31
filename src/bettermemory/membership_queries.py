@@ -194,8 +194,8 @@ def _written_afresh(self: Membership, pr: Proposal) -> str | None:
             str(ev["path"]),
             int(ev["memories"]),
             int(ev["episodes"]),
-            self.project(cand).name,
-            cand,
+            self.project(here := self._canon(cand)).name,
+            here,
             question=pr.id,
         )
     if pr.reason == LEGACY_NO_LIVE_CHECKOUT:

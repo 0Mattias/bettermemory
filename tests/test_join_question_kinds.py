@@ -176,6 +176,29 @@ def test_records_of_a_gone_folder_are_offered_to_the_project_the_checkout_is_in(
     assert asked.held_by(scene.model) == third
 
 
+def test_records_of_a_gone_folder_name_the_project_a_fork_was_joined_to(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A yes to the fork's own question merges its placeholder, which the
+    question about the records still named as the project here."""
+    asked = _asked(scene, FIRST_SIGHT)
+    at = asked.repo.path / "x"
+    at.mkdir()
+    blind = Location(
+        machine=scene.machine, cwd=str(at), state=mb.UNREADABLE, session="s1"
+    )
+    scene.model.resolve(blind)
+    scene.put(scene.model.unresolved_home(blind, session="s1"))
+    asked.repo.at = at
+    scene.see(asked.repo)
+    asked.repo.at = None
+    [app] = scene.model.proposal(asked.question).candidates
+    bm(monkeypatch, "project", "join", app)
+    [line] = scene.see(asked.repo).lines
+    assert f'may belong to project "app" ({app}) here' in line
+    assert f" join {app} " in line
+
+
 @pytest.mark.parametrize("named", ["the records' project", "the checkout's"])
 @pytest.mark.parametrize("kind", [LEGACY, IMPORT])
 def test_a_join_naming_either_side_brings_the_records_over(

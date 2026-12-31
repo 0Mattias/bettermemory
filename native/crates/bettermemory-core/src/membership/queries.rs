@@ -367,9 +367,10 @@ impl<S: MembershipStore> Membership<S> {
             let path = str_of(item(ev, "path")?)?;
             let memories = int(item(ev, "memories")?)?;
             let episodes = int(item(ev, "episodes")?)?;
-            let name = self.project(cand)?.name;
+            let here = self.canon(cand)?;
+            let name = self.project(&here)?.name;
             return Ok(Some(line_unresolved(
-                &path, memories, episodes, &name, cand, q,
+                &path, memories, episodes, &name, &here, q,
             )));
         }
         if is(&pr.reason, LEGACY_NO_LIVE_CHECKOUT) {
