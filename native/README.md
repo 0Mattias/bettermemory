@@ -5471,9 +5471,10 @@ No regular expression is matched here: the anchors come from
 - `DriftKey` holds the nine parts of the reference's tuple: the keyed
   root and head, `str(cwd)`, the anchors, the record's raw claims (every
   string, a claim `load_claims` skips included), the verify instant,
-  `verified_head`, the repository's attribute files with the governed
-  files' chain (only for a row with a governed claim, and only when both
-  read), and the walk files. Equality is the tuple's: the signatures by
+  `verified_head` with the ids of the texts the check kept beside it
+  (`verified_blobs`, sorted by path), the repository's attribute files
+  with the governed files' chain (only for a row with a governed claim,
+  and only when both read), and the walk files. Equality is the tuple's: the signatures by
   their fields, as the reference's tuples of stamps compare, and `since`
   as datetimes compare, an aware one by its instant (the same instant
   under another offset is the same key) and a naive one never equal to

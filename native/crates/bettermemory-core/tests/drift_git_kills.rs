@@ -514,6 +514,7 @@ fn a_kept_count_error_leaves_the_pass_nothing_to_memoize() {
             paths: &record,
             claims: &[],
             verified_head: None,
+            verified_blobs: None,
         };
         let got = pass.lookup(
             &mut drift_reads,

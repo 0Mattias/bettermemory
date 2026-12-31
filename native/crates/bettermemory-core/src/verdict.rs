@@ -12,7 +12,7 @@
 //! anchor, the path drift read and the commit leg's lookup, and the legs'
 //! store at the end of a resolving call that raised nothing.
 
-use crate::attestation_paths::{claimed_absent, record_path_refs, PathRefs, Record};
+use crate::attestation_paths::{claimed_absent, record_path_refs, PathRefs, Record, Targets};
 use crate::datetime::DateTime;
 use crate::pyvalue::PyStr;
 use crate::verify::status::{
@@ -39,6 +39,8 @@ pub struct VerdictMemory {
     pub claims: Vec<PyStr>,
     /// `memory.verified_head`.
     pub verified_head: Option<PyStr>,
+    /// `memory.verified_blobs`.
+    pub verified_blobs: Option<Targets>,
 }
 
 /// What `CommitLegs.lookup` resolves: a `ResolvedCommitDrift`, a

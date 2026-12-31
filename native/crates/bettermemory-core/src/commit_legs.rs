@@ -788,6 +788,7 @@ impl<'m, R: DriftReads + ?Sized, S: DriftScope + Clone> Passes for DriftPasses<'
             paths: &m.record,
             claims: &m.claims,
             verified_head: m.verified_head.as_deref(),
+            verified_blobs: m.verified_blobs.as_ref(),
         };
         let reads = &mut *self.reads;
         let resolver = &mut *self.resolver;

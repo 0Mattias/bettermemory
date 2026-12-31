@@ -182,6 +182,7 @@ fn rows(n: usize, memo: &Memo) -> (Lean, Counting, usize) {
             paths: &record,
             claims: &claims,
             verified_head: Some(&heads[i % 3]),
+            verified_blobs: None,
         };
         let (found, drift) = pass
             .lookup(
@@ -252,6 +253,7 @@ fn lookup_heads(memo: &Memo, heads: &[&str]) -> usize {
             paths: &record,
             claims: &[],
             verified_head: Some(&vh),
+            verified_blobs: None,
         };
         pass.lookup(
             &mut reads,
@@ -323,6 +325,7 @@ fn hostile_stamps_and_anchors_do_not_panic() {
             paths: &record,
             claims: &[cps("\u{0}"), vec![0xDC80], cps("::")],
             verified_head: Some(&[0xDFFF]),
+            verified_blobs: None,
         };
         for given in [Some(anchors.as_slice()), None] {
             // An error the reference raises is an answer here too.
@@ -362,6 +365,7 @@ fn extreme_tallies_answer_as_python_ints_do() {
         paths: &record,
         claims: &[],
         verified_head: None,
+        verified_blobs: None,
     };
     let (lo, hi) = (i64::MIN, i64::MAX);
     for (what, tallies, kept) in [
