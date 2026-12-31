@@ -30,10 +30,13 @@ from bettermemory.conflicts import (
 )
 from bettermemory.events import Recorder
 from bettermemory.handlers.conflicts import memory_conflicts
+from bettermemory.handlers.write import MAX_LINKS
 from bettermemory.models import (
     Category,
     Confidence,
+    LinkType,
     Memory,
+    MemoryLink,
     Source,
     generate_ulid,
 )
@@ -509,6 +512,32 @@ async def test_e2e_contradiction_verdict_refuses_when_target_is_dead(
     rescan = _unwrap(await _call(server, "memory_admin", action="conflicts", scan=True))
     assert rescan["pending_total"] == 0
     assert conflicts_pending_count(store) == 0
+
+
+async def test_e2e_contradiction_verdict_says_that_the_links_are_full(
+    store: Store,
+) -> None:
+    server = _build(store)
+    a_id, _ = await _seed_conflicting_pair(server)
+    res = _unwrap(await _call(server, "memory_admin", action="conflicts", scan=True))
+    row = res["pending"][0]
+    source = store.load_one(row["a"]["id"])
+    links = [
+        MemoryLink(type=LinkType.EXTENDS, target_id=generate_ulid())
+        for _ in range(MAX_LINKS)
+    ]
+    store.update(source.model_copy(update={"links": links}))
+
+    with pytest.raises(Exception, match=f"holds {MAX_LINKS} links") as refused:
+        await _call(
+            server,
+            "memory_admin",
+            action="conflicts",
+            id=row["id"],
+            verdict="contradiction",
+        )
+    assert "memory_update(id, links=[...])" in str(refused.value)
+    assert conflicts_pending_count(store) == 1
 
 
 async def test_e2e_dead_member_row_is_not_counted_as_pending(
