@@ -616,6 +616,9 @@ at the default it had.
 - The same words saved again under a `key:` with another last day take that day,
   and a value that had ended holds again. The old day stayed, under a reply that
   said the write was saved.
+- A rule is heard however many plain facts, or memories of other projects,
+  disagree with the write more closely. With five of them the write went in, and
+  `memory move` and `tombstones restore` named no rule.
 - A store opened through a symbolic link is held back while a restore replaces
   the file behind it, so nothing written meanwhile is lost, and `backup unlock`
   finds the store that a stopped restore moved aside there.

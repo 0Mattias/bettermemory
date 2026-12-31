@@ -880,6 +880,26 @@ async def test_a_rule_is_found_whatever_else_the_two_say(
     assert [line["id"] for line in refused["standing"]] == [stored]
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "The staging database for the shop listens on port 5433.",
+        "The staging database for the shop moved to port 5433.",
+    ],
+)
+async def test_facts_that_disagree_more_closely_do_not_hide_a_rule(
+    h: Harness, body: str
+) -> None:
+    for n in range(6):
+        h.seed(f"The staging database for the shop listens on port {6000 + n}.")
+    rule = h.seed_rule(
+        "The staging database of the shop always listens on port 5432, by day and night."
+    )
+    refused = await h.write(body, force=True)
+    assert refused["status"] == "refused_standing", refused
+    assert [line["id"] for line in refused["standing"]] == [rule]
+
+
 async def test_the_rules_refuse_with_write_supersession_off(
     h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
