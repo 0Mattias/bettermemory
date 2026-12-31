@@ -153,7 +153,7 @@ def _cli_export_mirror(
     store_path = Path(store).expanduser() if store else read_only_store_path(parser)
     with open_read_only(parser, store_path, named=bool(store)) as opened:
         try:
-            report = write_mirror(opened, Path(mirror))
+            report = write_mirror(opened, Path(mirror).expanduser())
         except MirrorRefused as exc:
             parser.error(str(exc))
     sys.stdout.write(report.render_text())
@@ -256,7 +256,7 @@ def _write_export(
 ) -> None:
     """Write the document to ``output`` atomically, or to stdout."""
     if output:
-        out_path = Path(output)
+        out_path = Path(output).expanduser()
         # Pre-check the parent is an existing directory. `atomic_write_bytes`
         # would otherwise silently create the parent tree via
         # `parent.mkdir(parents=True, exist_ok=True)` — that auto-mkdir

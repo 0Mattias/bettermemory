@@ -1711,6 +1711,8 @@ Fixed:
 - `backup create` is refused while a restore runs, warns when one was left
   half done, and backs up a store on a disk that has gone read-only.
 - A refused `key import` no longer says that it filed the key.
+- `export -o`, `export --mirror` and `membership export -o` take a path that
+  starts with `~`.
 - `backup verify` says when it has no room to check a bundle.
 - `backup create` after an interrupted `key rotate` writes a signed bundle.
 - On a full or failing disk, searches, shows and the session start go on

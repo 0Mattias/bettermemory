@@ -486,6 +486,26 @@ def test_json_export_creates_no_store_where_none_exists(
     assert not (tmp_path / "memory.sqlite").exists()
 
 
+@pytest.mark.parametrize(
+    "command",
+    [["export", "-o"], ["export", "--mirror"], ["membership", "export", "-o"]],
+)
+def test_an_export_reads_a_home_folder_as_the_other_commands_do(
+    populated_store: tuple[Path, Store],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: list[str],
+) -> None:
+    """A quoted `~`, or one after `=`, reaches the command as it is."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setattr("sys.argv", ["bettermemory", *command, "~/kept"])
+    main()
+    assert (home / "kept").exists()
+
+
 def test_json_export_reads_a_store_without_its_key_and_never_rekeys(
     populated_store: tuple[Path, Store],
     tmp_path: Path,

@@ -142,7 +142,7 @@ def _export(output: str | None, parser: argparse.ArgumentParser) -> None:
     if output is None:
         sys.stdout.write(text)
         return
-    target = Path(output)
+    target = Path(output).expanduser()
     if not target.parent.is_dir():
         _fail(f"--output parent directory does not exist: {quoted(str(target.parent))}")
     try:
