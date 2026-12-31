@@ -71,7 +71,7 @@ from .store_residue import (
     has_residue,
     merge_index,
 )
-from .store_rows import _unknown_record_fields, body_sha256
+from .store_rows import UNREADABLE, _unknown_record_fields, body_sha256
 from .store_schema import NotFoundError, PairedStoreError
 from .store_versions import raise_minimums
 
@@ -353,9 +353,14 @@ def _delete_import(
     from. The delete's own log row would name that path again, so it is
     written only where the log needs one: when an earlier import of the
     same path brought in another record, whose row stays and would
-    otherwise be folded back."""
+    otherwise be folded back. A damaged row is folded into nothing."""
     for raw in tx.execute("SELECT payload FROM log WHERE kind = 'import_put'"):
-        fields = json.loads(raw[0])
+        try:
+            fields = json.loads(raw[0])
+        except UNREADABLE:
+            continue
+        if not isinstance(fields, dict):
+            continue
         if fields.get("source") == source and fields.get("memory_id") not in ids:
             self._mutate(tx, "import_delete", {"source": source}, session=session)
             return

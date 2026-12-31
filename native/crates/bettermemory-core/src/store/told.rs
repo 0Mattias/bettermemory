@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use rusqlite::{Connection, OptionalExtension};
 
 use super::writers::{py_failed, RecordWriteError};
-use super::{log_row, LOG_SELECT};
+use super::{log_row_any, LOG_SELECT};
 use crate::json;
 use crate::lexicon::{expand_kebab, fts_phrase, strip_stopwords, tokenize};
 use crate::log::LogRow;
@@ -309,7 +309,7 @@ impl<'c> Told<'c> {
         for seq in self.may_repeat(skip)? {
             let row = conn
                 .prepare_cached(&format!("{LOG_SELECT} WHERE seq = ?"))?
-                .query_row([seq], |row| Ok(log_row(row)))??;
+                .query_row([seq], |row| Ok(log_row_any(row)))??;
             if let Some(left) = self.payload(&row)? {
                 out.push((row, left));
             }

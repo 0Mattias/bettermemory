@@ -44,7 +44,7 @@ use super::unused::trees_with_text;
 use super::versions::raise_minimums;
 use super::write::WriteError;
 use super::writers::{provenance_failed, py_failed, RecordWriteError, Relink, WriterNotPorted};
-use super::{log_row, sql_value, SqlValue, LOG_SELECT};
+use super::{damaged_value, log_row, log_row_any, sql_value, SqlValue, LOG_SELECT};
 use crate::erasure::{erased_payload, with_field, without_links};
 use crate::json;
 use crate::log::erased::{forgotten_ids, payload_sha256, ERASED};
@@ -804,6 +804,17 @@ pub(super) fn delete_checks(
     Ok(())
 }
 
+/// The payload of each `import_put` row of the log.
+fn import_payloads(conn: &Connection) -> Result<Vec<String>, RecordWriteError> {
+    let mut statement = conn.prepare("SELECT payload FROM log WHERE kind = 'import_put'")?;
+    let mut rows = statement.query([])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        out.push(damaged_value(row.get_ref(0)?)?.py_str());
+    }
+    Ok(out)
+}
+
 /// The import rows of `id`, one of `ids`.
 pub(super) fn delete_imports(
     tx: &mut Transaction<'_>,
@@ -825,7 +836,7 @@ pub(super) fn delete_imports(
 /// read from. The delete's own log row would name that path again, so it
 /// is written only where the log needs one: when an earlier import of the
 /// same path brought in another record, whose row stays and would
-/// otherwise be folded back.
+/// otherwise be folded back. A damaged row is folded into nothing.
 fn delete_import(
     tx: &mut Transaction<'_>,
     source: &str,
@@ -833,12 +844,10 @@ fn delete_import(
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
     let mut needed = false;
-    for raw in column_of(
-        tx.connection(),
-        "SELECT payload FROM log WHERE kind = 'import_put'",
-        &[],
-    )? {
-        let fields = json::loads(&unicode::cps(&raw.py_str())).map_err(py_failed)?;
+    for payload in import_payloads(tx.connection())? {
+        let Ok(fields @ PyValue::Dict(_)) = json::loads(&unicode::cps(&payload)) else {
+            continue;
+        };
         if fields.get("source") == Some(&PyValue::str(source))
             && !matches!(fields.get("memory_id"), Some(PyValue::Str(id)) if ids.contains(id))
         {
@@ -1080,7 +1089,7 @@ fn naming_rows(conn: &Connection, ids: &[String]) -> Result<Vec<LogRow>, RecordW
     let mut rows = statement.query(params_from_iter(ids))?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
-        out.push(log_row(row)?);
+        out.push(log_row_any(row)?);
     }
     Ok(out)
 }
@@ -1115,7 +1124,7 @@ fn naming_any(conn: &Connection, ids: &[String]) -> Result<Vec<LogRow>, RecordWr
     let mut statement = conn.prepare(&format!("{LOG_SELECT} WHERE seq = ?"))?;
     found
         .into_iter()
-        .map(|seq| Ok(statement.query_row([seq], |row| Ok(log_row(row)))??))
+        .map(|seq| Ok(statement.query_row([seq], |row| Ok(log_row_any(row)))??))
         .collect()
 }
 

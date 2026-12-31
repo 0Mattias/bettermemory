@@ -348,6 +348,28 @@ def test_a_damaged_memory_stops_no_other_forget(store: Store, raw: str) -> None:
     assert left == [damaged.id]
 
 
+@pytest.mark.parametrize("payload", ["'['", "'7'", "'null'", "CAST(x'ff' AS TEXT)"])
+def test_a_damaged_import_row_stops_no_forget_of_an_imported_memory(
+    store: Store, payload: str
+) -> None:
+    """It brought no memory in that a fold could put back."""
+    old, new = _told_everywhere(store)
+    for source, memory in (("/notes/a.md", new), ("/notes/b.md", new)):
+        store.put_import(
+            source, content_hash="b", imported_at="2026-01-02", memory_id=memory.id
+        )
+    _edit(
+        store,
+        f"UPDATE log SET payload = {payload} WHERE kind = 'import_put' "
+        "AND payload LIKE '%/notes/a.md%'",
+    )
+    assert store.forget([old.id]).ids == (old.id,)
+    assert {row["source"] for row in store.list_imports()} == {
+        "/notes/a.md",
+        "/notes/b.md",
+    }
+
+
 def test_two_memories_forgotten_one_after_the_other(store: Store) -> None:
     """A row that names both is replaced twice, and stands by the later."""
     a = store.write(content="a", scopes=["x"])
