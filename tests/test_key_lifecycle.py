@@ -470,6 +470,23 @@ def test_adopt_binds_the_ring_to_a_copy_on_the_record(
     assert _verify(copy) == "ok"
 
 
+def test_a_failed_adopt_leaves_an_unbound_ring_unbound(
+    tmp_path: Path, keys_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, store_id = _store(tmp_path / "home")
+    ring = _ring(keys_dir, store_id)
+    ring.binding_path().unlink()
+
+    def no_row(*_: object) -> int:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(lifecycle, "_append_row", no_row)
+    report = lifecycle.adopt_ring(path, apply=True)
+    assert report["status"] == "failed"
+    assert "the binding was put back" in report["detail"]
+    assert ring.read_binding() is None
+
+
 def test_adopt_of_a_ring_bound_here_already_changes_nothing(
     tmp_path: Path, keys_dir: Path
 ) -> None:

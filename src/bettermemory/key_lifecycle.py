@@ -765,9 +765,7 @@ def adopt_ring(
                 )
         except (ValueError, sqlite3.Error, OSError, RuntimeError) as exc:
             # Nothing is on the record, so the binding goes back as it was.
-            if previous is not None:
-                with contextlib.suppress(OSError):
-                    ring.rebind_store(previous)
+            _restore_binding(ring, previous)
             report["status"] = FAILED
             report["detail"] = f"the binding was put back; the record failed: {exc}"
             return report
