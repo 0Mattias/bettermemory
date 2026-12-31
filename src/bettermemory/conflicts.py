@@ -776,7 +776,7 @@ class ConflictQueue:
         apart: Callable[[str, str], bool] | None = None,
     ) -> dict[str, int]:
         """Fold a fresh scan into the queue: new pairs are added, pending
-        rows refreshed, dismissed rows resurrected when a judged body
+        rows refreshed, judged rows resurrected when a judged body
         changed since the verdict, and rows whose member is no longer
         active collected, provided the caller's snapshot covers the
         whole active set (`gc_deferred` says when it did not). A pending
@@ -798,9 +798,14 @@ class ConflictQueue:
                     existing.similarity = cand.similarity
                     existing.detector = existing.detector or cand.detector
                     refreshed += 1
-                elif existing.status == "dismissed" and self._judged_content_changed(
-                    existing, memories_by_id
-                ):
+                elif (
+                    existing.status == "dismissed"
+                    # The link a ruling writes changes `updated`, so only the
+                    # bodies as judged say that one of the two changed.
+                    or existing.status == "confirmed"
+                    and existing.verdict_hash_a is not None
+                    and existing.verdict_hash_b is not None
+                ) and self._judged_content_changed(existing, memories_by_id):
                     existing.status = "pending"
                     existing.verdict_ts = None
                     existing.note = None

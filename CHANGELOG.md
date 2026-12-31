@@ -1583,7 +1583,8 @@ Fixed:
   not a value with the one it replaced, not a fact out of force, not two
   projects'. A true memory no longer reads as disputed for one of those.
 - Two memories you ruled a contradiction stay marked as disputed at session
-  start until one of them is changed, removed or replaced.
+  start until one of them is changed, removed or replaced. One changed to
+  another value that still disagrees is asked about again by the next scan.
 - A rule under a `key:` that is changed after the web was read stays in force
   until you confirm the new one. Changed before already, its first wording came
   back.

@@ -1,5 +1,5 @@
 //! The store's reads of its `use` rows and of the pending conflict pairs
-//! (`store_index.py`): `pending_conflict_pairs`, `contradicted_at` with
+//! (`store_index.py`): `pending_conflict_pairs`, `open_conflict_pairs`, `contradicted_at` with
 //! `_contradictions`, and `negative_uses`, each over a `&Connection` (the
 //! reference's `self._conn`). The memo the reference keeps on the store
 //! object (`_contradicted_held`, `_negative_held`) is [`UseReads`], a value
@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, ToSql};
 
+use crate::conflicts::body_hash;
 use crate::datetime::{parse_record_dt, DateTime};
 use crate::json::{self, LoadError};
 use crate::pyvalue::{int_from_str, py_int, PyError, PyStr, PyValue};
@@ -52,32 +53,52 @@ pub fn pending_conflict_pairs(
     Ok(out)
 }
 
-/// `open_conflict_pairs`: the pending pairs whose two memories are active,
-/// neither replacing the other.
+/// `open_conflict_pairs`: the pairs that still ask something, by id: both
+/// memories are active and neither replaces the other, and the pair is
+/// pending, or was ruled a contradiction whose link stands while both say
+/// what was judged.
 pub fn open_conflict_pairs(
     conn: &Connection,
 ) -> Result<Vec<(String, String, String)>, EventReadError> {
-    let pairs = pending_conflict_pairs(conn)?;
-    if pairs.is_empty() {
-        return Ok(pairs);
-    }
     let mut stmt = conn.prepare_cached(
-        "SELECT id FROM conflicts AS c WHERE status = 'pending' AND (\
-         NOT EXISTS (SELECT 1 FROM memories WHERE id = c.a_id) \
-         OR NOT EXISTS (SELECT 1 FROM memories WHERE id = c.b_id) \
-         OR EXISTS (SELECT 1 FROM memory_links WHERE type = 'supersedes' \
+        "SELECT id, a_id, b_id, status, verdict_hash_a, verdict_hash_b, \
+         (SELECT body FROM memories WHERE id = c.a_id), \
+         (SELECT body FROM memories WHERE id = c.b_id) \
+         FROM conflicts AS c WHERE (status = 'pending' OR status = 'confirmed' \
+         AND EXISTS (SELECT 1 FROM memory_links WHERE type = 'contradicts' \
          AND ((source_id = c.a_id AND target_id = c.b_id) \
-         OR (source_id = c.b_id AND target_id = c.a_id))))",
+         OR (source_id = c.b_id AND target_id = c.a_id)))) \
+         AND EXISTS (SELECT 1 FROM memories WHERE id = c.a_id) \
+         AND EXISTS (SELECT 1 FROM memories WHERE id = c.b_id) \
+         AND NOT EXISTS (SELECT 1 FROM memory_links WHERE type = 'supersedes' \
+         AND ((source_id = c.a_id AND target_id = c.b_id) \
+         OR (source_id = c.b_id AND target_id = c.a_id))) ORDER BY id",
     )?;
     let mut rows = stmt.query([])?;
-    let mut closed = std::collections::HashSet::new();
+    let mut out = Vec::new();
     while let Some(row) = rows.next()? {
-        closed.insert(column(row, 0)?.py_str());
+        let judged = column(row, 3)?.py_str() == "confirmed";
+        if judged && (changed(row, 4, 6)? || changed(row, 5, 7)?) {
+            continue;
+        }
+        out.push((
+            column(row, 1)?.py_str(),
+            column(row, 2)?.py_str(),
+            column(row, 0)?.py_str(),
+        ));
     }
-    Ok(pairs
-        .into_iter()
-        .filter(|(_, _, id)| !closed.contains(id))
-        .collect())
+    Ok(out)
+}
+
+/// Whether the body in column `body` is another one than the one judged,
+/// whose hash is in column `judged`; never without a hash.
+fn changed(row: &rusqlite::Row<'_>, judged: usize, body: usize) -> Result<bool, EventReadError> {
+    let judged = match column(row, judged)? {
+        SqlValue::Null => return Ok(false),
+        hash => hash.py_str(),
+    };
+    let says = body_hash(&unicode::cps(&column(row, body)?.py_str())).ok();
+    Ok(says != Some(judged))
 }
 
 /// A fetched column: `sqlite3` decodes every selected column as it
