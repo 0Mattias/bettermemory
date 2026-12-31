@@ -681,6 +681,18 @@ def _lay_out_rows() -> list[dict[str, Any]]:
         # The values give way before a rule loses anything.
         _lay_out([_item("a", sentence * 60)], short, [_item("v", sentence * 90)], note),
         _lay_out(ten[:9], [], [_item(f"v{i}", sentence * 40) for i in range(4)], note),
+        # What is kept for the values ends at what they take: at that, one
+        # under it and one over, beside rules that fill the rest.
+        *(
+            _lay_out(
+                [_item("a", "z" * 1_000 + "."), _item("b", "y" * (rest - 1_005))],
+                [],
+                [_item("v", "x" * (size - len(brief_text.VALUES_LABEL) - 4))],
+                [],
+            )
+            for size in (1_800, 1_801, 1_802)
+            for rest in (alone - size, alone - size + 1)
+        ),
         # Then the rules lose their reasons, then their length.
         *(
             _lay_out(

@@ -458,7 +458,12 @@ def confirm_compaction(
     (`RecallState.resolve_compaction`), and records `segment_opened` with
     the ``marker`` and the ``opened_at`` of the signal, stamped
     `triggered_from` by the hook that read it. A read that finds none
-    leaves the signal for the next, however late: the signal ends only on
+    leaves the signal for the next, however late. One made more than
+    `HOOK_TIMEOUT_SECONDS` after the signal, with the session's conversation
+    gone on and no marker in a subagent's transcript either, is the last:
+    the hooks a marker waits for have ended, so none can come any more, and
+    each later hook would search every transcript for the rest of the
+    session (`RecallState.stop_looking`). The signal itself ends only on
     a row the log holds (its confirmation, a clear, another compact, or
     its take-back for a subagent), so the state rebuilt from the log holds
     it exactly when the daemon does. While a signal is pending each hook
@@ -477,6 +482,8 @@ def confirm_compaction(
         if at is None:
             return opened
         after = at
+        if not state.looks_for_marker(key, at=at):
+            continue
         opened = (
             _confirm_signal(
                 store=store,
@@ -598,6 +605,8 @@ def _attribute_compaction(
     session's segment does not change, so nothing is settled."""
     found = _subagent_marker_near(transcript_path, at)
     if found is None:
+        if now - at > timedelta(seconds=HOOK_TIMEOUT_SECONDS):
+            state.stop_looking(key, at=at)
         return
     agent, marker = found
     scope = RecallState(agent_id=agent.agent_id).segment(store, key, now=now)
@@ -1629,8 +1638,10 @@ def _seen_in_segment(
     view: SegmentView,
     own_since: datetime,
     recent: list[dict[str, Any]],
+    asked: Collection[str],
 ) -> set[str]:
-    """Take the turn, its segment and log window; return the ids it has seen."""
+    """Take the turn, its segment and log window; return the ids it has seen,
+    of the `asked` ones: only rows that name one of them are read."""
     key, caller = turn.key, turn.caller
     sessions = {key[1]} | joined_sessions(
         recent, harness_session=key[1], worktree_root=caller.worktree_root
@@ -1638,7 +1649,9 @@ def _seen_in_segment(
     renamed = renames(recent).get(key[1])
     return _seen_in_log(
         turn.store.events_of_kinds(
-            _SEEN_KINDS.union(_SHOWN_FIELDS), since=min(own_since, view.started_at)
+            _SEEN_KINDS.union(_SHOWN_FIELDS),
+            since=min(own_since, view.started_at),
+            naming=asked,
         ),
         since=view.started_at,
         own_since=own_since,
@@ -1669,7 +1682,6 @@ def _choose_hits(
     )
     admitted_here = set(admitted.delivered)
     withheld = dict(admitted.suppressed)
-    seen = _seen_in_segment(turn, view, own_since, recent)
     hit_ids = [hit.id for hit in report.top_hits]
     # What is in force (RS-F7 part 3): an admitted hit some admitted
     # record supersedes yields its slot to its head; a head shown in its
@@ -1682,6 +1694,7 @@ def _choose_hits(
         entry.id for entry in forced.values() if not entry.history and not entry.held
     }
     wanted = list(dict.fromkeys([*hit_ids, *(entry.id for entry in forced.values())]))
+    seen = _seen_in_segment(turn, view, own_since, recent, wanted)
     memories = {memory.id: memory for memory in store.load_many(wanted)}
     trust = store.trust_rows(wanted)
     # Written after an outside call and not yet confirmed (`outside_input`):

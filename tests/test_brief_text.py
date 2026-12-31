@@ -229,6 +229,24 @@ def test_the_values_that_find_no_room_are_named() -> None:
     assert len(text) <= bt.CEILING
 
 
+def _that_take(prefix: str, label: str, count: int, size: int) -> list[Item]:
+    """`count` items that take `size` characters under `label`."""
+    rest = size - len(label) - 1
+    sizes = [rest // count + (i < rest % count) for i in range(count)]
+    return _items(prefix, ["x" * (n - len("- \n")) for n in sizes])
+
+
+@pytest.mark.parametrize("size", [1_490, 1_501, 1_600, 1_800, 1_801, 1_802, 2_400])
+def test_rules_and_values_that_fill_the_brief_are_all_whole(size: int) -> None:
+    room = bt.CEILING - len(bt.HEADER)
+    values = _that_take("v", bt.VALUES_LABEL, 3, size)
+    for count in range(1, 14):
+        rules = _that_take("r", bt.RULES_LABEL, count, room - size)
+        layout = lay_out(rules, [], values, [])
+        assert layout.left_out == 0 and layout.values_out == ()
+        assert len(layout.text()) == bt.CEILING
+
+
 def test_a_value_without_a_stop_is_named_beside_many_rules() -> None:
     steps = "release checklist:\n" + "\n".join(f"step {i} sign it" for i in range(90))
     rule = "Do this one thing. " + "It has a long reason behind it. " * 14

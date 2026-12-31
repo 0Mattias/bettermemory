@@ -138,15 +138,25 @@ impl Fake {
 pub struct Store<'a>(pub &'a Fake);
 
 impl SettleStore for Store<'_> {
-    fn events_of_kinds(&mut self, kinds: &[&str], since: &DateTime) -> Vec<PyValue> {
+    fn events_of_kinds(&mut self, _: &[&str], _: &DateTime) -> Vec<PyValue> {
+        unreachable!()
+    }
+    fn session_events_of_kinds(
+        &mut self,
+        session: &[u32],
+        kinds: &[&str],
+        since: &DateTime,
+    ) -> Vec<PyValue> {
         self.0.push(vec![
-            s("eok"),
+            s("seok"),
+            PyValue::Str(session.to_vec()),
             PyValue::List(kinds.iter().map(|k| s(k)).collect()),
             PyValue::DateTime(*since),
         ]);
+        let under = |e: &&Value| e["session"].as_str().map(cps).as_deref() == Some(session);
         get(&self.0.case, "ev")
             .and_then(Value::as_array)
-            .map(|a| a.iter().map(plain).collect())
+            .map(|a| a.iter().filter(under).map(plain).collect())
             .unwrap_or_default()
     }
     fn events_since(&mut self, _since: &DateTime) -> Vec<PyValue> {

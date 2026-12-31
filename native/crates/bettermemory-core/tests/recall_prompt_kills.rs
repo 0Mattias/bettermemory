@@ -83,7 +83,7 @@ fn settle_failure_of_the_audit_stamp_is_a_warning_and_skips_the_settlement() {
     let (_, log) = run("settle", &json!({"now": "0001-01-01T02:00:00+00:00"}));
     assert_eq!(kinds(&log), ["on", "warn"]);
     let (_, log) = run("settle", &json!({}));
-    assert_eq!(kinds(&log), ["on", "eok", "settle"]);
+    assert_eq!(kinds(&log), ["on", "seok", "settle"]);
 }
 
 #[test]

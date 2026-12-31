@@ -37,6 +37,8 @@ entries}``. A case holds:
   runs, ``"forget_near"`` while `_marker_near` runs; ``cap``: the
   captured worktree root (or ``"!raise"``); ``rec_raise``: the recorder
   raises on ``segment_opened``;
+- ``hooks``: how many hooks in turn ask (default 1; ``o`` is the last
+  one's answer);
 - ``ev``, ``recent``, ``joined``: what the settlement's reads answer.
 
 A raise of a fake is `OSError` (the transcript reads, the capture) or
@@ -232,20 +234,22 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         ):
             stack.enter_context(mock.patch.object(target, name, fake))
         try:
-            got = recall.confirm_compaction(
-                store=f,  # type: ignore[arg-type]
-                state=state,
-                key=(HARNESS, SESSION),
-                transcript_path=case.get("tp", TP),
-                cfg=SimpleNamespace(  # type: ignore[arg-type]
-                    telemetry=SimpleNamespace(enabled=case.get("tel", True))
-                ),
-                triggered_from=case.get("tf", "prompt_hook"),
-                now=datetime.fromisoformat(case.get("now", NOW)),
-                cwd=case.get("cwd"),
-                agent=None if agent is None else rs.Subagent.from_payload(*agent),
-                **kwargs,
-            )
+            got: Any = None
+            for _ in range(case.get("hooks", 1)):
+                got = recall.confirm_compaction(
+                    store=f,  # type: ignore[arg-type]
+                    state=state,
+                    key=(HARNESS, SESSION),
+                    transcript_path=case.get("tp", TP),
+                    cfg=SimpleNamespace(  # type: ignore[arg-type]
+                        telemetry=SimpleNamespace(enabled=case.get("tel", True))
+                    ),
+                    triggered_from=case.get("tf", "prompt_hook"),
+                    now=datetime.fromisoformat(case.get("now", NOW)),
+                    cwd=case.get("cwd"),
+                    agent=None if agent is None else rs.Subagent.from_payload(*agent),
+                    **kwargs,
+                )
             answer: Any = None if got is None else _view_form(got)
         except (
             OSError,
@@ -317,6 +321,25 @@ CASES: list[tuple[str, dict[str, Any]]] = [
         {"rows": _text(BASE), "now": "2026-01-01T12:05:00+00:00", **_TAKE},
     ),
     ("went on, no subagent found", {"rows": _text(BASE), "on": True, "sub": None}),
+    *(
+        (
+            f"went on, no subagent found, {name}",
+            {"rows": _text(BASE), "on": True, "sub": None, "hooks": 2, "now": now},
+        )
+        for name, now in (
+            ("at the hooks' timeout: looked for again", "2026-01-01T12:14:00+00:00"),
+            ("past it: looked for once", "2026-01-01T12:14:00.000001+00:00"),
+        )
+    ),
+    (
+        "not gone on yet: the next hook looks again",
+        {
+            "rows": _text(BASE),
+            "on": False,
+            "hooks": 2,
+            "now": "2026-01-01T13:00:00+00:00",
+        },
+    ),
     ("a subagent found, the next segment", {"rows": _text(BASE), **_TAKE}),
     (
         "a subagent found, its scope's segment equal",

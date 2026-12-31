@@ -29,8 +29,9 @@ one of:
 Events are plain JSON objects (no floats, no surrogates). A case's
 ``seg`` / ``closed`` is a view: ``at`` (its start), ``n`` (its segment),
 ``settled``, ``roots`` and ``by`` (``{id: [surface, shown_event_id]}``).
-The store's event reads answer the case's lists as they are, unfiltered,
-so the function's own filters are what the rows pin. ``bodies`` maps an id
+The store's event reads answer the case's lists unfiltered, so the
+function's own filters are what the rows pin; a read of one session's
+answers the events recorded under it. ``bodies`` maps an id
 to its body, or to ``"!nf"`` (`MemoryNotFoundError`) or ``"!tomb"``
 (`TombstonedError`). ``joined`` is what `joined_sessions` answers and
 ``chains`` what `review.find_chain` reads (``[open, standing_refused]``,
@@ -107,10 +108,16 @@ class _Fakes:
         self.log.append(["eok", list(kinds), since])
         return [dict(e) for e in self.case.get("ev", [])]
 
-    def session_events_of_kinds(self, session: str, kinds: Any) -> list[Any]:
-        # `sessions.join_window` asks for the session's own /clear or
-        # /resume; the native build's trait answers the joined window.
-        return []
+    def session_events_of_kinds(
+        self, session: str, kinds: Any, *, since: datetime | None = None
+    ) -> list[Any]:
+        if since is None:
+            # `sessions.join_window` asks for the session's own /clear or
+            # /resume; the native build's trait answers the joined window.
+            return []
+        self.log.append(["seok", session, list(kinds), since])
+        rows = self.case.get("ev", [])
+        return [dict(e) for e in rows if e.get("session") == session]
 
     def events_since(self, since: datetime) -> list[dict[str, Any]]:
         self.log.append(["es", since])
@@ -545,9 +552,12 @@ class _IFakes:
         self.log: list[Any] = []
         self.calls = 0
 
-    def events_of_kinds(self, kinds: Any, *, since: datetime) -> list[dict[str, Any]]:
-        self.log.append(["eok", list(kinds), since])
-        return [dict(e) for e in self.case.get("ev", [])]
+    def session_events_of_kinds(
+        self, session: str, kinds: Any, *, since: datetime
+    ) -> list[dict[str, Any]]:
+        self.log.append(["seok", session, list(kinds), since])
+        rows = self.case.get("ev", [])
+        return [dict(e) for e in rows if e.get("session") == session]
 
     def has_memories(self) -> bool:
         self.log.append(["hm"])

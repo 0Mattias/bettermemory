@@ -138,7 +138,13 @@ pub fn run(conn: &Connection, case: &Value, offset: Option<i32>) -> Value {
             )
         }
         "session_events_of_kinds" => answer(
-            session_events_of_kinds(conn, &text(&args["session"]), &texts(&args["kinds"])),
+            session_events_of_kinds(
+                conn,
+                &text(&args["session"]),
+                &texts(&args["kinds"]),
+                args["since"].as_str().map(|_| since()).as_ref(),
+                &local,
+            ),
             ev,
         ),
         other => panic!("no call {other}"),

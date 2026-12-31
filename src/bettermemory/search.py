@@ -54,6 +54,7 @@ from .search_bm25 import (
     CorpusStats as CorpusStats,
     _MemoryTokens as _MemoryTokens,
     _filler_floor_stats as _filler_floor_stats,
+    _query_words,
     _scope_tokens as _scope_tokens,
     compute_idf as compute_idf,
     idf_terms as idf_terms,
@@ -1143,6 +1144,7 @@ def _score_keyword(
     `candidate_tokens` (optional): precomputed `_MemoryTokens`,
     index-aligned with `candidates` — see `search()`."""
     out: list[tuple[Memory, float, list[str]]] = []
+    words = _query_words(query_tokens)
     for i, memory in enumerate(candidates):
         score, matched = score_memory(
             memory,
@@ -1152,6 +1154,7 @@ def _score_keyword(
             tokens=candidate_tokens[i] if candidate_tokens is not None else None,
             scaffold_terms=scaffold_terms,
             scaffold_weight=scaffold_weight,
+            words=words,
         )
         if score > 0:
             out.append((memory, score, matched))
@@ -1184,6 +1187,7 @@ def _score_bm25(
     if avgdl <= 0:
         return []
     out: list[tuple[Memory, float, list[str]]] = []
+    words = _query_words(query_tokens)
     for i, memory in enumerate(candidates):
         score, matched = score_memory_bm25(
             memory,
@@ -1195,6 +1199,7 @@ def _score_bm25(
             half_life_days=half_life_days,
             tokens=candidate_tokens[i] if candidate_tokens is not None else None,
             stopword_fallback=stopword_fallback,
+            words=words,
         )
         if score > 0:
             out.append((memory, score, matched))

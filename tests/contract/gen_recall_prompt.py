@@ -16,7 +16,7 @@ in order and the answer (or ``{"err": name}``), in `_plain`'s compact
 form.
 
 The fakes: the store answers ``recent`` to `events_since` and ``audits``
-to `events_of_kinds`; `bridged_session` answers ``bridge`` and
+of the session to `session_events_of_kinds`; `bridged_session` answers ``bridge`` and
 `_disabled_scopes_from_events` ``scopes``; the admission is a name, and
 `Admission.on(surface)` answers ``name@surface``; `settle_interrupted`
 raises ``raise`` (``[class, message]``) when given; `_probe_message`
@@ -114,18 +114,20 @@ class _Fakes:
         self.log: list[Any] = []
         self.minted = 0
 
-    def session_events_of_kinds(self, session: str, kinds: Any) -> list[Any]:
-        # `sessions.join_window` asks for the session's own /clear or
-        # /resume; the native build's trait answers the joined window.
-        return []
+    def session_events_of_kinds(
+        self, session: str, kinds: Any, *, since: datetime | None = None
+    ) -> list[Any]:
+        if since is None:
+            # `sessions.join_window` asks for the session's own /clear or
+            # /resume; the native build's trait answers the joined window.
+            return []
+        self.log.append(["seok", session, list(kinds), since])
+        rows = self.case.get("audits", [])
+        return [dict(e) for e in rows if e.get("session") == session]
 
     def events_since(self, since: datetime) -> list[dict[str, Any]]:
         self.log.append(["es", since])
         return [dict(e) for e in self.case.get("recent", [])]
-
-    def events_of_kinds(self, kinds: Any, *, since: datetime) -> list[dict[str, Any]]:
-        self.log.append(["eok", list(kinds), since])
-        return [dict(e) for e in self.case.get("audits", [])]
 
     def bridged(
         self, events_: list[Any], *, harness_session: str, worktree_root: str | None

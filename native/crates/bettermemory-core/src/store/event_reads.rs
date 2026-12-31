@@ -527,7 +527,8 @@ pub(super) fn all_of_kinds(
 }
 
 /// `session_events_of_kinds`: the telemetry rows of `kinds` recorded under
-/// `session`, in log order, through `log_by_session`; when the hinted
+/// `session`, in log order, those stamped at or after `since` where one is
+/// given, through `log_by_session`; when the hinted
 /// `execute` raises an OperationalError (a store without the index, or an
 /// interrupt or busy store before the first row) the rows are read without
 /// the hint ([`walk_each_or`]).
@@ -535,21 +536,29 @@ pub fn session_events_of_kinds(
     conn: &Connection,
     session: &[u32],
     kinds: &[PyStr],
+    since: Option<&DateTime>,
+    local_offset: &dyn Fn(&DateTime) -> Option<i32>,
 ) -> Read<PyValue> {
     let names: BTreeSet<&PyStr> = kinds.iter().collect();
     if names.is_empty() {
         return Read::empty();
     }
     let run = || -> Result<Read<PyValue>, EventReadError> {
+        let cut = match since {
+            Some(since) => Some(prefix(&window_cut(since, local_offset)?)),
+            None => None,
+        };
         let session = bound(session)?;
         let names: Vec<String> = names.iter().map(|n| bound(n)).collect::<Result<_, _>>()?;
         let hinted = format!(
-            "{} INDEXED BY log_by_session WHERE session = ? AND kind IN ({}) ORDER BY seq",
+            "{} INDEXED BY log_by_session WHERE session = ? AND kind IN ({}) {}ORDER BY seq",
             LOG_SELECT,
-            vec!["?"; names.len()].join(",")
+            vec!["?"; names.len()].join(","),
+            if cut.is_some() { "AND ts >= ? " } else { "" }
         );
         let mut params: Vec<&dyn ToSql> = vec![&session];
         params.extend(names.iter().map(|n| n as &dyn ToSql));
+        params.extend(cut.iter().map(|c| c as &dyn ToSql));
         let plain = hinted.replace(" INDEXED BY log_by_session", "");
         let mut items = Vec::new();
         let error = walk_each_or(conn, &hinted, &plain, &params, raw_event, &mut |item| {
