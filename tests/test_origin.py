@@ -603,9 +603,9 @@ def test_repos_match_nested_namespace_prefix_not_stripped_on_generic_hosts() -> 
 
 
 def test_repos_match_ssh_over_443_alias_hosts() -> None:
-    """ssh.github.com / altssh.gitlab.com are first-party fallback
-    hostnames for the same service (documented port-22-blocked-network
-    workarounds), normalized via the fixed alias table."""
+    """ssh.github.com and its like are first-party fallback hostnames for
+    the same service (documented port-22-blocked-network workarounds),
+    normalized via the fixed alias table that `location.remote_key` reads."""
     assert repos_match(
         "ssh://git@ssh.github.com:443/example/repo.git",
         "git@github.com:example/repo.git",
@@ -613,6 +613,10 @@ def test_repos_match_ssh_over_443_alias_hosts() -> None:
     assert repos_match(
         "ssh://git@altssh.gitlab.com:443/example/repo.git",
         "git@gitlab.com:example/repo.git",
+    )
+    assert repos_match(
+        "ssh://git@altssh.bitbucket.org:443/example/repo.git",
+        "https://www.bitbucket.org/example/repo",
     )
 
 

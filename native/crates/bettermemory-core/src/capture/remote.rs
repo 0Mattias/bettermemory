@@ -116,17 +116,6 @@ fn scp_url(t: &[u32]) -> Option<(usize, usize, usize)> {
     from(0)
 }
 
-/// `_OTHER_NAMES`: the other names a hosting service documents for its one
-/// host.
-const OTHER_NAMES: [(&str, &str); 6] = [
-    ("ssh.github.com", "github.com"),
-    ("www.github.com", "github.com"),
-    ("altssh.gitlab.com", "gitlab.com"),
-    ("www.gitlab.com", "gitlab.com"),
-    ("altssh.bitbucket.org", "bitbucket.org"),
-    ("www.bitbucket.org", "bitbucket.org"),
-];
-
 /// `remote_key(url)`: None for no URL or a blank one.
 pub fn remote_key(url: Option<&[u32]>) -> Option<RemoteKey> {
     let text = py_strip(url?);
@@ -175,10 +164,7 @@ pub fn remote_key(url: Option<&[u32]>) -> Option<RemoteKey> {
         rest = &rest[..rest.len() - 4];
     }
     let mut key = unicode::lower(host);
-    if let Some((_, name)) = OTHER_NAMES
-        .iter()
-        .find(|(other, _)| key == unicode::cps(other))
-    {
+    if let Some(name) = crate::origin_remote::alias(&key) {
         key = unicode::cps(name);
     }
     key.push(u32::from(b'/'));

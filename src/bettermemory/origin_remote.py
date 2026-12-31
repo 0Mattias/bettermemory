@@ -49,14 +49,18 @@ _SSH_REMOTE_RE = re.compile(
     r"^(?:[a-zA-Z0-9_.+-]+@)?([^/:@]{2,}):(?!//)/?(?:([^/]+)/)?(.+?)(?:\.git)?/?$"
 )
 
-# Fixed, first-party alternate hostnames serving the same repositories as
-# the canonical host — GitHub's and GitLab's documented SSH-over-443
-# fallbacks for port-22-blocked networks. Deliberately NOT user-defined
-# ssh-config aliases (github.com-work etc.), which would require reading
-# the user's SSH config.
-_HOST_ALIASES = {
+#: The other names a hosting service documents for its one host: SSH over the
+#: HTTPS port, for a network that lets nothing else out, and the site's
+#: address with ``www.``. `location.remote_key` reads them here too. No names
+#: of the user's own (``github.com-work``): those stand in their SSH config,
+#: which nothing here reads.
+HOST_ALIASES = {
     "ssh.github.com": "github.com",
+    "www.github.com": "github.com",
     "altssh.gitlab.com": "gitlab.com",
+    "www.gitlab.com": "gitlab.com",
+    "altssh.bitbucket.org": "bitbucket.org",
+    "www.bitbucket.org": "bitbucket.org",
 }
 
 # Fixed vendor HTTP(S) routing prefixes that precede the real owner/name:
@@ -164,7 +168,7 @@ def _canonicalize(host: str, owner: str, name: str) -> tuple[str, str, str]:
     through unchanged — normalization here may only ever MERGE official
     spellings of the same repository, never widen beyond them.
     """
-    host = _HOST_ALIASES.get(host.lower(), host)
+    host = HOST_ALIASES.get(host.lower(), host)
     azure = _canonicalize_azure(host, owner, name)
     if azure is not None:
         return azure
