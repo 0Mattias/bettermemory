@@ -790,7 +790,10 @@ def _against(
     from .write_settle import rules_against
 
     known = [memory.id, *_superseded(memory), *kept]
-    found = list(rules_against(deps, memory.body, known, EVERY_RECORD))
+    found: list[str] = []
+    # The check names a few at a time, and the reply says how many there are.
+    while more := rules_against(deps, memory.body, [*known, *found], EVERY_RECORD):
+        found += more
     held = _standing.held_ids(deps.store, found) if found else set()
     homes = caller.model.homes([i for i in found if i not in held]) if found else {}
     here = {GLOBAL, caller.resolution.project}

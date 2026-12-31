@@ -1532,6 +1532,21 @@ async def test_a_new_rule_counts_the_projects_that_say_otherwise(h: Desk) -> Non
     assert "hint" not in await h.rule("Never push to main.", everywhere=True)
 
 
+async def test_all_the_projects_that_say_otherwise_are_counted(
+    h: Desk, tmp_path: Path
+) -> None:
+    for n in range(7):
+        home = resolve_caller(
+            h.store, h.config, str(checkout(tmp_path / f"p{n}"))
+        ).home()
+        text = f"Every service in the fleet uses port {7000 + n} for metrics."
+        own = h.store.write(content=text, scopes=["tools"], home=home)
+        h.store.put_standing(own.id, StandingAnswer(0.9, "asked", "test/test"))
+    text = "Every service in the fleet uses port 9100 for metrics."
+    wide = await h.rule(text, everywhere=True)
+    assert wide["hint"].startswith("7 other projects keep")
+
+
 # ---- a widening, and a narrowing ----------------------------------------------------
 
 
