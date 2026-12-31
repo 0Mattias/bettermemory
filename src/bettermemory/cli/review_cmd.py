@@ -114,6 +114,7 @@ def run(
             answers=_standing_answers(args.answer, parser=sub_parser),
             said=args.said,
             json_out=args.json,
+            parser=sub_parser,
         )
         return
     sub_parser.error(f"unknown review subcommand: {args.review_cmd!r}")

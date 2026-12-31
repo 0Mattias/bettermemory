@@ -168,10 +168,11 @@ async def answer_standing(
     out["hint"] = (_sent_on_hint(to_read) if to_read else "") + _standing.batch_hint(
         waiting.count
     )
-    deps.recorder.record(
-        "answer_standing",
-        status=out["status"],
-        answered=len(answered),
-        **({"standing_review": to_read} if to_read else {}),
-    )
+    if standing:
+        deps.recorder.record(
+            "answer_standing",
+            status=out["status"],
+            answered=len(answered),
+            **({"standing_review": to_read} if to_read else {}),
+        )
     return out

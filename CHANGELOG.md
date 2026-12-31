@@ -1738,9 +1738,9 @@ Fixed:
   keys belong to a copy elsewhere; such a store answers searches, and a write
   there says why nothing is saved and what settles it.
 - A fresh install's first processes agree on one machine id.
-- A command that only reads (`tombstones list`, `project list`, `rollback`
-  without `--apply`, any `--dry-run`) no longer makes an empty store in a
-  mistyped folder, or a new key while the keys folder is away.
+- A command that only reads (`tombstones list`, `project list`, `review
+  standing`, `rollback` without `--apply`, any `--dry-run`) no longer makes an
+  empty store in a mistyped folder, or a new key while the keys folder is away.
 - `export` and `export --mirror` read a store on a read-only disk, and name a
   store they can't read in one line.
 - `backup create` is refused while a restore runs, warns when one was left

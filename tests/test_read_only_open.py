@@ -26,6 +26,7 @@ build without them and each test fails there on its own.
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import os
 import sqlite3
@@ -296,6 +297,35 @@ def test_the_command_writes_no_key_for_one_that_is_away(
     assert out or err
     assert list(away.iterdir()) == []
     assert _state(path) == before
+
+
+def test_the_memories_that_wait_for_an_answer_are_listed_without_a_new_key(
+    tmp_path: Path,
+    quiet_home: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`review standing` finds the caller's project, which writes its folder's
+    row; it makes no store, no key and no row of its own all the same."""
+    argv = ["review", "standing"]
+    nowhere = tmp_path / "stores" / "mistyped" / STORE_FILENAME
+    code, out, err = _run(argv, store=nowhere, monkeypatch=monkeypatch, capsys=capsys)
+    assert (code, out) == (2, "") and "no bettermemory 9 store at" in err
+    assert not nowhere.parent.exists()
+    path, _, _ = _store(tmp_path, "current")
+    with monkeypatch.context() as patch:
+        code, out, err = _run(argv, store=path, monkeypatch=patch, capsys=capsys)
+    assert code == 0 and "waiting for an answer: " in out, err
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        kinds = {kind for (kind,) in conn.execute("SELECT kind FROM log")}
+    assert "answer_standing" not in kinds
+    away = tmp_path / "away"
+    away.mkdir()
+    monkeypatch.setenv(config.KEYS_DIR_ENV, str(away))
+    before = _state(path)["bytes"]
+    code, out, err = _run(argv, store=path, monkeypatch=monkeypatch, capsys=capsys)
+    assert code == 0 and "waiting for an answer: " in out, err
+    assert list(away.iterdir()) == [] and _state(path)["bytes"] == before
 
 
 def test_a_dry_run_of_the_migration_writes_no_key(

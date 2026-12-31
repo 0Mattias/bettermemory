@@ -17,12 +17,14 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import json
 import sys
 from collections.abc import Callable, Coroutine, Mapping
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from ..history import printable
+from ..store import Store
 from ._common import CliContext, cli_context, cli_recorder, read_only_context
 
 if TYPE_CHECKING:
@@ -78,16 +80,20 @@ def _run(
     make: Callable[[ToolHandlers], Coroutine[Any, Any, dict[str, Any]]],
     *,
     reads: argparse.ArgumentParser | None = None,
+    here: bool = False,
 ) -> dict[str, Any]:
     """Run one body and return its reply, refusing as the tool boundary
     refuses: the body's own words, or the store's for a record that is not
     there or a store that is busy or full. A body that only reads gives its
-    command's parser as `reads`, and the store is opened for reading."""
+    command's parser as `reads`, and the store is opened for reading; with
+    `here`, for a body that asks where the caller stands (`_from_here`)."""
     from .._handlers import _ABSENT, RefusedError, _kept_or_retryable
     from ..control_tokens import named_tokens
     from ..store_schema import absent_text
 
     ctx = cli_context() if reads is None else read_only_context(reads)
+    if here and reads is not None:
+        ctx = _from_here(ctx)
     try:
         reply = asyncio.run(_kept_or_retryable(make, _deps(ctx, attribution)))
     except _ABSENT as exc:
@@ -96,6 +102,15 @@ def _run(
         _refuse(str(exc))
     named: dict[str, Any] = named_tokens(reply)
     return named
+
+
+def _from_here(ctx: CliContext) -> CliContext:
+    """`ctx`, whose open refused what no command reads, over a store that
+    takes the row of the caller's folder, which an open for reading does not.
+    A key that is away is still not made anew."""
+    path = ctx.store.path
+    ctx.store.close()
+    return dataclasses.replace(ctx, store=Store.open(path, allow_rekey=False))
 
 
 def _json(reply: Mapping[str, Any]) -> None:
@@ -214,7 +229,13 @@ def conflicts(
         _say(reply["hint"])
 
 
-def standing(*, answers: Mapping[str, float], said: str | None, json_out: bool) -> None:
+def standing(
+    *,
+    answers: Mapping[str, float],
+    said: str | None,
+    json_out: bool,
+    parser: argparse.ArgumentParser,
+) -> None:
     """`bettermemory review standing`: the memories nobody has said are, or
     are not, rules, and their answers."""
     from ..handlers.standing import answer_standing
@@ -225,6 +246,8 @@ def standing(*, answers: Mapping[str, float], said: str | None, json_out: bool) 
     reply = _run(
         "cli_review_standing",
         lambda deps: answer_standing(deps, dict(answers) or None, said=said),
+        reads=None if answers else parser,
+        here=True,
     )
     left = reply.get("standing_review", ())
     if json_out:
