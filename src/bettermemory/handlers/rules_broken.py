@@ -11,6 +11,7 @@ each rule, for the user to settle."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from .. import standing as _standing
@@ -19,6 +20,7 @@ from ..control_tokens import defang_control_tokens
 from ..membership_records import GLOBAL
 from ..models import Category, Memory
 from ..recall_admission import summarize
+from ..supersession import reachable_ids
 from . import write_settle as _settle
 from .write_gates import GateBundle
 
@@ -65,11 +67,19 @@ def rules_broken(
     if restored and _standing.is_standing(memory.category, answer):
         return []
     known = [memory.id, *(link.target_id for link in memory.links)]
+    here = {GLOBAL, home.project}
+
+    def at_home(ids: Sequence[str]) -> set[str]:
+        homes = model.homes(ids) if ids else {}
+        return {i for i, at in homes.items() if at.project in here}
+
+    # Another project's are left out before the check, which stops at a few.
+    near = reachable_ids(store, memory.body) or []
+    known += set(near) - at_home(near)
     deps = GateBundle.for_store(store, config)
     found = _settle.rules_against(deps, memory.body, known, EVERY_RECORD)
-    homes = model.homes(list(found)) if found else {}
-    here = {GLOBAL, home.project}
-    ids = [i for i in found if i in homes and homes[i].project in here]
+    held = at_home(list(found))
+    ids = [i for i in found if i in held]
     return _settle.rule_lines(store, ids, found, EVERY_RECORD, body=memory.body)
 
 
