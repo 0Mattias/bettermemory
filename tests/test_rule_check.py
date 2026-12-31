@@ -336,6 +336,13 @@ def test_a_payload_over_a_megabyte_is_read(monkeypatch: pytest.MonkeyPatch) -> N
     asked = read({"prompt": "why? " + "log\n" * (1 << 20) + "where?"})["prompt"]
     assert asked.startswith("why? ") and asked.endswith("where?")
     assert len(asked) == _daemon_client._POSTED_TEXT_CHARS + 1
+    # Cut between two pastes, neither would end where it does.
+    pastes = [
+        f'<pasted_content id="{name}">{"log " * 30_000}</pasted_content id="{name}">'
+        for name in ("one", "two")
+    ]
+    asked = read({"prompt": f"{pastes[0]} why? {pastes[1]}"})["prompt"]
+    assert asked.split() == ["why?"]
     monkeypatch.setattr(_daemon_client, "_STDIN_CAP_BYTES", 1 << 20)
     with pytest.raises(ValueError, match="over 1 MB"):
         read(write)
@@ -397,6 +404,13 @@ def test_bash_authored_targets(command: str, targets: list[str]) -> None:
         ("cp plan.md backup.tar", []),
         ("cp src/a.py src/b.py", []),
         ("grep -q x plan.md | cp a b", []),
+        # A redirect is no operand, nor is what it names.
+        ("cp draft.md plan.md 2>/dev/null", ["plan.md"]),
+        ("mv draft.md docs/ >/dev/null 2>&1", ["docs/draft.md"]),
+        ("sed -Ei 's/(a)/b/' plan.md", ["plan.md"]),
+        ("sed -e's/i/b/' plan.md", []),
+        ("perl -0pi.bak -e 's/a/b/' plan.md", ["plan.md"]),
+        ("perl -Mstrict -ne 'print if /x/' plan.md", []),
         ("python - <<'EOF'\nopen('x.md','w').write('> y')\nEOF", ["x.md"]),
         ('python3 -c \'open("n.txt", mode="a").write("x")\'', ["n.txt"]),
         ("uv run python <<E\nPath('docs/p.md').write_text(s)\nE", ["docs/p.md"]),

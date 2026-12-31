@@ -41,6 +41,7 @@ and judge its words by `owner_text`, as a submitted row's are judged.
 from __future__ import annotations
 
 import re
+from collections import deque
 from collections.abc import Iterator, Mapping
 from itertools import zip_longest
 from typing import Any
@@ -165,30 +166,49 @@ def _blocks(low: str, tag: str) -> Iterator[tuple[int, int]]:
         yield start, at
 
 
+_PASTE_OPENS = '<pasted_content id="'
 _PASTE_CLOSES = '</pasted_content id="'
+#: More characters than such an id has.
+_ID_CHARS = 200
+
+
+def _named(text: str, at: int) -> str:
+    """The id in quotes that starts at `at`; "" for none."""
+    name, quote, _ = text[at : at + _ID_CHARS].partition('"')
+    return name if quote else ""
 
 
 def _without_pastes(text: str) -> str:
     """`text` with each paste whose two tags carry one ``id`` replaced by a
     space, whatever stands between them. Claude Code marks a paste so where it
     can: the id is new for every prompt, so a closing tag inside the paste ends
-    nothing."""
-    if _PASTE_CLOSES not in text:
+    nothing. One reading for the closing tags and one for the opening ones,
+    since a text full of tags that never close would hold up the daemon."""
+    closings: dict[str, deque[int]] = {}
+    at = 0
+    while (start := text.find(_PASTE_CLOSES, at)) >= 0:
+        at = start + len(_PASTE_CLOSES)
+        name = _named(text, at)
+        if name and text.startswith('">', at + len(name)):
+            closings.setdefault(name, deque()).append(start)
+    if not closings:
         return text
     kept: list[str] = []
-    at = 0
-    seek = 0
-    while (start := text.find('<pasted_content id="', seek)) >= 0:
-        seek = start + 1
-        shut = text.find(">", start)
-        if shut < 0:
-            break
-        name = text[start + len('<pasted_content id="') : shut].partition('"')[0]
-        closing = f'{_PASTE_CLOSES}{name}">'
-        end = text.find(closing, shut) if name else -1
-        if end >= 0:
+    at = seek = 0
+    shut = -1
+    while (start := text.find(_PASTE_OPENS, seek)) >= 0:
+        seek = start + len(_PASTE_OPENS)
+        if shut < seek:
+            shut = text.find(">", seek)
+            if shut < 0:
+                break
+        name = _named(text, seek)
+        ends = closings.get(name, deque())
+        while ends and ends[0] < shut:
+            ends.popleft()
+        if ends:
             kept.append(text[at:start])
-            at = seek = end + len(closing)
+            at = seek = ends[0] + len(f'{_PASTE_CLOSES}{name}">')
     kept.append(text[at:])
     return " ".join(kept)
 

@@ -82,6 +82,14 @@ async def test_a_rule_under_a_key_is_no_passing_state(h: Harness) -> None:
     assert passing["status"] == "committed"
     rule = await h.write(text, scopes=["key:other"], review={"standing": 0.9})
     assert rule["status"] == "transient_warning"
+    # Nor does an edit make it one unread; a rule there already keeps its key.
+    args: dict[str, Any] = {"id": passing["id"], "standing": 0.9}
+    made = await _tool(h, "memory_update", **args)
+    assert made["status"] == "transient_warning"
+    args["acknowledge_transient"] = True
+    assert (await _tool(h, "memory_update", **args))["status"] == "committed"
+    tagged = {"id": passing["id"], "scopes": [*KEY, "ci"]}
+    assert (await _tool(h, "memory_update", **tagged))["status"] == "committed"
 
 
 async def test_a_key_renamed_to_a_plain_scope_says_what_becomes_lasting(
@@ -120,6 +128,7 @@ async def test_a_state_that_comes_round_is_stored(h: Harness) -> None:
         ("The timeout is 30 seconds.", "The timeout is 30s."),
         ("The timeout is 30s.", "The timeout is 30 seconds."),
         ("Tokens live 24 hours.", "Tokens live 24h."),
+        ("The cache expires after 30 minutes.", "The cache expires after 30 min."),
     ],
 )
 async def test_a_value_spelled_another_way_is_a_repeat(
@@ -129,6 +138,7 @@ async def test_a_value_spelled_another_way_is_a_repeat(
     again = await h.write(other)
     assert again["status"] == "duplicate"
     assert again["matches"][0]["id"] == first
+    assert again["corroborations"] == 1
     assert (await h.write(other.replace("30", "45").replace("24", "48")))[
         "status"
     ] == "committed"

@@ -423,6 +423,7 @@ def _decide_update(
             existing,
             standing_answer,
             read_at=read_at,
+            acknowledge_transient=acknowledge_transient,
             said=said,
             review=review,
             disabled=disabled,
@@ -464,6 +465,9 @@ def _decide_update(
         acknowledge_transient=acknowledge_transient,
         acknowledge_user_claim=acknowledge_user_claim,
         acknowledge_truncation=acknowledge_truncation,
+        was_rule=_everywhere.rule_after(
+            existing.category, _answer_for(deps, existing, None)
+        ),
         rule=_everywhere.rule_after(
             new_category, _answer_for(deps, existing, standing_answer)
         ),
@@ -1265,11 +1269,29 @@ def _answer_standing_only(
     standing_answer: StandingAnswer,
     *,
     read_at: _settle.Reading,
+    acknowledge_transient: bool,
     said: str | None,
     review: dict[str, Any] | None,
     disabled: frozenset[str],
 ) -> dict[str, Any]:
     """Take an answer-only call; store the answer and return the response."""
+    # A value of a slot that the answer makes a rule meets the check its slot
+    # had lifted, as in any other edit.
+    passing: dict[str, Any] | None = None
+    markers: list[str] = []
+    category = existing.category
+    if (
+        not existing.valid_until
+        and slot_lifts(
+            existing.scopes,
+            category,
+            rule=_everywhere.rule_after(category, _answer_for(deps, existing, None)),
+        )
+        and _everywhere.rule_after(category, standing_answer.probability)
+    ):
+        passing, markers = _transient_gate(
+            deps, id, existing.body, acknowledge_transient
+        )
     # Only the answer: its row, for the current body, and no edit. A
     # lower answer for a guarded record rests on the user's words; one
     # that makes the record standing is read against the rules in force
@@ -1286,7 +1308,9 @@ def _answer_standing_only(
         standing_answer=standing_answer,
     )
     refusal, held = _guard.check(deps, "memory_update", records, said)
-    refusals = [] if refusal is None else [_rule_refusal(refusal)]
+    refusals = [] if passing is None else [passing]
+    if refusal is not None:
+        refusals.append(_rule_refusal(refusal))
     check = _standing_review.check_rules(
         deps,
         existing,
@@ -1330,6 +1354,7 @@ def _answer_standing_only(
             id=id,
             fields=["standing"] if updated is existing else ["standing", "links"],
             standing=standing_answer.probability,
+            **({"markers_acknowledged": markers} if markers else {}),
         )
         unchecked = _words_written(deps, held, check, by=id)
     response = deps.responses.committed(updated, sent=_known(existing))
@@ -1439,10 +1464,12 @@ def _gate_body_edit(
     acknowledge_transient: bool,
     acknowledge_user_claim: bool,
     acknowledge_truncation: bool,
+    was_rule: bool = False,
     rule: bool = False,
 ) -> _BodyEdit:
     """Take the call's content; return the body it leaves after the write
-    gates. `rule` says that the edit leaves a rule in force."""
+    gates. `was_rule` says that the edit finds a rule, `rule` that it leaves
+    one."""
     new_body = existing.body
     # Default for the metadata-only / clean-body paths; a body edit that
     # overrides the credential gate below replaces this. Recorded on the
@@ -1491,8 +1518,9 @@ def _gate_body_edit(
                 deps, id, existing, new_body, acknowledge_truncation
             )
     elif (
-        existing.valid_until or slot_lifts(existing.scopes, existing.category)
-    ) and not (new_until or slot_lifts(new_scopes, category)):
+        existing.valid_until
+        or slot_lifts(existing.scopes, existing.category, rule=was_rule)
+    ) and not (new_until or slot_lifts(new_scopes, category, rule=rule)):
         # The value leaves its slot, becomes a rule or loses its end date, so
         # it lasts from here on and meets the check that was lifted.
         refusal, markers_acknowledged = _transient_gate(

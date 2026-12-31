@@ -36,6 +36,7 @@ pub const CONFLICTS_FILENAME: &str = ".conflicts.jsonl";
 
 const PENDING: &str = "pending";
 const DISMISSED: &str = "dismissed";
+const CONFIRMED: &str = "confirmed";
 
 /// One row as the store lists it: a dict's items.
 pub type RawRow = Vec<(PyValue, PyValue)>;
@@ -393,7 +394,7 @@ impl<'s, S: QueueStore> ConflictQueue<'s, S> {
 
     /// `upsert_scan(fresh, {m.id: m for m in memories}, session=)` in one
     /// batch: new pairs added, pending rows refreshed (the detector kept
-    /// unless empty), dismissed rows resurrected when a judged body
+    /// unless empty), judged rows resurrected when a judged body
     /// changed, and, when the snapshot holds at least the store's count of
     /// memories, rows with a side outside it dropped; else `warn` hears the
     /// deferral. The table is then made to hold what was kept, writing only
@@ -443,7 +444,12 @@ impl<'s, S: QueueStore> ConflictQueue<'s, S> {
                         existing.detector.clone_from(&cand.detector);
                     }
                     out.refreshed += 1;
-                } else if is(&existing.status, DISMISSED)
+                } else if (is(&existing.status, DISMISSED)
+                    // The link a ruling writes changes `updated`, so only the
+                    // bodies as judged say that one of the two changed.
+                    || is(&existing.status, CONFIRMED)
+                        && existing.verdict_hash_a.is_some()
+                        && existing.verdict_hash_b.is_some())
                     && judged_content_changed(existing, &by_id)?
                 {
                     existing.status = unicode::cps(PENDING);
@@ -511,7 +517,7 @@ impl<'s, S: QueueStore> ConflictQueue<'s, S> {
         F: for<'t> FnOnce(&mut S::Batch<'t>) -> Result<(), QueueError>,
         N: FnOnce() -> DateTime,
     {
-        if !is(status, "confirmed") && !is(status, DISMISSED) {
+        if !is(status, CONFIRMED) && !is(status, DISMISSED) {
             let mut text = unicode::cps("verdict status must be 'confirmed' or 'dismissed', got ");
             text.extend(repr_str(status));
             return Err(QueueError::Value(text));

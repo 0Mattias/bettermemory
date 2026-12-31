@@ -8,10 +8,13 @@
 
 use std::sync::Arc;
 
+use bettermemory_core::conflicts::body_hash;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::unicode;
-use bettermemory_core::use_reads::{pending_conflict_pairs, ReadSpan, UseReads};
+use bettermemory_core::use_reads::{
+    open_conflict_pairs, pending_conflict_pairs, ReadSpan, UseReads,
+};
 use rusqlite::Connection;
 
 fn store() -> Connection {
@@ -413,4 +416,43 @@ fn a_zero_offset_with_a_fraction_follows_the_datetime_reader() {
             ),
         ]
     );
+}
+
+/// A pair ruled a contradiction asks until one of the two is dealt with; a
+/// pending one asks while neither is gone or replaced by the other.
+#[test]
+fn a_ruled_contradiction_is_open_until_a_side_changes() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE conflicts (id TEXT PRIMARY KEY, a_id TEXT, b_id TEXT, status TEXT, \
+         verdict_hash_a TEXT, verdict_hash_b TEXT); \
+         CREATE TABLE memories (id TEXT PRIMARY KEY, body TEXT); \
+         CREATE TABLE memory_links (source_id TEXT, target_id TEXT, type TEXT); \
+         INSERT INTO memories VALUES ('a', 'at four\n'), ('b', 'at five\n'), ('c', 'x\n'); \
+         INSERT INTO conflicts VALUES ('cf-2', 'c', 'a', 'pending', NULL, NULL), \
+         ('cf-3', 'a', 'gone', 'pending', NULL, NULL), ('cf-4', 'b', 'c', 'dismissed', NULL, NULL)",
+    )
+    .unwrap();
+    let judged = |text: &str| body_hash(&unicode::cps(text)).unwrap();
+    conn.execute(
+        "INSERT INTO conflicts VALUES ('cf-1', 'a', 'b', 'confirmed', ?, ?)",
+        [judged("at four\n"), judged("at five\n")],
+    )
+    .unwrap();
+    let open = || -> Vec<String> {
+        let pairs = open_conflict_pairs(&conn).unwrap();
+        pairs.into_iter().map(|(_, _, id)| id).collect()
+    };
+    // Its link is what marks it: without one it was settled.
+    assert_eq!(open(), ["cf-2"]);
+    let run = |sql: &str| conn.execute(sql, []).unwrap();
+    run("INSERT INTO memory_links VALUES ('b', 'a', 'contradicts')");
+    assert_eq!(open(), ["cf-1", "cf-2"]);
+    run("UPDATE memories SET body = 'at five\n' WHERE id = 'a'");
+    assert_eq!(open(), ["cf-2"]);
+    // One judged before the hashes were kept has nothing to compare.
+    run("UPDATE conflicts SET verdict_hash_a = NULL");
+    assert_eq!(open(), ["cf-1", "cf-2"]);
+    run("INSERT INTO memory_links VALUES ('a', 'c', 'supersedes')");
+    assert_eq!(open(), ["cf-1"]);
 }

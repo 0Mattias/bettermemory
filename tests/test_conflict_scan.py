@@ -144,6 +144,19 @@ async def test_a_pair_ruled_a_contradiction_stays_marked_until_one_goes(
     assert h.store.open_conflict_pairs() == []
 
 
+async def test_a_contradiction_changed_to_another_is_asked_again(h: Harness) -> None:
+    """The mark goes with the text that was judged, so a text that still
+    disagrees has to come back for a verdict."""
+    old, _new = _write(h, OLD), _write(h, NEW)
+    (row,) = (await _scan(h))["pending"]
+    await memory_conflicts(_deps(h), resolve=row["id"], verdict="contradiction")
+    assert (await _scan(h))["pending"] == []
+    other = h.store.load_one(old).model_copy(update={"body": OLD.replace("4", "6")})
+    h.store.update(other)
+    (again,) = (await _scan(h))["pending"]
+    assert again["id"] == row["id"]
+
+
 async def test_a_ruling_ends_with_the_side_that_was_removed(h: Harness) -> None:
     old = _write(h, OLD)
     _write(h, NEW)

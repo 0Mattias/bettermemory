@@ -21,6 +21,7 @@ from .models import Memory
 
 if TYPE_CHECKING:
     from .admission import Admission
+    from .verify_anchoring import Anchoring
 
 log = logging.getLogger("bettermemory.recall")
 
@@ -49,49 +50,64 @@ def no_longer_so(memories: Sequence[Memory], admission: Admission) -> dict[str, 
     """For each of `memories` whose files say so, what is no longer as it
     says, in a few words. Asked in order, until the time is up; a memory
     whose files cannot be read is left out, as is one that fails."""
-    from .commit_anchors import relative_under
-    from .attestation_paths import absent_paths, record_paths
-    from .verdict import claims_gone_false
-    from .verify_anchoring import Anchoring, detect_path_drift
+    from .verify_anchoring import Anchoring
 
     if admission.model is None or not memories:
         return {}
     until = time.monotonic() + CHECK_SECONDS
-    anchoring = Anchoring(admission.model, admission.caller)
     asked = list(memories[:CHECKED_MOST])
     out: dict[str, str] = {}
+    failed: list[Exception] = []
     try:
+        anchoring = Anchoring(admission.model, admission.caller)
         anchoring.prime([memory.id for memory in asked])
-        for memory in asked:
-            if time.monotonic() > until:
-                break
-            origin = memory.origin
-            root = origin.worktree_root if origin else None
-            anchor = anchoring.for_record(
-                memory.id, origin_root=root, origin_cwd=origin.cwd if origin else None
-            )
-            drift = detect_path_drift(
-                memory.body,
-                verified_paths=record_paths(memory),
-                absent_paths=absent_paths(memory),
-                worktree_root=root if anchor is None else None,
-                anchor=anchor,
-            )
-            false = claims_gone_false([memory], anchoring=anchoring)
-            untrue = [found.said for found in false.get(memory.id, [])]
-            named = " ".join(untrue)
-            at = (anchor.root if anchor is not None else root) or ""
-            gone = [
-                path
-                for missing in drift.claim_anchored_missing
-                if (path := relative_under(missing, at) or missing) not in named
-            ]
-            if gone or untrue:
-                out[memory.id] = _said(gone, untrue)
     except Exception as exc:  # noqa: BLE001 - what is shown does not wait on this
+        asked, failed = [], [exc]
+    for memory in asked:
+        if time.monotonic() > until:
+            break
+        try:
+            said = _against(memory, anchoring)
+        except Exception as exc:  # noqa: BLE001 - nor on this
+            failed.append(exc)
+            continue
+        if said:
+            out[memory.id] = said
+    if failed:
         log.warning(
-            "the files of the shown memories were not read: %s: %s",
-            exc.__class__.__name__,
-            exc,
+            "files of the shown memories were not read: %s: %s",
+            failed[0].__class__.__name__,
+            failed[0],
         )
     return out
+
+
+def _against(memory: Memory, anchoring: Anchoring) -> str:
+    """What the files say against one memory, "" for nothing."""
+    from .attestation_paths import absent_paths, record_paths
+    from .commit_anchors import relative_under
+    from .verdict import claims_gone_false
+    from .verify_anchoring import detect_path_drift
+
+    origin = memory.origin
+    root = origin.worktree_root if origin else None
+    anchor = anchoring.for_record(
+        memory.id, origin_root=root, origin_cwd=origin.cwd if origin else None
+    )
+    drift = detect_path_drift(
+        memory.body,
+        verified_paths=record_paths(memory),
+        absent_paths=absent_paths(memory),
+        worktree_root=root if anchor is None else None,
+        anchor=anchor,
+    )
+    false = claims_gone_false([memory], anchoring=anchoring)
+    untrue = [found.said for found in false.get(memory.id, [])]
+    named = " ".join(untrue)
+    at = (anchor.root if anchor is not None else root) or ""
+    gone = [
+        path
+        for missing in drift.claim_anchored_missing
+        if (path := relative_under(missing, at) or missing) not in named
+    ]
+    return _said(gone, untrue) if gone or untrue else ""
