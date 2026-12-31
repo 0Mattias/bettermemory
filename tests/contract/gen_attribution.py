@@ -225,6 +225,7 @@ _UNICODE: list[_Text] = [
     "İstanbul office runs the deploy pipeline for every release now",
     "The K scale and Ångström units appear in the physics module here",
     "ΟΔΥΣΣΕΥΣ Σ sigma words in greek text here are long",
+    "हिन्दी में लिखी गई हर बात अब पूरे शब्दों में पढ़ी जाती है",
     "Straße names in German addresses get folded by the lowercase step",
     "Non breaking spaces join these words together now",
     "Ideographic　space　between　these　words　of　text",
