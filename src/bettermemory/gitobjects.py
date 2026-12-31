@@ -51,6 +51,7 @@ from io import FileIO
 from typing import NamedTuple
 
 from . import gitfile_rule
+from ._fsutil import held_elsewhere
 
 __all__ = [
     "MIN_ABBREV",
@@ -110,11 +111,6 @@ _MAX_CHAIN = 4096
 # repository's own being at 0 (``link_alt_odb_entries`` ignores a deeper one).
 _ALT_DEPTH = 5
 
-# A file whose content a provider fetches on first read: SF_DATALESS in
-# ``st_flags`` on macOS, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS in
-# ``st_file_attributes`` on Windows.
-_SF_DATALESS = 0x40000000
-_RECALL_ON_DATA_ACCESS = 0x00400000
 # A pack index longer than this is mapped, not read: a lookup takes some
 # twenty names of it, and one of ten million objects is 280 MB. A shorter one
 # reads in under a millisecond.
@@ -599,7 +595,6 @@ class ObjectReader:
             except OSError:
                 return None
 
-    # -- objects ----------------------------------------------------------------
     def _read_index(self, path: bytes) -> bytes | mmap.mmap | None:
         """A pack index's bytes, mapped where it is long (`_MAP_PAST`).
         Windows would not let git remove a mapped file, so it is read
@@ -615,6 +610,7 @@ class ObjectReader:
             except (OSError, ValueError):
                 return None
 
+    # -- objects ----------------------------------------------------------------
 
     def _raw(self, sha: str) -> bytes | None:
         self._load()
@@ -990,12 +986,6 @@ class _Stream:
         return data
 
 
-def _is_evicted(st: os.stat_result) -> bool:
-    flags = getattr(st, "st_flags", 0) or 0
-    attributes = getattr(st, "st_file_attributes", 0) or 0
-    return bool(flags & _SF_DATALESS or attributes & _RECALL_ON_DATA_ACCESS)
-
-
 def _open_regular(path: bytes) -> tuple[FileIO | None, bool]:
     """The regular file at `path`, opened for unbuffered reading, or None,
     and whether it is None because the file is evicted. The open does not
@@ -1007,7 +997,7 @@ def _open_regular(path: bytes) -> tuple[FileIO | None, bool]:
         return None, False
     if not stat.S_ISREG(before.st_mode):
         return None, False
-    if _is_evicted(before):
+    if held_elsewhere(before):
         return None, True
     try:
         fd = os.open(path, _OPEN_FLAGS)

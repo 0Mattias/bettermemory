@@ -7,11 +7,10 @@ mod common;
 
 use bettermemory_core::fsdata::{
     Access, Flavour, Fs, Kind, MemFile, MemFs, Node, OsError, PyErr, Refused, Stat, StatResult,
+    SF_DATALESS, WINDOWS_RECALL,
 };
 use bettermemory_core::gitfile_rule::format::GitFacts;
-use bettermemory_core::gitobjects::files::{
-    is_evicted, FsHandle, ObjectReader, Stop, ALT_DEPTH, RECALL_ON_DATA_ACCESS, SF_DATALESS,
-};
+use bettermemory_core::gitobjects::files::{FsHandle, ObjectReader, Stop, ALT_DEPTH};
 use bettermemory_core::gitobjects::stream::Handle;
 
 const FACTS: GitFacts = GitFacts {
@@ -66,15 +65,10 @@ fn stat_with(flags: u32, attributes: u32) -> StatResult {
 
 #[test]
 fn eviction_is_either_bit_alone_and_no_other() {
-    assert!(is_evicted(&stat_with(SF_DATALESS, 0)));
-    assert!(is_evicted(&stat_with(0, RECALL_ON_DATA_ACCESS)));
-    assert!(!is_evicted(&stat_with(
-        !SF_DATALESS,
-        !RECALL_ON_DATA_ACCESS
-    )));
-    // RECALL_ON_OPEN (0x40000) is not the reference's bit, unlike
-    // `gitfile_rule`'s placeholder test.
-    assert!(!is_evicted(&stat_with(0, 0x0004_0000)));
+    assert!(stat_with(SF_DATALESS, 0).placeholder());
+    assert!(stat_with(0, 0x0040_0000).placeholder());
+    assert!(stat_with(0, 0x0004_0000).placeholder());
+    assert!(!stat_with(!SF_DATALESS, !WINDOWS_RECALL).placeholder());
 }
 
 #[test]

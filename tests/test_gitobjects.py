@@ -24,6 +24,7 @@ import subprocess
 import sys
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -297,7 +298,6 @@ def test_packed_objects_agree_with_git(
     _assert_agrees_with_git(repo)
 
 
-def test_thin_fetched_pack_holds_both_delta_types(tmp_path: Path) -> None:
 @pytest.mark.skipif(os.name == "nt", reason="read whole on Windows")
 def test_a_long_pack_index_is_mapped_and_outlives_a_repack(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -318,6 +318,7 @@ def test_a_long_pack_index_is_mapped_and_outlives_a_repack(
     assert reader.has_many(objects) == set(objects)
 
 
+def test_thin_fetched_pack_holds_both_delta_types(tmp_path: Path) -> None:
     """A fetch kept as a pack (``fetch.unpackLimit=1``) is a thin pack that
     ``index-pack --fix-thin`` completed: deltas between new objects are
     OFS_DELTA, deltas against the bases it appended are REF_DELTA, in one
@@ -1017,37 +1018,33 @@ def test_directory_without_objects_is_incomplete(tmp_path: Path) -> None:
     assert not reader.complete
 
 
-@pytest.mark.skipif(
-    not (
-        hasattr(os.stat_result, "st_flags")
-        or hasattr(os.stat_result, "st_file_attributes")
-    ),
-    reason="no eviction flag in this platform's stat",
+@pytest.mark.parametrize(
+    "mark",
+    [
+        ("st_flags", 0x40000000),
+        ("st_file_attributes", 0x00400000),
+        ("st_file_attributes", 0x00040000),
+    ],
+    ids=["dataless", "recall_on_data_access", "recall_on_open"],
 )
 def test_evicted_index_is_listed_not_opened(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mark: tuple[str, int]
 ) -> None:
-    """A pack index a provider has evicted (SF_DATALESS on macOS, recall on
-    data access on Windows) is not opened (design 3.1): the reader lists it
-    and is incomplete, so the caller can fetch it within its budget."""
+    """A pack index a provider has evicted (SF_DATALESS on macOS, either
+    recall attribute on Windows) is not opened (design 3.1): the reader
+    lists it and is incomplete, so the caller can fetch it within its
+    budget."""
     repo = _history(tmp_path / "repo")
     _git(repo, "gc", "-q")
     head = _sha(repo, "rev-parse", "HEAD")
     target = os.fsencode(_only_index(repo))
     real_stat = os.stat
 
-    def evicted_stat(path: object, *args: object, **kwargs: object) -> os.stat_result:
+    def evicted_stat(path: object, *args: object, **kwargs: object) -> object:
         result = real_stat(path, *args, **kwargs)  # type: ignore[arg-type]
         if isinstance(path, (str, bytes)) and os.fsencode(path) == target:
-            flags = {
-                name: value
-                for name, value in (
-                    ("st_flags", 0x40000000),
-                    ("st_file_attributes", 0x00400000),
-                )
-                if hasattr(os.stat_result, name)
-            }
-            return os.stat_result(tuple(result), flags)
+            fields = {n: getattr(result, n) for n in dir(result) if n[:3] == "st_"}
+            return SimpleNamespace(**{**fields, mark[0]: mark[1]})
         return result
 
     monkeypatch.setattr(os, "stat", evicted_stat)

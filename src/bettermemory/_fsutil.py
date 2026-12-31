@@ -518,6 +518,23 @@ def read_leading(
     return b"".join(chunks)
 
 
+#: SF_DATALESS in macOS' ``<sys/stat.h>``.
+_SF_DATALESS = 0x40000000
+#: FILE_ATTRIBUTE_RECALL_ON_OPEN and FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS in
+#: Windows' ``winnt.h``: the two marks of a cloud placeholder.
+_WINDOWS_RECALL = 0x00040000 | 0x00400000
+
+
+def held_elsewhere(st: os.stat_result) -> bool:
+    """Whether a file provider holds the data of the file `st` is the
+    ``stat`` of elsewhere, so that a read of it would wait on a download
+    (design 3.1, D19)."""
+    return bool(
+        getattr(st, "st_flags", 0) & _SF_DATALESS
+        or getattr(st, "st_file_attributes", 0) & _WINDOWS_RECALL
+    )
+
+
 def _is_directory(path: str | bytes | os.PathLike[str], *, follow: bool) -> bool:
     """Whether `path` is a directory, through a symbolic link only with
     `follow`; False where it cannot be stated."""

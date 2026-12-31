@@ -78,7 +78,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import _caches, checkout_token, githead, gitdir_pin, gitobjects
 from . import location_reftable, project_file
-from ._fsutil import read_leading
+from ._fsutil import held_elsewhere, read_leading
 from ._paths import inside
 from ._paths import norm as normalize_path
 from ._location_probe import (
@@ -93,8 +93,6 @@ from ._location_probe import (
 from .machine import _identity_from  # the client's machine as posted
 from .machine import identity_to_json as identity_to_json  # the hook client's
 from .gitfile_rule import (
-    _SF_DATALESS,
-    _WINDOWS_RECALL,
     _common_of,
     _gitfile_target,
     _headref_content,
@@ -326,12 +324,7 @@ def object_key(path: str, st: os.stat_result | None = None) -> Key | None:
     return (str(st.st_dev), str(st.st_ino), None if birth is None else str(birth))
 
 
-def _evicted(st: os.stat_result) -> bool:
-    """Whether a file provider holds the file's data elsewhere (design 3.1,
-    D19): SF_DATALESS on macOS, the recall attributes on Windows."""
-    if getattr(st, "st_flags", 0) & _SF_DATALESS:
-        return True
-    return bool(getattr(st, "st_file_attributes", 0) & _WINDOWS_RECALL)
+_evicted = held_elsewhere
 
 
 def _read_one(path: str) -> None:
@@ -652,12 +645,6 @@ def _capture_uncached(
                 common_dir=git.common_dir,
                 object_key=own_key,
                 common_object_key=common_key,
-    if head is None and branch is None and location_reftable.is_stub(git.git_dir):
-        asked = location_reftable.asked_head(git.git_dir)
-        listed = location_reftable.asked_tips(git.git_dir)
-        if asked is None or listed is None:
-            return _indeterminate(real, "git did not answer for its refs", cwd_key)
-        (head, branch), tips = asked, listed
                 root_object_key=root_key,
                 cwd_key=cwd_key,
                 token=token,
@@ -668,6 +655,12 @@ def _capture_uncached(
             )
     head, branch = _resolve_head(git)
     tips = _ref_tips(git)
+    if head is None and branch is None and location_reftable.is_stub(git.git_dir):
+        asked = location_reftable.asked_head(git.git_dir)
+        listed = location_reftable.asked_tips(git.git_dir)
+        if asked is None or listed is None:
+            return _indeterminate(real, "git did not answer for its refs", cwd_key)
+        (head, branch), tips = asked, listed
     base = git.root or git.git_dir
     # Each remote as written and as its insteadOf rewrites it (ENG-160),
     # its alias keys and the config files read for it (ENG-207). Where the
@@ -1205,8 +1198,6 @@ def continuity(
     if confirms is not None and confirms():
         return True, "same_object"
     if token and token_here == token:
-    if head is None and branch is None and location_reftable.is_stub(git_dir):
-        head, _branch = location_reftable.asked_head(git_dir) or (None, None)
         return True, "token"
     return False, "nothing_observable"
 
@@ -1214,9 +1205,11 @@ def continuity(
 def _head_at(git_dir: str, common: str, root: str | None) -> str | None:
     """The commit HEAD names in the git directory at a view's path."""
     try:
-        head, _branch = _resolve_head(_Git(None, git_dir, common, root, PRIMARY))
+        head, branch = _resolve_head(_Git(None, git_dir, common, root, PRIMARY))
     except (OSError, ValueError):
         return None
+    if head is None and branch is None and location_reftable.is_stub(git_dir):
+        head, _branch = location_reftable.asked_head(git_dir) or (None, None)
     return head
 
 
