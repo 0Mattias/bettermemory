@@ -945,9 +945,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "repository_history": gen_repository_history.generate,
     "repository_history_readers": gen_repository_history_readers.generate,
     "repository_history_readers_posix": gen_repository_history_readers.generate_posix,
-    "repository_history_readers_platform": (
-        gen_repository_history_readers.generate_platform
-    ),
     "history_channel": gen_history_channel.generate,
     "location_git_readers": gen_location_git_readers.generate,
     "location_git_readers_posix": gen_location_git_readers.generate_posix,
@@ -1741,11 +1738,6 @@ def pydantic_core_version() -> str:
 PLATFORM = "darwin-arm64"
 PLATFORM_GATED = frozenset(
     {
-        # `FileIO.seek` of 2**63 is OverflowError worded by the C
-        # conversion of the platform's off_t (`long` on Linux and macOS,
-        # `long long` on Windows); 3.11 to 3.14 word it alike
-        # (`gen_repository_history_readers`).
-        "repository_history_readers_platform",
         "origin_git_posix",
         # The host's git writes the path logs and a file:// clone's cut
         # (`gen_origin_dates_paths`).

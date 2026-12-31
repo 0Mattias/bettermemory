@@ -73,10 +73,15 @@ fn long_and_odd_ids_answer_nothing() {
 
 #[test]
 fn large_offsets_at_their_bounds() {
-    // The pack of the platform file's overflow case, its large offset
-    // moved to each bound: below 2**63 the read misses, from it it raises.
-    let rows = common::jsonl("repository_history_readers_platform.jsonl");
-    let case = &rows[1];
+    // The pack of the case whose index lists a commit at 2**63, the offset
+    // moved to each bound: the commit is held and none of it is read,
+    // whether the offset is past the pack, past what a system seeks to or
+    // the pack's own header.
+    let rows = common::jsonl("repository_history_readers.jsonl");
+    let case = rows
+        .iter()
+        .find(|r| r["name"] == "a commit listed at offset 2**63")
+        .expect("the case");
     let mut fs = common::gitobjects_reader::mem_tree(case, b"/m");
     let idx_path = b"/m/g/objects/pack/p.idx".to_vec();
     let idx = case["t"]
@@ -88,22 +93,14 @@ fn large_offsets_at_their_bounds() {
         .expect("the case's index");
     let far = case["s"][1][1].as_str().unwrap().to_owned();
     let table = idx.len() - 40 - 8;
-    for (offset, raises) in [
-        ((1u64 << 63) - 1, false),
-        (1u64 << 63, true),
-        (u64::MAX, true),
-        (0, false),
-    ] {
+    for offset in [(1u64 << 63) - 1, 1 << 63, u64::MAX, 0] {
         let mut data = idx.clone();
         data[table..table + 8].copy_from_slice(&offset.to_be_bytes());
         fs.insert(&idx_path, Node::File(data));
         let h = history(&fs, Flavour::Posix, "/m/g");
         let t: &dyn TallyHistory<Declined> = &h;
-        assert_eq!(
-            t.fingerprint(&cps(&far)).is_err(),
-            raises,
-            "offset {offset}"
-        );
+        assert_eq!(t.fingerprint(&cps(&far)).unwrap(), None, "offset {offset}");
+        assert!(t.parents(&cps(&far)).unwrap().is_empty(), "offset {offset}");
         assert_eq!(t.holds(&[cps(&far)]).unwrap().len(), 1, "offset {offset}");
     }
 }

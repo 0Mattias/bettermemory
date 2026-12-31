@@ -112,17 +112,21 @@ impl Scrub {
     }
 }
 
-fn os_class(e: &io::Error) -> String {
+/// The class the reference raises for `e`. A folder at the record file's
+/// name is `_NoRecordFile` there where the lock is that file (`record_mode`),
+/// a class of the module's own; this build tells it by the folder.
+fn os_class(e: &io::Error, record_mode: bool) -> String {
     match e.kind() {
         io::ErrorKind::NotFound => "FileNotFoundError".into(),
+        io::ErrorKind::IsADirectory if record_mode => "_NoRecordFile".into(),
         io::ErrorKind::IsADirectory => "IsADirectoryError".into(),
         other => format!("OSError {other:?}"),
     }
 }
 
-fn hold_error(e: &HoldError) -> Value {
+fn hold_error(e: &HoldError, record_mode: bool) -> Value {
     match e {
-        HoldError::Os(e) => json!({"error": os_class(e)}),
+        HoldError::Os(e) => json!({"error": os_class(e, record_mode)}),
         other => json!({"error": format!("{other:?}")}),
     }
 }
@@ -180,7 +184,7 @@ impl Run<'_> {
         };
         match got {
             Ok(b) => json!(b),
-            Err(e) => json!({"error": os_class(&e)}),
+            Err(e) => json!({"error": os_class(&e, self.record_mode)}),
         }
     }
 
@@ -204,7 +208,7 @@ impl Run<'_> {
                     acquire(self.store, WAIT)
                 };
                 match got {
-                    Err(e) => json!({"error": os_class(&e)}),
+                    Err(e) => json!({"error": os_class(&e, self.record_mode)}),
                     Ok(None) => json!({"held": false}),
                     Ok(Some(held)) if kind == "acquire_again" => {
                         held.release(false);
@@ -263,7 +267,7 @@ impl Run<'_> {
                     unlock(self.store, apply, WAIT)
                 };
                 match got {
-                    Err(e) => hold_error(&e),
+                    Err(e) => hold_error(&e, self.record_mode),
                     Ok(r) => json!({
                         "status": r.status.name(),
                         "lock": self.scrub.text(&s(&r.lock)),

@@ -162,15 +162,31 @@ fn nesting_up_to_max_depth_is_read_and_written_and_past_it_is_recursion_error() 
             ok,
             "payload at {depth}"
         );
-        // An origin file nested this deep: verify_chain raises as the
-        // reference does, or reads it.
+    }
+}
+
+/// A key ring's origin and head files nested at the limit, past it and far
+/// past it are read as no anchor and no head, as the reference reads them:
+/// the log is verified as one without the files, and nothing is raised.
+#[test]
+fn ring_files_nested_past_the_limit_are_read_as_none() {
+    let fp = "0".repeat(64);
+    let bare = log::verify_chain(&[], &KeyRing::default(), &fp).expect("no files");
+    let anchor = format!(r#"{{"seq": 1, "mac": "{fp}", "x": "#);
+    for depth in [MAX_DEPTH, MAX_DEPTH + 1, 100_000] {
+        let lists = format!("{}{}", "[".repeat(depth - 1), "]".repeat(depth - 1));
+        let file = format!("{anchor}{lists}}}").into_bytes();
         let ring = KeyRing {
-            origin_file: Some(dicts.clone().into_bytes()),
-            head_file: Some(lists.clone().into_bytes()),
+            origin_file: Some(file.clone()),
+            head_file: Some(file),
             ..KeyRing::default()
         };
-        let got = log::verify_chain(&[], &ring, &"0".repeat(64));
-        assert_eq!(got.is_ok(), ok, "verify_chain at {depth}");
+        // At the limit both are read whole, so the depth is what stops them.
+        let reads = depth <= MAX_DEPTH;
+        assert_eq!(ring.read_origin().is_some(), reads, "origin at {depth}");
+        assert_eq!(ring.read_head().is_some(), reads, "head at {depth}");
+        let got = log::verify_chain(&[], &ring, &fp).expect("nothing raised");
+        assert_eq!(got == bare, !reads, "verify_chain at {depth}");
     }
 }
 

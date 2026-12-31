@@ -289,7 +289,7 @@ fn a_megabyte_root_and_file_name_pass_through_new() {
 }
 
 #[test]
-fn two_thousand_checkouts_seen_at_the_path_are_named() {
+fn of_two_thousand_checkouts_seen_at_the_path_the_last_two_are_named() {
     let n = 2_000;
     let ks = (0..n)
         .map(|i| checkout(&format!("K{i:05}"), "P", vec![]))
@@ -315,5 +315,11 @@ fn two_thousand_checkouts_seen_at_the_path_are_named() {
     assert_eq!(name(&list(&o)[3]), "new:reused_path");
     let caller = calls_of(&calls, "caller")[0];
     let line = name(list(&list(caller)[5]).last().expect("the new line"));
-    assert_eq!(line.matches("bettermemory project join P").count(), n);
+    assert_eq!(line.matches("bettermemory project join P").count(), 2);
+    assert!(
+        line.contains("; 1998 earlier and checkout K01998 of ")
+            && line.contains(", checkout K01999 of "),
+        "{line}"
+    );
+    assert!(line.len() < 1_000, "{}", line.len());
 }

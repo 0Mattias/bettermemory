@@ -146,7 +146,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `witness_questions` | `location_witness.py`'s question half: `AnsweredToken` (`__call__`, `located`), `remint_answer`, `remint_refused`, `AnsweredLiveness`, `asked_views`, `_asked_head`, `_asked_stamps` (and `location_git._key` reimplemented); the re-mint and the model's `checkouts` are closures | `witness_questions.jsonl` |
 | `location_discovery` | `location_git.py`'s repository discovery: `_DISCOVERY_ENV`, `GitDies` and `DiscoveryDies` (`Dies`), `_from_env`, `_discover` (`githead.across_filesystems()` and `githead.probed` as arguments), `_at_dotgit` | `location_discovery.jsonl` |
 | `repository_history` | `location_git.py`'s `RepositoryHistory` (`_batch_check`, `_askable`, `_expand`, `expand`, `holds`, `holds_objects`, `_commit_body`, `fingerprint`, `parents`, `committed`, `reachable_among`, `independent`, `blobs`) and its git fallback `_git`; the object reader is the `Objects` trait, git the `GitRun` trait | `repository_history.jsonl` |
-| `repository_history_readers` | `RepositoryHistory` over `gitobjects.ObjectReader` as the tally asks it: the `Objects` impl of `gitobjects::files::ObjectReader` (`complete`, `name_length`, `has_many`, `resolve`, `read`, `commit`, `tree`, `header` at `_MAX_OBJECT_BYTES`) and the `HistoryReader`, `IndependentReader`, `MigrationHistory` and `AnswerHistory` impls of `RepositoryHistory` (`holds`, `holds_objects`, `fingerprint`, `parents`, `reachable_among`, `blobs`, `independent`, `expand`), a reader's raise mapped to the reference's class and `str()` (`fault_error`) and threaded through the history traits' callers and `location_git::walk`, and the spawn's refusal of a commit holding a lone surrogate or a NUL (`spawn_refusal`, `fsencode_refusal`) | `repository_history_readers.jsonl`, `repository_history_readers_posix.jsonl`, `repository_history_readers_platform.jsonl`, `history_channel.jsonl` |
+| `repository_history_readers` | `RepositoryHistory` over `gitobjects.ObjectReader` as the tally asks it: the `Objects` impl of `gitobjects::files::ObjectReader` (`complete`, `name_length`, `has_many`, `resolve`, `read`, `commit`, `tree`, `header` at `_MAX_OBJECT_BYTES`) and the `HistoryReader`, `IndependentReader`, `MigrationHistory` and `AnswerHistory` impls of `RepositoryHistory` (`holds`, `holds_objects`, `fingerprint`, `parents`, `reachable_among`, `blobs`, `independent`, `expand`), a reader's raise mapped to the reference's class and `str()` (`fault_error`) and threaded through the history traits' callers and `location_git::walk`, and the spawn's refusal of a commit holding a lone surrogate or a NUL (`spawn_refusal`, `fsencode_refusal`) | `repository_history_readers.jsonl`, `repository_history_readers_posix.jsonl`, `history_channel.jsonl` |
 | `gitconfig::wildmatch` | git's `wildmatch` with `WM_PATHNAME` (and `WM_CASEFOLD`) as `gitconfig.py` ports it, its step and depth budgets, `_any_match`, `_literal_head` | `gitconfig_wildmatch.jsonl` |
 | `origin_remote` | `origin_remote.one_spelling`, the one name a hosted repository's addresses share, and `urllib.parse.urlparse` with `hostname` and `ipaddress`'s grammar for a bracketed host as CPython 3.13.13 has them | `origin_remote.jsonl`, `origin_remote_unicode.jsonl`, `origin_remote_python.jsonl` |
 | `owner_prompt` | `owner_prompt.py` but `_ENVELOPES` and `probe_text`: the constants, `owner_text`, `text_blocks`, `is_submitted`, `submitted_text`, `_subagents`, `queued_text`, `owner_prompt`, with `probe_text` an argument; `Reference` implements `transcript::OwnerPrompt` | `owner_prompt.jsonl` |
@@ -23625,8 +23625,11 @@ with, by the generator that writes it, mirroring the Python side's
   build does not ask: a debt of the Windows build, named under "Unit 1,
   built" of the membership records.
 
-SQLite is no gate: the native build links its own (3.54.1), so the
-reference's SQLite version is recorded, and its effects compared strictly.
+SQLite is a gate only of the files that hold a store another SQLite writes
+otherwise (`SQLITE_GATED`) and of `sqlite_spike`'s order and `bm25()` bits,
+whose last place SQLite 3.55.0 on macOS puts otherwise than 3.50.4 and the
+native build's own (3.54.1); the rows found are compared strictly. Elsewhere
+the reference's version is recorded and its effects compared strictly.
 zlib is a gate for `gitobjects_streams.jsonl` and
 `gitobjects_reader_zlib.jsonl`, which pin where
 the linked zlib's `inflate` stops and how much input it has consumed
@@ -23898,7 +23901,7 @@ that Unicode too.
 | `golden_search_snippet`: `search_snippet_unicode_every_case` | `search_snippet_unicode.jsonl` | ii (Unicode) |
 | `search_snippet_kills` (12), `search_snippet_robustness` (6) | none | i |
 | `golden_search`: `search_ranker_every_query_every_mode` | `search_ranker.jsonl` | iii |
-| `sqlite_spike`: `fts5_prefilter_matches_the_reference_sqlite` | `search.jsonl` (bm25 bits) | iii |
+| `sqlite_spike`: `fts5_prefilter_matches_the_reference_sqlite` | `search.jsonl` (bm25 bits) | iii (platform, SQLite) |
 | `golden_search_store`: `every_query_every_caller_pool_and_hits`, `every_store_line`, `offline_runs_equal_the_in_memory_ranking` (and three class (i) checks: the clamp, the digest's fingerprint, awkward queries) | `search_store.jsonl`, `search.jsonl` | iii |
 | `golden_store_files`: `every_case_every_answer` | `store_files.jsonl` | iii |
 | `golden_checkout_token_read`: `every_scripted_read_answers_and_calls_as_the_reference` (unix); `checkout_token_read_kills` (unix) | `checkout_token_read.jsonl` | i; os elsewhere (`checkout_token_read_not_posix`) |
@@ -26070,13 +26073,18 @@ Stated limits. Only failures are remembered, so a lookaround that
 succeeds after a scan is run again at every start: `(?=[^b]*?b)a` with
 `finditer` over `a * n + b` takes 1,007,010 steps at 1,000 and 4,014,010
 at 2,000 (pinned). The census of condition 8 over the inventory flags
-five sites whose lookaround bodies hold an unbounded repeat:
+eight sites whose lookaround bodies hold an unbounded repeat:
 `_COMMIT_HASH_RE`, the third and fourth `_PATTERN_OVERRIDES` of
-`durability.py`, `_PREFERENCE_RE`, and `_STOP` of `brief_text.py`. Each
-body is entered only at a word boundary after a fixed literal, at the
-boundary that opens a hex run or after a run of stops, so the scans of
-two entries do not overlap; that is a reading of the patterns, not a
-measurement. One interval per repeat is a heuristic.
+`durability.py`, `_PREFERENCE_RE`, `_STOP` of `brief_text.py`, `_QUOTE` of
+`opposition.py`, `_CONV_RANGE_TO_MAY_RE` of `search_lane.py`, and `_TOLD` of
+`told_change.py`. Each
+body but the last named is entered only at a word boundary after a fixed
+literal, at the boundary that opens a hex run, after a run of stops or
+after a quote's closing mark, so the scans of two entries do not overlap;
+that is a reading of the patterns, not a measurement. `_TOLD`'s
+`(?=[^.;]*\bany ?more\b)` reads the rest of its clause from each "don't
+use ", so a clause with many of them before one "anymore" is quadratic; no
+module of this build asks it yet. One interval per repeat is a heuristic.
 Every node of the plain program (and of copy B) is recorded by every run
 of the call, and copy A is entered only at an attempt's start and left at
 its first unit, so its cost depends on the pattern alone; the worst case
@@ -32872,7 +32880,9 @@ What each part reproduces:
     `HAVE_LARGEFILE_SUPPORT`: `PyLong_AsLongLong`); `overflow_text`
     takes which as a parameter and `SEEK_TAKES_LONG_LONG` is
     `cfg!(windows)`. The macOS text was read off the reference; the Linux
-    and Windows texts are read from CPython's source.
+    and Windows texts are read from CPython's source. No pack index leads
+    there: `offset` answers None from 2**63 up, as the reference's does,
+    and the object reads as damaged.
   - `Stop::Raised(ValueError)`: `ValueError`, "lstat: embedded null
     character in path": `posixpath.realpath` of an alternates entry
     holding a NUL, whose `os.lstat` raises (3.11 to 3.14 alike; Windows'
@@ -32976,16 +32986,16 @@ its entries, an unreadable pack index with git unavailable, no objects
 directory, an object format git dies on, objects at and past the size
 limits (commits of a few KiB loose and packed, a commit and a tree of
 exactly `_MAX_OBJECT_BYTES` and one byte more, and blobs whose loose
-and packed headers claim 2**64 bytes, read through `blobs`), and a
-common directory holding a NUL (D1); full, uppercase, abbreviated,
-ambiguous, unknown, malformed and surrogate-holding ids; each git call
-recorded), `repository_history_readers_posix.jsonl` (POSIX only: an
-alternates entry holding a NUL, and commits holding a lone surrogate or
-a NUL asked where there is no objects directory, with the real git
-runner, whose spawn refuses them) and `repository_history_readers_platform.jsonl`
-(gated on the platform: a commit listed at offset 2**63), all written
-by `gen_repository_history_readers.py` with `gen_gitobjects_reader.py`'s
-builders and git made unavailable (the surrogate case aside). Tests:
+and packed headers claim 2**64 bytes, read through `blobs`), a commit
+listed at offset 2**63, and a common directory holding a NUL (D1); full,
+uppercase, abbreviated, ambiguous, unknown, malformed and
+surrogate-holding ids; each git call recorded) and
+`repository_history_readers_posix.jsonl` (POSIX only: an alternates
+entry holding a NUL, and commits holding a lone surrogate or a NUL asked
+where there is no objects directory, with the real git runner, whose
+spawn refuses them), both written by `gen_repository_history_readers.py`
+with `gen_gitobjects_reader.py`'s builders and git made unavailable (the
+surrogate case aside). Tests:
 `golden_repository_history_readers` (through `TallyHistory` over
 `MemFs`), `golden_repository_history_readers_posix` (`#![cfg(unix)]`),
 `repository_history_readers_not_posix` (the Windows gap, class os),

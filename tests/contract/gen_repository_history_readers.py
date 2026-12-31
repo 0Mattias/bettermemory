@@ -1,7 +1,6 @@
 """Fixtures: `location_git.RepositoryHistory` over the real object reader
-(``repository_history_readers.jsonl``, ungated;
-``repository_history_readers_posix.jsonl``, POSIX only; and
-``repository_history_readers_platform.jsonl``, gated on the platform).
+(``repository_history_readers.jsonl``, ungated, and
+``repository_history_readers_posix.jsonl``, POSIX only).
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/repository_history_readers.rs``:
@@ -46,11 +45,6 @@ where Windows' `CreateProcessW` takes the text and git answers nothing)
 and one holding a NUL (ValueError "embedded null byte" of
 `PyUnicode_FSConverter`, where Windows' `_winapi.CreateProcess` raises
 ValueError "embedded null character").
-``repository_history_readers_platform.jsonl`` holds `FileIO.seek` of an
-offset of 2**63: OverflowError worded by the C conversion the platform's
-off_t takes (`long` on Linux and macOS, `long long` on Windows). Neither
-text follows the Python release: 3.11, 3.12, 3.13 and 3.14 word both
-alike.
 
 The ungated file holds one stated difference, D1: a common directory
 holding a NUL raises `os.stat`'s ValueError in the reference and
@@ -243,7 +237,9 @@ def _empty_case() -> dict[str, Any]:
     }
 
 
-def _overflow_case() -> dict[str, Any]:
+def _far_case() -> dict[str, Any]:
+    """An index that lists a commit at an offset no file has: the pack is
+    damaged there, so the commit is held and nothing is read of it."""
     p = _Pack()
     blob = b"hello, far\n"
     p.whole("blob", blob)
@@ -563,6 +559,7 @@ def generate() -> dict[str, bytes]:
             _empty_case(),
             _unknown_format_case(),
             _large_case(),
+            _far_case(),
         ]
     ]
     nul = _run(_nul_common_case())
@@ -577,7 +574,3 @@ def generate_posix() -> dict[str, bytes]:
         return {}
     rows = [_run(_nul_case()), _run(_refused_case()), _run(_nul_commit_case())]
     return _file("repository_history_readers_posix", rows)
-
-
-def generate_platform() -> dict[str, bytes]:
-    return _file("repository_history_readers_platform", [_run(_overflow_case())])

@@ -254,9 +254,20 @@ mod scope {
         let mut d = deps(None);
         let mut known = deps(Some("/hd/u"));
         let mut other = ctx("see foo here", &["projects:bar"]);
+        other.scope_mismatch_hits = old();
+        let refused = ScopeMismatchGate.evaluate(&mut d, &mut gc);
+        assert_eq!(refused, ScopeMismatchGate.evaluate(&mut known, &mut other));
+        reject(refused);
+        assert_eq!(gc.scope_mismatch_hits, old());
+        gc.acknowledge_scope_mismatch = true;
+        other.acknowledge_scope_mismatch = true;
         assert_eq!(
             ScopeMismatchGate.evaluate(&mut d, &mut gc),
-            ScopeMismatchGate.evaluate(&mut known, &mut other)
+            Ok(GateResult::Continue)
+        );
+        assert_eq!(
+            ScopeMismatchGate.evaluate(&mut known, &mut other),
+            Ok(GateResult::Continue)
         );
         assert_ne!(gc.scope_mismatch_hits, old());
         assert_eq!(gc.scope_mismatch_hits, other.scope_mismatch_hits);
