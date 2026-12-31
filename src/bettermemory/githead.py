@@ -109,6 +109,7 @@ from .gitfile_rule import (
     _real,
     _Unsettled,
     _valid_headref,
+    gitfile_path,
 )
 
 __all__ = [
@@ -250,13 +251,9 @@ def _read_gitfile(entry: str, directory: str) -> tuple[str, str]:
     file names, and its common directory. Every shape git dies on
     declines: a file over 1 MiB, no ``gitdir: `` prefix, an empty path,
     a path that is not a git directory."""
-    content = _read(entry, _GITFILE_LIMIT)
-    if len(content) > _GITFILE_LIMIT or not content.startswith(b"gitdir: "):
+    target = gitfile_path(_read(entry, _GITFILE_LIMIT))
+    if target is None:
         raise _Unsettled
-    body = content.rstrip(b"\r\n")
-    if len(body) < 9 or b"\0" in body:
-        raise _Unsettled
-    target = os.fsdecode(body[8:])
     if not os.path.isabs(target):
         target = os.path.join(directory, target)
     # Git checks the path as written and then resolves it; a path that

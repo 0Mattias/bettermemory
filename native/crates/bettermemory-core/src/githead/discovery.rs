@@ -24,8 +24,8 @@ use crate::gitfile_rule::bounded::Answers;
 use crate::gitfile_rule::discovery::{reading_at, Rule};
 use crate::gitfile_rule::follow::Records;
 use crate::gitfile_rule::gitdir::{git_directory, read, real, Ctx, Failure};
-use crate::gitfile_rule::hostpath;
 use crate::gitfile_rule::probe::{path_missing, Raised};
+use crate::gitfile_rule::{gitfile_path, hostpath};
 
 use super::GitDir;
 
@@ -242,18 +242,7 @@ fn read_gitfile<F: Fs + ?Sized>(
     directory: &[u8],
 ) -> Result<(Vec<u8>, Vec<u8>), Failure> {
     let content = read(ctx, entry, GITFILE_LIMIT, true)?;
-    if content.len() > GITFILE_LIMIT || !content.starts_with(b"gitdir: ") {
-        return Err(Failure::Unsettled);
-    }
-    let end = content
-        .iter()
-        .rposition(|&b| b != b'\r' && b != b'\n')
-        .map_or(0, |i| i + 1);
-    let body = &content[..end];
-    if body.len() < 9 || body.contains(&0) {
-        return Err(Failure::Unsettled);
-    }
-    let named = &body[8..];
+    let named = gitfile_path(&content).ok_or(Failure::Unsettled)?;
     let target = if isabs(named) {
         named.to_vec()
     } else {

@@ -35,7 +35,7 @@ first line is a header (the count); then one line per case, by ``"k"``:
   ``raises=True``, ``{"raised": class}`` where it raised.
 
 ``gitfile_leaves_posix.jsonl`` holds `_gitfile_target(path)` (``gt``) and
-`_small_text(path)` (``st``, the text spelled as its UTF-8 bytes) of real
+`_small_text(path)` (``st``, the text spelled as its bytes) of real
 trees, written as `gen_gitconfig_file` writes them (``f``, ``d``, ``l``,
 ``h``, ``m``, ``t``, the same keys), with the case's directory recorded
 as ``<scratch>``. No FIFO is read: the reference opens with a blocking
@@ -46,8 +46,7 @@ Gates. ``gitfile_leaves`` has none: the parse runs ``posixpath`` and
 ``path`` is the flavour's), and no case holds a spelling those modules
 read otherwise from 3.11 to 3.14 (``ntpath.isabs`` of a lone leading
 separator, a ``\\\\?\\`` or ``\\\\.\\`` prefix: the README names them);
-`str.strip`'s set of spaces and UTF-8's replacement are the same under
-every Unicode version CI runs; the errnos are named, not numbered, and
+the errnos are named, not numbered, and
 each exists on every platform; a bounded read's answer here does not
 depend on speed (a healthy read answers at once within a quarter second,
 a hung one never does). ``gitfile_leaves_posix`` is POSIX only
@@ -194,8 +193,11 @@ def _gitdir_data() -> Iterator[_Content]:
 
 
 def _flavoured(flavour: str) -> Any:
-    module = posixpath if flavour == "px" else ntpath
-    return patch.object(gitfile_rule, "os", SimpleNamespace(path=module))
+    module, errors = (
+        (posixpath, "surrogateescape") if flavour == "px" else (ntpath, "strict")
+    )
+    held = SimpleNamespace(path=module, fsdecode=lambda b: b.decode("utf-8", errors))
+    return patch.object(gitfile_rule, "os", held)
 
 
 def _parse_cases() -> Iterator[dict[str, Any]]:
@@ -208,7 +210,9 @@ def _parse_cases() -> Iterator[dict[str, Any]]:
                 "g": {f: _path_out(dotgit[f]) for f in ("px", "nt")},
             }
             for flavour in ("px", "nt"):
-                if flavour == "nt" and _lone_root(raw):
+                # Windows decodes the spelling of a lone surrogate, which
+                # the native build leaves out.
+                if flavour == "nt" and (_lone_root(raw) or b"\xed\xa0" in raw):
                     continue
                 with _flavoured(flavour):
                     out[flavour] = _path_out(

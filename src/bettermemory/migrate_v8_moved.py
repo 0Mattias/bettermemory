@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 from . import location
 from ._location_probe import path_gone
 from ._paths import norm
+from .gitfile_rule import gitfile_path
 from .membership_records import SYNC_NAMES, _FULL_SHA
 
 #: How much of a ``.git`` file is read, a path and seven bytes.
@@ -87,9 +88,8 @@ def no_repository(folder: str) -> bool:
         os.stat(folder)
         if stat.S_ISREG(os.stat(git).st_mode):
             with open(git, "rb") as handle:
-                text = os.fsdecode(handle.read(_GITDIR_LIMIT))
-            named = text.removeprefix("gitdir:").strip()
-            if text.startswith("gitdir:") and named:
+                named = gitfile_path(handle.read(_GITDIR_LIMIT))
+            if named is not None:
                 os.stat(os.path.join(folder, named))
     except (OSError, ValueError) as exc:
         return path_gone(exc)

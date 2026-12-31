@@ -630,6 +630,9 @@ at the default it had.
   (`git init --ref-format=reftable`) is seen with its commits and branch. It
   read as one with no commit, so memories saved there kept none and a second
   clone could be taken for another project without a question.
+- A worktree or submodule of a repository whose folder's name is not UTF-8, or
+  begins or ends with a blank, belongs to that repository. The agent was told
+  that its git directory was gone.
 - `membership import` reads a file that `>` in Windows PowerShell wrote.
 - The first line in a folder deleted and made again many times names its last
   two former projects and counts the rest.

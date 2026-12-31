@@ -107,7 +107,7 @@ fn read(kind: &str, path: &str, root: &str, state: &str) -> Value {
     match kind {
         "gitdir" => match small_text(&ctx, path.as_bytes()).expect("an answer") {
             None => Value::Null,
-            Some(text) => spelled(text.as_bytes(), root),
+            Some(text) => spelled(&text, root),
         },
         "commondir" => match commondir(&ctx, path.as_bytes()).expect("an answer") {
             None => Value::Null,

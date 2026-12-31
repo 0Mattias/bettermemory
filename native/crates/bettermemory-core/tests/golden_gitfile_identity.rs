@@ -136,10 +136,7 @@ fn answer<F: Fs>(fs: &F, root: &str, op: &[u8], a: &[Vec<u8>]) -> Vec<(&'static 
             vec![("v", v)]
         }
         b"G" => vec![("v", place(gitfile_target(&ctx, &a[0])))],
-        b"T" => vec![(
-            "v",
-            place(small_text(&ctx, &a[0]).map(|t| t.map(String::into_bytes))),
-        )],
+        b"T" => vec![("v", place(small_text(&ctx, &a[0])))],
         b"t" => vec![
             ("v", place(tree_of(&ctx, &a[0]))),
             ("w", place(working_tree_of(&ctx, &a[0]))),

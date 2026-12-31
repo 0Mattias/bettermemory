@@ -43,7 +43,7 @@ fn gt_raw<F: Fs + ?Sized>(
 }
 
 /// `_small_text` as it answers, a raised class included.
-fn st_raw<F: Fs + ?Sized>(fs: &F, path: &[u8]) -> Result<Option<String>, Failure> {
+fn st_raw<F: Fs + ?Sized>(fs: &F, path: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
     small_text(
         &Ctx {
             fs,
@@ -55,7 +55,7 @@ fn st_raw<F: Fs + ?Sized>(fs: &F, path: &[u8]) -> Result<Option<String>, Failure
 }
 
 /// `_small_text` of an absolute path.
-fn st<F: Fs + ?Sized>(fs: &F, path: &[u8]) -> Option<String> {
+fn st<F: Fs + ?Sized>(fs: &F, path: &[u8]) -> Option<Vec<u8>> {
     let ctx = Ctx {
         fs,
         flavour: Flavour::Posix,
@@ -274,7 +274,7 @@ fn a_fifty_megabyte_dotgit_is_refused_at_the_bound() {
     assert!(fs.read.get() <= GITFILE_LIMIT + 1, "{}", fs.read.get());
     // At the bound the file reads.
     let mut at = b"gitdir: x".to_vec();
-    at.resize(GITFILE_LIMIT, b' ');
+    at.resize(GITFILE_LIMIT, b'\n');
     let fs = mem(Flavour::Posix, &[(b"/r/.git", Node::File(at))]);
     assert_eq!(gt(&fs, b"/r/.git", Flavour::Posix), Some(b"/r/x".to_vec()));
 }
@@ -382,10 +382,7 @@ fn a_file_system_that_fails_every_call_reads_nothing() {
 fn nul_and_non_utf8_paths_and_contents_give_typed_answers() {
     let fs = mem(
         Flavour::Posix,
-        &[(
-            b"/r/\xff/.git",
-            Node::File(b"gitdir: \xfe\x00\xc3".to_vec()),
-        )],
+        &[(b"/r/\xff/.git", Node::File(b"gitdir: \xfe\xc3 \n".to_vec()))],
     );
     // A path with a NUL is a ValueError, which rises: nothing is read.
     for path in [&b"/r/\x00/.git"[..], b"\x00r", b"r\x00", b"r\x00s"] {
@@ -394,7 +391,7 @@ fn nul_and_non_utf8_paths_and_contents_give_typed_answers() {
     }
     assert_eq!(
         gt(&fs, b"/r/\xff/.git", Flavour::Posix),
-        Some(b"/r/\xff/\xef\xbf\xbd\x00\xef\xbf\xbd".to_vec())
+        Some(b"/r/\xff/\xfe\xc3 ".to_vec())
     );
     // The Windows flavour refuses a path that is not UTF-8 (ValueError).
     let win = mem(
@@ -411,7 +408,19 @@ fn nul_and_non_utf8_paths_and_contents_give_typed_answers() {
     );
     assert_eq!(
         st(&fs, b"/r/\xff/.git").as_deref(),
-        Some("gitdir: \u{fffd}\0\u{fffd}")
+        Some(&b"gitdir: \xfe\xc3"[..])
+    );
+    for data in [
+        &b"gitdir: a\0b"[..],
+        b"gitdir: \n",
+        b"gitdir:x",
+        b" gitdir: x",
+    ] {
+        assert_eq!(parse_gitfile(data, b"/r/.git", Flavour::Posix), None);
+    }
+    assert_eq!(
+        parse_gitfile(b"gitdir: \xfe", b"C:\\r\\.git", Flavour::Windows),
+        None
     );
 }
 
