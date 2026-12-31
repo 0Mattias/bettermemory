@@ -183,13 +183,14 @@ _GRACE_POLL_SECONDS = 0.05
 #: it is the reply time of `/health` while the daemon's workers are busy.
 DAEMON_PROBE_TIMEOUT_SECONDS = 1.0
 
-#: The Claude Code hook events the plugin's hooks.json wires, and the
-#: `bettermemory hook` word each one runs.
-CLAUDE_HOOK_EVENTS: dict[str, str] = {
-    "SessionStart": "session-start",
-    "UserPromptSubmit": "prompt",
-    "Stop": "stop",
-}
+#: The Claude Code hook events the plugin's hooks.json wires.
+CLAUDE_HOOK_EVENTS = (
+    "SessionStart",
+    "SubagentStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "Stop",
+)
 #: The plugin's name in Claude Code's `enabledPlugins` keys
 #: (`<plugin>@<marketplace>`).
 PLUGIN_NAME = "bettermemory"
@@ -891,7 +892,7 @@ def check_daemon(ctx: _Context) -> Check:
         )
     served = answer.get("store")
     details["served_store"] = served
-    if not proven or served != str(store_path):
+    if not proven:
         # Nothing the listener sent is quoted: it is not this daemon, and
         # its reply is its own to make up.
         return Check(
@@ -1311,7 +1312,7 @@ def check_claude_code(ctx: _Context) -> Check:
             Finding(
                 WARN,
                 "no bettermemory hooks in Claude Code: the session brief, the "
-                "prompt recall and the turn-end settlement are off",
+                "prompt recall, the rule check and the turn-end settlement are off",
                 f"install the plugin ({_PLUGIN_INSTALL}), or {_hooks_copy()}",
             )
         )

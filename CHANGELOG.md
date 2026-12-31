@@ -1937,6 +1937,20 @@ Added:
 - The installation page says how to uninstall without the plugin. The upgrade
   guide takes a project's own store back to version 8 too, says what stays
   behind, and says what to do when you come back.
+- A mistake in `config.toml` ends any command in one line that names the file
+  and the mistake, not in a traceback. With `BETTERMEMORY_DIR` set it no longer
+  keeps an agent from a daemon that is already running.
+- Commands start in about a third of the time: they no longer load the MCP
+  server first.
+- `more_matches_not_listed` counts every memory that matches. It stopped at 200.
+- A save of a very long sentence that repeats "without" or "now moved to" no
+  longer takes seconds.
+- One damaged row in the log no longer keeps a store from opening, or its
+  searches and saves from answering. `log verify` still names it.
+- Emptying old rows at a start holds up other sessions for a shorter time.
+- `bettermemory doctor` names PreToolUse and SubagentStart where hooks copied by
+  hand lack them, and no longer calls a daemon a stranger that was started under
+  another name of the same folder.
 
 ### 9.0.0rc19
 

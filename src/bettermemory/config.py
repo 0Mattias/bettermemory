@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import errno
 import json
+import math
 import os
 import sys
 import tomllib
@@ -750,10 +751,13 @@ def _coerce_int(
     A boolean is refused, as a string that is no number is. Python's
     ``bool`` is an ``int``, so ``port = true`` loaded as 1, and ``false``
     as 0, without a word, and `bettermemory config check`, which reads a
-    line through this, found nothing (ENG-221)."""
+    line through this, found nothing (ENG-221). ``inf`` and ``nan`` are
+    refused too: `int` raises on them, naming no key."""
     if value is None:
         return default
-    if isinstance(value, bool):
+    if isinstance(value, bool) or (
+        isinstance(value, float) and not math.isfinite(value)
+    ):
         raise ValueError(_malformed_config_msg(label, value, config_path, "an integer"))
     if isinstance(value, int):
         return value
@@ -1368,6 +1372,11 @@ def read_config_file(path: Path) -> dict[str, Any]:
         raise ValueError(f"malformed config in {path}: {exc}") from exc
 
 
+class ConfigError(ValueError):
+    """The config does not load. Its text names the file and the line or the
+    key, so `_entry.main` ends a command with it and no traceback."""
+
+
 def _dangling_link_msg(path: Path) -> str:
     return (
         f"config {path} is a symlink to a file that does not exist; bettermemory "
@@ -1400,8 +1409,20 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
     with another branch checked out). The first-run write would replace the
     link itself, and the defaults would open another store than the user's,
     so it fails the load, as a dangling managed file does
-    (`managed.read_managed`)."""
-    config_path = path or default_config_path()
+    (`managed.read_managed`).
+
+    A file that says what no config says, this one or the managed one, is a
+    `ConfigError`; one that cannot be read is the OSError it met."""
+    try:
+        return _load(path or default_config_path(), create=create)
+    except PathRefusedError:
+        raise
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+
+
+def _load(config_path: Path, *, create: bool) -> Config:
+    """`load_config`'s own work."""
     if config_path.is_symlink() and not config_path.exists():
         raise PathRefusedError(_dangling_link_msg(config_path))
     if not create:

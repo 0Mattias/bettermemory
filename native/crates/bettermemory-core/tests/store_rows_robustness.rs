@@ -5,7 +5,6 @@
 mod timing;
 
 use bettermemory_core::records::rows::Row;
-use bettermemory_core::records::RecordError;
 use bettermemory_core::store::rows::{event_from_columns, sort_rows, Fail};
 use bettermemory_core::store::SqlValue;
 use bettermemory_core::unicode;
@@ -125,12 +124,12 @@ fn deep_and_large_payloads() {
     let deep = format!("{}{}", "[".repeat(1_000_000), "]".repeat(1_000_000));
     assert_eq!(
         event_from_columns(&[], None, &kind, &SqlValue::Text(deep)),
-        Err(RecordError::Raised("RecursionError"))
+        Ok(None)
     );
     let unclosed = "{\"a\":".repeat(200_000);
     assert_eq!(
         event_from_columns(&[], None, &kind, &SqlValue::Text(unclosed)),
-        Err(RecordError::Raised("RecursionError"))
+        Ok(None)
     );
     let wide = format!("{{\"s\": \"{}\"}}", "x".repeat(4_000_000));
     assert!(matches!(

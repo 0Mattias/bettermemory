@@ -1584,12 +1584,11 @@ def resolved_store_path() -> Path:
     is read here directly, expanded and resolved as the config reads it,
     and no config is loaded: a hook run with it set imports neither the
     config module nor what it imports. The variable unset, the config is
-    loaded and its rule decides, exactly as before.
+    loaded and its rule decides.
 
-    With the variable set, what a config load did here no longer happens.
-    A malformed config no longer stops a hook, or `bettermemory up`,
-    `down` or `status`, before they reach a running daemon. The default
-    config file is not created here (a daemon a hook or `up` starts loads
+    With the variable set, a malformed config stops no hook, no shim and no
+    `bettermemory up`, `down` or `status` from reaching a running daemon. The
+    default config file is not created here (a daemon a hook or `up` starts loads
     the config and creates it), and the config's notices, a store under a
     system directory or a key a release removed, are not logged here (that
     daemon logs them to its log file). A malformed config still stops a
@@ -1909,7 +1908,8 @@ def hook_main(argv: list[str]) -> int:
     try:
         payload = _read_stdin_payload()
         payload.update(flags)
-        payload.setdefault("cwd", os.getcwd())
+        with contextlib.suppress(OSError):  # this process's folder may be gone
+            payload["cwd"] = payload.get("cwd") or os.getcwd()
         if event == "pre-tool" and not _pre_tool_worth_posting(payload):
             return 0
         _location_probe(payload)

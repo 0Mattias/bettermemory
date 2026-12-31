@@ -46,12 +46,12 @@ fn run(path: &str) -> (bool, Result<(), Raised>) {
 }
 
 #[test]
-fn a_nul_in_the_path_raises_value_error() {
+fn a_nul_in_the_path_raises_config_error() {
     let dir = scratch();
     let path = format!("{}/a\u{0}b/config.toml", dir.0.display());
     let (made, out) = run(&path);
     assert!(!made);
-    assert_eq!(out.unwrap_err().class, "ValueError");
+    assert_eq!(out.unwrap_err().class, "ConfigError");
 }
 
 #[test]
@@ -127,7 +127,7 @@ fn a_nul_in_the_name_makes_the_parents_then_raises_from_open() {
     let (made, out) = run(&path);
     assert!(!made);
     let raised = out.unwrap_err();
-    assert_eq!(raised.class, "ValueError");
+    assert_eq!(raised.class, "ConfigError");
     assert_eq!(raised.message, "open: embedded null character in path");
     assert!(dir.0.join("d").is_dir());
 }

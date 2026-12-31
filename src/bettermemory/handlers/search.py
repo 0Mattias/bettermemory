@@ -819,7 +819,7 @@ def _rank_pool(
     anchoring: Anchoring,
 ) -> tuple[list[MemoryHit], dict[str, str], int]:
     """Take the pool and the request; return the ranked hits, each hit's leg
-    and how many more records of the pool matched."""
+    and how many more records matched."""
     # Filled by `run_search` with `{memory_id: lexical|expansion}` for
     # the returned hits — see the note in `search_steps._record_matched_legs`
     # for why the leg travels as an out-parameter rather than a `MemoryHit`
@@ -856,7 +856,19 @@ def _rank_pool(
         hydrate=pool.hydrate,
         unlisted_out=unlisted,
     )
-    return hits, matched_leg, sum(unlisted)
+    left_out = sum(unlisted)
+    if hits and pool.more:
+        # The pool stops at `POOL_SIZE`; what matched beyond it counts too.
+        admit = _admit_predicate(
+            scopes=scopes,
+            excluded=excluded,
+            admission=admission,
+            client_filter=client,
+            model_filter=model,
+        )
+        matched = deps.store.admitted_rows(deps.store.ranked_rows(query), admit)
+        left_out += max(0, len(matched) - len(pool.memories))
+    return hits, matched_leg, left_out
 
 
 def _attach_hit_signals(

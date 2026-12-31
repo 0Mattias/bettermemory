@@ -157,7 +157,7 @@ fn loads_column(
     };
     match json::loads(&unicode::cps(text)) {
         Ok(v) => Ok(Some(v)),
-        Err(PyError::TypeError | PyError::ValueError) => Ok(None),
+        Err(PyError::TypeError | PyError::ValueError | PyError::RecursionError) => Ok(None),
         Err(e) => Err(py_failed(e)),
     }
 }

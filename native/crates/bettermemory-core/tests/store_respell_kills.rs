@@ -262,10 +262,9 @@ fn the_re_spelling_comes_before_the_digest() {
 }
 
 #[test]
-fn a_held_back_read_fails_the_open_before_any_re_spelling() {
-    // The tokenizer's read raises after the upkeep (`plan.later`): the open
-    // fails with it, where a re-spelling run first would have failed
-    // inside and let the open through.
+fn a_row_nested_too_deep_names_no_tokenizer() {
+    // The `store_created` row names the store's then, this build's own, so
+    // the store opens and nothing is spelled anew.
     let deep = 100_000;
     let (_dir, c) = drifted(
         "kill-later",
@@ -277,13 +276,8 @@ fn a_held_back_read_fails_the_open_before_any_re_spelling() {
         ),
     );
     let before = kinds(&c);
-    let got = open_for_writing_mut(&c.join("memory.sqlite"), &c.join("keys"), &mut provider());
-    match got {
-        Err(e) => assert_eq!(e.class(), "RecursionError"),
-        Ok(store) => panic!("opened: {:?}", store.respell()),
-    }
+    open(&c).close().expect("close");
     assert_eq!(kinds(&c), before);
-    assert_eq!(meta(&c), STALE);
 }
 
 #[test]

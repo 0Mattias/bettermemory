@@ -110,6 +110,33 @@ def test_session_start_prints_the_block_through_the_daemon(
     assert alias.stdout == result.stdout
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a folder in use stays there")
+def test_a_hook_started_in_a_folder_that_is_gone_reads_the_one_it_is_told(
+    tmp_path: Path, daemon_env: dict[str, str]
+) -> None:
+    repo = _briefable_repo(tmp_path)
+    assert _cli(["up", "--port", "0"], daemon_env).returncode == 0
+    _wait_running(tmp_path)
+    gone = tmp_path / "gone"
+    code = (
+        f"import os, sys; os.chdir({str(gone)!r}); os.rmdir({str(gone)!r}); "
+        "sys.argv = ['bettermemory', 'hook', 'session-start']; "
+        "from bettermemory._entry import main; main()"
+    )
+    for payload, start in (({"cwd": str(repo)}, _BRIEF_HEAD), ({}, "")):
+        gone.mkdir()
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            env=daemon_env,
+            input=json.dumps({"session_id": "sess_gone", **payload}),
+            capture_output=True,
+            encoding="utf-8",
+            timeout=60,
+        )
+        assert (result.returncode, result.stderr) == (0, "")
+        assert result.stdout.startswith(start)
+
+
 def test_the_block_is_utf_8_whatever_encoding_stdout_has(
     tmp_path: Path, daemon_env: dict[str, str]
 ) -> None:

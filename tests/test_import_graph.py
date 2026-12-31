@@ -348,6 +348,7 @@ def test_recall_and_sessions_do_not_import_the_hook_shim(edges: list[Edge]) -> N
         ),
         ("bettermemory.sessions", (*RECALL_FAMILY, "bettermemory.hook")),
         ("bettermemory.hook", RECALL_FAMILY),
+        ("bettermemory.cli", ("mcp", "bettermemory.builder")),
     ],
 )
 def test_importing_a_module_loads_none_of_the_others(
@@ -356,7 +357,8 @@ def test_importing_a_module_loads_none_of_the_others(
     """In a fresh interpreter: `recall` loads no `hook`, no module split
     out of it loads `hook` or `recall`, `sessions` loads none of them,
     and `hook` loads none of the recall family, which it imports only
-    inside the functions that call it."""
+    inside the functions that call it. The commands load no MCP server,
+    which made each of them wait for it."""
     code = (
         "import sys\n"
         f"import {module}\n"

@@ -483,7 +483,7 @@ def events_known_to(
 def body_at(self: Store, memory_id: str, seq: int, *, since: datetime) -> str | None:
     """The memory's text as it stood at the log row `seq`, off the last
     ``memory_put`` of it up to there, or None where the log has none from
-    `since` on or a forget erased it."""
+    `since` on, a forget erased it or the row does not read."""
     cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
     floor = self._window_floor(cut)
     if floor is None:
@@ -493,7 +493,10 @@ def body_at(self: Store, memory_id: str, seq: int, *, since: datetime) -> str | 
         "AND instr(payload, ?) > 0 ORDER BY seq DESC",
         (floor, seq, memory_id),
     ):
-        memory = json.loads(raw["payload"]).get("memory")
+        try:
+            memory = json.loads(raw["payload"]).get("memory")
+        except (ValueError, AttributeError, RecursionError):
+            return None
         # A memory that links to this one names it too.
         if isinstance(memory, dict) and memory.get("id") == memory_id:
             body = memory.get("body")

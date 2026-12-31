@@ -5,5 +5,5 @@
 {"case":"parent_there","cwd_store":true,"dirs":["a"],"file_sha256":"6d41da2ef2ca0a62b37448add81196cd3088891278c4be921a129d65fe3c761c","notice":"[bettermemory] created default config at a/config.toml\n","path":"a/config.toml"}
 {"before":"[storage]\ncwd_store = false\n","case":"file_there","cwd_store":false,"dirs":[],"file_sha256":"f2940ac44b34c36e661c6cf7578ff6045b37eb7f7844fe35f80f80602e4efe38","notice":null,"path":"a/config.toml"}
 {"before":"","case":"empty_file_there","cwd_store":true,"dirs":[],"file_sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","notice":null,"path":"config.toml"}
-{"before":"[storage\n","case":"malformed_file_there","dirs":[],"file_sha256":"faf3a7a4c3297385d564d8723f62bc468f6428e8654ddcd1438ae384d2a145ec","notice":null,"path":"config.toml","raised":"ValueError"}
-{"case":"nul_in_the_name","dirs":[],"notice":null,"path":"d/config.toml\u0000","raised":"ValueError"}
+{"before":"[storage\n","case":"malformed_file_there","dirs":[],"file_sha256":"faf3a7a4c3297385d564d8723f62bc468f6428e8654ddcd1438ae384d2a145ec","notice":null,"path":"config.toml","raised":"ConfigError"}
+{"case":"nul_in_the_name","dirs":[],"notice":null,"path":"d/config.toml\u0000","raised":"ConfigError"}

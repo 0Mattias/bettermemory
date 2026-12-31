@@ -278,7 +278,7 @@ def linking_sources(
     ):
         try:
             links = json.loads(row[1] or "[]")
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             continue
         if any(
             isinstance(link, Mapping)
@@ -346,7 +346,7 @@ def missing_links(conn: sqlite3.Connection) -> dict[str, str]:
     ):
         try:
             links = json.loads(links_json)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, RecursionError):
             continue
         lost = sorted(
             link["target_id"]
@@ -415,7 +415,7 @@ def backfill(store: Store, *, session: str | None = None) -> list[str]:
     ):
         try:
             record = json.loads(payload).get("memory") or {}
-        except (TypeError, ValueError, AttributeError):
+        except (TypeError, ValueError, AttributeError, RecursionError):
             continue
         source = record.get("id")
         for link in record.get("links") or ():
@@ -556,6 +556,6 @@ def _rewritten(store: Store) -> list[str]:
             else:
                 record_id = fields["returned"]["record_id"]
                 then[record_id] = bodies[record_id]
-        except (TypeError, ValueError, KeyError):
+        except (TypeError, ValueError, KeyError, RecursionError):
             continue
     return sorted(i for i, body in marked.items() if i in then and then[i] != body)

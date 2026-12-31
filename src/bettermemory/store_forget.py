@@ -287,7 +287,7 @@ def _is_live(tx: sqlite3.Connection, row: LogRow) -> bool:
 def _record_id(row: LogRow) -> str:
     try:
         return str(json.loads(row.payload)[row.kind.split("_", 1)[0]]["id"])
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         return ""
 
 
@@ -458,7 +458,7 @@ def _body_digests(rows: Sequence[LogRow], ids: frozenset[str]) -> frozenset[str]
             record = json.loads(row.payload)[row.kind.split("_", 1)[0]]
             if record["id"] in ids and isinstance(record["body"], str):
                 out.update((body_sha256(record["body"]), body_hash(record["body"])))
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):
             continue
     return frozenset(out)
 

@@ -141,7 +141,7 @@ def _pointer_verified(
             payload = json.loads(raw["payload"])
             record = payload[kind.split("_", 1)[0]]
             named = str(record["id"])
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):
             named = ""
         # No store writes a row below seq 1 (`log.append_row`), and no
         # segment holds one (`log.chain_trust`): a record that names

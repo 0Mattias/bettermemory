@@ -650,7 +650,7 @@ def _unknown_record_fields(conn: sqlite3.Connection, record_id: str) -> list[str
         key, model = carried
         try:
             record = json.loads(payload).get(key)
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, RecursionError):
             continue
         if isinstance(record, dict):
             unknown.update(
@@ -976,7 +976,7 @@ def _event_from_columns(
         return None
     try:
         fields = json.loads(payload)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if not isinstance(fields, dict):
         return None

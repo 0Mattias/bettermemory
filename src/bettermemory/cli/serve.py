@@ -13,7 +13,6 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from ..builder import build_server
 from ..config import Config, load_config
 from ..store import (
     STORE_FILENAME,
@@ -125,5 +124,10 @@ def run_serve(opened: Opened | None = None) -> None:
     # long-running server process can safely serve multiple MCP clients.
     # For stdio (one client per process) this collapses to a single state
     # under the default key — same observable behavior as before.
+    #
+    # Loaded here, not above: every command and the shim import this module,
+    # and none of them serves.
+    from ..builder import build_server
+
     mcp = build_server(config=config, store=store)
     mcp.run("stdio")

@@ -85,14 +85,11 @@ fn nested(lists: usize) -> String {
 }
 
 #[test]
-fn a_payload_nested_100000_deep_raises_recursion_error() {
-    // The port's limit, `json::MAX_DEPTH`: the 9,999th nested container
-    // raises, the payload's object among them. That is CPython 3.13.13's
-    // at a script's top level; inside the advance the reference raises
-    // some twenty containers sooner (its callers have used part of the C
-    // stack), and 3.14 on Linux reads deeper. RecursionError is not
-    // caught by the advance, so the memo's call raises it.
-    for (lists, raises) in [(MAX_DEPTH - 1, false), (MAX_DEPTH, true), (100_000, true)] {
+fn a_payload_nested_100000_deep_is_read_again() {
+    // The port's limit, `json::MAX_DEPTH`: the 9,999th nested container is
+    // past it, the payload's object among them. The advance ends there and
+    // the inputs are read from the table.
+    for (lists, advances) in [(MAX_DEPTH - 1, true), (MAX_DEPTH, false), (100_000, false)] {
         let mut s = hand();
         s.put("a", 1, "[\"g\"]", None, 1);
         let memo = DocFreqMemo::new();
@@ -108,14 +105,8 @@ fn a_payload_nested_100000_deep_raises_recursion_error() {
         let head = src.memory_head().expect("head");
         let advanced = src.advanced_inputs(&entry, &head);
         let memoised = docfreq_store::ranking_statistics(&src, &memo, &t, &mut |_, _, _| true);
-        let recursion = DocFreqError::Py(PyError::RecursionError);
-        if raises {
-            assert_eq!(advanced, Err(recursion.clone()), "{lists}");
-            assert_eq!(memoised, Err(recursion), "{lists}");
-        } else {
-            assert!(advanced.expect("read").is_some(), "{lists}");
-            assert!(memoised.is_ok(), "{lists}");
-        }
+        assert_eq!(advanced.expect("read").is_some(), advances, "{lists}");
+        assert!(memoised.is_ok(), "{lists}");
     }
 }
 

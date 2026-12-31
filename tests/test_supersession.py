@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import random
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -144,6 +146,48 @@ def test_anchored_values_follow_the_preposition_or_the_object() -> None:
     assert "yarn" in anchored_values("The web monorepo switched to yarn workspaces.")
     # No value slot in the clause: nothing is read off it.
     assert anchored_values(_CANARY_BACK) == set()
+
+
+def _values_of_whole_clauses(body: str) -> set[str]:
+    """`anchored_values`, reading every word of each cue's clause."""
+    out: set[str] = set()
+    low = body.lower()
+    for cue in supersession._CUE_RE.finditer(low):
+        clause = supersession._CLAUSE_RE.split(low[cue.end() :], maxsplit=1)[0]
+        words = supersession._WORD_RE.findall(clause)
+        slot = words[:3]
+        if not supersession.CHANGE_CUES[cue.group(1)]:
+            preps = [n for n, w in enumerate(slot) if w in supersession._VALUE_PREPS]
+            slot = words[preps[0] + 1 : preps[0] + 4] if preps else []
+        tokens = [supersession._first_content_token(word) for word in slot]
+        out.update([token for token in tokens if token][:1])
+    return out
+
+
+def test_anchored_values_are_those_of_the_whole_clause() -> None:
+    rng = random.Random(0)
+    pieces = [
+        *supersession.CHANGE_CUES,
+        *"to on in at into the a port 9443 3.12 v1. .5 a.b x-y Redis \u0130 (".split(),
+        *". ; : \n ! ... , -".split(" "),
+    ]
+    read = 0
+    for _ in range(3_000):
+        words = rng.choices(pieces, k=rng.randint(1, 25))
+        body = "".join(word + rng.choice(("", " ", " ", " ")) for word in words)
+        values = anchored_values(body)
+        assert values == _values_of_whole_clauses(body), body
+        read += bool(values)
+    assert read > 500
+
+
+def test_a_sentence_of_change_cues_is_read_in_one_go() -> None:
+    """Forty kilobytes took seven seconds of a write."""
+    body = "The port moved to 9443 " + "now moved to " * 3_000
+    began = time.process_time()
+    assert claim_sized(body)
+    assert not detect_supersession(body, []).supersedes
+    assert time.process_time() - began < 1.5
 
 
 def test_value_tokens_are_numbers_compounds_and_proper_nouns() -> None:

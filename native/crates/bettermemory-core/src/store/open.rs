@@ -246,15 +246,6 @@ pub enum OpenError {
     /// SQLite INTEGER. Raised after `_connect`'s writes, the engine's and
     /// the binding, as the reference raises it.
     Overflow,
-    /// RecursionError out of the upkeep: a rekey payload or the origin
-    /// anchor nested past the JSON depth limit (`last_rekey_name`,
-    /// `chain_segments`, `read_origin`, which no `except` there catches),
-    /// after the binding; `json.loads`'s text for the text that raised, and
-    /// what the upkeep logged before it (a closed tail).
-    Recursion {
-        text: &'static str,
-        logged: Vec<UpkeepWarning>,
-    },
     /// What the foreign tail's transaction raised that
     /// `_close_foreign_tail` does not catch (neither `sqlite3.Error` nor
     /// `OSError`: a writer check, a callback's exception).
@@ -286,10 +277,10 @@ pub enum OpenError {
 }
 
 impl OpenError {
-    /// What the upkeep logged before the open raised (`Recursion`).
+    /// What the upkeep logged before the open raised.
     pub fn upkeep(&self) -> &[UpkeepWarning] {
         match self {
-            OpenError::Recursion { logged, .. } | OpenError::Logged { logged, .. } => logged,
+            OpenError::Logged { logged, .. } => logged,
             OpenError::SchemaLogged { error, .. } => error.upkeep(),
             _ => &[],
         }
@@ -320,13 +311,12 @@ impl OpenError {
 
     /// `self` with what the upkeep logged before it was raised.
     fn after(self, logged: Vec<UpkeepWarning>) -> OpenError {
-        match self {
-            _ if logged.is_empty() => self,
-            OpenError::Recursion { text, .. } => OpenError::Recursion { text, logged },
-            error => OpenError::Logged {
-                error: Box::new(error),
-                logged,
-            },
+        if logged.is_empty() {
+            return self;
+        }
+        OpenError::Logged {
+            error: Box::new(self),
+            logged,
         }
     }
 
@@ -373,7 +363,6 @@ impl OpenError {
             },
             OpenError::NotPorted(_) => "NotPorted",
             OpenError::Overflow => "OverflowError",
-            OpenError::Recursion { .. } => "RecursionError",
             OpenError::Decode(_) => "OperationalError",
             OpenError::Raised { class, .. } => class,
             OpenError::Logged { error, .. } | OpenError::SchemaLogged { error, .. } => {
@@ -410,7 +399,6 @@ impl std::fmt::Display for OpenError {
             OpenError::Io { step, error } => write!(f, "{step}: {error}"),
             OpenError::NotPorted(n) => write!(f, "not ported: {}.{}", n.what(), n.remedy()),
             OpenError::Overflow => write!(f, "{}", digest::OVERFLOW_TEXT),
-            OpenError::Recursion { text, .. } => f.write_str(text),
             OpenError::Decode(text) => f.write_str(text),
             OpenError::Raised { message, .. } => f.write_str(&json::utf8_text(message)),
             OpenError::Logged { error, .. } | OpenError::SchemaLogged { error, .. } => {
@@ -1547,15 +1535,12 @@ fn after_upkeep(
 }
 
 /// Whether `error` is the reference's own exception out of
-/// `reconciles_tokenizer` (the tokenizer's read: RecursionError,
-/// TypeError), which the reference raises after `_open_connected`'s
+/// `reconciles_tokenizer` (the tokenizer's read: TypeError), which the
+/// reference raises after `_open_connected`'s
 /// writes (the engine's, the binding, the upkeep, a restore's rows) and
 /// before `keeps_digest`: held back to that point, not refused first.
 fn raised_after_writes(error: &OpenError) -> bool {
-    matches!(
-        error,
-        OpenError::Recursion { .. } | OpenError::Raised { .. }
-    )
+    matches!(error, OpenError::Raised { .. })
 }
 
 /// `store_keys.finish_rotation`'s question: whether it would rename a
@@ -1801,19 +1786,16 @@ fn fits(
 /// `store_index.stored_fingerprint` as the open reads it
 /// (`store::stored_tokenizer`): the tokenizer the newest `index_rebuilt`
 /// row (`new_fingerprint`) or the `store_created` row names, whichever is
-/// later; meta's copy for a log that names none. What the read raises
-/// (`_load_json` catches only ValueError) fails the open, worded as the
-/// reference's exception: RecursionError for a payload nested past the
-/// JSON limit, TypeError for a number. A text column that is not UTF-8
-/// is a state this unit does not port.
+/// later; meta's copy for a log that names none. A number in the
+/// payload's place fails the open, worded as the reference's TypeError. A
+/// text column that is not UTF-8 is a state this unit does not port.
 pub(super) fn stored_tokenizer(conn: &Connection) -> Result<Option<PyStr>, OpenError> {
     super::stored_tokenizer(conn).map_err(|e| match e {
-        StoreError::Py(PyError::RecursionError) => upkeep::recursion(tokenizer_raised(conn).0),
         StoreError::Py(PyError::TypeError) => OpenError::Raised {
             class: "TypeError",
             message: unicode::cps(&format!(
                 "the JSON object must be str, bytes or bytearray, not {}",
-                tokenizer_raised(conn).1
+                number_for_a_payload(conn)
             )),
         },
         StoreError::Sqlite(e) => OpenError::Sqlite(e),
@@ -1821,13 +1803,10 @@ pub(super) fn stored_tokenizer(conn: &Connection) -> Result<Option<PyStr>, OpenE
     })
 }
 
-/// Which payload `stored_fingerprint` raised for, read again in its
-/// order (the newest `index_rebuilt` row, then `store_created`): the
-/// RecursionError's text for the first that nests past the limit, and
-/// the type name of the first that is a number.
-fn tokenizer_raised(conn: &Connection) -> (&'static str, &'static str) {
-    let mut nested = None;
-    let mut number = None;
+/// The type name of the first payload `stored_fingerprint` met that is a
+/// number, read again in its order (the newest `index_rebuilt` row, then
+/// `store_created`).
+fn number_for_a_payload(conn: &Connection) -> &'static str {
     for kind in ["index_rebuilt", "store_created"] {
         let payload = conn
             .query_row(
@@ -1836,29 +1815,13 @@ fn tokenizer_raised(conn: &Connection) -> (&'static str, &'static str) {
                 |r| Ok(sql_value(r.get_ref(0)?)),
             )
             .optional();
-        let points = match payload {
-            Ok(Some(Ok(SqlValue::Text(t)))) => Some(unicode::cps(&t)),
-            Ok(Some(Ok(SqlValue::Blob(b)))) => super::provenance::decode_json_bytes(&b),
-            Ok(Some(Ok(SqlValue::Integer(_)))) => {
-                number.get_or_insert("int");
-                None
-            }
-            Ok(Some(Ok(SqlValue::Real(_)))) => {
-                number.get_or_insert("float");
-                None
-            }
-            _ => None,
-        };
-        if let Some(points) = points {
-            if nested.is_none() && matches!(json::loads(&points), Err(PyError::RecursionError)) {
-                nested = Some(json::reading_recursion_message(&points));
-            }
+        match payload {
+            Ok(Some(Ok(SqlValue::Integer(_)))) => return "int",
+            Ok(Some(Ok(SqlValue::Real(_)))) => return "float",
+            _ => {}
         }
     }
-    (
-        nested.unwrap_or("maximum recursion depth exceeded"),
-        number.unwrap_or("int"),
-    )
+    "int"
 }
 
 /// `_switch_to_wal` and the setting that goes with the mode it left the

@@ -130,3 +130,12 @@ def test_a_long_text_with_one_quote_is_read_at_once() -> None:
     kept = "two" in own_words(text)
     assert not kept
     assert time.perf_counter() - started < 5
+
+
+def test_a_clause_that_lacks_a_thing_a_thousand_times_is_read_in_one_go() -> None:
+    """Each "without" was read on to the end of the clause: 80 kilobytes took
+    six seconds of every write beside a rule."""
+    body = "Deploy " + "without a review " * 5_000
+    began = time.process_time()
+    assert statements(body)
+    assert time.process_time() - began < 1.5

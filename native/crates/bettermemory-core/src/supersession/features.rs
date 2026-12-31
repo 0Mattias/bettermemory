@@ -106,6 +106,20 @@ fn hit(
         .map_err(|e| SupersessionError::Call(name, ReplaceError::Call(e)))
 }
 
+/// The span of `search(text, pos, endpos)`.
+fn search_from(
+    re: &'static Built,
+    name: &'static str,
+    text: &[u32],
+    pos: isize,
+    endpos: isize,
+) -> Result<Option<(isize, isize)>, SupersessionError> {
+    built(re, name)?
+        .search(text, pos, endpos)
+        .map(|m| m.and_then(|m| m.span(0)))
+        .map_err(|e| SupersessionError::Call(name, ReplaceError::Call(e)))
+}
+
 fn search(re: &Regex, text: &[u32]) -> Result<Option<Match>, CallError> {
     re.search(text, 0, isize::MAX)
 }
@@ -236,14 +250,20 @@ pub fn first_content_token(word: &[u32]) -> Option<String> {
     word_tokens(word).first().cloned()
 }
 
+/// `_SLOT_WORDS`: the words after a cue that can hold its value.
+const SLOT_WORDS: usize = 6;
+
 /// `anchored_values(body)`: per `_CUE_RE` match over `body.lower()`, the
 /// first content token among the words (`_WORD_RE`) of the rest of its
 /// clause that fill the cue's slot: the first three for a cue that takes
 /// its value directly, else the three after the first of
-/// [`VALUE_PREPS`] among the first three (none: no slot).
+/// [`VALUE_PREPS`] among the first three (none: no slot). The clause's end
+/// is kept from cue to cue and at most [`SLOT_WORDS`] words are read of it,
+/// so a clause of many cues costs one reading.
 pub fn anchored_values(body: &[u32]) -> Result<BTreeSet<String>, SupersessionError> {
     let mut out = BTreeSet::new();
     let low = unicode::lower(body);
+    let mut stop: isize = -1;
     for m in finditer(&CUE_RE, "_CUE_RE", &low)? {
         let (Some((a, b)), Some((_, end))) = (m.group(1), m.span(0)) else {
             continue;
@@ -254,12 +274,19 @@ pub fn anchored_values(body: &[u32]) -> Result<BTreeSet<String>, SupersessionErr
             .find(|(c, _)| unicode::cps(c) == cue)
             .map(|(_, direct)| *direct)
             .ok_or_else(|| SupersessionError::Cue(cue.to_vec()))?;
-        let rest = &low[end as usize..];
-        let clause = split(&CLAUSE_RE, "_CLAUSE_RE", rest, 1)?
-            .into_iter()
-            .next()
-            .unwrap_or_default();
-        let words = findall(&WORD_RE, "_WORD_RE", &clause)?;
+        if stop < end {
+            let found = search_from(&CLAUSE_RE, "_CLAUSE_RE", &low, end, isize::MAX)?;
+            stop = found.map_or(low.len() as isize, |(start, _)| start);
+        }
+        let mut words: Vec<&[u32]> = Vec::with_capacity(SLOT_WORDS);
+        let mut at = end;
+        while words.len() < SLOT_WORDS {
+            let Some((start, past)) = search_from(&WORD_RE, "_WORD_RE", &low, at, stop)? else {
+                break;
+            };
+            words.push(&low[start as usize..past as usize]);
+            at = past;
+        }
         let head = &words[..words.len().min(3)];
         let candidates = if direct {
             head

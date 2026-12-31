@@ -118,10 +118,22 @@ impl Raised {
         }
     }
 
-    /// Caught by `except ValueError`, of the two classes the config's own
+    /// Caught by `except ValueError`, of the classes the config's own
     /// checks raise.
     pub(crate) fn is_value(&self) -> bool {
-        self.class == "ValueError" || self.class == PATH_REFUSED
+        matches!(self.class, "ValueError" | CONFIG_ERROR | PATH_REFUSED)
+    }
+
+    /// What `config.load_config` makes of a value error: a `ConfigError`,
+    /// with a refused path as it is.
+    fn from_the_load(self) -> Raised {
+        if self.class == PATH_REFUSED || !is_value_class(self.class) {
+            return self;
+        }
+        Raised {
+            class: CONFIG_ERROR,
+            ..self
+        }
     }
 
     /// Caught by `except (ValueError, OSError)`.
@@ -131,16 +143,22 @@ impl Raised {
 }
 
 const PATH_REFUSED: &str = "PathRefusedError";
+const CONFIG_ERROR: &str = "ConfigError";
 
-pub(crate) fn value_or_os(class: &str) -> bool {
+fn is_value_class(class: &str) -> bool {
     matches!(
         class,
         "ValueError"
+            | CONFIG_ERROR
             | PATH_REFUSED
             | "UnicodeEncodeError"
             | "UnicodeDecodeError"
             | "TOMLDecodeError"
-    ) || OS_CLASSES.contains(&class)
+    )
+}
+
+pub(crate) fn value_or_os(class: &str) -> bool {
+    is_value_class(class) || OS_CLASSES.contains(&class)
 }
 const OS_CLASSES: [&str; 9] = [
     "OSError",
@@ -881,15 +899,11 @@ fn read_bool(
     Ok(default)
 }
 
-/// `int(float)`: exact, ValueError on NaN, OverflowError on infinity.
-fn float_to_int(f: f64) -> Result<Int, Raised> {
+/// `int(float)` of a finite float: exact.
+fn float_to_int(f: f64) -> Option<Int> {
     match pyvalue::py_int(&PyValue::Float(f)) {
-        Ok(PyValue::Int(ref text)) => Ok(Int::from_decimal_text(text)),
-        Err(pyvalue::PyError::OverflowError) => Err(Raised {
-            class: "OverflowError",
-            message: "cannot convert float infinity to integer".into(),
-        }),
-        _ => Err(Raised::value("cannot convert float NaN to integer")),
+        Ok(PyValue::Int(ref text)) => Some(Int::from_decimal_text(text)),
+        _ => None,
     }
 }
 
@@ -908,7 +922,9 @@ fn read_int(
         Value::Boolean(_) => refuse(label, value, path, "an integer"),
         Value::Integer(i) => Ok(i.clone()),
         Value::Float(f) => {
-            let whole = float_to_int(*f)?;
+            let Some(whole) = float_to_int(*f) else {
+                return refuse(label, value, path, "an integer");
+            };
             if f.fract() != 0.0 {
                 let note = format!(
                     "{} truncated to {}",
@@ -1529,7 +1545,7 @@ pub fn py_eq(a: &Value, b: &Value) -> bool {
         (Integer(x), Integer(y)) => x == y,
         (Float(x), Float(y)) => x == y,
         (Integer(i), Float(f)) | (Float(f), Integer(i)) => {
-            f.is_finite() && f.fract() == 0.0 && float_to_int(*f).is_ok_and(|w| w == *i)
+            f.is_finite() && f.fract() == 0.0 && float_to_int(*f).is_some_and(|w| w == *i)
         }
         (String(x), String(y)) => x == y,
         (DateTime(x), DateTime(y)) => {
@@ -1727,6 +1743,10 @@ pub(crate) fn dangling_link(fs: &dyn Fs, path: &str) -> Option<Raised> {
 
 /// `config.load_config(path, create=False)`.
 pub fn load_config(world: &World, path: &str, ctx: &mut Ctx) -> Result<Config, Raised> {
+    load(world, path, ctx).map_err(Raised::from_the_load)
+}
+
+fn load(world: &World, path: &str, ctx: &mut Ctx) -> Result<Config, Raised> {
     if let Some(raised) = dangling_link(world.fs, path) {
         return Err(raised);
     }

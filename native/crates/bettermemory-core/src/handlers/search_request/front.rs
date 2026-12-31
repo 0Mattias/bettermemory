@@ -116,7 +116,7 @@ pub struct Front {
     /// The pool with each hit's record as it was read in full.
     pub memories: Vec<Memory>,
     pub matched_leg: LegsOut,
-    /// How many more records of the pool matched than were asked for.
+    /// How many more records matched than were asked for.
     pub unlisted: usize,
     pub surface: &'static str,
     pub prior_boundary: Option<DateTime>,
@@ -357,7 +357,7 @@ pub fn front<A: outer::Admission>(
         &mut fx,
         Some(&mut matched_leg),
     );
-    let unlisted = fx.unlisted;
+    let mut unlisted = fx.unlisted;
     if let Some(e) = failed.into_inner() {
         return Err(e.into());
     }
@@ -365,6 +365,12 @@ pub fn front<A: outer::Admission>(
         return Err(e.into());
     }
     let hits = ranked?;
+    if let Some(pool) = pool.as_ref().filter(|p| p.rowids.len() >= POOL_SIZE) {
+        // The pool stops at `POOL_SIZE`; what matched beyond it counts too.
+        if !hits.is_empty() {
+            unlisted += pool.matched(req.query)?.saturating_sub(pool.rowids.len());
+        }
+    }
     let memories = hydrator
         .replaced(&pool_memories)?
         .iter()

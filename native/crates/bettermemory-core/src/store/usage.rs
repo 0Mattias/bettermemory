@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use super::create::Provider;
 use super::open::WritableStore;
@@ -75,19 +75,12 @@ const CHECK_FIELDS: [&str; 11] = [
     "verified_versions",
 ];
 
-/// `_IN_CHUNK`: ids per `IN (...)` list.
-const IN_CHUNK: usize = 500;
-
 /// `_PUT_ID`: the id of the memory a put holds, null for a payload that is
 /// no JSON.
 const PUT_ID: &str = "CASE WHEN json_valid(payload) THEN json_extract(payload, '$.memory.id') END";
 
 /// `[seq, mac]` of a put that is emptied.
 type Repeat = (i64, String);
-
-fn marks(n: usize) -> String {
-    vec!["?"; n].join(", ")
-}
 
 /// `_emptied_to`.
 fn emptied_to(conn: &Connection) -> rusqlite::Result<i64> {
@@ -221,36 +214,16 @@ fn empty(tx: &mut Transaction<'_>, cutoff: &str) -> Result<(), WriteError> {
 /// before it said, and that no record stands on, for the memories put after
 /// the row `after`.
 fn repeats(conn: &Connection, after: i64, last: i64) -> rusqlite::Result<Vec<Repeat>> {
-    let ids: Vec<Option<String>> = conn
-        .prepare(&format!(
-            "SELECT DISTINCT CAST({PUT_ID} AS TEXT) FROM log \
-             WHERE kind = 'memory_put' AND seq > ? AND seq <= ?"
-        ))?
-        .query_map([after, last], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    let ids: Vec<String> = ids.into_iter().flatten().collect();
-    let mut out = Vec::new();
-    for some in ids.chunks(IN_CHUNK) {
-        repeats_of(conn, some, last, &mut out)?;
-    }
-    out.sort_unstable();
-    Ok(out)
-}
-
-/// `_repeats_of`.
-fn repeats_of(
-    conn: &Connection,
-    ids: &[String],
-    last: i64,
-    out: &mut Vec<Repeat>,
-) -> rusqlite::Result<()> {
     let mut stands = conn.prepare("SELECT 1 FROM memories WHERE id = ? AND log_mac = ?")?;
+    // In one reading, since each one walks every put of the log and this
+    // holds the write lock.
     let mut statement = conn.prepare(&format!(
-        "SELECT seq, payload, mac, {PUT_ID} FROM log WHERE kind = 'memory_put' \
-         AND seq <= {last} AND {PUT_ID} IN ({}) ORDER BY seq",
-        marks(ids.len())
+        "SELECT seq, payload, mac, CAST({PUT_ID} AS TEXT) FROM log \
+         WHERE kind = 'memory_put' AND seq <= ?1 AND {PUT_ID} IN (SELECT {PUT_ID} FROM log \
+         WHERE kind = 'memory_put' AND seq > ?2 AND seq <= ?1) ORDER BY seq"
     ))?;
-    let mut rows = statement.query(params_from_iter(ids))?;
+    let mut rows = statement.query([last, after])?;
+    let mut out = Vec::new();
     let mut said: HashMap<String, String> = HashMap::new();
     while let Some(row) = rows.next()? {
         let (seq, mac, id): (i64, String, String) = (row.get(0)?, row.get(2)?, row.get(3)?);
@@ -265,7 +238,7 @@ fn repeats_of(
         }
         said.insert(id, says);
     }
-    Ok(())
+    Ok(out)
 }
 
 /// A put's payload as `canonical_payload` spells it, less what a check or a

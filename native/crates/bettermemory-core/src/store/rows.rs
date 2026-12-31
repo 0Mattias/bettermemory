@@ -804,8 +804,8 @@ pub fn not_telemetry(kind: &str) -> bool {
 /// order), or None for a kind that is not telemetry, for a row a forget
 /// erased and for a payload that is not a JSON object. `json.loads` refusing the payload with a
 /// ValueError (a JSONDecodeError, a UnicodeDecodeError of bytes, too
-/// many digits) is None; TypeError (null, a number) and RecursionError
-/// propagate.
+/// many digits) or a RecursionError is None; TypeError (null, a number)
+/// propagates.
 pub fn event_from_columns(
     ts: &[u32],
     session: Option<&[u32]>,
@@ -823,9 +823,9 @@ pub fn event_from_columns(
     }
     let fields = match load_json(payload, PyValue::None) {
         Ok(v) => v,
-        Err(RecordError::Raised("JSONDecodeError" | "UnicodeDecodeError" | "ValueError")) => {
-            return Ok(None)
-        }
+        Err(RecordError::Raised(
+            "JSONDecodeError" | "UnicodeDecodeError" | "ValueError" | "RecursionError",
+        )) => return Ok(None),
         Err(e) => return Err(e),
     };
     let PyValue::Dict(items) = &fields else {

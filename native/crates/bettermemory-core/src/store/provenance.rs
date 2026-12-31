@@ -469,7 +469,8 @@ impl<'a> Provenance<'a> {
     }
 
     /// Does `str(json.loads(payload)[kind's first word]["id"])` equal
-    /// `record_id`? False for ValueError, KeyError and TypeError.
+    /// `record_id`? False for ValueError, KeyError, TypeError and
+    /// RecursionError.
     fn names(
         &self,
         payload: &SqlValue,
@@ -490,10 +491,8 @@ impl<'a> Provenance<'a> {
         };
         let parsed = json::loads(&text);
         drop(text);
-        let parsed = match parsed {
-            Ok(v) => v,
-            Err(PyError::RecursionError) => return Err(py(PyError::RecursionError)),
-            Err(_) => return Ok(false),
+        let Ok(parsed) = parsed else {
+            return Ok(false);
         };
         let field = kind.split('_').next().unwrap_or(kind);
         let PyValue::Dict(_) = parsed else {

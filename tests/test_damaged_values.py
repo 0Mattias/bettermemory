@@ -10,11 +10,12 @@ import logging
 import sqlite3
 import sys
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+from bettermemory.history import record_history
 from bettermemory.log import KeyRing, append_row
 from bettermemory.models import (
     Confidence,
@@ -227,6 +228,50 @@ async def test_one_damaged_column_keeps_no_tool_from_answering(
     again = await h.write("The press is oiled on Monday.", scopes=["tools"])
     assert again["status"] in ("duplicate", "committed")
     assert (await h.write("The paper comes on Friday."))["status"] == "committed"
+
+
+@pytest.mark.parametrize("payload", ["[", "7", DEEP], ids=["torn", "number", "deep"])
+@pytest.mark.parametrize(
+    "kind", ["store_created", "memory_put", "tombstone_put", "search", "write"]
+)
+async def test_one_damaged_log_row_keeps_no_read_from_answering(
+    workspace: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    payload: str,
+) -> None:
+    """The verification names the row, and the store opens, searches, writes
+    and reads its events and histories without it."""
+    fix_origin_and_identity(monkeypatch, tmp_path)
+    set_tau(monkeypatch)
+    h = Harness(tmp_path / "store", monkeypatch)
+    gone = await h.write("The press is painted green.", scopes=["tools"])
+    h.store.tombstone(gone["id"], "wrong")
+    kept = await h.write("The press runs at noon.", scopes=["tools"])
+    h.store.record_event("search", session="s", query="press")
+    _edit(
+        h.store.path,
+        (
+            "UPDATE log SET payload = ? WHERE seq = "
+            "(SELECT MIN(seq) FROM log WHERE kind = ?)",
+            (payload, kind),
+        ),
+    )
+    since = datetime.now(timezone.utc) - timedelta(days=1)
+    with Store.open(h.store.path) as store:
+        assert store.log_verify()["status"] == "tampered"
+        kinds = [event["kind"] for event in store.iter_events()]
+        assert ("write" if kind == "search" else "search") in kinds
+        assert [event["kind"] for event in store.events_since(since)] == kinds
+        assert list(store.events_of_kinds(("search", "write"), since=since))
+        for record_id in (gone["id"], kept["id"]):
+            record_history(store, record_id)
+            store.body_at(record_id, 10_000, since=since)
+    found = await call_tool(h.server, "memory_search", {"query": "press noon"})
+    assert kept["id"] in [hit["id"] for hit in found["result"]]
+    again = await h.write("The paper comes on Friday.", scopes=["tools"])
+    assert again["status"] == "committed"
 
 
 @pytest.mark.parametrize("payload", ["7", "[", '"ab"'])

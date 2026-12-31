@@ -813,6 +813,23 @@ impl SearchPool<'_, '_> {
         }))
     }
 
+    /// How many records the query matches and the request admits, the pool's
+    /// among them: `len(store.admitted_rows(store.ranked_rows(query), admit))`.
+    /// The pool's own number for one that is no query's (`since_pool`).
+    pub fn matched(&self, query: &str) -> Result<usize, PoolError> {
+        let Some(source) = &self.source else {
+            return Ok(self.rowids.len());
+        };
+        let conn = source.reader.store.connection();
+        let refused = Cell::new(false);
+        let mut admit = self.filters.predicate(&refused);
+        let ranked = index_reads::ranked_rows(conn, &unicode::cps(query), None)?;
+        let memo = source.reader.memo;
+        let rows = docfreq_store::admitted_rows(source, conn, memo, &ranked, &mut admit)?;
+        refused_check(&refused)?;
+        Ok(rows.len())
+    }
+
     /// The pool's record ids, in pool order.
     pub fn ids(&self) -> Vec<&str> {
         self.records.iter().map(|r| r.id.as_str()).collect()

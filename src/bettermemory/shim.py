@@ -671,7 +671,6 @@ def run_shim() -> None:
         resolved_store_path,
         start_and_wait,
     )
-    from .config import load_config
 
     refuse_unprovable_httpx2()
     logging.basicConfig(
@@ -680,7 +679,6 @@ def run_shim() -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
     version = package_version()
-    config = load_config()
     store_path = resolved_store_path()
     state_dir = resolve_state_dir()
     if not store_path.is_file():
@@ -700,7 +698,6 @@ def run_shim() -> None:
             state_dir,
             store_path,
             version=version,
-            port=config.daemon.port,
             timeout=SERVER_START_TIMEOUT_SECONDS,
             env=env,
         )
@@ -708,6 +705,7 @@ def run_shim() -> None:
         failed, state = exc, None
     if state is None:
         from .cli.serve import open_for_serve, run_serve
+        from .config import ConfigError
 
         def falling_back() -> None:
             if failed is not None:
@@ -728,9 +726,12 @@ def run_shim() -> None:
         # starts. Any other failure of the open has no such line, and its
         # traceback alone would hide why the daemon was not there (its
         # error and its log, which `DaemonExited` names): the warnings
-        # come first then, as they always did.
+        # come first then, as they always did. A config that does not load
+        # stopped the daemon too, and `_entry.main` has the line for it.
         try:
             opened = open_for_serve()
+        except ConfigError:
+            raise
         except Exception:
             falling_back()
             raise
@@ -758,7 +759,7 @@ def run_shim() -> None:
             found = start_and_wait(
                 state_dir,
                 store_path,
-                port=config.daemon.port,
+                port=None,
                 env=env,
                 timeout=SERVER_START_TIMEOUT_SECONDS,
             )

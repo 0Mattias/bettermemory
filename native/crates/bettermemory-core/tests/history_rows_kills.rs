@@ -185,14 +185,11 @@ fn a_link_type_is_str_of_the_value() {
 }
 
 #[test]
-fn a_payload_that_is_not_an_object_is_none_and_deep_nesting_raises() {
-    assert!(h::payload(&row(1, "k", "[1]")).expect("read").is_none());
-    assert!(h::payload(&row(1, "k", "{} x")).expect("read").is_none());
+fn a_payload_that_is_not_an_object_or_nests_too_deep_is_none() {
     let deep = "[".repeat(20_000) + &"]".repeat(20_000);
-    assert_eq!(
-        h::payload(&row(1, "k", &deep)),
-        Err(PyError::RecursionError)
-    );
+    for text in ["[1]", "{} x", &deep] {
+        assert!(h::payload(&row(1, "k", text)).is_none());
+    }
 }
 
 #[test]
