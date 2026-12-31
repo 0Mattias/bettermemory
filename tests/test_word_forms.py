@@ -54,6 +54,17 @@ def _found(tmp_path: Path, body: str, query: str) -> list[Any]:
         ("releasing", "A release is signed."),
         ("release", "Released on Tuesdays."),
         ("note", "It was noted in the log."),
+        # A noun in "-ment" or "-ion" that is a verb as well.
+        ("implement", "The implementation is in Rust."),
+        ("document", "Every flag is documented."),
+        ("partition", "The events are partitioned by month."),
+        ("embed", "The embedding is made at night."),
+        # A word with a form no rule makes has the others too.
+        ("run", "Running it twice is safe."),
+        ("build", "Building takes nine minutes."),
+        ("index", "Indexing waits for the import."),
+        ("pay", "Payment is due in March."),
+        ("decision", "We decided against Kafka."),
         # Two words for a name written in one, and the other way round.
         ("payment service", "PaymentService owns the table."),
         ("PaymentService", "The payment service owns the table."),

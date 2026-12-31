@@ -136,7 +136,7 @@
       "c01a1835feca16c4"
      ]
     ],
-    "match_query": "(\"connection\" OR \"connect\" OR \"connected\" OR \"connecting\" OR \"connectment\" OR \"connectation\" OR \"connectionpool\") OR (\"pool\" OR \"pooled\" OR \"pooling\" OR \"poolment\" OR \"poolement\" OR \"poolation\" OR \"connectionpool\")",
+    "match_query": "(\"connection\" OR \"connect\" OR \"connected\" OR \"connecting\" OR \"connectment\" OR \"connectation\" OR \"connectioned\" OR \"connectioning\" OR \"connectionment\" OR \"connectionation\" OR \"connectionpool\") OR (\"pool\" OR \"pooled\" OR \"pooling\" OR \"poolment\" OR \"poolement\" OR \"poolation\" OR \"connectionpool\")",
     "options": {},
     "query": "connection pool",
     "ranked_rows": [

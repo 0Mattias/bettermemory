@@ -268,17 +268,21 @@ fn plain(token: &str) -> bool {
     !token.is_empty() && token.bytes().all(|b| b.is_ascii_alphabetic())
 }
 
-/// `_kin(stem).get(word, ())`: an irregular word's forms, or a form's word.
-fn kin(word: &str) -> Vec<String> {
-    for (head, others) in IRREGULAR {
-        if stem_segment(head) == word {
-            return others.iter().map(|other| stem_segment(other)).collect();
-        }
-        if others.iter().any(|other| stem_segment(other) == word) {
-            return vec![stem_segment(head)];
-        }
-    }
-    Vec::new()
+/// `_kin(stem)[0].get(word, ())`: an irregular word's forms.
+fn irregular_forms(word: &str) -> impl Iterator<Item = String> + '_ {
+    let of = IRREGULAR
+        .iter()
+        .find(|(head, _)| stem_segment(head) == word);
+    of.into_iter()
+        .flat_map(|(_, others)| others.iter().map(|other| stem_segment(other)))
+}
+
+/// `_kin(stem)[1].get(form)`: the word an irregular form belongs to.
+fn word_of(form: &str) -> Option<String> {
+    IRREGULAR
+        .iter()
+        .find(|(_, others)| others.iter().any(|other| stem_segment(other) == form))
+        .map(|(head, _)| stem_segment(head))
 }
 
 /// `_english`.
@@ -288,7 +292,7 @@ fn english(token: &str) -> Vec<String> {
         return out;
     }
     for base in bases(token) {
-        for form in inflected(&base).into_iter().chain(kin(&base)) {
+        for form in inflected(&base).into_iter().chain(irregular_forms(&base)) {
             if !holds(WHOLE, &form) {
                 push_new(&mut out, form);
             }
@@ -303,6 +307,9 @@ fn is_vowel(byte: u8) -> bool {
 
 /// `_bases`.
 fn bases(token: &str) -> Vec<String> {
+    if let Some(word) = word_of(token) {
+        return vec![word];
+    }
     let n = token.len();
     let cut: Vec<&str> = if token.ends_with("ing") {
         undoubled(&token[..n - 3])
@@ -312,7 +319,7 @@ fn bases(token: &str) -> Vec<String> {
         } else {
             Vec::new()
         }
-    } else if token.ends_with("ed") {
+    } else if token.ends_with("ed") && token != "embed" {
         undoubled(&token[..n - 2])
     } else if token.ends_with("ion") && n >= 8 {
         let mut cut = vec![&token[..n - 3]];
@@ -336,12 +343,8 @@ fn bases(token: &str) -> Vec<String> {
             _ => stem_segment(&format!("{rest}e")),
         })
         .collect();
-    if bases.is_empty() {
-        let irregular = kin(token);
-        bases.push(match irregular.as_slice() {
-            [word] => word.clone(),
-            _ => token.to_owned(),
-        });
+    if bases.is_empty() || token.ends_with("ion") || token.ends_with("ment") {
+        bases.push(token.to_owned());
     }
     for base in bases.clone() {
         if base.len() > 5 && (base.ends_with("is") || base.ends_with("iz")) {
