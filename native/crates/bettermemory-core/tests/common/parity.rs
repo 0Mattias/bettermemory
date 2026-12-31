@@ -799,7 +799,11 @@ pub struct Ledger {
 
 impl Ledger {
     pub fn new(test: &str, file: &str) -> Ledger {
-        let gates = gates_of(file);
+        Ledger::with_gates(test, file, gates_of(file))
+    }
+
+    /// For a test held to more of what made `file` than its gates name.
+    pub fn with_gates(test: &str, file: &str, gates: &[Gate]) -> Ledger {
         Ledger {
             test: test.into(),
             file: file.into(),

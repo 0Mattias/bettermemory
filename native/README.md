@@ -23637,8 +23637,11 @@ with, by the generator that writes it, mirroring the Python side's
   build does not ask: a debt of the Windows build, named under "Unit 1,
   built" of the membership records.
 
-SQLite is no gate: the native build links its own (3.54.1), so the
-reference's SQLite version is recorded, and its effects compared strictly.
+SQLite is a gate only of the files that hold a store another SQLite writes
+otherwise (`SQLITE_GATED`) and of `sqlite_spike`'s order and `bm25()` bits,
+whose last place SQLite 3.55.0 on macOS puts otherwise than 3.50.4 and the
+native build's own (3.54.1); the rows found are compared strictly. Elsewhere
+the reference's version is recorded and its effects compared strictly.
 zlib is a gate for `gitobjects_streams.jsonl` and
 `gitobjects_reader_zlib.jsonl`, which pin where
 the linked zlib's `inflate` stops and how much input it has consumed
@@ -23910,7 +23913,7 @@ that Unicode too.
 | `golden_search_snippet`: `search_snippet_unicode_every_case` | `search_snippet_unicode.jsonl` | ii (Unicode) |
 | `search_snippet_kills` (12), `search_snippet_robustness` (6) | none | i |
 | `golden_search`: `search_ranker_every_query_every_mode` | `search_ranker.jsonl` | iii |
-| `sqlite_spike`: `fts5_prefilter_matches_the_reference_sqlite` | `search.jsonl` (bm25 bits) | iii |
+| `sqlite_spike`: `fts5_prefilter_matches_the_reference_sqlite` | `search.jsonl` (bm25 bits) | iii (platform, SQLite) |
 | `golden_search_store`: `every_query_every_caller_pool_and_hits`, `every_store_line`, `offline_runs_equal_the_in_memory_ranking` (and three class (i) checks: the clamp, the digest's fingerprint, awkward queries) | `search_store.jsonl`, `search.jsonl` | iii |
 | `golden_store_files`: `every_case_every_answer` | `store_files.jsonl` | iii |
 | `golden_checkout_token_read`: `every_scripted_read_answers_and_calls_as_the_reference` (unix); `checkout_token_read_kills` (unix) | `checkout_token_read.jsonl` | i; os elsewhere (`checkout_token_read_not_posix`) |
