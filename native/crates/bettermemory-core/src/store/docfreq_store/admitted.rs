@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rusqlite::Connection;
 
 use super::{
-    actor_of, cells, from_store, source, sqlite_class, with_home, Home, StoreAdmit,
+    actor_of, from_store, memory_cells, source, sqlite_class, with_home, Home, StoreAdmit,
     ADMISSION_INPUTS,
 };
 use crate::pyvalue::{PyError, PyValue};
@@ -194,7 +194,7 @@ fn admitted_rows_read(
                 .query(rusqlite::params_from_iter(chunk))
                 .map_err(sqlite)?;
             while let Some(row) = rows.next().map_err(sqlite)? {
-                let c = cells(row).map_err(from_store)?;
+                let c = memory_cells(row).map_err(from_store)?;
                 // `m.rowid` is an integer always.
                 if let SqlValue::Integer(rid) = c[0] {
                     found.insert(rid, c);

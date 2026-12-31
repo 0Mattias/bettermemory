@@ -75,6 +75,7 @@ from .store_rows import (
     _row_to_memory,
     _row_to_tombstone,
     _unknown_record_fields,
+    text_of,
     body_sha256,
 )
 from . import store_returned as _returned
@@ -336,11 +337,11 @@ def standing_rows(
     out: list[dict[str, Any]] = [
         {
             "id": str(raw[0]),
-            "category": None if raw[1] is None else str(raw[1]),
-            "updated": str(raw[2]),
+            "category": text_of(raw[1]),
+            "updated": text_of(raw[2]) or "",
             "scopes": _scopes_of(raw[3]),
             "recorded": None if raw[4] is None else str(raw[4]),
-            "log_mac": None if raw[5] is None else str(raw[5]),
+            "log_mac": text_of(raw[5]),
             "probability": None if raw[6] is None else float(raw[6]),
             "body_sha256": None if raw[7] is None else str(raw[7]),
         }
@@ -357,7 +358,7 @@ def body_of(self: Store, record_id: str) -> str | None:
     row = self._conn.execute(
         "SELECT body FROM memories WHERE id = ?", (record_id,)
     ).fetchone()
-    return None if row is None else str(row[0])
+    return None if row is None else text_of(row[0])
 
 
 def texts_of(
@@ -457,7 +458,7 @@ def light_many(
             chunk,
         ):
             memory = _light_memory(self, row)
-            if seed_tokens:
+            if seed_tokens and isinstance(row["body_fts"], str):
                 seed_memory_tokens(memory, str(row["body_fts"]))
             found[int(row["rid"])] = memory
     return [found[r] for r in wanted if r in found]
@@ -480,7 +481,7 @@ def light_by_ids(
             chunk,
         ):
             memory = _light_memory(self, row)
-            if seed_tokens:
+            if seed_tokens and isinstance(row["body_fts"], str):
                 seed_memory_tokens(memory, str(row["body_fts"]))
             found[memory.id] = memory
     return [found[i] for i in wanted if i in found]

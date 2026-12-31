@@ -106,8 +106,52 @@ def _json_or_none(value: Mapping[str, Any]) -> str | None:
     return _json_text(value) if value else None
 
 
-#: What reading a column raises that does not hold what it should.
-UNREADABLE = (ValueError, TypeError, OverflowError, RecursionError)
+class NotText(bytes):
+    """What a text column holds that is no UTF-8, which only damage to the file
+    leaves. Whatever reads one record refuses it like any other value its column
+    cannot hold, and goes on with the others, where `sqlite3` would raise as it
+    fetches the row. `str` of it raises the same, so that no stand-in for the
+    text is ever shown or signed."""
+
+    __slots__ = ()
+
+    def __str__(self) -> str:
+        raise sqlite3.OperationalError("Could not decode to UTF-8")
+
+
+def text_or_bytes(raw: bytes) -> str | NotText:
+    """An open store's ``text_factory``."""
+    try:
+        return raw.decode()
+    except UnicodeDecodeError:
+        return NotText(raw)
+
+
+def whole(value: Any) -> Any:
+    """A column's value, for a reader that hands it on as it is: raises for one
+    that is `NotText`."""
+    return str(value) if isinstance(value, NotText) else value
+
+
+def readable(value: Any) -> Any:
+    """A column's value, None for one that is `NotText`."""
+    return None if isinstance(value, NotText) else value
+
+
+def text_of(value: Any) -> str | None:
+    """`str` of a column's value, None where it holds none that is readable."""
+    return None if readable(value) is None else str(value)
+
+
+#: What reading a column raises that does not hold what it should; the last
+#: is `NotText`'s.
+UNREADABLE = (
+    ValueError,
+    TypeError,
+    OverflowError,
+    RecursionError,
+    sqlite3.OperationalError,
+)
 
 
 def _load_json(text: str | None, default: Any) -> Any:

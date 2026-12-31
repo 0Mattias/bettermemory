@@ -24,7 +24,7 @@ use super::create::Provider;
 use super::key_read::{KeyLog, LogLevel};
 use super::open::WritableStore;
 use super::write::WriteError;
-use super::{stored_tokenizer, value_of, SqlValue, StoreError};
+use super::{damaged_value, stored_tokenizer, SqlValue, StoreError};
 use crate::caches;
 use crate::lexicon;
 use crate::pyvalue::{type_name, PyStr, PyValue};
@@ -396,12 +396,10 @@ fn respelled_rows(
     let mut memories = 0;
     let mut changed = Vec::new();
     while let Some(row) = rows.next()? {
-        // The whole row is converted as sqlite3 fetches it; a text that
-        // does not decode names its column.
         let cells = COLUMNS
             .iter()
             .enumerate()
-            .map(|(i, column)| value_of(row.get_ref(i)?, "memories", column))
+            .map(|(i, _)| damaged_value(row.get_ref(i)?))
             .collect::<Result<Vec<_>, _>>()?;
         memories += 1;
         let rowid = match cells[0] {
@@ -409,8 +407,12 @@ fn respelled_rows(
             _ => return Err(StoreError::Py(crate::pyvalue::PyError::TypeError).into()),
         };
         // `str(row["body"])`: a blob as `repr(bytes)`, a number as Python
-        // spells it.
-        let of = (cells[1].py_str(), cells[2].py_str());
+        // spells it; none for a text that is not UTF-8.
+        let body = match cells[1].clone().readable() {
+            SqlValue::Null => String::new(),
+            body => body.py_str(),
+        };
+        let of = (body, cells[2].py_str());
         let (body_fts, scopes_fts) = match ahead.get(&of) {
             Some(spelled) => spelled.clone(),
             None => {

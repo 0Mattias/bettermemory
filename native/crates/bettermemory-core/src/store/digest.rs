@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-use super::{sql_value, SqlValue};
+use super::{damaged_value, sql_value, SqlValue};
 use crate::json;
 use crate::lexicon;
 use crate::log::erased::is_erased;
@@ -335,7 +335,7 @@ fn to_value(v: &SqlValue) -> rusqlite::types::Value {
         SqlValue::Integer(i) => Value::Integer(*i),
         SqlValue::Real(f) => Value::Real(*f),
         SqlValue::Text(t) => Value::Text(t.clone()),
-        SqlValue::Blob(b) => Value::Blob(b.clone()),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => Value::Blob(b.clone()),
     }
 }
 
@@ -577,7 +577,8 @@ fn named_row(conn: &Connection, sql: &str, id: &str) -> Res<Option<Row>> {
     };
     let mut columns = Vec::with_capacity(names.len());
     for (i, name) in names.into_iter().enumerate() {
-        columns.push((name, value(row.get_ref(i)?)?));
+        let read = damaged_value(row.get_ref(i)?);
+        columns.push((name, read.map_err(|_| DigestError::Unreadable("a column"))?));
     }
     Ok(Some(Row { columns }))
 }
@@ -634,11 +635,14 @@ pub fn read_entry(conn: &Connection, removed: bool, id: &str) -> Res<Option<Entr
         id: unicode::to_string(&fields.id).ok_or(DigestError::Unreadable("an id"))?,
         rid,
         body: fields.body,
-        scopes: column("scopes_json")?.py_str(),
+        scopes: match column("scopes_json")?.readable() {
+            SqlValue::Null => String::new(),
+            scopes => scopes.py_str(),
+        },
         cwd,
-        client: column("actor_client")?,
-        model: column("actor_model")?,
-        category: column("category")?,
+        client: column("actor_client")?.readable(),
+        model: column("actor_model")?.readable(),
+        category: column("category")?.readable(),
     }))
 }
 

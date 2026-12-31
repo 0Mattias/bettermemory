@@ -289,6 +289,31 @@ async def test_verify_claims_fallback_for_legacy_origin_without_worktree(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("given", [False, True], ids=["stored", "given"])
+async def test_a_refused_check_quotes_no_whole_value_and_no_credential(
+    server_in_repo, given: bool
+) -> None:
+    """As a search says it: the start of a long value, and none that reads as
+    a credential."""
+    server, repo = server_in_repo
+    held = "AKIA" + "Q7ZP4MX2K9LT8RWD"
+    source = 'TABLE = "short"\nAPI_KEY = "unset"\n'
+    (repo / "pkg" / "table.py").write_text(source)
+    claims = ["pkg/table.py::TABLE='short'", "pkg/table.py::API_KEY='unset'"]
+    memory_id = await _write_claimed(server, *claims)
+    (repo / "pkg" / "table.py").write_text(
+        source.replace("short", "row " * 5_000).replace("unset", held)
+    )
+    asked = {"claims": claims} if given else {}
+    with pytest.raises(Exception) as refused:
+        await _call(server, "memory_verify", id=memory_id, **asked)
+    said = str(refused.value)
+    assert "`TABLE` in 'pkg/table.py' is currently `'row row" in said
+    assert "…`, not `'short'` — update the claim" in said
+    assert "`API_KEY` in 'pkg/table.py' has another value, which reads as a" in said
+    assert held not in said and len(said) < 1_500
+
+
 async def test_verify_refuses_when_stored_claim_went_false(
     server_in_repo,
 ) -> None:

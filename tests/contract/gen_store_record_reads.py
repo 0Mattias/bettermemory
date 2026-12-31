@@ -56,7 +56,11 @@ from bettermemory import store_digest, store_records
 from bettermemory.log import canonical_payload
 from bettermemory.models import Memory, TombstonedMemory, record_payload
 from bettermemory.search import fts_index_text
-from bettermemory.store_rows import _write_memory_row, _write_tombstone_row
+from bettermemory.store_rows import (
+    _write_memory_row,
+    _write_tombstone_row,
+    text_or_bytes,
+)
 from bettermemory.store_schema import MEMBERSHIP_SCHEMA, SCHEMA
 
 from . import gen_store_reads_seams as seams
@@ -106,6 +110,7 @@ class _Seat:
 def _connect(membership: bool) -> sqlite3.Connection:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
+    conn.text_factory = text_or_bytes
     conn.executescript(SCHEMA)
     if membership:
         conn.executescript(MEMBERSHIP_SCHEMA)

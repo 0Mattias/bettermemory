@@ -125,7 +125,7 @@ pub fn cell(v: &SqlValue) -> Value {
         SqlValue::Integer(i) => Value::from(*i),
         SqlValue::Real(f) => Value::from(*f),
         SqlValue::Text(t) => Value::from(t.as_str()),
-        SqlValue::Blob(_) => panic!("no fixture row holds a blob"),
+        SqlValue::Blob(_) | SqlValue::NotText(_) => panic!("no fixture row holds a blob"),
     }
 }
 

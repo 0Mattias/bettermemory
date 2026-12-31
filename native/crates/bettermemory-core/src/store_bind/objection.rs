@@ -43,7 +43,7 @@ fn py(v: SqlValue) -> Option<PyValue> {
         SqlValue::Integer(i) => Some(PyValue::Int(i.to_string())),
         SqlValue::Real(f) => Some(PyValue::Float(f)),
         SqlValue::Text(t) => Some(PyValue::Str(unicode::cps(&t))),
-        SqlValue::Blob(_) => None,
+        SqlValue::Blob(_) | SqlValue::NotText(_) => None,
     }
 }
 

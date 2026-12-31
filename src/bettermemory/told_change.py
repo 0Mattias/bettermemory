@@ -20,11 +20,13 @@ from .search import raw_content_tokens
 
 __all__ = ["Told", "may_be_about", "read_change"]
 
-#: What is given up stands right behind these.
+#: What is given up stands right behind these. "Any more" is looked for as far
+#: as a sentence goes: to the end of the text, each "don't use" of a long one
+#: would read all that is left.
 _GIVES_UP = (
     r"stopped (?:using |(?=\w+ing\b))|dropped (?:support for )?|no longer (?:\w+ (?:on |by |in |for )?)?|"
     r"gave up (?:on )?|got rid of |abandoned |removed |retired |replaced |left (?!of )|"
-    r"(?:do|does|did)(?:n't| not) \w+ (?=[^.;]*\bany ?more\b)|"
+    r"(?:do|does|did)(?:n't| not) \w+ (?=[^.;]{0,300}\bany ?more\b)|"
     r"(?:moved|migrated|switched|changed|went)(?P<what>(?: [\w'-]+){0,4}?)"
     r" (?:away )?from "
 )

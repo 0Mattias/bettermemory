@@ -7,7 +7,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::{actor_of, cells, digest_row, home_key, source, sqlite_class, value, StoreDocFreq};
+use super::{
+    actor_of, cells, damaged_value, digest_row, from_store, home_key, source, sqlite_class, value,
+    StoreDocFreq,
+};
 use crate::json;
 use crate::pyvalue::{self, PyError, PyStr, PyValue};
 use crate::store::docfreq::{
@@ -59,7 +62,7 @@ fn named(kind: &str, payload: &SqlValue) -> Result<Named, DocFreqError> {
     };
     let loaded = match payload {
         SqlValue::Text(t) => json::loads_detailed(&unicode::cps(t)),
-        SqlValue::Blob(b) => json::loads_bytes(b),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => json::loads_bytes(b),
         _ => return Ok(Named::Stop),
     };
     let mut held = match loaded {
@@ -117,7 +120,7 @@ fn span_ids(
             break;
         };
         let kind = value(row.get_ref(0).map_err(sqlite)?)?;
-        let payload = value(row.get_ref(1).map_err(sqlite)?)?;
+        let payload = damaged_value(row.get_ref(1).map_err(sqlite)?).map_err(from_store)?;
         ahead = Some((kind, payload));
     }
     Ok(Some(ids))

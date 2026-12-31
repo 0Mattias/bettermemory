@@ -40,7 +40,7 @@ pub fn value_json(v: &SqlValue) -> Value {
         SqlValue::Integer(i) => json!(i),
         SqlValue::Real(f) => json!({ "float": format!("{:016x}", f.to_bits()) }),
         SqlValue::Text(t) => json!(t),
-        SqlValue::Blob(b) => json!({ "blob": common::hex(b) }),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => json!({ "blob": common::hex(b) }),
     }
 }
 

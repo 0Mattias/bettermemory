@@ -26,6 +26,7 @@ from bettermemory.models import (
     generate_ulid,
 )
 from bettermemory.store import STORE_FILENAME, Store
+from bettermemory.store_index import REBUILT_FOR_REPAIR, rebuild_index
 from bettermemory.store_schema import SCHEMA_REVISION
 
 from ._mcp import call_tool
@@ -196,20 +197,26 @@ def test_a_damaged_column_is_named_and_the_signed_record_is_read(
 @pytest.mark.parametrize(
     "column",
     [
-        *("scopes_json", "claims_json", "links_json", "origin_json", "actor_json"),
-        *("verified_paths_json", "last_verified_at", "last_corroborated"),
+        *("body", "scopes_json", "claims_json", "links_json", "origin_json"),
+        *("actor_json", "verified_paths_json", "last_verified_at", "last_corroborated"),
         *("created", "updated", "confidence", "source", "category"),
-        "corroborations",
+        *("corroborations", "verified_head", "provenance", "log_mac"),
     ],
+)
+@pytest.mark.parametrize(
+    "value", ["'{\"a\":'", "CAST(x'ff41' AS TEXT)"], ids=["torn", "not-utf8"]
 )
 async def test_one_damaged_column_keeps_no_tool_from_answering(
     workspace: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     column: str,
+    value: str,
 ) -> None:
     """Whichever column it is: the search lists the others, and the memory is
     shown as the signed log has it, never as sound."""
+    if column == "body" and value.startswith("'"):
+        pytest.skip("any text is a body")
     fix_origin_and_identity(monkeypatch, tmp_path)
     set_tau(monkeypatch)
     h = Harness(tmp_path / "store", monkeypatch)
@@ -217,7 +224,7 @@ async def test_one_damaged_column_keeps_no_tool_from_answering(
     hurt = await h.write("The press is oiled on Monday.", scopes=["tools"])
     _edit(
         h.store.path,
-        (f"UPDATE memories SET {column} = ? WHERE id = ?", ('{"a":', hurt["id"])),
+        (f"UPDATE memories SET {column} = {value} WHERE id = ?", (hurt["id"],)),
     )
     found = await call_tool(h.server, "memory_search", {"query": "press"})
     hits = {hit["id"]: hit["staleness_verdict"] for hit in found["result"]}
@@ -228,6 +235,12 @@ async def test_one_damaged_column_keeps_no_tool_from_answering(
     again = await h.write("The press is oiled on Monday.", scopes=["tools"])
     assert again["status"] in ("duplicate", "committed")
     assert (await h.write("The paper comes on Friday."))["status"] == "committed"
+    assert hurt["id"] in {row["id"] for row in h.store.standing_rows()}
+    rebuild_index(h.store, reason=REBUILT_FOR_REPAIR)
+    with Store.open(h.store.path, read_only=True) as store:
+        assert record_history(store, hurt["id"])
+    gone = await call_tool(h.server, "memory_remove", {"id": hurt["id"], "reason": "x"})
+    assert gone["removed"] == hurt["id"]
 
 
 @pytest.mark.parametrize("payload", ["[", "7", DEEP], ids=["torn", "number", "deep"])

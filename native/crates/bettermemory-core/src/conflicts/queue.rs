@@ -184,7 +184,7 @@ fn raw_row(cells: Vec<SqlValue>) -> RawRow {
                 SqlValue::Integer(n) => PyValue::Int(n.to_string()),
                 SqlValue::Real(f) => PyValue::Float(f),
                 SqlValue::Text(t) => PyValue::str(&t),
-                SqlValue::Blob(b) => blob(column, &b),
+                SqlValue::Blob(b) | SqlValue::NotText(b) => blob(column, &b),
             };
             (PyValue::str(column), value)
         })

@@ -4,6 +4,7 @@ state another value, and what lies outside the caller's sight."""
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ from bettermemory.models import LinkType, MemoryLink
 from bettermemory.opposition import opposing_clause
 from bettermemory.outside_input import OUTSIDE, Unconfirmed
 from bettermemory.store import StandingAnswer
+from bettermemory.told_change import read_change
 
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
@@ -1708,6 +1710,15 @@ async def test_a_change_of_something_else_names_nothing(
 ) -> None:
     h.seed(old)
     assert "maybe_outdated" not in await h.write(new)
+
+
+@pytest.mark.parametrize("unit", ["don't use ", "did not take any mor "])
+def test_a_long_text_of_denials_is_read_in_linear_time(unit: str) -> None:
+    """The bound is generous for a slow runner, and far below the quadratic
+    cost: 64,000 characters took two seconds and more."""
+    started = time.perf_counter()
+    assert read_change(unit * (300_000 // len(unit))) is None
+    assert time.perf_counter() - started < 5.0
 
 
 async def test_what_the_reply_or_the_call_settled_is_not_named_again(

@@ -16,6 +16,7 @@ pub use literal::{
     parse_claims, rhs_repr, string_fragment, ClaimError, MIN_ANCHOR_CHARS,
 };
 
+use crate::credentials::spans::secret_spans;
 use crate::unicode::{self, Form};
 
 /// `MAX_CLAIMS`.
@@ -67,6 +68,59 @@ pub struct Claim {
 }
 
 impl Claim {
+    /// `_stated`: the claim as it is declared, with the start of a long value
+    /// alone.
+    pub fn stated(&self) -> Vec<u32> {
+        Claim {
+            value: clipped(&self.value),
+            ..self.clone()
+        }
+        .render()
+    }
+
+    /// `refused_claim`'s reason: `check_claim`'s `reason` with the start of a
+    /// long value alone, and with no credential the file holds under that name.
+    pub fn in_refusal(&self, reason: &[u32]) -> Vec<u32> {
+        let quotes: Vec<u32> = cps(CURRENTLY).collect();
+        let at = reason.windows(quotes.len()).position(|w| w == quotes);
+        let Some(at) = at.filter(|_| self.kind == Kind::Literal) else {
+            return reason.to_vec();
+        };
+        let (head, rest) = (&reason[..at], &reason[at + quotes.len()..]);
+        // `rest.rpartition(...)[0]`: empty where the claim's value is not there.
+        let not: Vec<u32> = cps("`, not `")
+            .chain(self.value.iter().copied())
+            .chain(cps("`"))
+            .collect();
+        let end = rest.windows(not.len()).rposition(|w| w == not);
+        let value = &rest[..end.unwrap_or(0)];
+        let dash: Vec<u32> = cps(" \u{2014} ").collect();
+        let advice = reason
+            .windows(dash.len())
+            .rposition(|w| w == dash)
+            .map_or(reason, |i| &reason[i + dash.len()..]);
+        let assigned: Vec<u32> = self
+            .name
+            .iter()
+            .copied()
+            .chain(cps(" = "))
+            .chain(value.iter().copied())
+            .collect();
+        let mut out = head.to_vec();
+        if secret_spans(&assigned).is_empty() {
+            out.extend(quotes);
+            out.extend(clipped(value));
+            out.extend(cps("`, not `"));
+            out.extend(clipped(&self.value));
+            out.extend(cps("`"));
+        } else {
+            out.extend(cps(" has another value, which reads as a credential"));
+        }
+        out.extend(dash);
+        out.extend_from_slice(advice);
+        out
+    }
+
     /// `Claim.render`: the canonical wire string.
     pub fn render(&self) -> Vec<u32> {
         let mut out = Vec::new();
@@ -92,6 +146,21 @@ impl Claim {
 
 fn cps(s: &str) -> impl Iterator<Item = u32> + '_ {
     s.chars().map(u32::from)
+}
+
+/// `_VALUE_SHOWN`: the most characters of a value a read quotes.
+const VALUE_SHOWN: usize = 80;
+
+/// `_clipped`.
+fn clipped(value: &[u32]) -> Vec<u32> {
+    if value.len() <= VALUE_SHOWN {
+        return value.to_vec();
+    }
+    value[..VALUE_SHOWN]
+        .iter()
+        .copied()
+        .chain(cps("\u{2026}"))
+        .collect()
 }
 
 fn starts(text: &[u32], prefix: &str) -> bool {

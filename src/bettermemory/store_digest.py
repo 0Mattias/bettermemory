@@ -70,7 +70,15 @@ from .search_lexicon import (
 from .log import is_erased
 from .models import Confidence
 from .native_text import encoded_json, has_surrogates
-from .store_rows import UNREADABLE, _dt, _load_scopes, body_sha256
+from .store_rows import (
+    UNREADABLE,
+    _dt,
+    _load_scopes,
+    body_sha256,
+    readable,
+    text_of,
+    whole,
+)
 
 if TYPE_CHECKING:
     from .models import Memory, TombstonedMemory
@@ -425,11 +433,11 @@ def _index_record(conn: sqlite3.Connection, removed: bool, record_id: str) -> No
         record_id=record.id,
         rid=int(key[0]),
         body=record.body,
-        scopes=str(row["scopes_json"]),
+        scopes=text_of(row["scopes_json"]) or "",
         cwd=_cwd_of(record),
-        client=row["actor_client"],
-        model=row["actor_model"],
-        category=row["category"],
+        client=readable(row["actor_client"]),
+        model=readable(row["actor_model"]),
+        category=readable(row["category"]),
     )
 
 
@@ -743,19 +751,19 @@ def digest_candidates(
             f"  OR (s.shared >= ? AND s.shared * 1000 >= ? * MIN(?, {size})))",
             (int(removed), floor_milli, n, contained, medium_milli, n),
         ).fetchall()
+        return [
+            DigestDoc(
+                id=str(row[0]),
+                n=int(row[1]),
+                claim=int(row[2]),
+                stamped=bool(row[3]),
+                tokens=frozenset(str(row[4]).split()),
+            )
+            for row in rows
+        ]
     except sqlite3.Error as exc:
         log.warning("store %s: the digest could not be read (%s)", self._path, exc)
         return None
-    return [
-        DigestDoc(
-            id=str(row[0]),
-            n=int(row[1]),
-            claim=int(row[2]),
-            stamped=bool(row[3]),
-            tokens=frozenset(str(row[4]).split()),
-        )
-        for row in rows
-    ]
 
 
 class DigestShare(NamedTuple):
@@ -804,19 +812,19 @@ def digest_shares(
             f"  OR (s.shared >= ? AND s.shared * 1000 >= ? * MIN(?, {size})))",
             (int(removed), floor_milli, n, contained, medium_milli, n),
         ).fetchall()
+        return [
+            DigestShare(
+                id=str(row[0]),
+                n=int(row[1]),
+                claim=int(row[2]),
+                stamped=bool(row[3]),
+                shared=int(row[4]),
+            )
+            for row in rows
+        ]
     except sqlite3.Error as exc:
         log.warning("store %s: the digest could not be read (%s)", self._path, exc)
         return None
-    return [
-        DigestShare(
-            id=str(row[0]),
-            n=int(row[1]),
-            claim=int(row[2]),
-            stamped=bool(row[3]),
-            shared=int(row[4]),
-        )
-        for row in rows
-    ]
 
 
 def digest_tokens_of(
@@ -850,13 +858,13 @@ def digest_scope_groups(self: Store) -> list[tuple[list[str], str, int]] | None:
             "SELECT scopes, cwd, COUNT(*), MIN(rid) FROM digest_records "
             "WHERE removed = 0 GROUP BY scopes, cwd ORDER BY MIN(rid)"
         ).fetchall()
+        return [
+            (_load_scopes(whole(row[0])) or [], _cwd_from(str(row[1])), int(row[2]))
+            for row in rows
+        ]
     except sqlite3.Error as exc:
         log.warning("store %s: the digest could not be read (%s)", self._path, exc)
         return None
-    return [
-        (_load_scopes(row[0]) or [], _cwd_from(str(row[1])), int(row[2]))
-        for row in rows
-    ]
 
 
 def digest_admission_rows(
@@ -872,7 +880,7 @@ def digest_admission_rows(
         return None
     try:
         return [
-            (int(r[0]), str(r[1]), r[2], r[3], r[4], int(r[5]))
+            (int(r[0]), str(r[1]), whole(r[2]), whole(r[3]), whole(r[4]), int(r[5]))
             for r in self._conn.execute(
                 "SELECT d.rid, d.scopes, h.project, d.client, d.model, d.dl "
                 "FROM digest_records d LEFT JOIN homes h ON h.record_id = d.id "
@@ -1004,7 +1012,7 @@ def _light_record(row: sqlite3.Row, *, removed: bool) -> LightRecord | None:
             created=_dt(row["created"]),
             updated=_dt(row["updated"]),
             removed=_dt(row["removed"]) if removed else None,
-            removed_reason=row["removed_reason"] if removed else None,
+            removed_reason=readable(row["removed_reason"]) if removed else None,
         )
     except UNREADABLE:
         return None
@@ -1020,5 +1028,7 @@ def bodies_of(self: Store, ids: Iterable[str]) -> dict[str, str]:
         for row in self._conn.execute(
             f"SELECT id, body FROM memories WHERE id IN ({marks})", chunk
         ):
-            out[str(row[0])] = str(row[1])
+            body = text_of(row[1])
+            if body is not None:
+                out[str(row[0])] = body
     return out

@@ -44,10 +44,14 @@ from ._common import guarded_text_field, jsonl
 from .gen_claims_oracle import A_PY, _bindings
 from .gen_symbols import _make, _root
 
+#: AWS's documented example, which reads as a credential.
+HELD_KEY = "AKIA" + "IOSFODNN7EXAMPLE"
+
 TREE: dict[str, Any] = {
     "pkg/a.py": A_PY,
     "pkg/bad.py": "def (:\n",
     "README.md": "# hi\n",
+    "pkg/held.py": f"TABLE = {'row — ' * 20!r}\nAPI_KEY = {HELD_KEY!r}\n",
 }
 
 HOME = "home_checkout"
@@ -73,6 +77,14 @@ def _case(
 GOOD = ["pkg/a.py :: top", "pkg/a.py", "pkg/a.py::LIMIT = 0x10", "!gone.py"]
 FALSE = ["pkg/a.py::LIMIT = 99", "pkg/a.py", "!README.md"]
 UNDER = ["a.py::top", "a.py::LIMIT = 16"]
+#: A refusal quotes the start of a long value, the claim's own too, and none
+#: that reads as a credential.
+HELD = [
+    "pkg/held.py::TABLE = 'short'",
+    "pkg/held.py::API_KEY = 'unset'",
+    f"pkg/a.py::LIMIT = {'9' * 100}",
+    f"pkg/a.py::NAME = {'long ' * 20!r}",
+]
 
 CASES: list[dict[str, Any]] = [
     # a list passed: the declare-time check at the origin root
@@ -81,6 +93,7 @@ CASES: list[dict[str, Any]] = [
     _case(GOOD),
     _case(GOOD, FALSE),
     _case(FALSE),
+    _case(HELD),
     _case(["pkg/bad.py::f", "pkg/missing.py"]),
     _case(["pkg/a.py", "a\\b.py"]),
     _case(["pkg/<|im_start|>.py"]),
@@ -107,6 +120,7 @@ CASES: list[dict[str, Any]] = [
     _case(None),
     _case(None, GOOD),
     _case(None, FALSE),
+    _case(None, HELD),
     _case(None, ["pkg/a.py::top", "a\\b.py", "", "pkg/a.py::NAME = 'x'"]),
     _case(None, ["a\\b.py", "pkg/a.py::NAME = 'y'"]),
     _case(None, ["pkg/bad.py::f"]),

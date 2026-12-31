@@ -53,7 +53,7 @@ from .identity import Actor
 from .log import INDEX_REBUILT, STORE_CREATED
 from .search import fts_index_text, fts_match_query, tokenizer_fingerprint
 from .store_schema import _PROVENANCE_BATCH
-from .store_rows import _dt, _iso, _load_json, _load_scopes
+from .store_rows import _dt, _iso, _load_json, _load_scopes, readable, text_of, whole
 
 if TYPE_CHECKING:
     from .doctor import Check
@@ -339,13 +339,17 @@ def links_for_many(
         f"WHERE source_id IN ({placeholders}) ORDER BY source_id, type, target_id",
         ids,
     ):
-        out[row["source_id"]][0].append((row["type"], row["target_id"], row["note"]))
+        out[row["source_id"]][0].append(
+            (row["type"], row["target_id"], whole(row["note"]))
+        )
     for row in self._conn.execute(
         "SELECT target_id, type, source_id, note FROM memory_links "
         f"WHERE target_id IN ({placeholders}) ORDER BY target_id, type, source_id",
         ids,
     ):
-        out[row["target_id"]][1].append((row["type"], row["source_id"], row["note"]))
+        out[row["target_id"]][1].append(
+            (row["type"], row["source_id"], whole(row["note"]))
+        )
     return out
 
 
@@ -813,7 +817,8 @@ def _admitted_rows_read(
             scopes = _load_scopes(row["scopes_json"])
             if scopes is None:
                 continue
-            client, model = row["actor_client"], row["actor_model"]
+            client = readable(row["actor_client"])
+            model = readable(row["actor_model"])
             actor = (
                 Actor(client=client, model=model)
                 if (client is not None or model is not None)
@@ -1288,9 +1293,10 @@ def reconciles_tokenizer(open_: Callable[_P, Store]) -> Callable[_P, Store]:
 
 
 def _spelled(row: sqlite3.Row) -> tuple[str, str]:
-    """A memory row's index text as this build spells it."""
+    """A memory row's index text as this build spells it; none for a body that
+    cannot be read."""
     scopes = " ".join(_load_scopes(row["scopes_json"]) or [])
-    return fts_index_text(str(row["body"])), fts_index_text(scopes)
+    return fts_index_text(text_of(row["body"]) or ""), fts_index_text(scopes)
 
 
 def rebuild_index(store: Store, *, reason: str) -> IndexRebuild | None:

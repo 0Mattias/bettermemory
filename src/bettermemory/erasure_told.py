@@ -121,6 +121,15 @@ class Walked:
     other: tuple[int, ...]
 
 
+def _text(payload: str | bytes) -> str:
+    """A payload to look through, with a stand-in for each byte of a damaged one
+    that is no UTF-8: such a row stops no forget, and is erased like the
+    others where it names the memory."""
+    if isinstance(payload, bytes):
+        return payload.decode("utf-8", "replace")
+    return payload
+
+
 def walk(conn: sqlite3.Connection, ids: Collection[str], after: int = 0) -> Walked:
     """Read every payload of the log past `after` once, for a forget of
     `ids`. Nothing is parsed: a log of years is read in a second or two."""
@@ -133,6 +142,7 @@ def walk(conn: sqlite3.Connection, ids: Collection[str], after: int = 0) -> Walk
     for seq, kind, payload in conn.execute(
         "SELECT seq, kind, payload FROM log WHERE seq > ? AND seq <= ?", (after, upto)
     ):
+        payload = _text(payload)
         if one in payload if one is not None else names(payload):
             naming.append(seq)
         if kind in _NOT_TELEMETRY:
@@ -181,7 +191,7 @@ def row_at(conn: sqlite3.Connection, seq: int) -> LogRow | None:
         str(raw[1]),
         None if raw[2] is None else str(raw[2]),
         str(raw[3]),
-        str(raw[4]),
+        _text(raw[4]),
         str(raw[5]),
         str(raw[6]),
     )

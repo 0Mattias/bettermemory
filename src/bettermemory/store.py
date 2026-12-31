@@ -215,6 +215,9 @@ from .store_rows import (
     _record_columns as _record_columns,
     _scopes_text as _scopes_text,
     _table_rows as _table_rows,
+    readable,
+    text_of,
+    text_or_bytes,
     body_sha256 as body_sha256,
     event_import_payload,
 )
@@ -602,6 +605,7 @@ class Store:
     ) -> None:
         self._path = path
         self._conn = conn
+        conn.text_factory = text_or_bytes
         self._keyring = keyring
         self._key = key
         self._read_key = None
@@ -1971,8 +1975,8 @@ class Store:
             return None if found is None else found[:3]
         admitted: set[str] = set()
         for row in self._conn.execute(_ADMISSION_INPUTS):
-            client = row["actor_client"]
-            model = row["actor_model"]
+            client = readable(row["actor_client"])
+            model = readable(row["actor_model"])
             actor = (
                 Actor(client=client, model=model)
                 if (client is not None or model is not None)
@@ -2046,17 +2050,17 @@ class Store:
         group_of = array("i")
         length_of = array("q")
         digest = self.digest_admission_rows()
-        rows: Iterable[tuple[int, str, str | None, str | None, str | None, int]]
+        rows: Iterable[tuple[int, str | None, str | None, str | None, str | None, int]]
         if digest is not None:
             rows = digest
         else:
             rows = (
                 (
                     int(row["rid"]),
-                    str(row["scopes_json"]),
-                    row["home_project"],
-                    row["actor_client"],
-                    row["actor_model"],
+                    text_of(row["scopes_json"]),
+                    readable(row["home_project"]),
+                    readable(row["actor_client"]),
+                    readable(row["actor_model"]),
                     0,
                 )
                 for row in self._conn.execute(_ADMISSION_INPUTS)

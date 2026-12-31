@@ -54,7 +54,7 @@ from bettermemory import store_index, store_records
 from bettermemory.log import canonical_payload
 from bettermemory.models import Memory, record_payload
 from bettermemory.search import fts_index_text
-from bettermemory.store_rows import _write_memory_row
+from bettermemory.store_rows import _write_memory_row, text_or_bytes
 from bettermemory.store_schema import SCHEMA
 
 from ._common import jsonl
@@ -76,6 +76,7 @@ class _Seat:
 
 def _connect() -> sqlite3.Connection:
     conn = sqlite3.connect(":memory:")
+    conn.text_factory = text_or_bytes
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     return conn

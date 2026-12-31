@@ -279,7 +279,7 @@ fn hash_of<'r>(values: impl Iterator<Item = &'r SqlValue>) -> u64 {
             SqlValue::Integer(i) => i.hash(&mut hasher),
             SqlValue::Real(x) => x.to_bits().hash(&mut hasher),
             SqlValue::Text(t) => t.hash(&mut hasher),
-            SqlValue::Blob(b) => b.hash(&mut hasher),
+            SqlValue::Blob(b) | SqlValue::NotText(b) => b.hash(&mut hasher),
         }
     }
     hasher.finish()
@@ -482,7 +482,7 @@ impl<'a> Provenance<'a> {
             // `json.loads(bytes)`: decoded in the encoding
             // `json.detect_encoding` names, with `surrogatepass`; a
             // UnicodeDecodeError is a ValueError, read as no id.
-            SqlValue::Blob(b) => match decode_json_bytes(b) {
+            SqlValue::Blob(b) | SqlValue::NotText(b) => match decode_json_bytes(b) {
                 Some(t) => t,
                 None => return Ok(false),
             },
@@ -563,7 +563,7 @@ impl<'a> Provenance<'a> {
         let named = [log_mac.to_owned(), kind.to_owned()];
         let sql = "SELECT payload FROM log WHERE mac = ? AND kind = ?";
         let text = match self.select(sql, &named, 1)?.first().map(|row| &row[0]) {
-            Some(SqlValue::Blob(b)) => decode_json_bytes(b),
+            Some(SqlValue::Blob(b) | SqlValue::NotText(b)) => decode_json_bytes(b),
             Some(payload) => Some(unicode::cps(&payload.py_str())),
             None => None,
         };
@@ -609,7 +609,8 @@ impl<'a> Provenance<'a> {
             let read: &rusqlite::Statement<'_> = row.as_ref();
             let mut columns = Vec::with_capacity(read.column_count());
             for (i, name) in read.column_names().enumerate() {
-                columns.push((name.to_owned(), value(row.get_ref(i)?)?));
+                let read = super::damaged_value(row.get_ref(i)?).map_err(store)?;
+                columns.push((name.to_owned(), read));
             }
             visit(Row { columns })?;
         }
@@ -628,7 +629,7 @@ impl<'a> Provenance<'a> {
             );
             self.each_row(&sql, batch, |row| {
                 let memory_id = text_of(cell(&row, "id"))?;
-                let mut label = cell(&row, "provenance").py_str();
+                let mut label = label_of(cell(&row, "provenance"));
                 if self.memo.contains(&memory_id)
                     || self.row_stands(&memory_id, "memory_put", &row)? == Some(false)
                 {
@@ -655,7 +656,7 @@ impl<'a> Provenance<'a> {
         while let Some(row) = rows.next()? {
             let mut cells = Vec::with_capacity(width);
             for i in 0..width {
-                cells.push(value(row.get_ref(i)?)?);
+                cells.push(super::damaged_value(row.get_ref(i)?).map_err(store)?);
             }
             out.push(cells);
         }
@@ -729,7 +730,7 @@ impl<'a> Provenance<'a> {
             let label = if unaccounted.contains(&text_of(&row[0])?) {
                 UNACCOUNTED.to_owned()
             } else {
-                row[1].py_str()
+                label_of(&row[1])
             };
             match at.get(&label) {
                 Some(&i) => counts[i].1 += 1,
@@ -814,8 +815,22 @@ fn links_error(e: super::record_reads::ReadError) -> ProvenanceError {
 }
 
 /// `str(row["id"])`.
+/// A row's label; a damaged one accounts for nothing.
+fn label_of(v: &SqlValue) -> String {
+    match v.clone().readable() {
+        SqlValue::Null => UNACCOUNTED.to_owned(),
+        label => label.py_str(),
+    }
+}
+
 fn text_of(v: &SqlValue) -> Result<String, ProvenanceError> {
-    Ok(v.py_str())
+    match v {
+        SqlValue::NotText(_) => Err(store(StoreError::NotUtf8 {
+            table: "memories",
+            column: "id",
+        })),
+        id => Ok(id.py_str()),
+    }
 }
 
 /// `json.detect_encoding(b)` and `b.decode(that, "surrogatepass")`, as

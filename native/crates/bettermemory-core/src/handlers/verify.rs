@@ -175,8 +175,8 @@ fn joined(pairs: &[&(PyStr, PyStr)]) -> PyStr {
 
 /// `_refuse_stale_stored_claims(stored, origin_root, anchor=anchor)`.
 /// `load_claims` gives the claims, `check_claim(claim, root)` a reason
-/// or None (root being `str` of the resolved `Path`), `render` each
-/// claim's `render()`, `indeterminate` `claim_reason_is_indeterminate`.
+/// or None (root being `str` of the resolved `Path`) and `render` the claim,
+/// both as `refused_claim` words them, `indeterminate` `claim_reason_is_indeterminate`.
 #[allow(clippy::too_many_arguments)]
 pub fn refuse_stale_stored_claims<F: Fs + ?Sized, C>(
     m: &Machine<'_, F>,

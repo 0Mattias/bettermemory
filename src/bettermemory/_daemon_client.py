@@ -1822,18 +1822,6 @@ def _failure(exc: Exception) -> str:
     return f"{exc.__class__.__name__}: {exc}"
 
 
-#: The command the daemon names when it refuses an 8.x directory
-#: (`store_schema.refuse_unmigrated_v8`), and what a session is told of it.
-_MIGRATE = "`bettermemory migrate v8`"
-_NOT_IMPORTED = (
-    "[bettermemory] No memory is available in this session: the memories "
-    "bettermemory 8 kept are not imported into version 9 yet. Tell the user to "
-    f"close the other sessions and run {_MIGRATE} in a terminal (with the Claude "
-    "Code plugin: `uvx bettermemory@latest migrate v8`). Nothing is lost: the old "
-    "files are left as they are."
-)
-
-
 def _write_block(text: str) -> None:
     """Write `text` to stdout as UTF-8, whatever encoding Python gave the
     stream: to a pipe on Windows that is the computer's code page, which has
@@ -1946,10 +1934,13 @@ def hook_main(argv: list[str]) -> int:
         reply = _membership_rounds(state, event, payload, reply)
     except Exception as exc:  # noqa: BLE001 - the hook contract is exit 0
         print(f"bettermemory hook {event}: {_failure(exc)}", file=sys.stderr)
-        said = getattr(exc, "error", None)
-        if event == "session-start" and not quiet and _MIGRATE in str(said):
-            # Stderr is shown to nobody when a hook ends with 0.
-            print(_NOT_IMPORTED)
+        if event == "session-start" and not quiet:
+            from ._store_refusal import no_memory_said
+
+            told = no_memory_said(exc)
+            if told is not None:
+                # Stderr is shown to nobody when a hook ends with 0.
+                _write_block(told)
         return 0
     # A hook's JSON for the harness (the Stop's capture instruction) is
     # printed even under --quiet, and alone: Claude Code reads stdout as

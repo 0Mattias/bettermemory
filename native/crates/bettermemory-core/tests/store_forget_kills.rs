@@ -535,14 +535,44 @@ fn a_deep_row_of_a_linking_record_stops_no_forget() {
         )
         .expect("the deep row");
     let (done, _) = store
-        .forget(
-            &mut provider(),
-            &both()[..1],
-            Relink::default(),
-            Some("s1"),
-        )
+        .forget(&mut provider(), &both()[..1], Relink::default(), Some("s1"))
         .expect("forget");
     assert_eq!(done.unlinked, [ulid(5, "01M")]);
+}
+
+/// An import row of the log that was changed in the file brought in nothing a
+/// fold could put back: a forget of an imported memory passes it over.
+#[test]
+fn a_damaged_import_row_stops_no_forget_of_an_imported_memory() {
+    for (n, payload) in ["'['", "'7'", "CAST(x'ff' AS TEXT)"].iter().enumerate() {
+        let (_f, mut store) = fresh(&format!("import-{n}"));
+        three(&mut store);
+        for source in ["/a.md", "/b.md"] {
+            let id = ulid(if source == "/a.md" { 2 } else { 1 }, "01M");
+            let text = |t: &str| PyValue::str(t);
+            store
+                .put_import(
+                    &text(source),
+                    &text("a"),
+                    &text("t"),
+                    &text(&id),
+                    None,
+                    &mut provider(),
+                )
+                .expect("import");
+        }
+        let sql = format!(
+            "UPDATE log SET payload = {payload} WHERE kind = 'import_put' \
+             AND payload LIKE '%/a.md%'"
+        );
+        store.connection().execute(&sql, []).expect("damaged");
+        forget(&mut store, &both()[..1]);
+        let left: String = store
+            .connection()
+            .query_row("SELECT group_concat(source) FROM imports", [], |r| r.get(0))
+            .expect("the imports");
+        assert_eq!(left, "/a.md", "{payload}");
+    }
 }
 
 /// The versions of a forgotten memory leave the table and the log, salt and

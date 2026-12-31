@@ -256,11 +256,19 @@ impl Val {
             ValueRef::Null => Val::Null,
             ValueRef::Integer(i) => Val::Int(i.to_string()),
             ValueRef::Real(f) => Val::Real(f),
-            // Python's sqlite3 raises OperationalError ("Could not decode
-            // to UTF-8") for text that is not UTF-8.
+            // `str` of a `store_rows.NotText` raises OperationalError.
             ValueRef::Text(b) => Val::Text(cps(std::str::from_utf8(b).map_err(|_| OPERATIONAL)?)),
             ValueRef::Blob(b) => Val::Blob(b.to_vec()),
         })
+    }
+
+    /// [`Val::from_ref`] of a native row's key or text: one that is not UTF-8
+    /// as its bytes, which name no row.
+    fn from_native(v: ValueRef<'_>) -> Result<Val, ModelError> {
+        match v {
+            ValueRef::Text(raw) if std::str::from_utf8(raw).is_err() => Ok(Val::Blob(raw.to_vec())),
+            v => Val::from_ref(v),
+        }
     }
 
     fn from_json(v: &PyValue) -> Option<Val> {
@@ -536,8 +544,8 @@ fn native_rows(conn: &Connection) -> Result<Vec<(Val, Option<RawRow>)>, ModelErr
     let mut found: Vec<(Val, Option<RawRow>)> = Vec::new();
     let mut slots: HashMap<DictKey, usize> = HashMap::new();
     while let Some(row) = rows.next().map_err(sql)? {
-        let key = Val::from_ref(row.get_ref(0).map_err(sql)?)?;
-        let text = Val::from_ref(row.get_ref(1).map_err(sql)?)?;
+        let key = Val::from_native(row.get_ref(0).map_err(sql)?)?;
+        let text = Val::from_native(row.get_ref(1).map_err(sql)?)?;
         let parsed = native_row(&key, &text)?;
         match slots.get(&key.dict_key()) {
             Some(&i) => found[i].1 = parsed,

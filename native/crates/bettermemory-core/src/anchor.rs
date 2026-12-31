@@ -321,7 +321,7 @@ fn sql_int(v: crate::store::SqlValue) -> Result<PyValue, AnchorError> {
         Real(n) => as_int(&PyValue::Float(n)),
         Text(s) => as_int(&PyValue::str(&s)),
         Null => as_int(&PyValue::None),
-        Blob(ref bytes) => {
+        Blob(ref bytes) | NotText(ref bytes) => {
             if bytes.is_ascii() {
                 if let Ok(val) =
                     pyvalue::int_from_str(&cps(std::str::from_utf8(bytes).expect("ASCII")))

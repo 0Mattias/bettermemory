@@ -115,7 +115,7 @@ fn links_for_answers_links_for_many_of_the_one_id() {
 }
 
 #[test]
-fn a_text_that_is_not_utf8_is_sqlite3s_error_which_the_loads_skip() {
+fn a_record_that_is_not_utf8_and_stands_on_no_log_row_is_refused() {
     let conn = main_store();
     conn.execute_batch(&format!(
         "UPDATE memories SET body = CAST(X'ff' AS TEXT) WHERE id = '{}'",
@@ -125,16 +125,16 @@ fn a_text_that_is_not_utf8_is_sqlite3s_error_which_the_loads_skip() {
     with(&conn, |r| {
         assert!(matches!(
             ObjectionStore::load_one(r, &cps(&u(3))),
-            Err(Family::Sqlite)
+            Err(Family::Other(class)) if class == "ValidationError"
         ));
         assert!(matches!(
             r.records_linking_to(&[cps(&u(2))], None),
-            Err(Family::Sqlite)
+            Err(Family::Other(class)) if class == "ValidationError"
         ));
         assert_eq!(r.take_declined(), None);
         match ShowStore::load_one(r, &cps(&u(3))) {
             Err(BindError::Raised { class, text }) => {
-                assert_eq!((class.as_str(), text), ("OperationalError", None));
+                assert_eq!((class.as_str(), text), ("ValidationError", None));
             }
             other => panic!("{other:?}"),
         }

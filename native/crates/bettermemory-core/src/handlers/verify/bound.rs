@@ -274,8 +274,10 @@ where
                         Vec::new()
                     })
                 },
-                stored_one,
-                Claim::render,
+                |claim: &Claim, root: &[u32]| {
+                    stored_one(claim, root).map(|reason| claim.in_refusal(&reason))
+                },
+                Claim::stated,
                 claim_reason_is_indeterminate,
             )
         },

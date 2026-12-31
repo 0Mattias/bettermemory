@@ -19,7 +19,7 @@ from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .log import REKEY, Segment, chain_trust, compute_mac, same_mac
-from .store_rows import LOGGED_COLUMNS, _as_logged
+from .store_rows import LOGGED_COLUMNS, _as_logged, text_of
 from .store_schema import LOCAL, UNACCOUNTED, _PROVENANCE_BATCH, TrustRow
 
 if TYPE_CHECKING:
@@ -53,7 +53,7 @@ def provenance_for(self: Store, memory_ids: Sequence[str]) -> dict[str, str]:
             batch,
         ):
             memory_id = str(row["id"])
-            label = str(row["provenance"])
+            label = text_of(row["provenance"]) or UNACCOUNTED
             if memory_id in self._unaccounted_memory_ids:
                 label = UNACCOUNTED
             elif _row_stands(self, memory_id, "memory_put", row) is False:
@@ -125,7 +125,7 @@ def _pointer_verified(
     own_key = self._verify_key
     if own_key is None:
         return None
-    if not isinstance(log_mac, str) or not log_mac:
+    if not isinstance(log_mac, str) or not log_mac or not log_mac.isascii():
         return False
     cache_key = (record_id, log_mac)
     cached = self._pointer_cache.get(cache_key)
@@ -306,7 +306,9 @@ def provenance_counts(self: Store) -> dict[str, int]:
     counts: dict[str, int] = {}
     unaccounted = set(self.unaccounted_ids())
     for row in self._conn.execute("SELECT id, provenance FROM memories"):
-        label = UNACCOUNTED if str(row["id"]) in unaccounted else str(row["provenance"])
+        label = text_of(row["provenance"])
+        if label is None or str(row["id"]) in unaccounted:
+            label = UNACCOUNTED
         counts[label] = counts.get(label, 0) + 1
     return counts
 

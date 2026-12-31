@@ -257,7 +257,7 @@ fn bound(v: &SqlValue) -> rusqlite::types::Value {
         SqlValue::Integer(i) => Value::Integer(*i),
         SqlValue::Real(f) => Value::Real(*f),
         SqlValue::Text(t) => Value::Text(t.clone()),
-        SqlValue::Blob(b) => Value::Blob(b.clone()),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => Value::Blob(b.clone()),
     }
 }
 
