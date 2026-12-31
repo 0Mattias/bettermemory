@@ -15,7 +15,8 @@ from bettermemory.store import STORE_FILENAME, Store
 
 
 @pytest.mark.skipif(
-    sys.platform == "win32" or os.geteuid() == 0, reason="needs a folder closed to writing"
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="needs a folder closed to writing",
 )
 @pytest.mark.parametrize("command", ["review standing", "membership migrate"])
 def test_a_store_in_a_folder_closed_to_writing(
