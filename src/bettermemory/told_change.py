@@ -63,7 +63,8 @@ _EMPTY = raw_content_tokens(
     "stopped using use uses used dropped support longer gave up got rid abandoned "
     "removed retired replaced left moved migrated switched changed went away renamed "
     "rewritten ported rebuilt handed over transferred relocated gone back now again "
-    "anymore more week month today yesterday since last year company team everything "
+    "here altogether entirely completely anymore more week month today yesterday "
+    "since last year company team everything "
     "monday tuesday wednesday thursday friday saturday sunday"
 )
 
