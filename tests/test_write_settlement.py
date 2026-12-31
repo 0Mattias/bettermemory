@@ -1661,6 +1661,8 @@ async def test_a_change_in_free_words_names_what_it_may_be_about(
         ("Paul drinks his coffee black.", "Nora no longer drinks her coffee black."),
         ("We use Sentry for the backend.", "Have we stopped using Sentry?"),
         ("We use Sentry for the backend.", "We use Sentry for the frontend."),
+        ("Logs are kept in Loki.", "We have not dropped Loki."),
+        ("The sidebar shows a map.", "The sidebar is left of the map."),
     ],
 )
 async def test_a_change_of_something_else_names_nothing(
