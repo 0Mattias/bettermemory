@@ -1619,9 +1619,13 @@ def _untouched(sentence: str, body: str, *, rule: bool) -> bool:
         return True
     if not rule:
         return False
-    said.sort(key=lambda words: len(changed & words), reverse=True)
-    about = changed.union(said[0])
-    return any(len(words - about) >= _PART_WORDS for words in said[1:])
+    most = max(len(changed & words) for words in said)
+    return any(
+        len(words - changed - part) >= _PART_WORDS
+        for part in said
+        if len(changed & part) == most
+        for words in said
+    )
 
 
 def _leaves_out(memory: Memory, body: str, given_up: str | None) -> bool:
