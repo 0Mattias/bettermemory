@@ -1867,6 +1867,8 @@ Fixed:
   unchecked.
 - A type added to a claimed line no longer makes a check or a restore call the
   claim false.
+- `bettermemory security audit` and `doctor` read on past a Claude Code settings
+  file with a zero byte in a path or thousands of nested brackets.
 - `/repo/app.py::handler`, `:1,3` and `#L3` behind a full path in backticks name
   the file, which was called missing.
 - A search that finds nothing says why, and what would find something: another

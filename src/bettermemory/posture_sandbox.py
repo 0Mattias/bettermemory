@@ -91,7 +91,7 @@ def read_settings(path: Path) -> tuple[dict[str, Any] | None, str | None]:
         return None, str(exc)
     try:
         data = json.loads(text)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         return None, f"not JSON ({exc})"
     if not isinstance(data, dict):
         return None, "not a JSON object"
@@ -157,7 +157,9 @@ def _spellings(path: Path) -> set[Path]:
     found = {path}
     try:
         found.add(path.resolve())
-    except OSError:
+    except (OSError, ValueError, RuntimeError):
+        # ValueError: a NUL in an entry. RuntimeError: a ring of links,
+        # before Python 3.13.
         pass
     return found
 

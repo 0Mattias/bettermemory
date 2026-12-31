@@ -1119,7 +1119,10 @@ def _read_json_object(path: Path, *, bounded: bool = True) -> dict[str, Any]:
         if bounded
         else path.read_text(encoding="utf-8")
     )
-    data = json.loads(text) if text.strip() else {}
+    try:
+        data = json.loads(text) if text.strip() else {}
+    except RecursionError as exc:
+        raise ValueError(f"{path} is nested too deep ({exc})") from exc
     return data if isinstance(data, dict) else {}
 
 
