@@ -7,6 +7,7 @@ use bettermemory_core::log::ring::{KeyFiles, RingError};
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::unicode::cps;
 use std::fs;
+use std::path::PathBuf;
 
 #[test]
 fn lexical_values_do_not_collapse_to_a_host_spelling() {
@@ -31,14 +32,18 @@ fn lexical_values_do_not_collapse_to_a_host_spelling() {
 fn a_document_nested_too_deep_is_no_binding_and_is_written_over() {
     let dir = common::stores::scratch("binding-depth");
     let files = KeyFiles::new(&dir.0, &PyValue::str(&"b".repeat(32))).unwrap();
+    let target = dir.0.join("ordinary");
+    // The binding holds the path as `Path.resolve` spells it, without the
+    // prefix Windows' `canonicalize` gave the scratch folder.
+    let text = target.to_str().expect("a scratch path in UTF-8");
+    let bound = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(text));
     for opening in ["[", r#"{"x":"#] {
         let original = opening.repeat(bettermemory_core::json::MAX_DEPTH + 2);
         fs::write(files.binding_path(), &original).unwrap();
         assert_eq!(files.read_binding_exact().unwrap(), None);
         assert_eq!(files.read_binding().unwrap(), None);
-        let target = dir.0.join("ordinary");
         assert_eq!(files.rebind_store_exact(&target, b"/").unwrap(), None);
-        assert_eq!(files.read_binding().unwrap(), Some(target));
+        assert_eq!(files.read_binding().unwrap().as_ref(), Some(&bound));
     }
 }
 
