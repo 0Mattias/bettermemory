@@ -605,14 +605,16 @@ DECISIONS = 3
 @dataclass
 class _Deciding:
     """One call's state across its decisions: where the one under way began,
-    the caller the first one resolved, and the review_id it was recorded
+    the caller the first one resolved, the review_id it was recorded
     under, which a decision taken again keeps, so one call leaves one
-    ``review_issued`` row."""
+    ``review_issued`` row, and whether the duplicate gate's first match says
+    something else than the write."""
 
     read_at: _settle.Reading | None = None
     caller: Caller | None = None
     review_id: str | None = None
     holder_named: bool = False
+    top_differs: bool = False
 
 
 async def memory_write(
@@ -689,7 +691,8 @@ async def memory_write(
         raise ValueError(
             "the store changed under every try of this write; send it again"
         )
-    if end and reply.get("status") == "duplicate":
+    # The day is none of a memory that says something else.
+    if end and reply.get("status") == "duplicate" and not deciding.top_differs:
         top = str(reply["matches"][0]["id"])
         said = ends or _lifetimes.NO_END
         sets_it = f'memory_update(id="{top}", until="{said}")'
@@ -916,6 +919,7 @@ def _decide_write(
         ),
     )
     decision = apply_write_gates(deps, gc)
+    deciding.top_differs = gc.top_disputed or gc.top_rearranged
     if decision is not None:
         refused = _refuse_gated_write(
             deps,

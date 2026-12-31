@@ -218,6 +218,14 @@ def test_a_repeat_without_an_end_says_how_the_stored_end_goes(desk: Desk) -> Non
     assert "nothing left to do" in desk.write(text, until="none")["hint"]
 
 
+def test_a_date_is_not_offered_to_a_memory_that_says_the_opposite(desk: Desk) -> None:
+    desk.write("The beta flag for the importer is on.")
+    reply = desk.write("The beta flag for the importer is off.", until=_day(3))
+    assert reply["status"] == "duplicate"
+    assert "Compare the two" in reply["hint"]
+    assert "until=" not in reply["hint"]
+
+
 def test_a_repeat_of_what_has_ended_says_how_it_holds_again(desk: Desk) -> None:
     text = "Never merge to main during the freeze."
     rule = {
