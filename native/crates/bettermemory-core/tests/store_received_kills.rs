@@ -819,8 +819,8 @@ fn a_link_to_a_forgotten_memory_does_not_arrive() {
 fn a_damaged_store_refuses_no_memory() {
     let index = "UPDATE memories_fts_data SET block = x'ffffffffffffffffffff'";
     let text = "UPDATE memories SET confidence = CAST(x'ff' AS TEXT)";
-    for (n, damage) in [index, text].into_iter().enumerate() {
-        let mut d = owner(&format!("rk-damaged-{n}"), 2);
+    for (damage, taken) in [(index, false), (text, true)] {
+        let mut d = owner(&format!("rk-damaged-{taken}"), 2);
         d[0].write(1, "a kettle");
         exchange(&mut d, 0, 1);
         d[0].write(1, "a ladder");
@@ -832,6 +832,12 @@ fn a_damaged_store_refuses_no_memory() {
         let came =
             d[1].store
                 .take_memories(&mut provider(), &wired(&sent), Terms::of(LIMITS, None));
+        if taken {
+            // One damaged column: the memory is read as its log row has it.
+            came.map(|(done, _)| done.memories).expect("both");
+            assert_eq!(d[1].bodies(), ["a ladder", "a lamp"]);
+            continue;
+        }
         came.map(|(done, _)| done.memories).expect_err("an error");
         assert_eq!(d[1].log(), log);
         assert_eq!(d[1].bodies(), ["a kettle"]);

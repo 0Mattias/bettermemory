@@ -213,6 +213,11 @@ pub enum SqlValue {
     Real(f64),
     Text(String),
     Blob(Vec<u8>),
+    /// What a text column holds that is not UTF-8, which only damage to the
+    /// file leaves (`store_rows.NotText`): given by [`damaged_value`] alone.
+    /// A reader of one record refuses it like any other value its column
+    /// cannot hold.
+    NotText(Vec<u8>),
 }
 
 impl SqlValue {
@@ -221,7 +226,7 @@ impl SqlValue {
             SqlValue::Null => "NULL",
             SqlValue::Integer(_) => "INTEGER",
             SqlValue::Real(_) => "REAL",
-            SqlValue::Text(_) => "TEXT",
+            SqlValue::Text(_) | SqlValue::NotText(_) => "TEXT",
             SqlValue::Blob(_) => "BLOB",
         }
     }
@@ -233,7 +238,15 @@ impl SqlValue {
             SqlValue::Integer(i) => i.to_string(),
             SqlValue::Real(f) => float_repr::repr(*f),
             SqlValue::Text(t) => t.clone(),
-            SqlValue::Blob(b) => bytes_repr(b),
+            SqlValue::Blob(b) | SqlValue::NotText(b) => bytes_repr(b),
+        }
+    }
+
+    /// `store_rows.readable`: the value, none for one that is no text.
+    pub(crate) fn readable(self) -> SqlValue {
+        match self {
+            SqlValue::NotText(_) => SqlValue::Null,
+            value => value,
         }
     }
 }
@@ -286,6 +299,17 @@ pub(crate) fn value_of(
 /// A value of any column, for a generic dump.
 pub fn sql_value(v: ValueRef<'_>) -> Result<SqlValue, StoreError> {
     value_of(v, "?", "?")
+}
+
+/// [`sql_value`] for a reader of one record: text that is not UTF-8 as
+/// [`SqlValue::NotText`].
+pub(crate) fn damaged_value(v: ValueRef<'_>) -> Result<SqlValue, StoreError> {
+    match v {
+        ValueRef::Text(raw) if std::str::from_utf8(raw).is_err() => {
+            Ok(SqlValue::NotText(raw.to_vec()))
+        }
+        v => sql_value(v),
+    }
 }
 
 static SCRATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -2167,7 +2191,7 @@ impl StoreFile {
                 SqlValue::Real(f) => f != 0.0,
                 SqlValue::Null => false,
                 SqlValue::Text(t) => !t.is_empty(),
-                SqlValue::Blob(b) => !b.is_empty(),
+                SqlValue::Blob(b) | SqlValue::NotText(b) => !b.is_empty(),
             };
             visit(EpisodeRow {
                 id: c.text("id")?,

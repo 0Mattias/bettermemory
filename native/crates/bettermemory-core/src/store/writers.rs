@@ -295,7 +295,7 @@ fn py_value(v: &SqlValue, column: &'static str) -> Result<PyValue, RecordWriteEr
         SqlValue::Integer(i) => PyValue::int(i128::from(*i)),
         SqlValue::Real(f) => PyValue::Float(*f),
         SqlValue::Text(t) => PyValue::str(t),
-        SqlValue::Blob(_) => {
+        SqlValue::Blob(_) | SqlValue::NotText(_) => {
             return Err(RecordWriteError::NotPorted(WriterNotPorted::Blob(column)))
         }
     })

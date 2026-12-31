@@ -227,7 +227,7 @@ pub fn cell(v: &SqlValue) -> Value {
         SqlValue::Integer(n) => json!({ "i": n.to_string() }),
         SqlValue::Real(f) => json!({ "f": bits(*f) }),
         SqlValue::Text(t) => json!(t),
-        SqlValue::Blob(b) => json!({ "b": hex(b) }),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => json!({ "b": hex(b) }),
     }
 }
 

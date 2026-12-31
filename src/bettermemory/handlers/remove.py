@@ -220,9 +220,9 @@ def _version_8_files(store: Store, id: str) -> list[Path]:
         "SELECT filename FROM tombstones WHERE id = ?",
         (id, id),
     ).fetchone()
-    if row is None or not row[0]:
+    if row is None or not row[0] or not isinstance(row[0], str):
         return []
-    name = Path(str(row[0])).name
+    name = Path(row[0]).name
     beside = store.path.parent
     others = {Path(d) for d in imported_directories(store.conn)} - {beside}
     return [

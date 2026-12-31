@@ -127,7 +127,7 @@ fn py_int_of(value: &SqlValue) -> Result<Option<i64>, EventReadError> {
         SqlValue::Blob(b) if b.is_ascii() => {
             int_from_str(&b.iter().map(|&c| u32::from(c)).collect::<Vec<u32>>())
         }
-        SqlValue::Blob(_) => Err(PyError::ValueError),
+        SqlValue::Blob(_) | SqlValue::NotText(_) => Err(PyError::ValueError),
     };
     match int {
         Ok(PyValue::Int(ref digits)) => Ok(digits.parse().ok()),

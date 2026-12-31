@@ -611,8 +611,9 @@ at the default it had.
   nothing), saves and searches work where the folders are named, and every
   command and `doctor` say what to set where one is not.
 - One damaged value in a store or beside it no longer keeps the store from
-  opening or a search from answering: it is read as missing and named in the
-  log.
+  opening, a search from answering or a memory from being forgotten. A damaged
+  memory is read from the signed log, any other value as missing, and the log
+  file names it.
 - A check refused over a claim that no longer holds quotes the start of a long
   value, and none that reads as a credential, as a search does. It quoted the
   file's whole value.

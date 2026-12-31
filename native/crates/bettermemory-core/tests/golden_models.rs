@@ -206,7 +206,7 @@ fn sql_tagged(v: &SqlValue) -> PyValue {
         SqlValue::Integer(i) => PyValue::int(i128::from(*i)),
         SqlValue::Real(f) => tag(&PyValue::Float(*f)),
         SqlValue::Text(t) => tag(&PyValue::str(t)),
-        SqlValue::Blob(b) => PyValue::Dict(vec![(
+        SqlValue::Blob(b) | SqlValue::NotText(b) => PyValue::Dict(vec![(
             PyValue::str("$bytes"),
             PyValue::str(&b.iter().map(|x| format!("{x:02x}")).collect::<String>()),
         )]),

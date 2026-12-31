@@ -28,7 +28,7 @@ use super::provenance;
 use super::reads::{self, failure_of, DocFreqs, ReadError};
 use super::tx::Transaction;
 use super::write::WriteError;
-use super::{digest_query, sql_value, versions, SqlValue, StoreError};
+use super::{damaged_value, digest_query, sql_value, versions, SqlValue, StoreError};
 use crate::identity::Actor;
 use crate::json;
 use crate::pyvalue::{PyError, PyValue};
@@ -299,7 +299,7 @@ fn record_class_of(conn: &Connection, ids: &[String]) -> Option<&'static str> {
             };
             let mut columns = Vec::with_capacity(names.len());
             for (i, name) in names.into_iter().enumerate() {
-                columns.push((name, sql_value(row.get_ref(i).ok()?).ok()?));
+                columns.push((name, damaged_value(row.get_ref(i).ok()?).ok()?));
             }
             let row = Row { columns };
             let failed = if removed {
@@ -342,6 +342,7 @@ fn py_int(v: &SqlValue) -> Result<PyInt, DocFreqError> {
             }
             _ => return Err(source("ValueError")),
         },
+        SqlValue::NotText(_) => return Err(source("ValueError")),
     };
     match &decimal {
         PyValue::Int(text) => PyInt::from_decimal(text).ok_or_else(|| source("ValueError")),
@@ -572,7 +573,7 @@ impl<'c> StoreDocFreq<'c> {
                 }
             };
             // rid, scopes, home, client, model (the id is not read).
-            match cells(row) {
+            match memory_cells(row) {
                 Ok(mut c) => {
                     c.remove(1);
                     c.push(SqlValue::Integer(0));
@@ -606,6 +607,19 @@ pub(crate) fn cells(row: &rusqlite::Row<'_>) -> Result<Vec<SqlValue>, StoreError
             row.get_ref(i)
                 .map_err(StoreError::Sqlite)
                 .and_then(sql_value)
+        })
+        .collect()
+}
+
+/// [`cells`] of a memory's row: a column of text that is not UTF-8 as none
+/// (`store_rows.readable`).
+pub(crate) fn memory_cells(row: &rusqlite::Row<'_>) -> Result<Vec<SqlValue>, StoreError> {
+    (0..6)
+        .map(|i| {
+            row.get_ref(i)
+                .map_err(StoreError::Sqlite)
+                .and_then(damaged_value)
+                .map(SqlValue::readable)
         })
         .collect()
 }

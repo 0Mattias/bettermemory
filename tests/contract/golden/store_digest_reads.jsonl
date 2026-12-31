@@ -27,10 +27,10 @@
 {"asked":[],"do":"light","ids":["bd7"],"k":"call","r":[],"w":false}
 {"asked":[],"do":"light","ids":["bd8"],"k":"call","r":[],"w":false}
 {"asked":[],"do":"light","ids":["bd10"],"k":"call","r":{"raise":"AttributeError"},"w":false}
-{"asked":[],"do":"light","ids":["m1","bd9"],"k":"call","r":{"raise":"OperationalError"},"w":false}
+{"asked":[],"do":"light","ids":["m1","bd9"],"k":"call","r":[["m1",["other"],"low","body one","2026-01-03T00:00:00+02:00","2026-01-03T00:00:00+02:00",null,null],["m1",["s"],"high","body one","2026-01-02T03:04:05+00:00","2026-01-03T00:00:00+02:00",null,null]],"w":false}
 {"asked":[],"do":"light","ids":["m1",{"cps":[98,55296]}],"k":"call","r":{"raise":"UnicodeEncodeError"},"w":false}
 {"asked":[],"do":"bodies","ids":["m1","m2","m3","m4","zz","m2","8","t1"],"k":"call","r":[["m1","body one"],["m2","42"],["m3","b'bytes body'"],["m4","b4"],["t1","an active t1"]],"w":false}
-{"asked":[],"do":"bodies","ids":["m1","bd9"],"k":"call","r":{"raise":"OperationalError"},"w":false}
+{"asked":[],"do":"bodies","ids":["m1","bd9"],"k":"call","r":[["m1","body one"]],"w":false}
 {"asked":[],"do":"bodies","ids":[],"k":"call","r":[],"w":false}
 {"asked":[true],"do":"groups","k":"call","marks":["3:m"],"pre":[["DELETE FROM digest_records WHERE doc > 2",[]]],"r":[[["y"],"/w",1],[["projects:x","y"],"/w",1]],"w":false}
 {"asked":[true],"do":"groups","k":"call","marks":["3:m"],"pre":[["UPDATE digest_records SET scopes = 'nope' WHERE doc = 2",[]]],"r":[[[],"/w",1],[["projects:x","y"],"/w",1]],"w":false}

@@ -76,7 +76,7 @@ fn raw(v: &SqlValue) -> Owned {
         SqlValue::Integer(i) => Owned::Py(PyValue::int(i128::from(*i))),
         SqlValue::Real(f) => Owned::Py(PyValue::Float(*f)),
         SqlValue::Text(t) => Owned::Py(PyValue::str(t)),
-        SqlValue::Blob(b) => Owned::Bytes(b.clone()),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => Owned::Bytes(b.clone()),
     }
 }
 
@@ -87,7 +87,7 @@ fn dt(v: &SqlValue) -> Result<DateTime, RecordError> {
         SqlValue::Text(t) => {
             datetime::parse_record_dt(&unicode::cps(t)).map_err(|e| RecordError::Raised(e.name()))
         }
-        SqlValue::Blob(_) => Err(RecordError::Raised("TypeError")),
+        SqlValue::Blob(_) | SqlValue::NotText(_) => Err(RecordError::Raised("TypeError")),
         _ => Err(RecordError::Raised("AttributeError")),
     }
 }
@@ -232,7 +232,9 @@ fn utf32(b: &[u8], big: bool) -> Option<Vec<u32>> {
 fn json_loads(v: &SqlValue) -> Result<PyValue, RecordError> {
     match v {
         SqlValue::Text(t) => json::loads_detailed(&unicode::cps(t)).map_err(load_error),
-        SqlValue::Blob(b) => json::loads_detailed(&decode_json_bytes(b)?).map_err(load_error),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => {
+            json::loads_detailed(&decode_json_bytes(b)?).map_err(load_error)
+        }
         _ => Err(RecordError::Raised("TypeError")),
     }
 }
@@ -404,7 +406,7 @@ fn truthy(v: &SqlValue) -> bool {
         SqlValue::Integer(i) => *i != 0,
         SqlValue::Real(f) => *f != 0.0,
         SqlValue::Text(t) => !t.is_empty(),
-        SqlValue::Blob(b) => !b.is_empty(),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => !b.is_empty(),
     }
 }
 
@@ -416,7 +418,7 @@ fn py_int(v: &SqlValue) -> Result<PyValue, RecordError> {
         SqlValue::Integer(i) => Ok(PyValue::int(i128::from(*i))),
         SqlValue::Real(f) => pyvalue::py_int(&PyValue::Float(*f)).map_err(raised),
         SqlValue::Text(t) => pyvalue::int_from_str(&unicode::cps(t)).map_err(raised),
-        SqlValue::Blob(b) => {
+        SqlValue::Blob(b) | SqlValue::NotText(b) => {
             if !b.is_ascii() || b.iter().any(|c| (0x1C..=0x1F).contains(c)) {
                 return Err(RecordError::Raised("ValueError"));
             }
@@ -428,10 +430,14 @@ fn py_int(v: &SqlValue) -> Result<PyValue, RecordError> {
 
 /// `_anchor_or_none`: `str(value)` of a non-null column, kept only when it
 /// is a full commit hash (only text can be one).
-fn anchor_or_none(v: &SqlValue) -> PyValue {
+fn anchor_or_none(v: &SqlValue) -> Result<PyValue, RecordError> {
     match v {
-        SqlValue::Text(t) => commit_anchor(&unicode::cps(t)).map_or(PyValue::None, PyValue::Str),
-        _ => PyValue::None,
+        SqlValue::Text(t) => {
+            Ok(commit_anchor(&unicode::cps(t)).map_or(PyValue::None, PyValue::Str))
+        }
+        // `str` of it raises.
+        SqlValue::NotText(_) => Err(RecordError::Raised("OperationalError")),
+        _ => Ok(PyValue::None),
     }
 }
 
@@ -506,7 +512,7 @@ fn record_kwargs(row: &Row, tombstone: bool) -> Result<Vec<(&'static str, Owned)
     ));
     kw.push((
         "verified_head",
-        Owned::Py(anchor_or_none(row.at("verified_head")?)),
+        Owned::Py(anchor_or_none(row.at("verified_head")?)?),
     ));
     if tombstone {
         kw.push((

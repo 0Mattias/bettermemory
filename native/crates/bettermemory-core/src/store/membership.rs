@@ -29,7 +29,7 @@ use super::rows::{
 };
 use super::tx::{Committed, Transaction};
 use super::write::{has_surrogates, WriteError, WriteNotPorted};
-use super::{sql_value, SqlValue};
+use super::{damaged_value, sql_value, SqlValue};
 use crate::json::{self, DumpOptions};
 use crate::log::LogRow;
 use crate::native_text::{encoded_json, utf8_text};
@@ -100,7 +100,9 @@ fn sql_py(v: SqlValue) -> Result<PyValue, WriteError> {
         SqlValue::Integer(i) => PyValue::int(i128::from(i)),
         SqlValue::Real(f) => PyValue::Float(f),
         SqlValue::Text(t) => PyValue::str(&t),
-        SqlValue::Blob(_) => return Err(WriteError::NotPorted(WriteNotPorted::Value("bytes"))),
+        SqlValue::Blob(_) | SqlValue::NotText(_) => {
+            return Err(WriteError::NotPorted(WriteNotPorted::Value("bytes")))
+        }
     })
 }
 
@@ -285,7 +287,7 @@ fn native_rows(
     let mut found = Vec::new();
     let mut rows = statement.query([spec.kind])?;
     while let Some(r) = rows.next()? {
-        let read = |i| sql_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"));
+        let read = |i| damaged_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"));
         let (key, text) = (read(0)?, read(1)?);
         let row = match &text {
             SqlValue::Null => None,
@@ -948,7 +950,7 @@ pub fn declared_scopes(
             let mut rows = statement.query(rusqlite::params_from_iter(params))?;
             let fetch = |r: &rusqlite::Row<'_>| {
                 let read =
-                    |i| sql_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"));
+                    |i| damaged_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"));
                 Ok((read(0)?, read(1)?))
             };
             let _: ControlFlow<()> = stepped_ahead(&mut rows, fetch, |(id, text)| {

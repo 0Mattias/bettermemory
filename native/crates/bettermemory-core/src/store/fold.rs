@@ -41,8 +41,8 @@ use super::rows::{
     SPECS, VERIFICATION_LISTS,
 };
 use super::{
-    any_text, bytes_repr, log_row_any, sql_value, KeyLoader, SqlValue, StoreError, StoreFile,
-    LOAD_TRIES, LOG_SELECT, VERIFY_BATCH,
+    any_text, bytes_repr, damaged_value, log_row_any, sql_value, KeyLoader, SqlValue, StoreError,
+    StoreFile, LOAD_TRIES, LOG_SELECT, VERIFY_BATCH,
 };
 use crate::json::{self, LoadError};
 use crate::lexicon;
@@ -1486,10 +1486,10 @@ pub(super) fn stored_fingerprint(conn: &Connection) -> Result<Option<PyStr>, Sto
         // (`json.detect_encoding`: UTF-8 with or without a BOM, UTF-16,
         // UTF-32), and raises TypeError for a number. Bytes that do not
         // decode are a ValueError, read as a payload that names none.
-        let text = match sql_value(row.get_ref(1)?)? {
+        let text = match damaged_value(row.get_ref(1)?)? {
             SqlValue::Null => None,
             SqlValue::Text(t) => Some(unicode::cps(&t)),
-            SqlValue::Blob(b) => super::provenance::decode_json_bytes(&b),
+            SqlValue::Blob(b) | SqlValue::NotText(b) => super::provenance::decode_json_bytes(&b),
             SqlValue::Integer(_) | SqlValue::Real(_) => return Err(PyError::TypeError.into()),
         };
         let payload = match text.as_deref().map(json::loads_detailed) {

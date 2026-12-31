@@ -430,7 +430,7 @@ fn scopes_join_as_python_joins_them() {
 }
 
 #[test]
-fn a_row_that_does_not_decode_names_its_column() {
+fn a_body_that_is_not_utf8_is_spelled_as_none() {
     let (_dir, c) = drifted("kill-decode", "intact", "");
     let mut store = open(&c);
     assert!(matches!(store.respell(), Respell::Rebuilt(_)));
@@ -438,11 +438,17 @@ fn a_row_that_does_not_decode_names_its_column() {
         .execute_batch("UPDATE memories SET body = CAST(X'ff61' AS TEXT) WHERE rowid = 2;")
         .expect("sql");
     let rows = kinds(&c).len();
-    let e = rebuild_index(&mut store, &mut provider(), respell::REBUILT_FOR_REPAIR)
-        .expect_err("refused");
-    assert_eq!(e.class(), "OperationalError");
-    assert_eq!(e.to_string(), "memories.body: Could not decode to UTF-8");
-    assert_eq!(kinds(&c).len(), rows);
+    let rebuilt = rebuild_index(&mut store, &mut provider(), respell::REBUILT_FOR_REPAIR)
+        .expect("rebuilt")
+        .expect("a rebuild");
+    assert_eq!(rebuilt.respelled, 1);
+    assert_eq!(kinds(&c).len(), rows + 1);
+    let spelled: String = conn(&c)
+        .query_row("SELECT body_fts FROM memories WHERE rowid = 2", [], |r| {
+            r.get(0)
+        })
+        .expect("row");
+    assert_eq!(spelled, "");
     store.close().expect("close");
 }
 

@@ -660,12 +660,10 @@ fn ranked_admitted_rows_stops_at_its_size_and_cuts_to_it() {
         )
         .map_err(|e| format!("{e:?}"))
     };
-    // Five found at the end of the first batch of five: the second, whose
-    // first row does not load, is never read.
+    // Five found at the end of the first batch of five. The second's first
+    // row names no scope that can be read, and is left out.
     assert_eq!(ranked(5, 5), Ok((1000..1005).collect()));
-    assert!(ranked(6, 5)
-        .expect_err("the sixth row")
-        .contains("OperationalError"));
+    assert_eq!(ranked(6, 5), Ok(vec![1000, 1001, 1002, 1003, 1004, 1006]));
     // A batch of five past a size of one: the first row only.
     assert_eq!(ranked(1, 5), Ok(vec![1000]));
 }

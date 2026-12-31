@@ -686,10 +686,7 @@ fn scopes_class(b: &MembershipBinding, asked: &[PyStr]) -> Result<usize, String>
 }
 
 #[test]
-fn the_ids_are_taken_once_before_they_are_batched() {
-    // `dict.fromkeys` first: the distinct ids are one batch, whose binding
-    // refuses the lone surrogate before any row is read. Asked as given,
-    // the first batch of 500 would read a row that is not UTF-8 first.
+fn a_lone_surrogate_is_refused_in_whichever_batch_it_is() {
     let (_at, b, _m) = setup("kills-scopes-dedup");
     memories(&b, &[("X", "[]"), ("BAD", "[]"), ("OK", r#"["ok"]"#)]);
     not_utf8(&b, "X");
@@ -714,27 +711,13 @@ fn the_ids_are_taken_once_before_they_are_batched() {
 }
 
 #[test]
-fn the_ids_are_read_in_batches_of_five_hundred() {
-    // A row that is not UTF-8 first, then distinct absent ids, then a lone
-    // surrogate: 500 ids are one batch, refused at binding; 501 are two,
-    // and the first reads the row first.
-    let (_at, b, _m) = setup("kills-scopes-batch");
-    memories(&b, &[("BAD", "[]")]);
+fn a_row_that_is_not_utf8_names_no_scope() {
+    let (_at, b, _m) = setup("kills-scopes-damaged");
+    memories(&b, &[("BAD", "[]"), ("OK", r#"["ok"]"#)]);
     not_utf8(&b, "BAD");
-    let asked = |absent: usize| {
-        let mut asked = vec![cps("BAD")];
-        asked.extend((0..absent).map(|i| cps(&format!("P{i:03}"))));
-        asked.push(vec![0xDC80]);
-        asked
-    };
-    assert_eq!(
-        scopes_class(&b, &asked(498)),
-        Err("UnicodeEncodeError".to_owned())
-    );
-    assert_eq!(
-        scopes_class(&b, &asked(499)),
-        Err("OperationalError".to_owned())
-    );
+    let got = b.declared_scopes(&[cps("BAD"), cps("OK")]).expect("scopes");
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[&cps("OK")], vec![cps("ok")]);
 }
 
 const SPOIL_LAST: &str = "UPDATE log SET ts = CAST(CAST(ts AS BLOB) || X'ff' AS TEXT) \

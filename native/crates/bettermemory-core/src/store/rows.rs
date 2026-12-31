@@ -451,7 +451,7 @@ fn type_name(v: &SqlValue) -> &'static str {
         SqlValue::Integer(_) => "int",
         SqlValue::Real(_) => "float",
         SqlValue::Text(_) => "str",
-        SqlValue::Blob(_) => "bytes",
+        SqlValue::Blob(_) | SqlValue::NotText(_) => "bytes",
     }
 }
 

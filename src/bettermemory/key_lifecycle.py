@@ -845,9 +845,9 @@ def _meta_fingerprint(store: Store) -> str | None:
         row = store.conn.execute(
             "SELECT value FROM meta WHERE key = 'key_fingerprint'"
         ).fetchone()
+        return None if row is None else str(row[0])
     except sqlite3.Error:
         return None
-    return None if row is None else str(row[0])
 
 
 def _take_back(path: Path, key: bytes) -> None:

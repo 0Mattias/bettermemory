@@ -1192,33 +1192,24 @@ fn set_created_payload(conn: &Connection, payload: &dyn rusqlite::ToSql) {
     assert_eq!(changed, 1);
 }
 
-/// An edit of a store, by name, and the class of what reading its stored
-/// tokenizer then raises, None where it names no tokenizer and meta's copy
-/// is read.
-type Unreadable = (&'static str, fn(&Connection), Option<&'static str>);
+/// An edit of a store, by name.
+type Unreadable = (&'static str, fn(&Connection));
 
-/// Stores whose log names no tokenizer that can be read: a payload nested
-/// past any parser's depth, and one whose text is not UTF-8.
+/// Stores whose log names no tokenizer that can be read, where meta's copy
+/// is: a payload nested past any parser's depth, and one whose text is not
+/// UTF-8.
 fn unreadable_stamps() -> [Unreadable; 2] {
     [
-        (
-            "a payload nested 100,000 deep",
-            |conn| {
-                let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
-                set_created_payload(conn, &deep);
-            },
-            None,
-        ),
-        (
-            "a payload that is not UTF-8",
-            |conn| {
-                conn.execute_batch(
-                    "UPDATE log SET payload = CAST(x'ff' AS TEXT) WHERE kind = 'store_created'",
-                )
-                .expect("update");
-            },
-            Some("OperationalError"),
-        ),
+        ("a payload nested 100,000 deep", |conn| {
+            let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
+            set_created_payload(conn, &deep);
+        }),
+        ("a payload that is not UTF-8", |conn| {
+            conn.execute_batch(
+                "UPDATE log SET payload = CAST(x'ff' AS TEXT) WHERE kind = 'store_created'",
+            )
+            .expect("update");
+        }),
     ]
 }
 
@@ -1228,9 +1219,8 @@ const BAD_CONFIDENCE: &str =
     "UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 2";
 
 /// Every pool on such a store: one that reads no record, and two that reach
-/// the record the model refuses. Where the tokenizer raises, that error;
-/// else the records' own answer.
-fn unreadable_cases(name: &str, class: Option<&str>) -> Vec<Case> {
+/// the record the model refuses, which gives the records' own answer.
+fn unreadable_cases(name: &str) -> Vec<Case> {
     let refused = json!({"raised": "ValidationError"});
     [
         (NO_HIT, json!([])),
@@ -1238,16 +1228,13 @@ fn unreadable_cases(name: &str, class: Option<&str>) -> Vec<Case> {
         ("", refused),
     ]
     .into_iter()
-    .map(|(query, records)| {
-        let answer = class.map_or(records, |class| json!({"raised": class}));
-        Case {
-            plan: json!({
-                "name": format!("{name}: a pool for {query:?}"),
-                "opens": [[["pool", query, 2]]],
-            }),
-            reference: answer.clone(),
-            native: answer,
-        }
+    .map(|(query, records)| Case {
+        plan: json!({
+            "name": format!("{name}: a pool for {query:?}"),
+            "opens": [[["pool", query, 2]]],
+        }),
+        reference: records.clone(),
+        native: records,
     })
     .collect()
 }
@@ -1260,13 +1247,10 @@ fn unreadable_fixture(edit: fn(&Connection)) -> Fixture {
 }
 
 #[test]
-fn a_pool_reads_the_stored_tokenizer_before_its_records() {
-    for (name, edit, class) in unreadable_stamps() {
+fn a_pool_reads_on_past_a_stored_tokenizer_it_cannot_read() {
+    for (name, edit) in unreadable_stamps() {
         let fixture = unreadable_fixture(edit);
-        for case in unreadable_cases(name, class) {
-            // The stamp's error where it raises, for a pool with no record
-            // too, and not the refused record's ValidationError, which
-            // comes after it.
+        for case in unreadable_cases(name) {
             let got = native(&fixture, &case.plan);
             assert_eq!(got, json!([case.native]), "{}", case.plan["name"]);
         }
@@ -1283,9 +1267,9 @@ fn the_reference_answers_the_same_for_a_stored_tokenizer_it_cannot_read() {
     else {
         return;
     };
-    for (name, edit, class) in unreadable_stamps() {
+    for (name, edit) in unreadable_stamps() {
         let fixture = unreadable_fixture(edit);
-        let known = compare(&python, &fixture, &unreadable_cases(name, class));
+        let known = compare(&python, &fixture, &unreadable_cases(name));
         assert!(known.is_empty(), "{name}: {known:?}");
     }
 }
@@ -1427,22 +1411,80 @@ fn the_reference_reads_a_stored_tokenizer_in_bytes_the_same() {
 /// Two records that fail differently, in row order: `(name, the edits,
 /// what the newest pool raises)`. A cursor's rows are decoded and
 /// converted one at a time, so the first row's failure is the one raised.
-/// The refused record names no log row: one that does is read from there.
+/// The records name no log row: one that does is read from there.
 fn failing_rows() -> [(&'static str, &'static str, &'static str); 2] {
     [
         (
-            "a refused record before one that is not UTF-8",
+            "a refused record before one whose date is not UTF-8",
             "UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 2;
-             UPDATE memories SET body = CAST(x'ff41' AS TEXT) WHERE rowid = 3;",
+             UPDATE memories SET created = CAST(x'ff41' AS TEXT), log_mac = 'none'
+             WHERE rowid = 3;",
             "ValidationError",
         ),
         (
-            "a record that is not UTF-8 before a refused one",
-            "UPDATE memories SET body = CAST(x'ff41' AS TEXT) WHERE rowid = 2;
+            "a record whose date is not UTF-8 before a refused one",
+            "UPDATE memories SET created = CAST(x'ff41' AS TEXT), log_mac = 'none'
+             WHERE rowid = 2;
              UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 3;",
-            "OperationalError",
+            "TypeError",
         ),
     ]
+}
+
+/// The newest pool where a column of a record is not UTF-8: the record comes
+/// from its log row, and the other one as it is.
+fn undecodable_cases(fixture: &Fixture) -> Vec<Case> {
+    let both = json!([fixture.memories[1], fixture.memories[0]]);
+    vec![Case {
+        plan: json!({"name": "the newest pool", "opens": [[["pool", "", 2]]]}),
+        reference: both.clone(),
+        native: both,
+    }]
+}
+
+/// The text columns of a memory a pool reads.
+const TEXT_COLUMNS: [&str; 9] = [
+    "body",
+    "body_fts",
+    "created",
+    "scopes_text",
+    "confidence",
+    "claims_json",
+    "links_json",
+    "verified_head",
+    "provenance",
+];
+
+fn undecodable_fixture(column: &str) -> Fixture {
+    let edit = format!("UPDATE memories SET {column} = CAST(x'ff41' AS TEXT) WHERE rowid = 2");
+    fixture_with(|conn| conn.execute_batch(&edit).expect("edit"))
+}
+
+#[test]
+fn a_pool_reads_a_record_that_is_not_utf8_from_the_log() {
+    for column in TEXT_COLUMNS {
+        let fixture = undecodable_fixture(column);
+        for case in undecodable_cases(&fixture) {
+            assert_eq!(
+                native(&fixture, &case.plan),
+                json!([case.native]),
+                "{column}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_reference_reads_a_record_that_is_not_utf8_from_the_log_too() {
+    let Some(python) = python("the_reference_reads_a_record_that_is_not_utf8_from_the_log_too")
+    else {
+        return;
+    };
+    for column in TEXT_COLUMNS {
+        let fixture = undecodable_fixture(column);
+        let known = compare(&python, &fixture, &undecodable_cases(&fixture));
+        assert!(known.is_empty(), "{column}: {known:?}");
+    }
 }
 
 fn failing_rows_cases(name: &str, class: &str) -> Vec<Case> {

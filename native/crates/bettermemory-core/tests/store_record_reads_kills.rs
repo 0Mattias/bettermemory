@@ -300,10 +300,11 @@ fn numbers_keep_the_information_separators() {
     assert!(got.starts_with("Exceeds the limit (4300 digits)"), "{got}");
 }
 
-/// A text that is not UTF-8 is `sqlite3`'s OperationalError, raised as
-/// the cursor fetches the row, in every read.
+/// A record a column of which is not UTF-8, and which stands on no log row,
+/// is refused by the model, as one with any other damage is. The standing
+/// rows go on without the column.
 #[test]
-fn undecodable_text_is_operational_error() {
+fn a_record_with_undecodable_text_is_refused() {
     let conn = main_store();
     conn.execute_batch(&format!(
         "UPDATE memories SET category = CAST(X'ff' AS TEXT) WHERE id = '{}'; \
@@ -313,10 +314,6 @@ fn undecodable_text_is_operational_error() {
     ))
     .unwrap();
     let classes = [
-        rr::standing_rows(&conn, None)
-            .map(|_| ())
-            .unwrap_err()
-            .class(),
         rr::load_all(&conn).map(|_| ()).unwrap_err().class(),
         rr::iter_memory_rows(&conn).map(|_| ()).unwrap_err().class(),
         rr::records_linking_to::<ReadError, ReadError>(&conn, &cps(&[ulid(1)]), None)
@@ -334,8 +331,11 @@ fn undecodable_text_is_operational_error() {
         tr::load_tombstones(&conn).map(|_| ()).unwrap_err().class(),
     ];
     for class in classes {
-        assert_eq!(class, "OperationalError");
+        assert_eq!(class, "ValidationError");
     }
+    let rows = rr::standing_rows(&conn, None).unwrap();
+    let row = rows.iter().find(|row| row.id == ulid(4)).unwrap();
+    assert_eq!(row.category, None);
 }
 
 /// Records linking to ids in two chunks of 100 reach the admit once, and
