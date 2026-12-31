@@ -8,7 +8,8 @@ somewhere else than the words or the folder suggest, and each reply says so:
 - One with the scope ``global`` is kept for the one project it was written in
   all the same: the scope decides nothing. A rule whose words name all the
   user's work has a hint of its own (`everywhere.reply_fields`), and is not
-  told twice.
+  told twice. Said once in a session of one memory, which each value of a
+  ``key:`` rewrites.
 - A value under a ``key:`` outside any project takes no turn with the one a
   session in another folder wrote there (`slots.place`), nor does one in a
   project with a value of the key for another project its scopes name.
@@ -107,6 +108,8 @@ def kept_where_hint(
             return _NAMES_HINT.format(ids=", ".join(others), key=key)
         widen = _everywhere.widen_call(memory, rule=rule)
         if widen in said or "global" not in (s.casefold() for s in memory.scopes):
+            return ""
+        if not state.first_time(session, f"global:{memory.id}"):
             return ""
         how = widen if rule else _MOVE.format(id=memory.id)
         return _SCOPE_HINT.format(how=how)
