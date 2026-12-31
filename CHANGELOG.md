@@ -1858,6 +1858,7 @@ Fixed:
   is no longer sent back and forth between two categories.
 - A claim about the code that is false now says so on a memory that was checked
   before, too, and before the change is committed.
+- A false claim is found also among many on one large file.
 - A search that finds nothing says why, and what would find something: another
   project's memories, or the search without its filters.
 - A search gives a memory of up to 600 characters whole, and marks a longer one

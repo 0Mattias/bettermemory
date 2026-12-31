@@ -14,6 +14,7 @@ branch the bench corpus never contains
 
 from __future__ import annotations
 
+import ast
 import errno
 import os
 import shutil
@@ -26,6 +27,7 @@ import pytest
 
 from bettermemory.claims import (
     MAX_CLAIMS,
+    _parsed_module,
     Claim,
     build_binding_index,
     check_claim,
@@ -1031,10 +1033,39 @@ def test_only_what_the_tree_contradicts_has_gone_false(tmp_path: Path) -> None:
 def test_one_call_reads_a_bounded_amount_of_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "a.py").write_text("N = 2\n")
     monkeypatch.setattr("bettermemory.claims._GONE_FALSE_BYTES", 10)
-    asked = [(name, ["a.py::N=1"], tmp_path) for name in ("one", "two")]
-    assert list(claims_gone_false(asked)) == ["one"]
+    monkeypatch.setattr("bettermemory.claims._SETTLED_NS", 0)
+    for name in ("a", "b"):
+        (tmp_path / f"{name}.py").write_text("N = 2\n")
+        os.utime(tmp_path / f"{name}.py", (1, 1))
+    asked = [(name, [f"{name}.py::N=1"], tmp_path) for name in ("a", "b")]
+    assert list(claims_gone_false(asked)) == ["a"]
+    # What was asked is kept, so the next read gets to the rest.
+    assert list(claims_gone_false(asked)) == ["a", "b"]
+
+
+def test_every_claim_on_one_file_is_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file is parsed once for all of them, and read though it is larger
+    than the whole amount: the later claims read as true when each one was
+    charged the file's size."""
+    monkeypatch.setattr("bettermemory.claims._GONE_FALSE_BYTES", 10)
+    read: list[Path] = []
+
+    def reading(target: Path, rel_path: str) -> ast.Module | str:
+        read.append(target)
+        return _parsed_module(target, rel_path)
+
+    monkeypatch.setattr("bettermemory.claims._parsed_module", reading)
+    names = [f"V{i}" for i in range(12)]
+    (tmp_path / "a.py").write_text("".join(f"{name} = 1\n" for name in names))
+    asked = [(name, [f"a.py::{name}=2"], tmp_path) for name in names[:-2]]
+    asked.append(("m", [f"a.py::{name}=2" for name in names[-2:]], tmp_path))
+    found = claims_gone_false(asked)
+    assert list(found) == [*names[:-2], "m"]
+    assert len(found["m"]) == 2
+    assert len(read) == 1
 
 
 def test_a_file_is_parsed_again_only_when_it_changed(
@@ -1049,14 +1080,14 @@ def test_a_file_is_parsed_again_only_when_it_changed(
     monkeypatch.setattr("bettermemory.claims._SETTLED_NS", 0)
     read: list[str] = []
 
-    def reading(claim: Claim, root: Path, **how: bool) -> str | None:
-        read.append(claim.render())
-        return check_claim(claim, root, **how)
+    def reading(target: Path, rel_path: str) -> ast.Module | str:
+        read.append(rel_path)
+        return _parsed_module(target, rel_path)
 
-    monkeypatch.setattr("bettermemory.claims.check_claim", reading)
+    monkeypatch.setattr("bettermemory.claims._parsed_module", reading)
     asked = [("m", ["a.py::N=2"], tmp_path)]
     for _ in range(3):
         assert claims_gone_false(asked) == {}
-    assert read == ["a.py::N=2"]
+    assert read == ["a.py"]
     module.write_text("N = 3\n")
     assert list(claims_gone_false(asked)) == ["m"]
