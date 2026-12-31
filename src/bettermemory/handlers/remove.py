@@ -18,7 +18,7 @@ from . import everywhere as _everywhere
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
 from . import write_settle as _settle
-from ._shared import Context, _advance_turn, caller_anchoring
+from ._shared import _NOTE_MAX_LEN, Context, _advance_turn, caller_anchoring
 from .sight import note_overtaken
 from .update import _changed_elsewhere
 from .write_settle import log_end
@@ -53,6 +53,12 @@ async def memory_remove(
         return _forget(deps, id, said, session=state.session_id)
     if not reason or not reason.strip():
         raise ValueError("restorable=True needs a non-empty reason")
+    if len(reason) > _NOTE_MAX_LEN:
+        # Every later call that names the memory is answered with it.
+        raise ValueError(
+            f"reason is {len(reason)} chars, and the most is {_NOTE_MAX_LEN}: say "
+            "in a sentence or two why the memory goes"
+        )
     # The tombstone keeps the reason, and a later write that overlaps the
     # body reads it back in `removed_matches` (ENG-189).
     refuse_control_tokens("reason", reason)

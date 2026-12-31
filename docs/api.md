@@ -293,7 +293,7 @@ Forgets the memory: what it said is taken out of the store, and nothing restores
 
 - `id: str`. Required. An active memory, or, for a forget, one already removed: its tombstone goes, and so does what the log kept of a record whose tombstone an earlier build pruned.
 - `restorable: bool = False`. Keep a tombstone. Through 9.0.0rc19 every removal did.
-- `reason: str = ""`. Required, non-empty, with `restorable=True`, and otherwise neither read nor kept, because a reason that says why a fact is wrong usually says the fact. Captured into the tombstone's `removed_reason` and surfaced by future `memory_write` calls whose new body overlaps. One carrying a chat-template control token is a raised error ([control tokens beside the body](#control-tokens-beside-the-body)).
+- `reason: str = ""`. Required, non-empty and at most 800 characters, with `restorable=True`, and otherwise neither read nor kept, because a reason that says why a fact is wrong usually says the fact. Captured into the tombstone's `removed_reason` and surfaced by future `memory_write` calls whose new body overlaps. One carrying a chat-template control token is a raised error ([control tokens beside the body](#control-tokens-beside-the-body)).
 - `said: str | None`. [The user's words](#the-users-words-said), required to remove a standing memory; without them the call returns `{status: "refused_standing", standing, hint}` and removes nothing.
 
 - `acknowledge_credential: bool = False`. With `restorable=True`, keep a reason that holds a credential-shaped value.

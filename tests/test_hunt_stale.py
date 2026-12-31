@@ -235,6 +235,19 @@ async def test_a_reason_that_is_no_text_is_refused_for_that(
     assert store.has_memory(id)
 
 
+async def test_a_reason_is_a_note_and_not_a_text(store: Store, opened: Open) -> None:
+    ours = opened("ours")
+    id = (await _call(ours, "memory_write", content=READ, scopes=["shop"]))["id"]
+    how = {"id": id, "restorable": True}
+    with pytest.raises(Exception, match="reason is 801 chars"):
+        await _call(ours, "memory_remove", **how, reason="x" * 801)
+    assert store.has_memory(id)
+    # A removal that keeps no reason does not read one.
+    assert (await _call(ours, "memory_remove", **how, reason="x" * 800)) == {
+        "removed": id
+    }
+
+
 async def test_a_removal_is_asked_about_once_more_as_it_is_made(
     store: Store, opened: Open, monkeypatch: pytest.MonkeyPatch
 ) -> None:
