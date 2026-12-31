@@ -1271,6 +1271,27 @@ def test_a_running_daemon_of_this_version_is_ok(env: Env) -> None:
     assert check.summary.startswith("running: pid 4242")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs a privilege there")
+def test_a_daemon_started_under_another_name_of_the_store_is_ok(env: Env) -> None:
+    """Both names of one store share a state file, and the proof says whose
+    daemon it is, as `status --check` reads it."""
+    store = env.tmp / "elsewhere" / STORE_FILENAME
+    store.parent.mkdir()
+    store.write_bytes(b"")
+    env.store_dir.mkdir(exist_ok=True)
+    (env.store_dir / STORE_FILENAME).symlink_to(store)
+    body = {
+        "status": "ok",
+        "version": _daemon_client.package_version(),
+        "store": str(store),
+        "pid": 4242,
+    }
+    with _health_stub(body, proves=True) as port:
+        _state(env, port=port, pid=4242)
+        check = env.checks()["daemon"]
+    assert (check.status, check.summary[:17]) == ("ok", "running: pid 4242")
+
+
 def test_a_listener_serving_another_store_fails(env: Env) -> None:
     body = {
         "status": "ok",
@@ -1403,7 +1424,9 @@ def _hooks(commands: dict[str, str]) -> dict[str, Any]:
 
 _ALL_HOOKS = {
     "SessionStart": "bettermemory hook session-start || true",
+    "SubagentStart": "bettermemory hook session-start || true",
     "UserPromptSubmit": "bettermemory hook prompt || true",
+    "PreToolUse": "bettermemory hook pre-tool || true",
     "Stop": "bettermemory hook stop --quiet || true",
 }
 
@@ -1707,6 +1730,8 @@ def test_a_hook_path_the_shell_expands_is_read_expanded(env: Env) -> None:
             "hooks": _hooks(
                 {
                     "SessionStart": "~/.local/bin/bettermemory hook session-start",
+                    "SubagentStart": "~/.local/bin/bettermemory hook session-start",
+                    "PreToolUse": "~/.local/bin/bettermemory hook pre-tool",
                     "UserPromptSubmit": "$HOME/.local/bin/bettermemory hook prompt",
                     "Stop": "~/.local/bin/bettermemory hook stop --quiet || true",
                 }
@@ -1759,7 +1784,16 @@ def test_partial_settings_hooks_warn(env: Env) -> None:
     )
     check = env.checks(cwd=env.tmp / "proj")["claude_code"]
     assert check.status == "warn"
-    assert "cover Stop but not SessionStart, UserPromptSubmit" in check.summary
+    assert (
+        "cover Stop but not SessionStart, SubagentStart, UserPromptSubmit, PreToolUse"
+        in check.summary
+    )
+
+
+def test_the_hook_events_are_the_plugins() -> None:
+    manifest = Path(__file__).parents[1] / "plugin/hooks/hooks.json"
+    wired = json.loads(manifest.read_text("utf-8"))
+    assert set(doctor.CLAUDE_HOOK_EVENTS) == set(wired["hooks"])
 
 
 def test_the_plugin_and_settings_hooks_together_warn(env: Env) -> None:
