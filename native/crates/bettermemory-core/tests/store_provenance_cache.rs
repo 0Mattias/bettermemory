@@ -645,12 +645,17 @@ struct Case {
 }
 
 /// The cases of one owner: `n` shapes for each `n` around the reference's
-/// boundary.
+/// boundary, and around this port's where it is another.
 fn cases_of(owner: &Owner) -> Vec<Case> {
     let boundary = CAPACITY - owner.statements;
     let native = CAPACITY - owner.native.unwrap_or(owner.statements);
     let last = |gone: bool| if gone { evicted() } else { kept() };
-    (boundary - 3..=boundary + 1)
+    let mut counts: Vec<usize> = (boundary - 3..=boundary + 1).collect();
+    if native != boundary {
+        counts.extend(native - 3..=native + 1);
+    }
+    counts
+        .into_iter()
         .map(|n| {
             let mut ops: Vec<Value> = owner.before.as_array().expect("ops").clone();
             ops.push(json!(["lookup"]));
@@ -977,14 +982,14 @@ fn other_stores() -> Vec<(&'static str, Fixture, Vec<Owner>, Vec<String>)> {
 /// The texts a first pool sends on a store whose digest is behind the log.
 /// The reference's read-only open tries to bring the digest current (its
 /// reads of the digest's state and the log, the write it begins and takes
-/// back) and then reads the memory rows: sixteen, with the memory head,
-/// the ranking and the stored tokenizer. This port reads the digest's
-/// state, the log row at its mark, its head, its rows and each mutated
-/// record's home, and brings them forward in memory: eight with the same
-/// three. So the lookup is dropped after 112 light reads there and 120
-/// here.
-const BEHIND_REFERENCE: usize = 16;
-const BEHIND_NATIVE: usize = 8;
+/// back) and then reads the memory rows: seventeen, with the memory head,
+/// the spellings held, the ranking and the stored tokenizer. This port
+/// reads the digest's state, the log row at its mark, its head, its rows
+/// and each mutated record's home, and brings them forward in memory: nine
+/// with the same four. So the lookup is dropped after 111 light reads there
+/// and 119 here.
+const BEHIND_REFERENCE: usize = 17;
+const BEHIND_NATIVE: usize = 9;
 
 #[test]
 fn the_other_stores_count_their_statements() {
