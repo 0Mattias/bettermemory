@@ -116,7 +116,7 @@ fn links_for_answers_links_for_many_of_the_one_id() {
     let mut uses = UseReads::new();
     let mut reads = StoreReads::new(&conn, false, &mut uses, Some(&reader), &no_zone);
     assert_eq!(reads.links_with_status(&u(6)).unwrap().trust, None);
-    assert!(!reads.has_key());
+    assert!(!reads.can_verify());
 }
 
 #[test]

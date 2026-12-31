@@ -216,9 +216,7 @@ def _said_by_the_user(content: str, **review: float) -> Scene:
 
     async def scene(h: Harness) -> Reply:
         await _write(h, content, review=review)
-        sent, got = await _write(
-            h, content, source="explicit-statement", review=review
-        )
+        sent, got = await _write(h, content, source="explicit-statement", review=review)
         assert "nothing left to do" not in got["hint"]
         return Reply("memory_write", sent, got, text=content)
 
