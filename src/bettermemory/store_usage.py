@@ -37,7 +37,6 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -107,9 +106,6 @@ _CHECK_FIELDS = (
     "verified_paths",
     "verified_versions",
 )
-
-#: Ids per ``IN (...)`` list, under SQLite's oldest default variable limit.
-_IN_CHUNK = 500
 
 #: The id of the memory a put holds, None for a payload that is no JSON: one
 #: such row must not keep the others from being emptied.
@@ -223,31 +219,15 @@ def _repeats(tx: sqlite3.Connection, after: int, last: int) -> list[list[Any]]:
     """``[seq, mac]`` of each put up to `last` that says what the put of its
     memory before it said, and that no record stands on, for the memories put
     after the row `after`."""
-    ids = [
-        str(row[0])
-        for row in tx.execute(
-            f"SELECT DISTINCT {_PUT_ID} FROM log "
-            "WHERE kind = 'memory_put' AND seq > ? AND seq <= ?",
-            (after, last),
-        )
-        if row[0] is not None
-    ]
-    out: list[list[Any]] = []
-    for start in range(0, len(ids), _IN_CHUNK):
-        out += _repeats_of(tx, ids[start : start + _IN_CHUNK], last)
-    return sorted(out)
-
-
-def _repeats_of(
-    tx: sqlite3.Connection, ids: Sequence[str], last: int
-) -> list[list[Any]]:
-    marks = ", ".join("?" for _ in ids)
     said: dict[str, str] = {}
     out: list[list[Any]] = []
+    # In one reading, since each one walks every put of the log and this holds
+    # the write lock.
     for seq, payload, mac in tx.execute(
         "SELECT seq, payload, mac FROM log WHERE kind = 'memory_put' AND seq <= ? "
-        f"AND {_PUT_ID} IN ({marks}) ORDER BY seq",
-        (last, *ids),
+        f"AND {_PUT_ID} IN (SELECT {_PUT_ID} FROM log WHERE kind = 'memory_put' "
+        "AND seq > ? AND seq <= ?) ORDER BY seq",
+        (last, after, last),
     ):
         whole = json.loads(payload)
         whole.pop(CORROBORATION_MARK, None)
