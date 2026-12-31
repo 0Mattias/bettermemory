@@ -132,6 +132,7 @@ __all__ = [
     "claims_gone_false",
     "FalseClaim",
     "claim_reason_is_indeterminate",
+    "refused_claim",
     "claim_paths",
     "claim_is_addressable",
     "governed_claim_paths",
@@ -994,6 +995,19 @@ def _clipped(value: str) -> str:
     return value if len(value) <= _VALUE_SHOWN else value[:_VALUE_SHOWN] + "…"
 
 
+def _stated(claim: Claim) -> str:
+    """`claim` as it is declared, with the start of a long value alone."""
+    return replace(claim, value=_clipped(claim.value)).render()
+
+
+def refused_claim(claim: Claim, reason: str) -> tuple[str, str]:
+    """`claim` and `check_claim`'s `reason` as the refusal of a check quotes
+    them: a value as a read says it (`_says`), and the advice kept."""
+    if claim.kind == "literal" and _CURRENTLY in reason:
+        reason = f"{_says(claim, reason)} — {reason.rpartition(' — ')[2]}"
+    return _stated(claim), reason
+
+
 def claims_gone_false(
     records: Iterable[tuple[str, list[str], str | Path]],
     *,
@@ -1057,8 +1071,7 @@ def _gone_false(
         reason = _checked(claim, target, st, parsed)
         if reason is None or _reason_says(reason, *_SAYS_NOTHING):
             continue
-        stated = replace(claim, value=_clipped(claim.value)).render()
-        said.append(FalseClaim(f"{stated}: {_says(claim, reason)}"))
+        said.append(FalseClaim(f"{_stated(claim)}: {_says(claim, reason)}"))
     return said
 
 

@@ -630,6 +630,7 @@ def _gate_lines(root: str, gated: bool) -> list[dict[str, Any]]:
             patches += [
                 mock.patch.object(hv, "load_claims", load),
                 mock.patch.object(hv, "check_claim", check),
+                mock.patch.object(hv, "refused_claim", lambda c, r: (c.render(), r)),
                 mock.patch.object(
                     hv, "claim_reason_is_indeterminate", lambda r: r.startswith("?")
                 ),

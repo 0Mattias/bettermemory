@@ -34,7 +34,12 @@ from ..attestation_paths import (
     record_paths,
 )
 from .._response import isoformat, isoformat_optional
-from ..claims import check_claim, claim_reason_is_indeterminate, load_claims
+from ..claims import (
+    check_claim,
+    claim_reason_is_indeterminate,
+    load_claims,
+    refused_claim,
+)
 from ..commit_anchors import project_commit_anchors
 from ..control_tokens import refuse_control_tokens
 from ..disk_answers import answers
@@ -118,7 +123,7 @@ def _refuse_stale_stored_claims(
     if not os.path.isdir(root):
         return
     failures = [
-        (claim.render(), reason)
+        refused_claim(claim, reason)
         for claim in load_claims(stored)
         if (reason := check_claim(claim, root, annotated=True)) is not None
     ]

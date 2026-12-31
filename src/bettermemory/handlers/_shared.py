@@ -43,6 +43,7 @@ from ..claims import (
     claim_reason_is_indeterminate,
     parse_claim,
     parse_claims,
+    refused_claim,
 )
 from ..commit_anchors import relative_under
 from ..control_tokens import refuse_control_tokens
@@ -400,7 +401,7 @@ def _validate_declared_claims(
             "Declare claims from a machine that can see the tree."
         )
     failures = [
-        (claim.render(), reason)
+        refused_claim(claim, reason)
         for claim in parsed
         if (reason := check_claim(claim, root)) is not None
     ]

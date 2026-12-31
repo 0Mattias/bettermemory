@@ -613,6 +613,9 @@ at the default it had.
 - One damaged value in a store or beside it no longer keeps the store from
   opening or a search from answering: it is read as missing and named in the
   log.
+- A check refused over a claim that no longer holds quotes the start of a long
+  value, and none that reads as a credential, as a search does. It quoted the
+  file's whole value.
 - The same words saved again under a `key:` with another last day take that day,
   and a value that had ended holds again. The old day stayed, under a reply that
   said the write was saved.

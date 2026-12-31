@@ -176,7 +176,7 @@ pub fn validate_declared_claims(
     let mut failures: Vec<(PyStr, PyStr)> = Vec::new();
     for claim in &parsed {
         if let Some(reason) = check_claim(claim, &root) {
-            failures.push((claim.render(), reason));
+            failures.push((claim.stated(), claim.in_refusal(&reason)));
         }
     }
     let (unchecked, contradicted): (Vec<_>, Vec<_>) = failures
