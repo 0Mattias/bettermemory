@@ -31,6 +31,7 @@ use zeroize::Zeroizing;
 use super::create::{with_suffix, Provider};
 use super::open::{replace_atomic, WritableStore};
 use super::{log_row, sqlite_text_error, StoreError, LOG_SELECT};
+use crate::fsutil::read_bytes_retrying;
 use crate::log::{fingerprint, head_file_text, Key, KeyRing, LogRow};
 use crate::pyvalue::{PyError, PyValue};
 use crate::unicode;
@@ -419,7 +420,8 @@ pub(super) fn last_row(conn: &Connection) -> Result<Option<LogRow>, WriteError> 
 /// `KeyRing.load_current` as `_signing_key` reads it: None when there is
 /// no key file or it cannot be read (`KeyUnreadableError`).
 pub(super) fn load_current(keys_dir: &Path, store_id: &str) -> Option<Key> {
-    let bytes = Zeroizing::new(fs::read(keys_dir.join(format!("{store_id}.key"))).ok()?);
+    let bytes =
+        Zeroizing::new(read_bytes_retrying(&keys_dir.join(format!("{store_id}.key"))).ok()?);
     Some(Key::new(bytes.to_vec()))
 }
 
@@ -522,7 +524,7 @@ pub(super) fn move_head(
     }
     hook(WriteBoundary::HeadLocked);
     let ring = KeyRing {
-        head_file: fs::read(path).ok(),
+        head_file: read_bytes_retrying(path).ok(),
         ..KeyRing::default()
     };
     // A head that does not read as one is written over.

@@ -13,6 +13,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import time
 import tracemalloc
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -24,6 +25,7 @@ import pytest
 
 from bettermemory import key_lifecycle, store_fold
 from bettermemory import log as chain
+from bettermemory._fsutil import read_bytes_retrying
 from bettermemory.key_lifecycle import rotate_key
 from bettermemory.models import Confidence, Memory, Source, generate_ulid
 from bettermemory.store import STORE_FILENAME, Store
@@ -235,6 +237,91 @@ def test_a_save_at_any_step_of_the_check_is_no_tampering(
     assert report["fold"]["tables"]["memories"]["rows"] == 400 + (
         owner is chain.KeyRing
     )
+
+
+def _refused_at_first(
+    monkeypatch: pytest.MonkeyPatch, suffix: str, times: int
+) -> list[int]:
+    """This system as Windows, where the first `times` reads of the key ring
+    file with `suffix` meet a writer that is putting a new one in its place."""
+    real = Path.read_bytes
+    reads: list[int] = []
+
+    def read_bytes(self: Path) -> bytes:
+        if self.suffix == suffix:
+            reads.append(1)
+            if len(reads) <= times:
+                raise PermissionError(13, "Permission denied", str(self))
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(time, "sleep", lambda _: None)
+    return reads
+
+
+@pytest.mark.parametrize("suffix", [".head", ".key", ".origin"])
+def test_a_ring_file_being_replaced_is_read_again(
+    suffix: str, path: Path, keys: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with Store.open(path, keys_dir=keys, read_only=True) as store:
+        ring = store.keyring
+        read: Any = {
+            ".head": ring.read_head,
+            ".key": ring.load_current,
+            ".origin": ring.read_origin,
+        }[suffix]
+        found = read()
+        assert found is not None
+        with monkeypatch.context() as patched:
+            reads = _refused_at_first(patched, suffix, 4)
+            assert read() == found
+        assert len(reads) == 5
+
+
+def test_a_file_that_stays_refused_is_reported_as_such(
+    path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as patched:
+        reads = _refused_at_first(patched, path.suffix, 99)
+        with pytest.raises(PermissionError):
+            read_bytes_retrying(path)
+        assert len(reads) == 5
+        patched.setattr(sys, "platform", "linux")
+        with pytest.raises(PermissionError):
+            read_bytes_retrying(path)
+        assert len(reads) == 6
+
+
+def test_a_head_not_read_at_first_beside_a_save_is_not_absent(
+    path: Path, keys: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The head read again at the end names the row saved meanwhile, which
+    is past the rows checked: the check starts anew."""
+    real = chain.KeyRing.read_head
+    with (
+        Store.open(path, keys_dir=keys) as writer,
+        Store.open(path, keys_dir=keys, read_only=True) as reader,
+    ):
+        firsts: list[int] = []
+
+        def read_head(self: chain.KeyRing) -> chain.Head | None:
+            if self is not reader.keyring or firsts:
+                return real(self)
+            firsts.append(1)
+            return None
+
+        monkeypatch.setattr(chain.KeyRing, "read_head", read_head)
+        _commit_when(
+            monkeypatch,
+            chain.ChainWalk,
+            "finish",
+            lambda: writer.put_memory(_memory("meanwhile")),
+            after=False,
+        )
+        assert _short(reader.log_verify()) == ("ok", "ok", [])
+        writer.keyring.head_path().unlink()
+        assert _short(reader.log_verify()) == ("unverifiable", "absent", [])
 
 
 def test_a_rotation_between_its_commit_and_its_rename_is_no_tampering(

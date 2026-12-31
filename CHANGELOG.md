@@ -1866,6 +1866,8 @@ Fixed:
 - `log verify` no longer says "tampered" about a healthy store while a session
   saves to it or its key is being changed. It reads everything as of one moment,
   and a long history no longer has to fit in memory.
+- On Windows, `log verify` beside a session that saves no longer now and then
+  says that the end of a healthy log can't be checked.
 - `log verify` and `log export` report a row that somebody changed to something
   that isn't text, and go on. They stopped there with an error.
 - A memory with an odd run of backslashes in its text, or one marked absent

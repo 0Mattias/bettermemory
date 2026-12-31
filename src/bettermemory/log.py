@@ -157,6 +157,7 @@ from ._fsutil import (
     atomic_write_bytes,
     ensure_owner_only_dir,
     flock_excl,
+    read_bytes_retrying,
     replace_atomic,
 )
 from ._paths import app_folder
@@ -628,7 +629,7 @@ class KeyRing:
         written over the link itself."""
         path = self.current_path()
         try:
-            return path.read_bytes()
+            return read_bytes_retrying(path)
         except FileNotFoundError as exc:
             dangling = _dangling_link(path) or _dangling_link(self.keys_dir)
             if dangling is None:
@@ -712,7 +713,7 @@ class KeyRing:
     def _read_key(self, key_fingerprint: str, *paths: Path) -> bytes | None:
         for path in paths:
             try:
-                key = path.read_bytes()
+                key = read_bytes_retrying(path)
             except OSError:
                 continue
             if fingerprint(key) == key_fingerprint:
@@ -733,7 +734,7 @@ class KeyRing:
             keys.append(current)
         for path in self.retired_paths():
             try:
-                key = path.read_bytes()
+                key = read_bytes_retrying(path)
             except OSError:
                 continue
             if key not in keys:
@@ -742,7 +743,7 @@ class KeyRing:
 
     def read_head(self) -> Head | None:
         try:
-            raw = json.loads(self.head_path().read_text(encoding="utf-8"))
+            raw = json.loads(read_bytes_retrying(self.head_path()).decode("utf-8"))
             return Head(
                 seq=int(raw["seq"]), mac=str(raw["mac"]), ts=str(raw.get("ts", ""))
             )
@@ -767,7 +768,7 @@ class KeyRing:
         """The origin anchor, or None when there is none or the file does
         not read as one (`parse_origin`)."""
         try:
-            raw = json.loads(self.origin_path().read_text(encoding="utf-8"))
+            raw = json.loads(read_bytes_retrying(self.origin_path()).decode("utf-8"))
         except (OSError, *_NOT_ONE):
             return None
         return parse_origin(raw)
@@ -791,7 +792,7 @@ class KeyRing:
             if self.read_origin() is not None:
                 return False
             try:
-                self.origin_path().read_bytes()
+                read_bytes_retrying(self.origin_path())
             except FileNotFoundError as exc:
                 # A link to a volume that is not mounted right now is there.
                 dangling = _dangling_link(self.origin_path())
@@ -857,7 +858,7 @@ class KeyRing:
         file over it, for a failure that may pass in a moment, as a key
         file that cannot be read is not a missing key (`load_current`)."""
         try:
-            raw = json.loads(self.binding_path().read_text(encoding="utf-8"))
+            raw = json.loads(read_bytes_retrying(self.binding_path()).decode("utf-8"))
         except FileNotFoundError:
             return None
         except _NOT_ONE:

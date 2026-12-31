@@ -31,6 +31,7 @@ use std::io::{self, Read};
 use std::path::Path;
 use zeroize::Zeroizing;
 
+use crate::fsutil::read_retrying;
 use crate::log::{Key, KeyRing};
 
 /// The most bytes a key ring file is read for.
@@ -61,10 +62,10 @@ fn read_secret(path: &Path) -> Option<Zeroizing<Vec<u8>>> {
     // for a writer, forever if none comes (the reference's `read_bytes`
     // waits). A directory, a FIFO, a socket or a device reads as
     // unreadable.
-    if !fs::metadata(path).ok()?.is_file() {
+    if !read_retrying(|| fs::metadata(path)).ok()?.is_file() {
         return None;
     }
-    let mut file = fs::File::open(path).ok()?;
+    let mut file = read_retrying(|| fs::File::open(path)).ok()?;
     let mut capacity = usize::try_from(file.metadata().ok()?.len().min(MAX_FILE_BYTES))
         .ok()?
         .saturating_add(1);
@@ -92,7 +93,7 @@ fn read_secret(path: &Path) -> Option<Zeroizing<Vec<u8>>> {
             return None;
         }
         capacity = usize::try_from(MAX_FILE_BYTES).ok()?.saturating_add(1);
-        file = fs::File::open(path).ok()?;
+        file = read_retrying(|| fs::File::open(path)).ok()?;
     }
 }
 

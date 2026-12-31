@@ -6,7 +6,7 @@ use super::key_state::{
     WarningError,
 };
 use super::rotation;
-use crate::fsutil::fsdecode;
+use crate::fsutil::{fsdecode, read_bytes_retrying};
 use crate::log::ring::binding_path::{BindingError, BindingPath, HOST};
 use crate::log::ring::{validated_store_id, BadId, KeyFiles};
 use crate::log::{check_origin_with_keys, fingerprint, Head, Key, KeyRing};
@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 fn read_origin(ring: &KeyFiles) -> Option<crate::log::HistoryOrigin> {
     KeyRing {
-        origin_file: fs::read(ring.origin_path()).ok(),
+        origin_file: read_bytes_retrying(&ring.origin_path()).ok(),
         ..KeyRing::default()
     }
     .read_origin()
@@ -31,7 +31,7 @@ fn read_origin(ring: &KeyFiles) -> Option<crate::log::HistoryOrigin> {
 
 pub(super) fn read_head(ring: &KeyFiles) -> Option<Head> {
     KeyRing {
-        head_file: fs::read(ring.head_path()).ok(),
+        head_file: read_bytes_retrying(&ring.head_path()).ok(),
         ..KeyRing::default()
     }
     .read_head()
@@ -57,7 +57,7 @@ fn held_keys(ring: &KeyFiles, supplied: Option<&Key>) -> Vec<Key> {
         keys.extend(
             paths
                 .into_iter()
-                .filter_map(|(_, p)| fs::read(p).ok().map(Key::new)),
+                .filter_map(|(_, p)| read_bytes_retrying(&p).ok().map(Key::new)),
         );
     }
     // Keep discovery order without copying key bytes into an unwiped hash table.

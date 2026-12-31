@@ -1694,7 +1694,7 @@ fn newer_engine(stored: Option<&str>, version: &str) -> bool {
 /// dangling link (itself or the keys directory).
 fn load_current(keys_dir: &Path, store_id: &str) -> Result<Option<Key>, OpenError> {
     let path = keys_dir.join(format!("{store_id}.key"));
-    match fs::read(&path) {
+    match crate::fsutil::read_bytes_retrying(&path) {
         Ok(bytes) => {
             let mut bytes = Zeroizing::new(bytes);
             Ok(Some(Key::new(std::mem::take(&mut *bytes))))

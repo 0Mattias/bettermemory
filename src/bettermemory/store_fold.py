@@ -226,9 +226,11 @@ def _check(
         return walk.finish(), fold.compare(), current
 
 
-def _only_the_head_is_ahead(chain: ChainReport, fold: dict[str, Any]) -> bool:
+def _only_the_head_is_off(chain: ChainReport, fold: dict[str, Any]) -> bool:
+    """The head file names a row past the log as read, or did not read as a
+    head, and nothing else is wrong: a writer may have moved it meanwhile."""
     return (
-        chain.head["status"] == "tail_deleted"
+        chain.head["status"] in {"tail_deleted", "absent"}
         and not chain.problems
         and fold["status"] == "ok"
     )
@@ -254,13 +256,17 @@ def log_verify(self: Store) -> dict[str, Any]:
     A writer in between moves the head past the copy, which a deleted tail
     looks like. So a head past the log is looked up in the store file
     itself: where that holds the head's row, the store moved on, and a
-    fresh copy is checked."""
+    fresh copy is checked. So is a head that was not there when the check
+    began and is now."""
     chain, fold, current = _check(self, self._conn)
     tries = 0
-    while _only_the_head_is_ahead(chain, fold):
+    while _only_the_head_is_off(chain, fold):
+        head = self._keyring.read_head()
+        if head is None:
+            break
         conn, scratch = connect_read_only(self._path, timeout=self._busy_timeout)
         try:
-            if not _holds_head_row(conn, self._keyring.read_head()):
+            if not _holds_head_row(conn, head):
                 break
             if tries == _COPY_TRIES:
                 raise StoreKeptChangingError(self._path)
