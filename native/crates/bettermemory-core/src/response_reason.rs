@@ -1,9 +1,9 @@
 //! The reason a row asks for a check, and the verdict it carries: the text
 //! a user reads beside a verdict other than ``fresh``.
 //!
-//! `_response.py`'s `check_reason` (with `_named`, `_REASON_PATHS` and
-//! `_rejection_note`), `_UNTRUSTED_PROVENANCE`, `_untrusted`,
-//! `verdict_and_reason`, `_row_reason` and `_claim_at_index`, and
+//! `_response.py`'s `check_reason` (with `_named` and `_REASON_PATHS`),
+//! `_UNTRUSTED_PROVENANCE`, `_untrusted`, `verdict_and_reason` and
+//! `_row_reason`, and
 //! `verdict.py`'s `_OBJECTED` and `with_objection`.
 //!
 //! Rows are `dict`s of any values, read as Python reads them: `x or ()`
@@ -29,8 +29,6 @@ restore brought it back, and nobody has said since that it holds. Do not state i
 memory_show's `held_hint` gives the calls that settle it.";
 /// `_REASON_PATHS`.
 pub const REASON_PATHS: usize = 3;
-/// `NEGATIVE_OUTCOME_WINDOW_DAYS`, as `_rejection_note` prints it.
-pub const NEGATIVE_OUTCOME_WINDOW_DAYS: i64 = 30;
 /// `_UNTRUSTED_PROVENANCE["unaccounted"]`.
 pub const UNTRUSTED_UNACCOUNTED: &str = "It does not stand as this host's log has it: it was put \
 in, or changed, in the store's file around bettermemory, and nothing says by whom. No edit or check \
@@ -133,46 +131,6 @@ fn text(v: &PyValue) -> R<PyStr> {
     py_str(v).map_err(|_| Raised::TypeError)
 }
 
-fn entry_get<'a>(entry: &'a PyValue, key: &str) -> R<&'a PyValue> {
-    match entry {
-        PyValue::Dict(_) => entry.get(key).ok_or(Raised::KeyError),
-        _ => Err(Raised::TypeError),
-    }
-}
-
-/// `_rejection_note(entries)`.
-pub fn rejection_note(entries: &PyValue) -> R<PyStr> {
-    let mut parts: Vec<PyStr> = Vec::new();
-    for entry in items(entries)? {
-        let count = entry_get(&entry, "count_in_window")?;
-        let times = if py_eq(count, &PyValue::int(1)) {
-            Vec::new()
-        } else {
-            let mut t = cps(" ");
-            t.extend(text(count)?);
-            t.extend(cps(&format!(
-                " times in the last {NEGATIVE_OUTCOME_WINDOW_DAYS} days, last"
-            )));
-            t
-        };
-        let day: PyStr = text(entry_get(&entry, "most_recent_ts")?)?
-            .into_iter()
-            .take(10)
-            .collect();
-        let mut part = cps("A use marked it ");
-        part.extend(text(entry_get(&entry, "outcome")?)?);
-        part.extend(times);
-        part.extend(cps(" on "));
-        part.extend(day);
-        part.push(u32::from('.'));
-        parts.push(part);
-    }
-    parts.push(cps(
-        "It clears once the memory's text is corrected, it is verified, or a later use applies it.",
-    ));
-    Ok(parts.join(&u32::from(' ')))
-}
-
 /// The keyword arguments of `check_reason`, each as the caller passes it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CheckReason {
@@ -188,7 +146,8 @@ pub struct CheckReason {
     pub contradicted_by: PyValue,
     /// The open pairs, each a list of the other id and the pair's.
     pub disputed_by: PyValue,
-    pub rejections: PyValue,
+    /// When a use marked the record wrong, a text or None.
+    pub marked_wrong: PyValue,
     pub check_failed: PyValue,
 }
 
@@ -207,7 +166,7 @@ impl Default for CheckReason {
             untrusted: None,
             contradicted_by: empty(),
             disputed_by: empty(),
-            rejections: empty(),
+            marked_wrong: PyValue::None,
             check_failed: PyValue::None,
         }
     }
@@ -312,8 +271,14 @@ pub fn check_reason(a: &CheckReason) -> R<Option<PyStr>> {
     if let Some(disputed) = dispute_reason(&items(&a.disputed_by)?)? {
         parts.push(PyValue::Str(disputed));
     }
-    if truthy(&a.rejections) {
-        parts.push(PyValue::Str(rejection_note(&a.rejections)?));
+    if truthy(&a.marked_wrong) {
+        let day = text(&a.marked_wrong)?.into_iter().take(10).collect();
+        parts.push(sentence(
+            "A use marked it wrong on ",
+            day,
+            ", so nothing brings it up by itself. If it holds, memory_update(id, verified=True) \
+             clears that; if not, correct its text.",
+        ));
     }
     let mut out: PyStr = Vec::new();
     for (i, part) in parts.iter().enumerate() {
@@ -422,7 +387,7 @@ pub fn verdict_and_reason(row: &[(PyValue, PyValue)]) -> R<(PyValue, Option<PySt
     let objected = truthy(&contradicted_by)
         || or_dict_get(get(row, "path_drift"), "failed")?.is_some_and(truthy)
         || get(row, "_disputed_by").is_some_and(truthy)
-        || get(row, "recent_negative_outcomes").is_some_and(truthy)
+        || get(row, "_marked_wrong").is_some_and(truthy)
         || get(row, "trust_unavailable").is_some_and(truthy)
         || untrusted.is_some();
     let mut verdict = with_objection(
@@ -499,28 +464,9 @@ pub fn row_reason(
         untrusted: untrusted.map(str::to_owned),
         contradicted_by: contradicted_by.clone(),
         disputed_by: PyValue::List(disputed_by),
-        rejections: or_empty(get(row, "recent_negative_outcomes")),
+        marked_wrong: get(row, "_marked_wrong").cloned().unwrap_or(PyValue::None),
         check_failed: or_dict_get(drift, "failed")?
             .cloned()
             .unwrap_or(PyValue::None),
-    })
-}
-
-/// `_claim_at_index(event, index)`.
-pub fn claim_at_index(event: &[(PyValue, PyValue)], index: i64) -> R<Option<PyStr>> {
-    let Some(PyValue::List(excerpts)) = get(event, "claim_excerpts") else {
-        return Ok(None);
-    };
-    let len = excerpts.len() as i64;
-    if index >= len {
-        return Ok(None);
-    }
-    let at = if index < 0 { index + len } else { index };
-    if at < 0 {
-        return Err(Raised::IndexError);
-    }
-    Ok(match &excerpts[at as usize] {
-        PyValue::Str(s) => Some(s.clone()),
-        _ => None,
     })
 }

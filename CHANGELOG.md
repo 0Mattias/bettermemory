@@ -932,22 +932,14 @@ at the default it had.
   ([docs/eval.md](docs/eval.md#rule-rs-v8-no-brief-at-a-resume-the-rules-alone-at-a-compaction)).
   (`recall.py`, `recall_state.py`; natively `recall_state`;
   `tests/test_recall_brief.py`, `tests/test_recall_subagent.py`)
-- **A corrected memory no longer reads as contradicted.** A memory that a
-  use had marked `contradicted` and that was then corrected with
-  `memory_update`, or verified, went on showing "A use
-  marked it contradicted" on every search for thirty days, or until a later
-  use applied it. The skill says that an
-  update or a verification clears the mark, and now the search and
-  `memory_show` do as it says: a use that rejected the memory at or before the last
-  update of its text or its last verification objects to nothing. The same goes
-  for `ignored`, and for a mark that came over from an 8.x store. A
-  rejection after the update or the verification counts as before, and so does
-  one followed only by new scopes, a renamed scope, links or another field,
-  which say nothing about the text. The reason names what clears it.
-  (`_response.py`, `events.py`, `handlers/search.py`, `handlers/show.py`;
-  natively `response_rejections`, `response_reason`, `events`,
-  `handlers::show`, `handlers::search_request`;
-  `tests/test_server_negative_outcomes.py`)
+- **A memory once marked wrong says so until you settle it.** Version 8 could
+  mark a memory `contradicted`, and those marks come over with the import. Such
+  a memory is not brought up by itself, but a search and `memory_show` called it
+  `fresh` after thirty days, or as soon as a later use had applied it. They now
+  say that it was marked, and when, for as long as the mark keeps it back.
+  Checking the memory or changing it clears the mark everywhere at once. A mark
+  of `ignored` no longer asks for anything.
+  (`recall_admission.py`, `_response.py`, `store_index.py`)
 - **A file that is not here is called missing only when it was here.** A
   search hit said "path missing" for any cited file whose folder exists:
   a file that is only on another branch, a generated one after a clean,

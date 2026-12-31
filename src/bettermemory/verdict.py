@@ -114,10 +114,8 @@ _OBJECTED = "spot_check_recommended"
 def with_objection(verdict: str, objected: bool) -> str:
     """The verdict of a row something on record objects to: a
     `contradicts` link in either direction, a claim that no longer holds
-    (`claims_gone_false`), or a use recorded through
-    memory_record_use that rejected it (ignored or contradicted) inside
-    the window and was not followed by an applied use
-    (`_response.recent_rejections`). Never ``fresh``; a row already
+    (`claims_gone_false`), or a use that marked it wrong
+    (`recall_admission.marked_wrong`). Never ``fresh``; a row already
     asking for a check keeps its tier."""
     return _OBJECTED if objected and verdict == "fresh" else verdict
 

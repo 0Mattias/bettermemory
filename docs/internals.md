@@ -130,8 +130,7 @@ memory verify --claim`.
   (`recall_admission.disputed_marks`) that are pending, or that the user ruled
   a contradiction and that both still say what was judged, whose two sides are
   active and neither
-  of which replaced the other, not from other `contradicts` links or
-  recorded rejections, so a record a search hit asks a check for can
+  of which replaced the other, not from other `contradicts` links, so a record a search hit asks a check for can
   reach a hook without a mark. A recall pointer to a record that is not
   the user's own statement ends its marks with `[source: inferred]` or
   `[source: user-correction]` (`RecallPointer.source`), and so does a

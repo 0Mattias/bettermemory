@@ -4,6 +4,7 @@ on a search hit and on memory_show alike (`_response_objections`)."""
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from bettermemory.conflicts import ConflictQueue, _pair_id
 from bettermemory.models import LinkType, MemoryLink
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
+from bettermemory.time_utils import isoformat_utc
 
 from ._mcp import call_tool
 from ._review_rows import Harness, fix_origin_and_identity, set_tau
@@ -149,6 +151,35 @@ async def test_a_memory_out_of_force_says_so(h: Harness) -> None:
     assert await _both(h.server, "staging API port", old) == ("fresh", "")
 
 
+@pytest.mark.parametrize("days", [1, 40])
+async def test_a_memory_marked_wrong_says_so_until_it_is_checked(
+    h: Harness, days: int
+) -> None:
+    """The session brief left it out for good, and the show called it fresh
+    after thirty days, or once a use had applied it."""
+    old = h.seed(OLD)
+    then = datetime.now(timezone.utc) - timedelta(days=days)
+    past = then - timedelta(days=1)
+    memory = h.store.load_one(old)
+    h.store.put_memory(memory.model_copy(update={"created": past, "updated": past}))
+    for outcome, after in (("contradicted", 0), ("applied", 1), ("ignored", 2)):
+        h.store.import_event(
+            {
+                "kind": "use",
+                "ts": isoformat_utc(then + timedelta(hours=after)),
+                "session": "s",
+                "ids": [old],
+                "outcome": outcome,
+            },
+            imported_from="version 8",
+        )
+    verdict, reason = await _both(h.server, "staging API port", old)
+    assert verdict == "spot_check_recommended"
+    assert f"A use marked it wrong on {then:%Y-%m-%d}, so nothing brings it" in reason
+    await _tool(h.server, "memory_update", id=old, verified=True)
+    assert await _both(h.server, "staging API port", old) == ("fresh", "")
+
+
 async def test_every_hit_whose_value_changed_is_marked(h: Harness) -> None:
     """The mark stopped at ten in one answer: a hit past the tenth read as
     if nothing of it had changed."""
@@ -169,6 +200,56 @@ async def test_every_hit_whose_value_changed_is_marked(h: Harness) -> None:
     hits = await _hits(h.server, "hall climbers desk", max_results=50)
     marked = {i: hits[i].get("partly_superseded_by") for i in changed}
     assert marked == {i: [by] for i, by in changed.items()}
+
+
+def _changing(target: str, new: int, old: int) -> MemoryLink:
+    note = f"set at write time: value changed in this memory, {new} against {old} (v)"
+    return MemoryLink(type=LinkType.EXTENDS, target_id=target, note=note)
+
+
+async def _changed_by(server: Any, query: str, record_id: str) -> list[str]:
+    """What the hit and the show name as the change of a value in a memory."""
+    hit = (await _hits(server, query, auto_scope=False))[record_id]
+    shown = await _tool(server, "memory_show", id=record_id)
+    said: list[str] = hit.get("partly_superseded_by", [])
+    assert said == shown.get("partly_superseded_by", [])
+    return said
+
+
+async def test_the_newest_change_of_a_value_is_named(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The memory that changed a value was named when it had been replaced
+    itself, and memory_show named none."""
+    old = lab.write("root", "Hall 7 takes 60 climbers. Its desk opens at nine.")
+    monkeypatch.chdir(lab.places["root"])
+    state = SessionState()
+    server = build_server(config=lab.config, store=lab.store, state=state)
+    newer = lab.write(
+        "root", "Hall 7 went to 200 climbers.", links=[_changing(old, 200, 60)]
+    )
+    assert await _changed_by(server, "hall climbers", old) == [newer]
+    newest = lab.write("root", "Hall 7 went to 250 climbers.", links=_by(newer))
+    assert await _changed_by(server, "hall climbers", old) == [newest]
+    # What another project, a part of this one or a disabled scope says is not
+    # named, and does not hide what is.
+    for place in ("other", "part"):
+        lab.write(place, "Hall 7 went to 90.", links=[_changing(old, 90, 60)])
+    lab.store.write(
+        content="Hall 7 went to 80 climbers.",
+        scopes=["off"],
+        links=_by(newest),
+        home=lab.resolve(lab.places["root"]).home(),
+    )
+    state.disabled_scopes.add("off")
+    assert await _changed_by(server, "hall climbers", old) == [newest]
+    await _tool(
+        server,
+        "memory_update",
+        id=old,
+        content="Hall 7 takes 250 climbers. Its desk opens at nine.",
+    )
+    assert await _changed_by(server, "hall climbers", old) == []
 
 
 # ---- a search over every project ---------------------------------------------

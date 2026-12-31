@@ -6,7 +6,7 @@
 //! The order is the reference's: the front ([`front::front`]), the
 //! signals (each hit's leg, its commit-drift count, its provenance, its
 //! source where that is not the user's own statement), the
-//! relations (recent negative outcomes, link annotations, the
+//! relations (link annotations, the marks of a use, the
 //! contradictions every row carries, the held flag), the top hit's
 //! expansion, the use tokens, the `search` event and each row's wire
 //! shape. The whole call runs inside `git_read_budget.async_call`'s scope.
@@ -29,9 +29,9 @@ use crate::admission::DriftScope;
 use crate::admission_handle::{AdmissionHandle, HandleError};
 use crate::answer_size::{Room, WHOLE_HIT_CHARS, WHOLE_TEXTS_CHARS};
 use crate::commit_legs::{LegAnchoring, LegError, Passes};
-use crate::datetime::DateTime;
 use crate::fsdata::Flavour;
 use crate::git_read_budget::{self as budget, Progresses, Scope};
+use crate::marked_wrong::marked_wrong;
 use crate::pyvalue::{py_str, PyError, PyStr, PyValue};
 use crate::records::summaries::MemoryHit;
 use crate::records::{Memory, Origin, Source};
@@ -41,7 +41,6 @@ use crate::response_objections::{
     LinkBounds, ObjectionAdmission, ObjectionStore,
 };
 use crate::response_reason::Raised;
-use crate::response_rejections::{recent_rejections, settled_at, RejectionFault, Settled};
 use crate::response_render::{render_hit, Fault as RenderFault};
 use crate::response_trust::{attach_provenance, get, hashable, set, AttachError, Row, TrustRows};
 use crate::search::hit::{Drift, RecordAnchors};
@@ -141,7 +140,6 @@ pub enum SearchError<P, T> {
     Admission(AdmissionError),
     Counts(CountError<LegError<P>>),
     Provenance(AttachError<T>),
-    Rejections(RejectionFault),
     Links(Fault),
     Held(HeldError),
     Expand(ExpandError<ReadError, LegVerdictError<P>>),
@@ -235,13 +233,13 @@ pub struct Relations<'a, S: ?Sized> {
 }
 
 /// `_attach_hit_relations(deps, out, hits, memories, links=, excluded=,
-/// disabled=, now=)` but for its last step, [`replacements_first`], and
-/// the narrowing to where a replacement holds (`_leave_out_exceptions`),
-/// which this port does not have: nothing for no row; else the recent negative
-/// outcomes of the hits' ids, the link annotations (the scopes in
-/// `excluded` kept out of them), every row's `_contradicted_by` and
-/// `_superseded_by` and `_disputed_by` (only `disabled` keeps a record out of
-/// any) and the `held` flag.
+/// disabled=)` but for its last step, [`replacements_first`], the
+/// narrowing to where a replacement holds (`_leave_out_exceptions`) and
+/// `partly_superseded_by`, which this port does not have: nothing for no row;
+/// else the link annotations (the scopes in `excluded` kept out of them),
+/// every row's `_contradicted_by` and `_superseded_by` and `_disputed_by`
+/// (only `disabled` keeps a record out of any), `_marked_wrong` and the
+/// `held` flag.
 #[allow(clippy::too_many_arguments)]
 pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
     out: &mut [Row],
@@ -251,40 +249,11 @@ pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
     links: &mut dyn ObjectionAdmission,
     excluded: &[PyStr],
     disabled: &[PyStr],
-    now: &DateTime,
 ) -> Result<(), SearchError<P, T>> {
     if out.is_empty() {
         return Ok(());
     }
     let hit_ids: Vec<PyStr> = hits.iter().map(|h| h.id.clone()).collect();
-    let settled: Settled = hits
-        .iter()
-        .map(|h| {
-            (
-                h.id.clone(),
-                settled_at(&h.created, h.last_verified_at.as_ref()),
-            )
-        })
-        .collect();
-    let rejected = recent_rejections(&mut *reads.objections, &settled, now)
-        .map_err(SearchError::Rejections)?;
-    let rejected: HashMap<&PyStr, &Vec<PyValue>> = rejected.iter().map(|(k, v)| (k, v)).collect();
-    for row in out.iter_mut() {
-        let id = row_id(row).map_err(SearchError::Row)?;
-        let found = match id {
-            PyValue::Str(id) => rejected.get(id).copied(),
-            // `in` a dict of an unhashable key raises TypeError.
-            other if !hashable(other) => return Err(SearchError::Row(Raised::TypeError)),
-            _ => None,
-        };
-        if let Some(entries) = found {
-            set(
-                row,
-                "recent_negative_outcomes",
-                PyValue::List(entries.clone()),
-            );
-        }
-    }
     let links_map = attach_link_annotations(
         out,
         &hit_ids,
@@ -333,6 +302,18 @@ pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
             .map(|(_, pairs)| pairs.iter().map(pair_row).collect())
             .unwrap_or_default();
         set(row, "_disputed_by", PyValue::List(pairs));
+    }
+    let pool: Vec<PyStr> = memories.iter().map(|m| m.fields.id.clone()).collect();
+    let marks = reads
+        .objections
+        .contradicted_at(&pool)
+        .map_err(|e| SearchError::Links(Fault::Read(e)))?;
+    let marks = marked_wrong(&mut *reads.standing, marks, memories).map_err(SearchError::Held)?;
+    for row in out.iter_mut() {
+        let at = row_key(row).and_then(|id| marks.iter().find(|(marked, _)| marked == id));
+        if let Some((_, at)) = at {
+            set(row, "_marked_wrong", at.clone());
+        }
     }
     let texts: Vec<String> = ids.iter().map(|i| id_text(i)).collect();
     let held: HashSet<String> = out_of_force(&mut *reads.standing, Some(&texts), reads.tau_set)
@@ -582,7 +563,6 @@ where
             &mut links,
             &excluded,
             &disabled,
-            &now,
         )?;
         replacements_first(&mut out, &mut f.hits);
 

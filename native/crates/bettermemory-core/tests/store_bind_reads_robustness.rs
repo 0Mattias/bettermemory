@@ -7,7 +7,6 @@ mod common;
 
 mod timing;
 
-use bettermemory_core::datetime::DateTime;
 use bettermemory_core::handlers::show::ShowStore;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::response_objections::{ObjectionStore, ReadError as Family};
@@ -17,10 +16,6 @@ use bettermemory_core::unicode::cps;
 use bettermemory_core::use_reads::UseReads;
 use common::store_record_reads::schema_store;
 use rusqlite::Connection;
-
-fn no_zone(_: &DateTime) -> Option<i32> {
-    None
-}
 
 /// `n` ids `i0` .. and a link from each to the next.
 fn chain(n: usize) -> (Connection, Vec<PyStr>) {
@@ -51,7 +46,7 @@ fn ten_thousand_ids_in_linear_time() {
         &mut || timing::once(|| run(&large, &large_ids)),
     );
     let mut uses = UseReads::new();
-    let mut reads = StoreReads::new(&large, true, &mut uses, None, &no_zone);
+    let mut reads = StoreReads::new(&large, true, &mut uses, None);
     let mut twice = large_ids.clone();
     twice.extend(large_ids.iter().cloned());
     assert_eq!(reads.links_for_many(&twice).unwrap().len(), 10_000);
@@ -73,7 +68,7 @@ fn notes_and_ids_of_a_mebibyte() {
     )
     .unwrap();
     let mut uses = UseReads::new();
-    let mut reads = StoreReads::new(&conn, true, &mut uses, None, &no_zone);
+    let mut reads = StoreReads::new(&conn, true, &mut uses, None);
     let map = reads.links_for_many(&[cps(&id)]).unwrap();
     let (outbound, inbound) = &map[0].1;
     assert_eq!(outbound[0].2.as_ref().map(Vec::len), Some(1 << 20));
@@ -91,7 +86,7 @@ fn nul_and_surrogate_ids() {
     )
     .unwrap();
     let mut uses = UseReads::new();
-    let mut reads = StoreReads::new(&conn, true, &mut uses, None, &no_zone);
+    let mut reads = StoreReads::new(&conn, true, &mut uses, None);
     let map = reads.links_for_many(&[cps("a\0b"), cps("a")]).unwrap();
     assert_eq!((map[0].1 .0.len(), map[1].1 .0.len()), (1, 0));
     let lone: PyStr = vec![0x61, 0xD800];
@@ -115,7 +110,7 @@ fn nul_and_surrogate_ids() {
 fn one_id_among_a_hundred_thousand_rows() {
     let (conn, ids) = chain(100_000);
     let mut uses = UseReads::new();
-    let mut reads = StoreReads::new(&conn, true, &mut uses, None, &no_zone);
+    let mut reads = StoreReads::new(&conn, true, &mut uses, None);
     let map = reads.links_for_many(&ids[50_000..50_001]).unwrap();
     assert_eq!((map[0].1 .0.len(), map[0].1 .1.len()), (1, 1));
 }

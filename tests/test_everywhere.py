@@ -939,8 +939,21 @@ async def test_show_says_a_memory_holds_in_every_project(h: Desk) -> None:
         for i in (wide["id"], here["id"], named["id"])
     }
     assert shown[wide["id"]]["holds_in"] == "every project"
-    assert "holds_in" not in shown[here["id"]]
+    assert shown[here["id"]]["holds_in"].startswith('the project ("')
     assert "holds_in" not in shown[named["id"]]
+
+
+async def test_show_says_where_a_moved_rule_holds_now(h: Desk) -> None:
+    """`origin` keeps the project it was written in, where it holds no more."""
+    rule = await h.rule(everywhere=True)
+    h.stand("shop")
+    await h.update(rule["id"], everywhere=False, said="only in the shop then")
+    assert "holds_in" not in await call_tool(
+        h.server, "memory_show", {"id": rule["id"]}
+    )
+    h.stand("demo")
+    shown = await call_tool(h.server, "memory_show", {"id": rule["id"]})
+    assert shown["holds_in"] == 'the project ("shop")'
 
 
 # ---- all the user's work, by the words ------------------------------------------------

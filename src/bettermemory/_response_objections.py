@@ -11,6 +11,9 @@ readable. `memory_search` and `memory_show` say so in the verdict and in
 - ``spot_check_recommended``: an open pair says that another memory gives a
   different value (`disputing`), or a ``contradicts`` link does.
 
+A memory of which one value alone changed keeps its verdict, and both reads
+name the newer one under ``partly_superseded_by`` (`partly_superseding`).
+
 The first two are not a check to run: reading the files again cannot bring a
 replaced memory back, so their reason names what to read instead and leaves
 the drift out.
@@ -19,8 +22,10 @@ the drift out.
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Any
+
+from .in_force import changed_since, in_force
 
 if TYPE_CHECKING:
     from .admission import Admission
@@ -141,6 +146,55 @@ def holding_here(
     return [other for other in by if holds(other)]
 
 
+class _NamedOn:
+    """The records that may be named on `record_id`: those `links` admits,
+    outside the session's `disabled` scopes, that hold where the caller stands
+    (`holding_here`)."""
+
+    def __init__(
+        self, store: Any, links: Admission, record_id: str, disabled: set[str]
+    ) -> None:
+        self._store = store
+        self._links = links
+        self._record_id = record_id
+        self._disabled = disabled
+        self._off: set[str] = set()
+
+    def prime(self, record_ids: Iterable[str]) -> None:
+        ids = list(record_ids)
+        self._links.prime(ids)
+        if self._disabled:
+            scopes = self._store.scopes_for(ids)
+            self._off.update(
+                i for i, tags in scopes.items() if self._disabled & {*tags}
+            )
+
+    def admits_id(self, record_id: str) -> bool:
+        return (
+            record_id not in self._off
+            and self._links.admits_id(record_id)
+            and bool(holding_here(self._links, self._record_id, [record_id]))
+        )
+
+    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
+        return self._links.admits_row(scopes, recorded)
+
+
+def partly_superseding(
+    store: Any, record_id: str, links: Admission, disabled: set[str]
+) -> list[str]:
+    """The memory that says a value in `record_id` changed, where the rest of
+    it still holds: the one the session brief marks it for
+    (`in_force.changed_since`), so a newer memory that was itself replaced is
+    never named as the current one. Best-effort, as `disputing` is."""
+    view = _NamedOn(store, links, record_id, disabled)
+    try:
+        forced = in_force(store, [record_id], view)
+        return list(changed_since(store, forced.values()).values())
+    except (OSError, sqlite3.Error):
+        return []
+
+
 def objecting_here(
     links: Admission | None, record_id: str, others: Sequence[str]
 ) -> list[str]:
@@ -193,5 +247,6 @@ __all__ = [
     "holding_here",
     "objecting_here",
     "out_of_use",
+    "partly_superseding",
     "replacements_first",
 ]

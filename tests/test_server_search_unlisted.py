@@ -18,7 +18,7 @@ from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
 
-from .test_server_negative_outcomes import _call, _seed, _unwrap
+from ._mcp import call_tool
 
 KEY = "more_matches_not_listed"
 _FACTS = (
@@ -39,10 +39,17 @@ def server(tmp_path: Path) -> Any:
     return build_server(config=cfg, store=store, state=SessionState())
 
 
+async def _call(server: Any, name: str, **args: Any) -> Any:
+    return await call_tool(server, name, args)
+
+
+async def _seed(server: Any, body: str) -> None:
+    await _call(server, "memory_write", content=body, scopes=["tools"])
+
+
 async def _search(server: Any, query: str, **kw: Any) -> list[dict[str, Any]]:
-    found: list[dict[str, Any]] = _unwrap(
-        await _call(server, "memory_search", query=query, **kw)
-    )
+    reply = await _call(server, "memory_search", query=query, **kw)
+    found: list[dict[str, Any]] = reply["result"]
     return found
 
 

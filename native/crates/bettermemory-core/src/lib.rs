@@ -322,9 +322,8 @@
 //!   the digest's mark from a `MarkSource`, and the one per-store memo of
 //!   sixteen answers the three callers share (`digest_memo`);
 //! - [`use_reads`]: the store's reads of its `use` rows and its
-//!   conflicts (`store_index.py` 863-1027): `pending_conflict_pairs`, and
-//!   `contradicted_at` and `negative_uses` through the per-store memo
-//!   `UseReads`;
+//!   conflicts (`store_index.py`): `pending_conflict_pairs`, and
+//!   `contradicted_at` through the per-store memo `UseReads`;
 //! - [`doctor_model`]: the model of `bettermemory doctor`
 //!   (`doctor_model.py` whole): the statuses with their rank and exit
 //!   codes, `Finding`, `Check`, the context a later check reads,
@@ -672,16 +671,15 @@
 //! - [`response_reason`] and [`response_trust`]: the reason a row asks for
 //!   a check and the verdict with its objection, and the trust appliers
 //!   that rewrite a row's verdict from the store's trust rows;
-//! - [`response_rejections`]: the recent rejections of a hit or a shown
-//!   record (`attach_recent_negative_outcomes`, `recent_rejections`) over
-//!   the store's use-event reads;
+//! - [`marked_wrong`]: the memories a use marked wrong, which a hit and a
+//!   shown record say (`recall_admission.marked_wrong`);
 //! - [`response_objections`]: what a record's links object to a hit or a
 //!   shown record (`attach_link_annotations`, `_admitted_ids`,
 //!   `contradicting_ids`), the store and the admission as traits;
 //! - [`store_bind`]: the store's reads bound to `response_objections`'
 //!   `ObjectionStore` and the show's `ShowStore` over one store's
 //!   connection (`links_for_many`, `load_one`, `records_linking_to`,
-//!   `scopes_for`, `negative_uses`, `events_of_kinds`, `links_with_status`,
+//!   `scopes_for`, `contradicted_at`, `links_with_status`,
 //!   `has_key`), each crate read error mapped to the reference's class;
 //!   and the standing reads bound to `standing::reads::StandingStore` and
 //!   `in_force::LinkReader` (`StandingReads`: `body_of`, `standing_rows`,
@@ -927,6 +925,7 @@ pub mod location_view;
 pub mod location_witness;
 pub mod log;
 pub mod machine;
+pub mod marked_wrong;
 pub mod mcp_call;
 pub mod mcp_http;
 pub mod mcp_message;
@@ -984,7 +983,6 @@ pub mod response_links;
 pub mod response_memo;
 pub mod response_objections;
 pub mod response_reason;
-pub mod response_rejections;
 pub mod response_render;
 pub mod response_rows;
 pub mod response_trust;

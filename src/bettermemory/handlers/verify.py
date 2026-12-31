@@ -759,9 +759,9 @@ def _stamp_or_stale(
             "memory_id": exc.memory_id,
             "current_updated": isoformat(exc.current_updated),
             "hint": (
-                "Memory was verified concurrently. Re-fetch with "
-                "memory_show, reassess your attestation against the "
-                "current verified_* lists, and retry."
+                "Not verified: another call changed or verified this memory "
+                "meanwhile. Read it with memory_show, and send this again if it "
+                "still holds."
             ),
         }
     except OSError as exc:
@@ -824,17 +824,20 @@ def _verify_response(
         "verified": memory.id,
         "last_verified_at": isoformat_optional(memory.last_verified_at),
         "updated": isoformat(memory.updated),
-        "verified_paths": list(memory.verified_paths),
-        "verified_commits": list(memory.verified_commits),
-        "verified_versions": list(memory.verified_versions),
-        "verified_absent_paths": list(memory.verified_absent_paths),
         **{
             field: value
-            for field in ("verified_path_targets", "verified_absent_path_targets")
-            if (value := getattr(memory, field)) is not None
+            for field in (
+                "verified_paths",
+                "verified_commits",
+                "verified_versions",
+                "verified_absent_paths",
+                "verified_path_targets",
+                "verified_absent_path_targets",
+                "claims",
+                "verified_head",
+            )
+            if (value := getattr(memory, field))
         },
-        "claims": list(memory.claims),
-        "verified_head": memory.verified_head,
     }
     # Emitted only when the body actually carried a citation this check
     # could parse. Silence is the normal case and is the honest one: an

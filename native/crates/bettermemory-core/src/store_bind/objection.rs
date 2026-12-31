@@ -9,10 +9,9 @@ use crate::records::Memory;
 use crate::response_objections::{
     AdmissionError, Admit, Edge, LinkMap, ObjectionStore, ReadError as Family,
 };
-use crate::response_trust::Row;
 use crate::store::index_reads::{links_for_many, RawLinkMap};
 use crate::store::record_reads::{self, ReadError};
-use crate::store::{event_reads, reads, SqlValue};
+use crate::store::{reads, SqlValue};
 use crate::unicode;
 
 /// The class an `ObjectionStore` read answers where this build declines.
@@ -63,13 +62,6 @@ fn edge((kind, other, note): (SqlValue, SqlValue, SqlValue)) -> Option<Edge> {
         v => Some(text(v)?),
     };
     Some((text(kind)?, text(other)?, note))
-}
-
-fn event_row(event: &PyValue) -> Option<Row> {
-    match event {
-        PyValue::Dict(items) => Some(items.clone()),
-        _ => None,
-    }
 }
 
 impl StoreReads<'_, '_> {
@@ -153,31 +145,10 @@ impl ObjectionStore for StoreReads<'_, '_> {
             .collect())
     }
 
-    fn negative_uses(&mut self, since: &DateTime) -> Result<Vec<Row>, Family> {
-        let read = self.uses.negative_uses(self.conn, since, self.local_offset);
-        let events = read.map_err(|e| self.objection(errors::event(e)))?;
-        match events.iter().map(|e| event_row(e)).collect() {
-            Some(rows) => Ok(rows),
-            None => Err(self.decline("an event that is not a dict".to_owned())),
-        }
-    }
-
-    fn events_of_kinds(
-        &mut self,
-        kinds: &[&str],
-        since: &DateTime,
-        naming: Option<&[PyStr]>,
-    ) -> Result<Vec<Row>, Family> {
-        let kinds: Vec<PyStr> = kinds.iter().map(|k| unicode::cps(k)).collect();
-        let read =
-            event_reads::events_of_kinds(self.conn, &kinds, since, naming, self.local_offset);
-        if let Some(e) = read.error {
-            return Err(self.objection(errors::event(e)));
-        }
-        match read.items.iter().map(event_row).collect() {
-            Some(rows) => Ok(rows),
-            None => Err(self.decline("an event that is not a dict".to_owned())),
-        }
+    fn contradicted_at(&mut self, ids: &[PyStr]) -> Result<Vec<(PyStr, DateTime)>, Family> {
+        let read = self.uses.contradicted_at(self.conn, ids);
+        let marks = read.map_err(|e| self.objection(errors::event(e)))?;
+        Ok(marks.into_iter().collect())
     }
 }
 

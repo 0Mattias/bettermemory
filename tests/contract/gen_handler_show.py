@@ -19,8 +19,8 @@ so the log shows they run after the record is loaded), the drift passes
 (`commit_legs._DriftPass` is `gen_commit_legs`' scripted pass over
 ``passes``), the path-drift read (`verdict.path_drift_or_failed` answers
 ``drift``), the objections (`_response.contradicting_ids` answers
-``contra``, `recent_rejections` ``rej``), the clock (`utcnow` answers
-``T1``, then ``T2``, one iterator over a case's shows), whether the
+``contra``, `partly_superseding` ``partly``, the store's
+`contradicted_at` ``marked``), the clock (`utcnow` answers ``T1``), whether the
 review is in force (``tau``), and the session's clock and random
 source (`gen_session._Fx`, seed 0, time 1000).
 
@@ -72,7 +72,6 @@ ID = "01JF8ZQ0000000000000000001"
 OTHER = "01JF8ZQ0000000000000000002"
 THIRD = "01JF8ZQ0000000000000000003"
 T1 = dt.datetime(2026, 3, 4, 5, 6, 7, tzinfo=dt.timezone.utc)
-T2 = dt.datetime(2026, 3, 4, 5, 6, 8, tzinfo=dt.timezone.utc)
 STALE_DAYS = 30
 FOURTH = "01JF8ZQ0000000000000000004"
 FIFTH = "01JF8ZQ0000000000000000005"
@@ -143,6 +142,12 @@ class _Store:
             str(self.case["m"]["body"]) if memory_id == self.case["m"]["id"] else None
         )
 
+    def contradicted_at(self, ids: Any) -> dict[str, dt.datetime]:
+        ids = list(ids)
+        self.log.append(["contradicted_at", ids])
+        marked = self.case.get("marked")
+        return {ids[0]: dt.datetime.fromisoformat(marked)} if marked else {}
+
     def returned_rows(self, ids: Any) -> dict[str, Any]:
         ids = list(ids)
         self.log.append(["returned_rows", ids])
@@ -192,7 +197,6 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
     fx = _Fx(0)
     fx.now = 1000.0
     rec: Any = _Rec(SID)
-    clock = iter([T1, T2] * len(case["shows"]))
 
     def anchored(_store: Any, _config: Any) -> Any:
         log.append(["caller_anchoring"])
@@ -233,10 +237,10 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         pairs = [(other, pair) for other, pair in case.get("pairs", [])]
         return {ids[0]: pairs} if pairs else {}
 
-    def rejections(_store: Any, records: Any, *, now: dt.datetime) -> dict[str, Any]:
-        read = [[r.id, _response.settled_at(r).isoformat()] for r in records]
-        log.append(["rejections", read, now.isoformat()])
-        return {read[0][0]: case["rej"]} if case.get("rej") else {}
+    def partly(_store: Any, record_id: str, links: Any, disabled: Any) -> list[str]:
+        assert links is admission
+        log.append(["partly", record_id, sorted(disabled)])
+        return list(case.get("partly", []))
 
     env = dict(os.environ)
     env["HOME"] = HOME
@@ -253,12 +257,12 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         mock.patch.object(hshow, "note_overtaken", lambda *args: None),
         mock.patch.object(Admission, "of", of),
         mock.patch.object(_handlers, "capture_origin", capture),
-        mock.patch.object(hshow, "utcnow", lambda: next(clock)),
+        mock.patch.object(hshow, "utcnow", lambda: T1),
         mock.patch.object(bverdict, "path_drift_or_failed", detect),
         mock.patch.object(_response, "contradicting_ids", contradicting),
         mock.patch.object(_response, "superseding_ids", superseding),
         mock.patch.object(_response_objections, "disputing", disputed),
-        mock.patch.object(_response, "recent_rejections", rejections),
+        mock.patch.object(_response_objections, "partly_superseding", partly),
         mock.patch.object(
             bstanding, "current_tau", lambda: object() if case.get("tau") else None
         ),
@@ -318,19 +322,6 @@ def _srow(**f: Any) -> dict[str, Any]:
     }
     row.update(f)
     return row
-
-
-def _rej(
-    outcome: str, note: str | None = None, excerpt: str | None = None
-) -> dict[str, Any]:
-    return {
-        "outcome": outcome,
-        "most_recent_ts": "2026-03-03T00:00:00Z",
-        "count_in_window": 2,
-        "session_id": SID,
-        "note": note,
-        "claim_excerpt": excerpt,
-    }
 
 
 RECENT = "2026-03-01T00:00:00Z"
@@ -468,16 +459,20 @@ def _plain_cases() -> list[dict[str, Any]]:
         _c("the next part of it", m=_m(body=LONG), start=40000),
         _c("a long text with no space to end at", m=_m(body=chr(0xE9) * 30000)),
         _c(
-            "contradicted and rejected",
+            "contradicted and marked wrong",
             contra=[OTHER, THIRD],
             disabled=["project:beta"],
-            rej=[_rej("ignored", note="off")],
+            marked="2026-03-03T00:00:00+00:00",
             m=_m(last_verified_at=RECENT),
         ),
+        _c("marked wrong only", marked="2026-03-03T00:00:00+00:00"),
         _c(
-            "rejected only",
-            rej=[_rej("contradicted"), _rej("ignored", excerpt="path:a.py")],
+            "marked wrong at its last check",
+            marked=RECENT.replace("Z", "+00:00"),
+            m=_m(last_verified_at=RECENT),
         ),
+        _c("marked wrong before its last edit", marked="2025-03-03T00:00:00+00:00"),
+        _c("a value of it changed", partly=[OTHER], disabled=["project:beta"]),
         _c(
             "an actor and an origin",
             m=_m(
@@ -667,7 +662,7 @@ def _header(name: str, cases: list[dict[str, Any]]) -> dict[str, Any]:
         "count": len(cases),
         "desc": hshow.DESC_MEMORY_SHOW,
         "ids": [ID, OTHER, THIRD],
-        "clock": [T1.isoformat(), T2.isoformat()],
+        "clock": T1.isoformat(),
         "stale_days": STALE_DAYS,
         "sid": SID,
         "home": HOME,

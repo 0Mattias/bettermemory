@@ -36,8 +36,6 @@ from ._response_links import candidate_link_rows
 from ._response_objections import dispute_reason, out_of_use
 from .credentials import CredentialMatch
 from .durability import TransientMatch
-from .control_tokens import named_tokens
-from .events import _event_id_items, wrote_text
 from .models import (
     Category,
     Memory,
@@ -45,7 +43,6 @@ from .models import (
     SimilarHit,
 )
 from .identity import SOURCE_PROCESS_CWD, Actor
-from .in_force import CHANGE_NOTE, brought_up
 from .native_text import has_surrogates
 from .origin import (
     Origin,
@@ -109,11 +106,6 @@ __all__ = ["ResponseBuilder", "check_reason", "isoformat", "isoformat_optional"]
 # the rename.
 isoformat = _isoformat_utc
 isoformat_optional = _isoformat_utc_optional
-
-# The window over which a negative use outcome (ignored / contradicted)
-# stays live for `attach_recent_negative_outcomes`, the hit annotation.
-# Ranking never reads it: the usage multipliers left in 9.0.0.
-NEGATIVE_OUTCOME_WINDOW_DAYS = 30
 
 # A write response lists at most this many similar memories per list, the
 # most similar first, and counts the rest in a `<list>_more` field. On a
@@ -967,9 +959,8 @@ class ResponseBuilder:
             superseded_by = [entry["id"] for entry in row.get("superseded_by") or ()]
         if superseded_by:
             out["superseded_by"] = superseded_by
-        changed_by = [entry["id"] for entry in row.get("partly_superseded_by") or ()]
-        if changed_by:
-            out["partly_superseded_by"] = changed_by
+        if row.get("partly_superseded_by"):
+            out["partly_superseded_by"] = row["partly_superseded_by"]
         if contradicts:
             out["contradicts"] = contradicts
         if row.get("held"):
@@ -1077,6 +1068,7 @@ class ResponseBuilder:
         if memory.valid_until is not None:
             out.update(end_fields(memory.valid_until))
         for key in (
+            "partly_superseded_by",
             "trust_unavailable",
             "held",
             "held_hint",
@@ -1638,17 +1630,14 @@ class ResponseBuilder:
         - `superseded_by`: ACTIVE memories that supersede this hit (inbound
           `supersedes` edges). Per the LinkType contract the consumer should
           prefer the superseding memory; surfacing it lets the model do so.
-        - `partly_superseded_by`: ACTIVE memories that say a value in this hit
-          changed, where the hit says other things too (inbound `extends`
-          edges the cue code set).
         - `contradicts`: memories in unresolved contradiction with this hit,
           either direction (the relation is symmetric per the LinkType
           docstring — both surface, reconcile, typically via memory_verify).
 
         Each entry: `{id, scopes, summary, link_note}`. A key is omitted
         (absent, not null) when empty — the same absence-as-signal contract
-        as `depends_on_resolved`. Bounded by `max_per_hit` and, but for
-        `partly_superseded_by`, by `max_total` over the whole list.
+        as `depends_on_resolved`. Bounded by `max_per_hit` and by `max_total`
+        over the whole list.
 
         Edges come from the store's canonical `memory_links` table. A
         successful answer, including an empty one, wins over the older
@@ -1727,11 +1716,6 @@ class ResponseBuilder:
             superseded_by = [
                 (oid, note) for (t, oid, note) in inbound if t == "supersedes"
             ]
-            changed_by = [
-                (oid, note)
-                for (t, oid, note) in inbound
-                if t == "extends" and (note or "").startswith(CHANGE_NOTE)
-            ]
             # Contradiction is symmetric: collect both directions, dedup by
             # the other memory's id (a bidirectional pair links twice).
             contradicts: list[tuple[str, str | None]] = []
@@ -1757,182 +1741,7 @@ class ResponseBuilder:
                         total += 1
                 if resolved:
                     hit_dict[key] = resolved
-
-            # Outside `max_total`: a hit past the tenth whose value changed
-            # would read as current, and nothing else on it says otherwise.
-            changed: list[dict[str, Any]] = []
-            held = memory_by_id.get(hit.id)
-            for oid, note in changed_by:
-                if len(changed) >= max_per_hit:
-                    break
-                entry = _resolve(oid, note)
-                if entry is None:
-                    continue
-                if held is not None and brought_up(note, held, memory_by_id[oid]):
-                    continue  # It was brought up to date since.
-                changed.append(entry)
-            if changed:
-                hit_dict["partly_superseded_by"] = changed
         return dict(links_map)
-
-    def attach_recent_negative_outcomes(
-        self,
-        out: list[dict[str, Any]],
-        hits: list[MemoryHit],
-        events: list[dict[str, Any]],
-        *,
-        now: datetime,
-        window_days: int = NEGATIVE_OUTCOME_WINDOW_DAYS,
-        settled: Mapping[str, datetime] | None = None,
-    ) -> None:
-        """Mutate `out` in-place, adding `recent_negative_outcomes` to any
-        hit whose memory has been ignored or contradicted within the
-        window AND not since been applied, corrected or verified.
-
-        Negative outcomes that have been superseded by a later applied
-        event are filtered out — the user already validated the memory
-        after the rejection, surfacing the rejection would be misleading.
-        So are the ones at or before the id's moment in `settled`, when
-        its text was last changed or it was last verified
-        (`recent_rejections`): the text that was rejected is corrected or
-        attested since.
-        Only "ignored" and "contradicted" count as negative; "corrected"
-        is audit-only (the model fixed and moved on); "applied" is the
-        positive case.
-
-        Shape per hit (when present):
-
-            "recent_negative_outcomes": [
-                {
-                    "outcome": "ignored" | "contradicted",
-                    "most_recent_ts": "...",
-                    "count_in_window": N,
-                    "session_id": "...",
-                    "note": str | None,
-                    "claim_excerpt": str | None,
-                }
-            ]
-
-        Keyed by `outcome` so each hit gets at most one entry per outcome
-        type (so 2 entries max — one ignored, one contradicted). The
-        `claim_excerpt` field (T1.1) is the load-bearing claim recorded
-        at rejection time, when present — it tells the model not just
-        "this was rejected" but "*this specific claim* was rejected",
-        which it can use to rephrase or skip the body's bad sentence.
-
-        The field is OMITTED (key absent from the dict, not null) when
-        no qualifying negative outcomes exist — same absence-as-signal
-        contract as `commit_drift_count`.
-        """
-        if not out or not hits or not events:
-            return
-
-        hit_ids = {hit.id for hit in hits}
-        cutoff = now.timestamp() - window_days * 86400
-
-        # Walk events once. Build per-id timelines of use events filtered
-        # to the window and to the hit ids — we don't care about events
-        # for memories that aren't in this result set.
-        per_id_events: dict[str, list[dict[str, Any]]] = {}
-        for event in events:
-            if event.get("kind") != "use":
-                continue
-            ts_str = event.get("ts")
-            if not isinstance(ts_str, str):
-                continue
-            # Canonical parse: tz-aware UTC, or None on malformed input.
-            # An offset-less event ts (e.g. a hand-written or legacy
-            # "2026-05-31T12:00:00") would otherwise come back naive, and
-            # then (a) `ts.timestamp()` below would read the wall-clock in
-            # the host's LOCAL zone — silently mis-windowing the event by
-            # the local UTC offset — and (b) the `timeline.sort(...)` further
-            # down would mix naive and tz-aware datetimes and raise
-            # `TypeError`. `parse_event_ts` stamps UTC on offset-less input
-            # so both the window math and the sort stay correct everywhere.
-            ts = parse_event_ts(ts_str)
-            if ts is None or ts.timestamp() < cutoff:
-                continue
-            # Legacy fallback for `memory_ids` — same class as the
-            # 70e41a4 llm.py fix. Old `use` archives have `memory_ids`.
-            #
-            # Never iterate the raw field: this attach runs on every
-            # hit-producing memory_search with NO flag gate, so one
-            # scalar / nested-list `ids` in the plaintext event log was
-            # a full retrieval outage until rotation. `_event_id_items`
-            # (the shared normalizer) preserves each id's ORIGINAL index
-            # so `claim_excerpts` — recorded parallel to the raw list —
-            # still attributes to the right slot when malformed elements
-            # are dropped.
-            seen_ids: set[str] = set()
-            for i, mid in _event_id_items(event.get("ids") or event.get("memory_ids")):
-                if mid not in hit_ids or mid in seen_ids:
-                    continue
-                seen_ids.add(mid)
-                # A row written before 9.0.0rc18 can hold a token in its
-                # note or excerpt, read here as its bare name (ENG-189).
-                per_id_events.setdefault(mid, []).append(
-                    {
-                        "ts": ts,
-                        "outcome": event.get("outcome"),
-                        "auto": bool(event.get("auto")),
-                        "session": event.get("session") or event.get("session_id"),
-                        "note": named_tokens(event.get("note")),
-                        "claim_excerpt": named_tokens(_claim_at_index(event, i)),
-                    }
-                )
-
-        for hit_dict, hit in zip(out, hits):
-            timeline = per_id_events.get(hit.id)
-            if not timeline:
-                continue
-            timeline.sort(key=lambda e: e["ts"])
-
-            # Walk timeline chronologically. A GENUINE applied event after a
-            # negative supersedes it: the user/model validated the memory
-            # after rejecting it earlier, so the rejection no longer tells us
-            # anything actionable. But the auto-`record_use` fallback emits
-            # outcome="applied" with no model/user judgment — it fires merely
-            # because a re-surfaced use-token was never explicitly settled. An
-            # auto-apply must NOT clear a contradiction, or a memory the model
-            # explicitly flagged as wrong would lose its warning the next time
-            # it's retrieved. Only a non-auto applied event supersedes.
-            ignored_active: list[dict[str, Any]] = []
-            contradicted_active: list[dict[str, Any]] = []
-            settled_ts = (settled or {}).get(hit.id)
-            for entry in timeline:
-                if settled_ts is not None and entry["ts"] <= settled_ts:
-                    continue
-                outcome = entry["outcome"]
-                if outcome == "applied" and not entry.get("auto"):
-                    ignored_active.clear()
-                    contradicted_active.clear()
-                elif outcome == "ignored":
-                    ignored_active.append(entry)
-                elif outcome == "contradicted":
-                    contradicted_active.append(entry)
-                # "corrected" is audit-only; skip.
-
-            entries: list[dict[str, Any]] = []
-            for bucket, outcome_label in (
-                (ignored_active, "ignored"),
-                (contradicted_active, "contradicted"),
-            ):
-                if not bucket:
-                    continue
-                most_recent = bucket[-1]
-                entries.append(
-                    {
-                        "outcome": outcome_label,
-                        "most_recent_ts": isoformat(most_recent["ts"]),
-                        "count_in_window": len(bucket),
-                        "session_id": most_recent.get("session"),
-                        "note": most_recent.get("note"),
-                        "claim_excerpt": most_recent.get("claim_excerpt"),
-                    }
-                )
-
-            if entries:
-                hit_dict["recent_negative_outcomes"] = entries
 
 
 def _admitted_ids(
@@ -2087,91 +1896,6 @@ def _linked_ids(
     }
 
 
-def settled_at(record: Memory | MemoryHit) -> datetime:
-    """When `record` was made or last verified, whichever came later: a use
-    that rejected it at or before then objects to nothing now. A change of
-    its text settles one too, and `updated` does not say when that was: a
-    change of scopes, links or category moves it and answers no doubt about
-    what the memory says. `recent_rejections` reads the log for that."""
-    if record.last_verified_at is None:
-        return record.created
-    return max(record.created, record.last_verified_at)
-
-
-def recent_rejections(
-    store: Any,
-    records: Sequence[Memory | MemoryHit],
-    *,
-    now: datetime,
-) -> dict[str, list[dict[str, Any]]]:
-    """The uses recorded through memory_record_use that rejected each of
-    `records` (ignored or contradicted) within
-    `NEGATIVE_OUTCOME_WINDOW_DAYS`, after its last verify (`settled_at`)
-    and the last change of its text, and were not followed by an applied
-    use, by id (`ResponseBuilder.attach_recent_negative_outcomes`'s
-    entries).
-
-    Two reads, as the search makes them: the window's negative rows
-    (`Store.negative_uses`), and only when one names an id, the window's
-    ``use`` and ``update`` rows that name it (`Store.events_of_kinds`),
-    which say whether it was applied or its text changed since. Ids nothing
-    rejected read no such row."""
-    from datetime import timedelta
-    from types import SimpleNamespace
-
-    since = now - timedelta(days=NEGATIVE_OUTCOME_WINDOW_DAYS)
-    settled = {record.id: settled_at(record) for record in records}
-    rejected: set[str] = set()
-    for event in store.negative_uses(since):
-        named = event.get("ids") or event.get("memory_ids")
-        rejected.update(mid for _, mid in _event_id_items(named) if mid in settled)
-    if not rejected:
-        return {}
-    events = list(
-        store.events_of_kinds(
-            ("use", "update", "write"), since=since, naming=sorted(rejected)
-        )
-    )
-    for event in events:
-        if not wrote_text(event) or event["id"] not in settled:
-            continue
-        at = parse_event_ts(event.get("ts"))
-        if at is not None and at > settled[event["id"]]:
-            settled[event["id"]] = at
-    rows: list[dict[str, Any]] = [{"id": mid} for mid in sorted(rejected)]
-    ResponseBuilder(stale_after_days=0).attach_recent_negative_outcomes(
-        rows,
-        [SimpleNamespace(id=row["id"]) for row in rows],  # type: ignore[misc]
-        events,
-        now=now,
-        settled=settled,
-    )
-    return {
-        row["id"]: row["recent_negative_outcomes"]
-        for row in rows
-        if row.get("recent_negative_outcomes")
-    }
-
-
-def _rejection_note(entries: Sequence[dict[str, Any]]) -> str:
-    """One sentence per outcome: what the user did, how often, and when."""
-    parts = []
-    for entry in entries:
-        count = entry["count_in_window"]
-        times = (
-            ""
-            if count == 1
-            else f" {count} times in the last {NEGATIVE_OUTCOME_WINDOW_DAYS} days, last"
-        )
-        day = str(entry["most_recent_ts"])[:10]
-        parts.append(f"A use marked it {entry['outcome']}{times} on {day}.")
-    parts.append(
-        "It clears once the memory's text is corrected, it is verified, "
-        "or a later use applies it."
-    )
-    return " ".join(parts)
-
-
 #: The paths a reason names before it counts the rest.
 _REASON_PATHS = 3
 
@@ -2204,7 +1928,7 @@ def check_reason(
     untrusted: str | None = None,
     contradicted_by: Sequence[str] = (),
     disputed_by: Sequence[tuple[str, str]] = (),
-    rejections: Sequence[dict[str, Any]] = (),
+    marked_wrong: str | None = None,
     claims_false: Sequence[str] = (),
     check_failed: str | None = None,
 ) -> str | None:
@@ -2212,9 +1936,9 @@ def check_reason(
     files that failed, the missing paths, the paths attested absent that are
     present, the commits since the stamp and the claims they touch, a commit
     leg that could not be read and why, a stamp this host did not make, the
-    records a link says it contradicts, the open pairs it is in, and the uses
-    that rejected it lately. None when there is nothing a check could act
-    on."""
+    records a link says it contradicts, the open pairs it is in, and the use
+    that marked it wrong (`recall_admission.marked_wrong`). None when there is
+    nothing a check could act on."""
     parts: list[str] = []
     anchored = [path for path in missing if path in set(anchored_missing)]
     anchored += [path for path in anchored_missing if path not in anchored]
@@ -2274,8 +1998,12 @@ def check_reason(
     disputed = dispute_reason(disputed_by)
     if disputed:
         parts.append(disputed)
-    if rejections:
-        parts.append(_rejection_note(rejections))
+    if marked_wrong:
+        parts.append(
+            f"A use marked it wrong on {marked_wrong[:10]}, so nothing brings it up "
+            "by itself. If it holds, memory_update(id, verified=True) clears that; "
+            "if not, correct its text."
+        )
     return " ".join(parts) or None
 
 
@@ -2317,7 +2045,7 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     `_contradicted_by`), an open pair that gives another value
     (`_response_objections.disputing`, `_disputed_by`), a claim that no
     longer holds (`verdict.claims_gone_false`, `_claims_false`), a check of
-    its files that failed, a recent rejection, a store opened without its
+    its files that failed, a use that marked it wrong, a store opened without its
     key, or a trust row that says the record did not come through this
     host's log (`_untrusted`). A memory that was replaced, or is held out of
     force, reads so whatever its checks found (`_response_objections`). One
@@ -2334,7 +2062,7 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
         or row.get("_disputed_by")
         or row.get("_claims_false")
         or (row.get("path_drift") or {}).get("failed")
-        or row.get("recent_negative_outcomes")
+        or row.get("_marked_wrong")
         or row.get("trust_unavailable")
         or untrusted
     )
@@ -2392,7 +2120,7 @@ def _row_reason(
             for pair in row.get("_disputed_by") or ()
             if pair[0] not in contradicted_by
         ],
-        rejections=row.get("recent_negative_outcomes") or (),
+        marked_wrong=row.get("_marked_wrong"),
         check_failed=drift.get("failed"),
         claims_false=[
             found.said
@@ -2578,15 +2306,3 @@ def _stamp_hit_drift(
         cited_missing=len(hit.path_drift_missing_paths),
         attested_absent_present=len(hit.path_drift_present_but_attested_absent),
     )
-
-
-def _claim_at_index(event: dict[str, Any], index: int) -> str | None:
-    """Pluck the `claim_excerpts[index]` entry from a use event if the
-    event carries the field (T1.1). Returns None when claim_excerpts
-    is absent or the index is out of range — both legitimate states
-    for older events written before T1.1 landed."""
-    excerpts = event.get("claim_excerpts")
-    if not isinstance(excerpts, list) or index >= len(excerpts):
-        return None
-    value = excerpts[index]
-    return value if isinstance(value, str) else None

@@ -68,7 +68,7 @@ async def test_verified_literal_directory_is_still_that_directory_after_deletion
     verified = await _call(
         server, "memory_verify", id=written["id"], verified_paths=[raw]
     )
-    assert verified["verified_paths"] == []
+    assert "verified_paths" not in verified
     assert raw in verified["verified_path_targets"]
     if basis == "author-date":
         with Store(memory_dir) as store:
@@ -110,7 +110,7 @@ async def test_an_intentionally_absent_literal_directory_anchors_its_appearance(
     verified = await _call(
         server, "memory_verify", id=written["id"], verified_absent_paths=[raw]
     )
-    assert verified["verified_absent_paths"] == []
+    assert "verified_absent_paths" not in verified
     assert raw in verified["verified_absent_path_targets"]
     assert (await _call(server, "memory_verify", id=written["id"]))[
         "verified"
@@ -225,7 +225,7 @@ async def test_path_mode_fixes_the_choice_between_a_literal_and_a_reference_twin
     )
     chosen = "src/app.py" if mode == "reference" else name
     assert verified["verified_path_targets"] == {name: chosen}
-    assert verified["verified_paths"] == ([name] if mode == "reference" else [])
+    assert verified.get("verified_paths") == ([name] if mode == "reference" else None)
     if basis == "author-date":
         with Store(memory_dir) as store:
             store.mark_verified(written["id"], verified_head=None)

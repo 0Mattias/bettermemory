@@ -17,6 +17,7 @@ from .. import standing as _standing
 from .._response import isoformat, isoformat_optional, verdict_and_reason
 from ..answer_size import Room
 from ..models import utcnow
+from ..recall_admission import marked_wrong
 from ..store import MemoryNotFoundError, TombstonedError
 from ..store_schema import absent_text
 from ..verdict import claims_gone_false, memory_verdict
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
     from ..admission import Admission
     from ..models import Memory
     from ..claims import FalseClaim
+    from ..location import Caller
     from ..session import SessionState
     from ..verdict import MemoryVerdict
 
@@ -83,7 +85,7 @@ def _show_one(
     # boundary refuses with its words (`_refusals_as_tool_errors`).
     memory = deps.store.load_one(id)
     text, part = room.take(memory.id, memory.body, start)
-    shown, links, gone_false = _show_verdict(deps, memory)
+    shown, caller, links, gone_false = _show_verdict(deps, memory)
     drift = shown.path_drift
     commit_drift = shown.commit_drift
     # The links payload carries `provenance` too: how the record entered
@@ -125,8 +127,16 @@ def _show_one(
     note_overtaken(deps, [memory.id], read_at)
     out = deps.responses.render_show(shown_state, memory, drift)
     # A held rule is delivered nowhere, whatever its home says.
-    if not out.get("held") and _everywhere.recorded_everywhere(deps.store, memory.id):
+    if out.get("held"):
+        return out
+    if _everywhere.recorded_everywhere(deps.store, memory.id):
         out["holds_in"] = _everywhere.EVERY_PROJECT
+    elif not links.admits_id(memory.id):
+        # Not of the caller's project, which `origin` can still name: a rule
+        # moved into another one keeps where it was written.
+        where = _everywhere.holds_in(caller, links.home(memory.id), memory.scopes)
+        if where is not None:
+            out["holds_in"] = where
     return out
 
 
@@ -141,14 +151,19 @@ def _apply_objection(
     record objects to it, as the search keeps it on a hit: the active, admitted records
     that replaced it (`_response.superseding_ids`), those a `contradicts` link
     names in either direction (`_response.contradicting_ids`), the open pairs
-    it is in (`_response_objections.disputing`) and the recent uses that
-    rejected it (`_response.recent_rejections`).
+    it is in (`_response_objections.disputing`) and the use that
+    marked it wrong (`recall_admission.marked_wrong`).
     `_response.verdict_and_reason` reads them.
 
     A memory the caller's own project does not hold is read as a search over
     every project reads it."""
-    from .._response import contradicting_ids, recent_rejections, superseding_ids
-    from .._response_objections import disputing, holding_here, objecting_here
+    from .._response import contradicting_ids, superseding_ids
+    from .._response_objections import (
+        disputing,
+        holding_here,
+        objecting_here,
+        partly_superseding,
+    )
     from ..membership import SEARCH_UNSCOPED
 
     record_id = shown_state["id"]
@@ -159,6 +174,9 @@ def _apply_objection(
     )
     shown_state["_superseded_by"] = holding_here(
         links, record_id, replaced.get(record_id, [])
+    )
+    shown_state["partly_superseded_by"] = partly_superseding(
+        deps.store, record_id, links, excluded
     )
     disputed = disputing(
         deps.store, [record_id], admission=links, excluded_scopes=excluded
@@ -172,16 +190,15 @@ def _apply_objection(
     shown_state["_contradicted_by"] = objecting_here(
         links, record_id, contradicted.get(record_id, [])
     )
-    rejections = recent_rejections(deps.store, [memory], now=utcnow())
-    if rejections:
-        shown_state["recent_negative_outcomes"] = rejections[record_id]
+    marks = marked_wrong(deps.store, [memory])
+    shown_state["_marked_wrong"] = marks.get(record_id)
 
 
 def _show_verdict(
     deps: ToolHandlers, memory: Memory
-) -> tuple[MemoryVerdict, Admission, list[FalseClaim]]:
+) -> tuple[MemoryVerdict, Caller, Admission, list[FalseClaim]]:
     """Take the shown memory; return its verdict for the caller's checkout,
-    the caller's LINKS admission, and the claims of an unstamped record that
+    the caller, the caller's LINKS admission, and the claims of an unstamped record that
     no longer hold (`verdict.claims_gone_false`)."""
     from .. import _handlers as _h
 
@@ -216,7 +233,7 @@ def _show_verdict(
         admission=links,
     )
     gone_false = claims_gone_false([memory], anchoring=anchoring)
-    return verdict, links, gone_false.get(memory.id, [])
+    return verdict, caller, links, gone_false.get(memory.id, [])
 
 
 def _show_response(

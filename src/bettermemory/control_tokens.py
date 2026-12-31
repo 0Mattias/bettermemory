@@ -453,8 +453,7 @@ def named_tokens(value: Any) -> Any:
 #: reads, and the tools put most of them back in front of a model as
 #: written: a tombstone's reason in a later write's `previously_removed`
 #: matches, a link's or a conflict verdict's note, a claim and an
-#: attestation in `memory_show`, a use's note and claim excerpt in
-#: memory_search's `recent_negative_outcomes`, a use's and a verify's
+#: attestation in `memory_show`, a use's and a verify's
 #: note in the memory's history. Each one the signed
 #: log records stays there, since no path rewrites the log. A flag would
 #: pass a steered writer as readily as an honest one, as on the body

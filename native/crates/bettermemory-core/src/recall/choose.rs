@@ -349,17 +349,26 @@ pub fn seen_in_segment<T: PromptTurnView, J: Sessions>(
 
 /// `_contradiction_open`.
 pub fn contradiction_open(memory: &ChoiceMemory, contradicted: &HashMap<PyStr, DateTime>) -> bool {
-    let Some(stamp) = contradicted.get(&memory.id) else {
-        return false;
-    };
-    let mut answered = memory.updated.map(DateTime::assume_utc);
-    let verified = memory.last_verified_at.map(DateTime::assume_utc);
-    if let Some(v) = verified {
-        if answered.as_ref().is_none_or(|a| at(&v) > at(a)) {
-            answered = Some(v);
-        }
-    }
-    answered.is_none_or(|a| at(stamp) > at(&a))
+    contradicted.get(&memory.id).is_some_and(|stamp| {
+        open_since(
+            stamp,
+            memory.updated.as_ref(),
+            memory.last_verified_at.as_ref(),
+        )
+    })
+}
+
+/// Whether a mark made at `stamp` came after the later of the memory's last
+/// change and its last check.
+pub fn open_since(
+    stamp: &DateTime,
+    updated: Option<&DateTime>,
+    verified: Option<&DateTime>,
+) -> bool {
+    [updated, verified]
+        .into_iter()
+        .flatten()
+        .all(|answered| at(stamp) > at(&answered.assume_utc()))
 }
 
 /// `_unless_standing`: `contradicted` less the standing records'.

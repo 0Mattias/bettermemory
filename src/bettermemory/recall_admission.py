@@ -26,7 +26,7 @@ from typing import Any
 
 from . import identity
 from . import standing as _standing
-from .admission import NO_RESOLUTION, Admission
+from .admission import EVERY_RECORD, NO_RESOLUTION, Admission, RecordView
 from .config import Config
 from .events import disk_refused
 from .location import Exchange
@@ -40,7 +40,7 @@ from .origin import (
 )
 from .recall_state import SUMMARY_CHARS
 from .store import STORE_FILENAME, Store
-from .time_utils import ensure_utc
+from .time_utils import ensure_utc, isoformat_utc
 
 log = logging.getLogger("bettermemory.recall")
 
@@ -165,7 +165,7 @@ def disputed_marks(pairs: Iterable[tuple[str, str, str]]) -> dict[str, str]:
 
 
 def _unless_standing(
-    store: Store, admission: Admission, contradicted: dict[str, datetime]
+    store: Store, admission: RecordView, contradicted: dict[str, datetime]
 ) -> dict[str, datetime]:
     """`contradicted` less the standing records': a ``contradicted`` use
     is the agent's word, and it does not take the user's rule out of
@@ -189,6 +189,20 @@ def _contradiction_open(memory: Memory, contradicted: Mapping[str, datetime]) ->
     if verified is not None and (answered is None or verified > answered):
         answered = verified
     return answered is None or stamp > answered
+
+
+def marked_wrong(store: Store, memories: Iterable[Memory]) -> dict[str, str]:
+    """Those of `memories` that a use marked ``contradicted`` and that nothing
+    has answered for since, each with that use's time: what the session brief
+    and the prompt recall leave out, so a search and a show say so. Only a log
+    from version 8 or an early 9 holds such a use."""
+    held = {memory.id: memory for memory in memories}
+    marks = _unless_standing(store, EVERY_RECORD, store.contradicted_at(list(held)))
+    return {
+        memory_id: isoformat_utc(at)
+        for memory_id, at in marks.items()
+        if _contradiction_open(held[memory_id], marks)
+    }
 
 
 def _resolve_caller(

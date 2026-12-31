@@ -6,15 +6,14 @@
 //!
 //! Effects are arguments ([`Show`]): the store's reads through
 //! [`ShowStore`] and `standing::reads::StandingStore`, the objections
-//! (`_response.contradicting_ids` and `recent_rejections`) through
+//! (`_response.contradicting_ids` and the marks of a use) through
 //! [`ShowObjections`], the recorder as a `UseLog`, the session's clock and
 //! random source, the call's budget scope, the caller ([`ShowCaller`]:
 //! `caller_anchoring`, `Admission.of` and `capture_origin`, called once
 //! the record is loaded, as `_show_verdict` calls them), the commit legs'
 //! passes (built from the admission the caller resolved, so the legs, the
 //! passes and the objections read one object), the path-drift read, and
-//! the clock as two reads in the reference's order (the verdict's
-//! `utcnow`, then `recent_rejections`').
+//! the clock.
 
 use std::collections::BTreeSet;
 use std::hash::Hash;
@@ -27,11 +26,11 @@ use crate::datetime::DateTime;
 use crate::fsdata::Flavour;
 use crate::git_read_budget::{self, Progresses, Scope};
 use crate::in_force::RecordView;
+use crate::marked_wrong::marked_wrong;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, Origin};
 use crate::response_counts::{apply_commit_drift_unchecked, apply_commit_drift_unread};
 use crate::response_reason::{verdict_and_reason, Raised};
-use crate::response_rejections::settled_at;
 use crate::response_render::{render_show, ClaimRejected, Fault, PathDriftLists};
 use crate::response_trust::{
     apply_trust, apply_trust_unavailable, get, set, Row, TRUST_UNAVAILABLE_RECOMMENDATION,
@@ -78,7 +77,7 @@ pub trait ShowStore {
     fn can_verify(&mut self) -> bool;
 }
 
-/// `_response.contradicting_ids` and `recent_rejections` for one record.
+/// `_response.contradicting_ids` and what else objects to one record.
 pub trait ShowObjections<D> {
     type Error;
     /// `contradicting_ids(store, [id], admission=, excluded_scopes=)
@@ -106,15 +105,16 @@ pub trait ShowObjections<D> {
         admission: &mut D,
         excluded: &BTreeSet<PyStr>,
     ) -> Result<Vec<PyValue>, Self::Error>;
-    /// `recent_rejections(store, [memory], now=)`: the entries of `id`,
-    /// made or last verified at `settled` (`settled_at`), or None where
-    /// the dict is empty.
-    fn recent_rejections(
+    /// `partly_superseding(store, id, admission, excluded)`: the record that
+    /// says a value of this one changed.
+    fn partly_superseding(
         &mut self,
         id: &str,
-        settled: &DateTime,
-        now: &DateTime,
-    ) -> Result<Option<PyValue>, Self::Error>;
+        admission: &mut D,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, Self::Error>;
+    /// `store.contradicted_at([id]).get(id)`: when a use last marked it wrong.
+    fn contradicted_at(&mut self, id: &str) -> Result<Option<DateTime>, Self::Error>;
 }
 
 /// The caller `_show_verdict` resolves once the record is loaded: its
@@ -185,7 +185,7 @@ pub struct Show<'c, C, P> {
     pub passes: P,
     pub flavour: Flavour,
     pub path_drift: &'c mut PathDriftFn<'c, ClaimAnchor>,
-    /// `models.utcnow`, read twice: the verdict's, then the rejections'.
+    /// `models.utcnow`, the verdict's.
     pub now: &'c mut dyn FnMut() -> DateTime,
     /// `config.behavior.verification_stale_days`, also the builder's.
     pub stale_after_days: i64,
@@ -583,6 +583,10 @@ where
         .superseding_ids(&record_id, &mut admission, &excluded)
         .map_err(ShowError::Objections)?;
     set(&mut row, "_superseded_by", PyValue::List(superseded));
+    let changed = objections
+        .partly_superseding(&record_id, &mut admission, &excluded)
+        .map_err(ShowError::Objections)?;
+    set(&mut row, "partly_superseded_by", PyValue::List(changed));
     let disputed = objections
         .disputing(&record_id, &mut admission, &excluded)
         .map_err(ShowError::Objections)?;
@@ -591,16 +595,13 @@ where
         .contradicting_ids(&record_id, &mut admission, &excluded)
         .map_err(ShowError::Objections)?;
     set(&mut row, "_contradicted_by", PyValue::List(contradicted));
-    let later = (now)();
-    let rejections = objections
-        .recent_rejections(
-            &record_id,
-            &settled_at(&f.created, f.last_verified_at.as_ref()),
-            &later,
-        )
+    let at = objections
+        .contradicted_at(&record_id)
         .map_err(ShowError::Objections)?;
-    if let Some(entries) = rejections {
-        set(&mut row, "recent_negative_outcomes", entries);
+    let marks: Vec<_> = at.into_iter().map(|at| (f.id.clone(), at)).collect();
+    let marked = marked_wrong(store, marks, std::slice::from_ref(&memory));
+    if let Some((_, at)) = marked.map_err(ShowError::Standing)?.pop() {
+        set(&mut row, "_marked_wrong", at);
     }
     // The show event, its keywords in the reference's order.
     let count = |v: &Vec<String>| PyValue::Int(v.len().to_string());

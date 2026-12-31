@@ -62,6 +62,7 @@ from typing import TYPE_CHECKING, Any, Callable, NamedTuple, cast
 
 from ..answer_size import WHOLE_HIT_CHARS, WHOLE_TEXTS_CHARS, Room
 from ..models import Source, utcnow, validate_scope
+from ..recall_admission import marked_wrong
 from ..search import (
     CorpusStats,
     SearchMode,
@@ -577,7 +578,6 @@ async def memory_search(
         links=relations,
         excluded=excluded,
         disabled=set(state.disabled_scopes),
-        now=now,
     )
     expansion = _expand_top_hit(
         deps,
@@ -986,31 +986,11 @@ def _attach_hit_relations(
     links: Admission,
     excluded: set[str],
     disabled: set[str],
-    now: datetime,
 ) -> None:
-    """Take the response rows; attach recent negative outcomes and link
-    relations, and put a listed replacement ahead of what it replaced. `excluded` keeps records out of the annotation pass; only
+    """Take the response rows; attach link relations and what objects to
+    each hit, and put a listed replacement ahead of what it replaced. `excluded` keeps records out of the annotation pass; only
     `disabled`, the session's disabled scopes, keeps the record that
     contradicts or replaces a hit from being named on it."""
-    # Per-hit `recent_negative_outcomes`: a hit that was ignored or
-    # contradicted inside the window and not applied, corrected or verified
-    # since says so, so the model does not keep re-suggesting what was
-    # rejected. The window
-    # is thirty days and nearly every ``use`` row in it is an applied
-    # one, so the read is in two steps: the window's negative rows, which
-    # the store keeps as it reads them (`Store.negative_uses`), and, only
-    # when one of them names a hit, the window's ``use`` rows that name
-    # that hit (`Store.events_of_kinds`'s `naming`), which say whether it
-    # was applied since. A search none of whose hits was rejected reads
-    # no ``use`` row.
-    if out:
-        from .._response import recent_rejections
-
-        rejected = recent_rejections(deps.store, hits, now=now)
-        for row in out:
-            if row["id"] in rejected:
-                row["recent_negative_outcomes"] = rejected[row["id"]]
-
     if out:
         # Per-hit `superseded_by` / `contradicts`: activate the
         # supersedes/contradicts MemoryLink edges as trust signals. Like
@@ -1036,7 +1016,11 @@ def _attach_hit_relations(
         # hit are read the same way: a hit whose replacement goes unnamed
         # reads as current.
         from .._response import contradicting_ids, superseding_ids
-        from .._response_objections import disputing, replacements_first
+        from .._response_objections import (
+            disputing,
+            partly_superseding,
+            replacements_first,
+        )
 
         contradicted = contradicting_ids(
             deps.store,
@@ -1058,10 +1042,18 @@ def _attach_hit_relations(
             admission=links,
             excluded_scopes=disabled,
         )
+        marks = marked_wrong(deps.store, memories)
         for row in out:
+            row["_marked_wrong"] = marks.get(row["id"])
             row["_contradicted_by"] = contradicted.get(row["id"], [])
             row["_superseded_by"] = superseded.get(row["id"], [])
             row["_disputed_by"] = disputed.get(row["id"], [])
+            if any(
+                kind == "extends" for kind, *_ in links_map.get(row["id"], ([], []))[1]
+            ):
+                row["partly_superseded_by"] = partly_superseding(
+                    deps.store, row["id"], links, disabled
+                )
             _leave_out_exceptions(row, links)
         # A hit held out of force (a standing record no roster has read,
         # ENG-200, or a fact whose replacement was removed) is flagged, so
@@ -1087,11 +1079,10 @@ def _leave_out_exceptions(row: dict[str, Any], links: Admission) -> None:
     whole lists of ids alike."""
     from .._response_objections import holding_here, objecting_here
 
-    for key in ("superseded_by", "partly_superseded_by"):
-        entries = row.pop(key, ())
-        here = set(holding_here(links, row["id"], [entry["id"] for entry in entries]))
-        if here:
-            row[key] = [entry for entry in entries if entry["id"] in here]
+    entries = row.pop("superseded_by", ())
+    here = set(holding_here(links, row["id"], [entry["id"] for entry in entries]))
+    if here:
+        row["superseded_by"] = [entry for entry in entries if entry["id"] in here]
     row["_superseded_by"] = holding_here(links, row["id"], row["_superseded_by"])
     against = row["_contradicted_by"], [pair[0] for pair in row["_disputed_by"]]
     here = set(objecting_here(links, row["id"], [i for ids in against for i in ids]))

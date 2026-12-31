@@ -1627,7 +1627,7 @@ async def test_verify_passing_empty_list_clears_prior(
         verified_paths=[extant],
     )
     cleared = await _call(server, "memory_verify", id=res["id"], verified_paths=[])
-    assert cleared["verified_paths"] == []
+    assert "verified_paths" not in cleared
 
 
 # ---------------------------------------------------------------------------

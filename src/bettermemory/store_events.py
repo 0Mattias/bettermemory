@@ -341,8 +341,7 @@ def events_of_kinds(
     every row that names one in any field, and possibly a row that holds
     the same characters elsewhere, so the reader still decides what a row
     says. SQLite makes the test before a row is parsed, which is what a
-    reader of a few records' events over a long window pays for (a
-    search's rejection notes, thirty days of ``use`` rows). An empty
+    reader of a few records' events over a long window pays for. An empty
     `naming` reads nothing."""
     names = sorted(set(kinds))
     if not names:

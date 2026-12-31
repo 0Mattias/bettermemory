@@ -22,11 +22,10 @@ admission data, homes read from the store); its ``on(LINKS)`` is a double
 that admits every id but those the row hides, and counts drift for none.
 The store is the real one but for the reads the relations make, which
 answer from the row's script (``store``): the link rows, the trust rows
-(None: a store without its key), the negative and the ``use`` events, the
+(None: a store without its key), when a use marked a memory wrong, the
 returned marks and the standing rows of a held record. Each scripted read
 answers by a rule the Rust double repeats: ``links_for_many`` as the
-store's two queries order them, ``negative_uses`` every scripted row,
-``events_of_kinds`` the ``use`` rows naming an asked id, ``returned_rows``
+store's two queries order them, ``contradicted_at``, ``returned_rows``
 and ``standing_rows`` the scripted rows of the asked ids. ``scopes_for``
 and ``load_one`` are the store's own.
 
@@ -49,6 +48,7 @@ import asyncio
 import itertools
 import tempfile
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -163,20 +163,10 @@ class _Store:
         self.reads.append(["open_conflict_pairs"])
         return [tuple(pair) for pair in self.script.get("pairs", [])]
 
-    def negative_uses(self, since: Any) -> Any:
-        self.reads.append(["negative_uses", since.isoformat()])
-        return [dict(e) for e in self.script.get("negative", [])]
-
-    def events_of_kinds(self, kinds: Any, *, since: Any, naming: Any = None) -> Any:
-        self.reads.append(
-            ["events_of_kinds", list(kinds), since.isoformat(), sorted(naming)]
-        )
-        named = set(naming)
-        return [
-            dict(e)
-            for e in self.script.get("uses", [])
-            if e["kind"] in kinds and named & set(e.get("ids") or ())
-        ]
+    def contradicted_at(self, ids: Any) -> Any:
+        self.reads.append(["contradicted_at", list(ids)])
+        marks = self.script.get("marked", {})
+        return {i: datetime.fromisoformat(marks[i]) for i in ids if i in marks}
 
     def returned_rows(self, ids: Any = None) -> Any:
         self.reads.append(["returned_rows", list(ids)])
@@ -186,10 +176,6 @@ class _Store:
     def standing_rows(self, ids: Any = None) -> Any:
         self.reads.append(["standing_rows", list(ids)])
         return [dict(r) for r in self.script.get("standing", []) if r["id"] in ids]
-
-
-def _use(ts: str, ids: list[str], outcome: str, **kw: Any) -> dict[str, Any]:
-    return {"kind": "use", "ts": ts, "ids": ids, "outcome": outcome, **kw}
 
 
 #: (label, admission key, request, extra, store script).
@@ -303,29 +289,17 @@ CASES: tuple[tuple[str, str, dict[str, Any], dict[str, Any], dict[str, Any]], ..
         {"trust": {rid(2): ["local", None], rid(3): ["local", None]}},
     ),
     (
-        "recent negative outcomes",
+        "marked wrong",
         "alpha/unscoped",
         {"query": "docker"},
         {},
         {
-            "negative": [
-                _use("2026-06-01T10:00:00Z", [rid(0)], "ignored", session="s1"),
-                _use("2026-06-01T11:00:00Z", [rid(1)], "contradicted", note="no"),
-                _use("2026-05-29T11:00:00Z", [rid(9)], "ignored"),
-            ],
-            "uses": [
-                _use("2026-06-01T10:00:00Z", [rid(0)], "ignored", session="s1"),
-                _use("2026-06-01T11:00:00Z", [rid(1)], "contradicted", note="no"),
-                _use("2026-06-01T11:30:00Z", [rid(1)], "applied"),
-            ],
+            "marked": {
+                rid(0): "2026-06-01T10:00:00+00:00",
+                rid(1): "2001-01-01T00:00:00+00:00",
+                rid(9): "2026-06-01T10:00:00+00:00",
+            }
         },
-    ),
-    (
-        "negative for no hit reads no use",
-        "alpha/unscoped",
-        {"query": "docker"},
-        {},
-        {"negative": [_use("2026-05-30T10:00:00Z", [rid(9)], "ignored")]},
     ),
     (
         "held",

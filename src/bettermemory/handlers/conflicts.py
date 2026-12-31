@@ -58,6 +58,7 @@ from ..store import ConcurrentUpdateError, MemoryNotFoundError, TombstonedError
 from ..store_schema import absent_text
 from . import slots as _slots
 from ._shared import Context, _advance_turn
+from .write import MAX_LINKS
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -507,6 +508,13 @@ def _resolve_verdict(
         link.type == LinkType.CONTRADICTS and link.target_id == candidate.b_id
         for link in source.links
     )
+    if not already and len(source.links) >= MAX_LINKS:
+        raise ValueError(
+            f"memory {candidate.a_id} holds {MAX_LINKS} links, the most a memory can, "
+            "so the pair cannot be linked. Leave out one it no longer needs with "
+            "memory_update(id, links=[...]), which takes the whole list, and give "
+            "the verdict again."
+        )
     link_written = False
 
     def _write_link_under_lock() -> None:

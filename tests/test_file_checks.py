@@ -168,7 +168,7 @@ def test_a_checked_file_the_disk_will_not_speak_of_is_not_missing(
             assert shown["staleness_verdict"] == FRESH
             assert shown["paths"][f"{disk}/backup.sh"] == "unconfirmed: not_readable"
         kept = shop.check(checked)
-        assert kept["verified_absent_paths"] == []
+        assert "verified_absent_paths" not in kept
         assert kept["verified_paths"] == [f"{disk}/backup.sh"]
     (disk / "backup.sh").unlink()
     assert FRESH not in (shop.verdict(named), shop.verdict(checked))
@@ -385,8 +385,8 @@ def test_a_memory_of_a_removed_worktree_can_be_checked_again(shop: Shop) -> None
     assert shop.call("memory_verify", id=held)["verified_head"] == head
     assert shop.verdict(held) == FRESH
     # A file only that branch had is not here to be looked at.
-    assert shop.call("memory_verify", id=lost)["verified_head"] is None
-    assert shop.call("memory_verify", id=told)["verified_head"] is None
+    assert "verified_head" not in shop.call("memory_verify", id=lost)
+    assert "verified_head" not in shop.call("memory_verify", id=told)
     shop.commit({"limits.py": "MAX = 60\n"})
     assert shop.verdict(held) == RECOMMENDED
 

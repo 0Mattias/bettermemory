@@ -6,14 +6,11 @@
 
 mod common;
 
-use bettermemory_core::datetime::DateTime;
 use bettermemory_core::handlers::show::ShowStore;
-use bettermemory_core::json::{dumps, DumpOptions};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::response_objections::{
     AdmissionError, Admit, Edge, LinkMap, ObjectionStore, ReadError as Family,
 };
-use bettermemory_core::response_trust::Row;
 use bettermemory_core::store::index_reads::{links_for_many, RawLink};
 use bettermemory_core::store::SqlValue;
 use bettermemory_core::store_bind::{BindError, StoreReads};
@@ -109,11 +106,6 @@ fn has_bytes(v: &Value) -> bool {
         Value::Array(a) => a.iter().any(has_bytes),
         _ => false,
     }
-}
-
-fn events(rows: Vec<Row>) -> Value {
-    let list = PyValue::List(rows.into_iter().map(PyValue::Dict).collect());
-    json!(text(&dumps(&list, DumpOptions::DEFAULT).unwrap()))
 }
 
 /// `gen_store_bind_reads._sweep_digest`.
@@ -277,20 +269,14 @@ fn check(
             };
             same("scopes", got, expected);
         }
-        "negative_uses" | "events_of_kinds" => {
-            let at = if fn_name == "negative_uses" { 1 } else { 2 };
-            let since = DateTime::from_isoformat(&arg(&call[at])).unwrap();
-            let got = if fn_name == "negative_uses" {
-                objection(reads.negative_uses(&since), events)
-            } else {
-                let kinds: Vec<String> = args(&call[1]).iter().map(|k| text(k)).collect();
-                let kinds: Vec<&str> = kinds.iter().map(String::as_str).collect();
-                let naming = (!call[3].is_null()).then(|| args(&call[3]));
-                objection(
-                    reads.events_of_kinds(&kinds, &since, naming.as_deref()),
-                    events,
-                )
-            };
+        "contradicted_at" => {
+            let ids = args(&call[1]);
+            let got = objection(reads.contradicted_at(&ids), |marks| {
+                json!(marks
+                    .iter()
+                    .map(|(id, at)| json!([text(id), at.isoformat()]))
+                    .collect::<Vec<_>>())
+            });
             let expected = match want.get("ok") {
                 Some(ok) => json!({ "ok": ok }),
                 None => want_family(),
@@ -334,7 +320,6 @@ fn every_bound_read_answers_as_the_reference() {
     let ledger = Ledger::new("golden_store_bind_reads", name);
     let mut failures = Vec::new();
     let mut total = 0;
-    let local = |_: &DateTime| -> Option<i32> { panic!("every since is aware") };
     for case in cases {
         let conn = store(header, "main");
         for sql in case
@@ -346,7 +331,7 @@ fn every_bound_read_answers_as_the_reference() {
             conn.execute_batch(sql.as_str().unwrap()).unwrap();
         }
         let mut uses = UseReads::new();
-        let mut reads = StoreReads::new(&conn, false, &mut uses, None, &local);
+        let mut reads = StoreReads::new(&conn, false, &mut uses, None);
         let calls = case["calls"].as_array().unwrap();
         let outs = case["out"].as_array().unwrap();
         assert_eq!(calls.len(), outs.len());

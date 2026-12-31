@@ -152,21 +152,19 @@ async def test_supersessions_do_not_hide_a_contradiction(server: Any) -> None:
     assert hit["contradicts"] == [rival]
 
 
-async def test_a_recent_rejection_asks_until_a_later_use_applies_it(
-    server: Any,
-) -> None:
+async def test_a_mark_as_wrong_asks_until_the_memory_is_changed(server: Any) -> None:
     rid = await _write(server, "the heron gateway retries three times")
-    await call_tool(
-        server, "memory_record_use", {"memory_ids": [rid], "outcome": "ignored"}
-    )
+    for outcome in ("contradicted", "applied"):
+        await call_tool(
+            server, "memory_record_use", {"memory_ids": [rid], "outcome": outcome}
+        )
     hit, shown = await _read(server, rid, "heron gateway retries")
     _agree(hit, shown)
     assert hit["staleness_verdict"] == "spot_check_recommended"
-    assert "ignored" in hit["reason"]
+    assert "A use marked it wrong" in hit["reason"]
 
-    await call_tool(
-        server, "memory_record_use", {"memory_ids": [rid], "outcome": "applied"}
-    )
+    text = "the heron gateway retries four times now"
+    await call_tool(server, "memory_update", {"id": rid, "content": text})
     hit, shown = await _read(server, rid, "heron gateway retries")
     _agree(hit, shown)
     assert hit["staleness_verdict"] == "fresh"

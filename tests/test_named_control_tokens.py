@@ -18,8 +18,7 @@ bare name every refusal names it by, leaving no token behind:
 - what a model reads is named where it is sent (`named_tokens`): every
   tool reply and refusal, the SDK's argument errors and the hooks' text;
 - the readers that hand an event's text to a model (a missed search's
-  preview and a resolution note in the health report, a use's note and
-  claim excerpt in memory_search's `recent_negative_outcomes`) name a
+  preview and a resolution note in the health report) name a
   token that a row written before 9.0.0rc18 still holds.
 """
 
@@ -34,7 +33,7 @@ import pytest
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import identity, store_events
+from bettermemory import identity
 from bettermemory.control_tokens import (
     _CONTROL_TOKENS,
     defang_control_tokens,
@@ -51,7 +50,6 @@ from bettermemory.store import Store
 from bettermemory.store_rows import event_import_payload
 
 from ._mcp import call_tool
-from ._internal_rows import raw_hits
 from .test_free_text_control_tokens import _log_text, _seed, _served
 from .test_recall_prompt import PromptWorld
 from .test_secret_scan import _run
@@ -66,16 +64,6 @@ OTHER = "/Users/u/src/elsewhere"
 @pytest.fixture
 def server(memory_dir: Path) -> tuple[Any, Store]:
     return _served(memory_dir)
-
-
-def _as_before(
-    store: Store, monkeypatch: pytest.MonkeyPatch, kind: str, **f: Any
-) -> None:
-    """An event row as a store wrote it before 9.0.0rc18, every string as
-    the caller gave it."""
-    with monkeypatch.context() as patch:
-        patch.setattr(store_events, "_redact_event_fields", dict)
-        store.record_event(kind, **f)
 
 
 def _rows(reply: Any) -> list[dict[str, Any]]:
@@ -479,37 +467,3 @@ async def test_a_refusal_quoting_the_caller_names_the_token(
     text = str(exc.value)
     assert find_control_tokens(text) == [], text
     assert "im_start" in text or "INST" in text, text
-
-
-# ---------------------------------------------------------------------------
-# Rows written before 9.0.0rc18
-# ---------------------------------------------------------------------------
-
-
-async def test_a_search_names_a_token_an_older_use_row_holds(
-    server: tuple[Any, Store], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    mcp, store = server
-    # The rejection the search computed, as its working rows carry it.
-    raw_hits(monkeypatch)
-    written = await call_tool(
-        mcp,
-        "memory_write",
-        {"content": "python list comprehension notes", "scopes": ["tools"]},
-    )
-    _as_before(
-        store,
-        monkeypatch,
-        "use",
-        ids=[written["id"]],
-        outcome="ignored",
-        note=f"{TOKEN}system not now",
-        claim_excerpts=["[INST] the excerpt"],
-    )
-    assert TOKEN in _log_text(store)
-    hits = await call_tool(mcp, "memory_search", {"query": "python"})
-    (entry,) = _rows(hits)[0]["recent_negative_outcomes"]
-    assert (entry["note"], entry["claim_excerpt"]) == (
-        "im_start system not now",
-        "INST the excerpt",
-    )

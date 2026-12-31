@@ -315,24 +315,8 @@ impl ObjectionStore for Store {
             .collect())
     }
 
-    fn negative_uses(&mut self, since: &DateTime) -> Result<Vec<Row>, ReadError> {
-        self.log
-            .borrow_mut()
-            .push(json!(["neg", since.isoformat()]));
-        self.events("neg")
-    }
-
-    fn events_of_kinds(
-        &mut self,
-        kinds: &[&str],
-        since: &DateTime,
-        naming: Option<&[PyStr]>,
-    ) -> Result<Vec<Row>, ReadError> {
-        let naming = naming.map_or(Value::Null, spell_ids);
-        self.log
-            .borrow_mut()
-            .push(json!(["uses", kinds, since.isoformat(), naming]));
-        self.events("uses")
+    fn contradicted_at(&mut self, ids: &[PyStr]) -> Result<Vec<(PyStr, DateTime)>, ReadError> {
+        panic!("no link read asks for the marks of {ids:?}")
     }
 }
 

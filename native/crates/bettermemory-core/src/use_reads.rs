@@ -1,37 +1,28 @@
 //! The store's reads of its `use` rows and of the pending conflict pairs
-//! (`store_index.py`): `pending_conflict_pairs`, `open_conflict_pairs`, `contradicted_at` with
-//! `_contradictions`, and `negative_uses`, each over a `&Connection` (the
+//! (`store_index.py`): `pending_conflict_pairs`, `open_conflict_pairs` and
+//! `contradicted_at` with `_contradictions`, each over a `&Connection` (the
 //! reference's `self._conn`). The memo the reference keeps on the store
-//! object (`_contradicted_held`, `_negative_held`) is [`UseReads`], a value
+//! object (`_contradicted_held`) is [`UseReads`], a value
 //! the store's owner holds beside its connection. The rule, with the
 //! reference's lines, is the README's "The use reads".
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
-use rusqlite::{Connection, OptionalExtension, ToSql};
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::conflicts::body_hash;
 use crate::datetime::{parse_record_dt, DateTime};
 use crate::json::{self, LoadError};
 use crate::pyvalue::{int_from_str, py_int, PyError, PyStr, PyValue};
-use crate::records::rows::Row;
-use crate::store::event_reads::{window_cut, window_floor, EventReadError};
-use crate::store::rows::event_from_raw;
+use crate::store::event_reads::EventReadError;
 use crate::store::{sql_value, SqlValue};
 use crate::unicode;
-
-/// `_NEGATIVE_OUTCOMES`: the outcomes a search's rejection note reads.
-pub const NEGATIVE_OUTCOMES: [&str; 2] = ["ignored", "contradicted"];
 
 const HEAD: &str = "SELECT seq, mac FROM log ORDER BY seq DESC LIMIT 1";
 const MAC_AT: &str = "SELECT mac FROM log WHERE seq = ?";
 const CONTRADICTED: &str = "SELECT ts, payload FROM log WHERE kind = 'use' AND seq > ? \
      AND seq <= ? AND json_valid(payload) \
      AND json_extract(payload, '$.outcome') = 'contradicted' ORDER BY seq";
-const NEGATIVE: &str = "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log \
-     WHERE kind = 'use' AND seq > ? AND seq <= ? AND ts >= ? AND json_valid(payload) \
-     AND json_extract(payload, '$.outcome') IN (?,?) ORDER BY seq";
 
 /// `pending_conflict_pairs`: `(a_id, b_id, pair id)`, each `str()` of the
 /// column, for every conflict row whose status is `pending`, by id.
@@ -210,20 +201,11 @@ struct HeldContradictions {
     newest: BTreeMap<PyStr, DateTime>,
 }
 
-#[derive(Clone, Debug)]
-struct HeldNegative {
-    seq: i64,
-    mac: String,
-    cut: String,
-    events: Vec<Arc<PyValue>>,
-}
-
-/// The per-store memo of `contradicted_at` and `negative_uses`: the
+/// The per-store memo of `contradicted_at`: the
 /// answer held with the seq and MAC of the last row it covers.
 #[derive(Clone, Debug, Default)]
 pub struct UseReads {
     contradicted: Option<HeldContradictions>,
-    negative: Option<HeldNegative>,
     last_read: Option<ReadSpan>,
 }
 
@@ -323,112 +305,9 @@ impl UseReads {
         });
         Ok(newest)
     }
-
-    /// `negative_uses`: the `use` events stamped at or after `since` (its
-    /// cut, to the second) whose outcome is `ignored` or `contradicted`,
-    /// oldest first. A naive `since` is local time: `local_offset` gives
-    /// its offset, and the read declines when it answers None. Each event
-    /// is shared with the memo, as the reference's list shares its dicts
-    /// with `_negative_held`: an answer from the memo copies no event.
-    pub fn negative_uses(
-        &mut self,
-        conn: &Connection,
-        since: &DateTime,
-        local_offset: &dyn Fn(&DateTime) -> Option<i32>,
-    ) -> Result<Vec<Arc<PyValue>>, EventReadError> {
-        self.last_read = None;
-        let Some((head_seq, head_mac)) = head(conn)? else {
-            return Ok(Vec::new());
-        };
-        let cut: String = window_cut(since, local_offset)?.chars().take(19).collect();
-        let mut events = Vec::new();
-        let mut after = None;
-        if let Some(held) = self.negative.as_mut() {
-            if held.cut <= cut && mac_holds(conn, held.seq, &held.mac)? {
-                after = Some(held.seq);
-                let cps = unicode::cps(&cut);
-                // The events are shared, so the filter copies pointers
-                // only. The held window changes only when it is the
-                // answer: a read that raises keeps the memo as it was.
-                events = held
-                    .events
-                    .iter()
-                    .filter(|e| stamp_prefix(e) >= cps.as_slice())
-                    .cloned()
-                    .collect();
-                if Some(held.seq) == head_seq {
-                    held.events.clone_from(&events);
-                    held.cut = cut;
-                    return Ok(events);
-                }
-            }
-        }
-        let head_seq = bound(head_seq)?;
-        if after.is_none() {
-            // The floor less one, bound as SQLite's integer: below the
-            // lowest seq `sqlite3` refuses to bind it (OverflowError).
-            after = match window_floor(conn, &cut, Some(head_seq))? {
-                None => None,
-                Some(floor) => Some(
-                    floor
-                        .checked_sub(1)
-                        .ok_or(EventReadError::Raised("OverflowError"))?,
-                ),
-            };
-        }
-        if let Some(after) = after {
-            let mut stmt = conn.prepare_cached(NEGATIVE)?;
-            let params: [&dyn ToSql; 5] = [
-                &after,
-                &head_seq,
-                &cut,
-                &NEGATIVE_OUTCOMES[0],
-                &NEGATIVE_OUTCOMES[1],
-            ];
-            let mut rows = stmt.query(params.as_slice())?;
-            let mut span = ReadSpan { after, rows: 0 };
-            self.last_read = Some(span);
-            while let Some(row) = rows.next()? {
-                let raw = raw_row(row)?;
-                span.rows += 1;
-                self.last_read = Some(span);
-                if let Some(event) = event_from_raw(&raw).map_err(EventReadError::Record)? {
-                    events.push(Arc::new(event));
-                }
-            }
-        }
-        self.negative = Some(HeldNegative {
-            seq: head_seq,
-            mac: head_mac,
-            cut,
-            events: events.clone(),
-        });
-        Ok(events)
-    }
 }
 
 /// `stamp > previous` of two aware datetimes: by the instant.
 fn later(stamp: &DateTime, previous: &DateTime) -> bool {
     stamp.instant_us() > previous.instant_us()
-}
-
-/// `str(e.get("ts", ""))[:19]` of a held event.
-fn stamp_prefix(event: &PyValue) -> &[u32] {
-    let PyValue::Dict(fields) = event else {
-        return &[];
-    };
-    match get(fields, "ts") {
-        Some(PyValue::Str(ts)) => &ts[..ts.len().min(19)],
-        _ => &[],
-    }
-}
-
-/// The seven columns of a fetched log row, as `sqlite3` fetches them.
-fn raw_row(row: &rusqlite::Row<'_>) -> Result<Row, EventReadError> {
-    let names = ["seq", "ts", "session", "kind", "payload", "prev_mac", "mac"];
-    let mut columns = Vec::with_capacity(names.len());
-    for (i, name) in names.iter().enumerate() {
-        columns.push(((*name).to_owned(), column(row, i)?));
-    }
-    Ok(Row { columns })
 }

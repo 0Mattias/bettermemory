@@ -11,6 +11,7 @@
 
 use super::{is_callers_tree, Machine, Refused};
 use crate::datetime::DateTime;
+use crate::events::truthy;
 use crate::fsdata::Fs;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::Memory;
@@ -23,7 +24,7 @@ use crate::use_tokens::Row;
 pub const EVENT: &str = "verify";
 
 /// The stale answer's `hint`.
-pub const STALE_HINT: &str = "Memory was verified concurrently. Re-fetch with memory_show, reassess your attestation against the current verified_* lists, and retry.";
+pub const STALE_HINT: &str = "Not verified: another call changed or verified this memory meanwhile. Read it with memory_show, and send this again if it still holds.";
 
 /// The advisory's `note`, given where a citation is missing.
 pub const ADVISORY_NOTE: &str = "Advisory only — no staleness verdict reads this. Each name was looked up by AST in the file the body cites; a miss means that file parses and binds the name nowhere.";
@@ -182,22 +183,28 @@ pub fn verify_response(
             key("updated"),
             PyValue::str(&memory.updated.isoformat_utc()),
         ),
-        (key("verified_paths"), texts(memory.verified_paths)),
-        (key("verified_commits"), texts(memory.verified_commits)),
-        (key("verified_versions"), texts(memory.verified_versions)),
-        (
-            key("verified_absent_paths"),
-            texts(memory.verified_absent_paths),
-        ),
     ];
-    if let Some(map) = memory.verified_path_targets {
-        response.push((key("verified_path_targets"), targets(map)));
-    }
-    if let Some(map) = memory.verified_absent_path_targets {
-        response.push((key("verified_absent_path_targets"), targets(map)));
-    }
-    response.push((key("claims"), texts(memory.claims)));
-    response.push((key("verified_head"), head));
+    let map = |held: Option<&Targets>| held.map_or(PyValue::None, targets);
+    // What is empty is left out.
+    let recorded = [
+        ("verified_paths", texts(memory.verified_paths)),
+        ("verified_commits", texts(memory.verified_commits)),
+        ("verified_versions", texts(memory.verified_versions)),
+        ("verified_absent_paths", texts(memory.verified_absent_paths)),
+        ("verified_path_targets", map(memory.verified_path_targets)),
+        (
+            "verified_absent_path_targets",
+            map(memory.verified_absent_path_targets),
+        ),
+        ("claims", texts(memory.claims)),
+        ("verified_head", head),
+    ];
+    response.extend(
+        recorded
+            .into_iter()
+            .filter(|(_, value)| truthy(value))
+            .map(|(name, value)| (key(name), value)),
+    );
     if symbol_drift.truthy() {
         let mut advisory: Vec<(PyValue, PyValue)> = symbol_drift
             .to_dict()

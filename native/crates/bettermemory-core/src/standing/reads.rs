@@ -543,7 +543,7 @@ pub fn out_of_force<S: StandingStore + ?Sized>(
 
 /// `standing_ids(store, admission, ids, held=)`: the admitted standing
 /// records in force, in the rows' order.
-pub fn standing_ids<S: StandingStore, A: Admission>(
+pub fn standing_ids<S: StandingStore + ?Sized, A: Admission>(
     store: &mut S,
     admission: &mut A,
     ids: Option<&[String]>,
