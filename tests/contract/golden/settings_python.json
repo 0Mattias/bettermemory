@@ -130,35 +130,34 @@
   },
   {
    "audit_config_findings": {
-    "does_not_load": "cannot convert float NaN to integer"
+    "does_not_load": "malformed config in <scratch>/user/config.toml: [daemon] port = nan must be an integer"
    },
    "case": "nan_port",
    "check": {
     "exit_code": 1,
-    "text": "{\n  \"status\": \"error\",\n  \"exit_code\": 1,\n  \"loads\": false,\n  \"load_error\": \"cannot convert float NaN to integer\",\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 1,\n    \"warning\": 0,\n    \"note\": 0\n  },\n  \"findings\": [\n    {\n      \"level\": \"error\",\n      \"code\": \"invalid_value\",\n      \"file\": \"user\",\n      \"section\": \"daemon\",\n      \"key\": \"port\",\n      \"message\": \"cannot convert float NaN to integer; the config does not load.\",\n      \"suggestion\": null\n    }\n  ]\n}\n"
+    "text": "{\n  \"status\": \"error\",\n  \"exit_code\": 1,\n  \"loads\": false,\n  \"load_error\": \"malformed config in <scratch>/user/config.toml: [daemon] port = nan must be an integer\",\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 1,\n    \"warning\": 0,\n    \"note\": 0\n  },\n  \"findings\": [\n    {\n      \"level\": \"error\",\n      \"code\": \"invalid_value\",\n      \"file\": \"user\",\n      \"section\": \"daemon\",\n      \"key\": \"port\",\n      \"message\": \"[daemon] port = nan must be an integer; the config does not load.\",\n      \"suggestion\": null\n    }\n  ]\n}\n"
    },
    "config_toml": "[daemon]\nport = nan\n",
    "managed_toml": null,
    "show": {
     "exit_code": 1,
-    "text": "{\n  \"error\": \"cannot convert float NaN to integer\"\n}\n"
+    "text": "{\n  \"error\": \"malformed config in <scratch>/user/config.toml: [daemon] port = nan must be an integer\"\n}\n"
    }
   },
   {
    "audit_config_findings": {
-    "message": "cannot convert float infinity to integer",
-    "raised": "OverflowError"
+    "does_not_load": "malformed config in <scratch>/user/config.toml: [daemon] port = inf must be an integer"
    },
    "case": "inf_port",
    "check": {
-    "message": "cannot convert float infinity to integer",
-    "raised": "OverflowError"
+    "exit_code": 1,
+    "text": "{\n  \"status\": \"error\",\n  \"exit_code\": 1,\n  \"loads\": false,\n  \"load_error\": \"malformed config in <scratch>/user/config.toml: [daemon] port = inf must be an integer\",\n  \"files\": [\n    {\n      \"role\": \"user\",\n      \"path\": \"<scratch>/user/config.toml\",\n      \"exists\": true,\n      \"parses\": true,\n      \"error\": null,\n      \"note\": null\n    },\n    {\n      \"role\": \"managed\",\n      \"path\": \"<scratch>/managed/managed.toml\",\n      \"exists\": false,\n      \"parses\": false,\n      \"error\": null,\n      \"note\": null\n    }\n  ],\n  \"counts\": {\n    \"error\": 1,\n    \"warning\": 0,\n    \"note\": 0\n  },\n  \"findings\": [\n    {\n      \"level\": \"error\",\n      \"code\": \"invalid_value\",\n      \"file\": \"user\",\n      \"section\": \"daemon\",\n      \"key\": \"port\",\n      \"message\": \"[daemon] port = inf must be an integer; the config does not load.\",\n      \"suggestion\": null\n    }\n  ]\n}\n"
    },
    "config_toml": "[daemon]\nport = inf\n",
    "managed_toml": null,
    "show": {
-    "message": "cannot convert float infinity to integer",
-    "raised": "OverflowError"
+    "exit_code": 1,
+    "text": "{\n  \"error\": \"malformed config in <scratch>/user/config.toml: [daemon] port = inf must be an integer\"\n}\n"
    }
   },
   {

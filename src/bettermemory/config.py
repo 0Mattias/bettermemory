@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import errno
 import json
+import math
 import os
 import sys
 import tomllib
@@ -750,10 +751,13 @@ def _coerce_int(
     A boolean is refused, as a string that is no number is. Python's
     ``bool`` is an ``int``, so ``port = true`` loaded as 1, and ``false``
     as 0, without a word, and `bettermemory config check`, which reads a
-    line through this, found nothing (ENG-221)."""
+    line through this, found nothing (ENG-221). ``inf`` and ``nan`` are
+    refused too: `int` raises on them, naming no key."""
     if value is None:
         return default
-    if isinstance(value, bool):
+    if isinstance(value, bool) or (
+        isinstance(value, float) and not math.isfinite(value)
+    ):
         raise ValueError(_malformed_config_msg(label, value, config_path, "an integer"))
     if isinstance(value, int):
         return value

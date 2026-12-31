@@ -899,15 +899,11 @@ fn read_bool(
     Ok(default)
 }
 
-/// `int(float)`: exact, ValueError on NaN, OverflowError on infinity.
-fn float_to_int(f: f64) -> Result<Int, Raised> {
+/// `int(float)` of a finite float: exact.
+fn float_to_int(f: f64) -> Option<Int> {
     match pyvalue::py_int(&PyValue::Float(f)) {
-        Ok(PyValue::Int(ref text)) => Ok(Int::from_decimal_text(text)),
-        Err(pyvalue::PyError::OverflowError) => Err(Raised {
-            class: "OverflowError",
-            message: "cannot convert float infinity to integer".into(),
-        }),
-        _ => Err(Raised::value("cannot convert float NaN to integer")),
+        Ok(PyValue::Int(ref text)) => Some(Int::from_decimal_text(text)),
+        _ => None,
     }
 }
 
@@ -926,7 +922,9 @@ fn read_int(
         Value::Boolean(_) => refuse(label, value, path, "an integer"),
         Value::Integer(i) => Ok(i.clone()),
         Value::Float(f) => {
-            let whole = float_to_int(*f)?;
+            let Some(whole) = float_to_int(*f) else {
+                return refuse(label, value, path, "an integer");
+            };
             if f.fract() != 0.0 {
                 let note = format!(
                     "{} truncated to {}",
@@ -1547,7 +1545,7 @@ pub fn py_eq(a: &Value, b: &Value) -> bool {
         (Integer(x), Integer(y)) => x == y,
         (Float(x), Float(y)) => x == y,
         (Integer(i), Float(f)) | (Float(f), Integer(i)) => {
-            f.is_finite() && f.fract() == 0.0 && float_to_int(*f).is_ok_and(|w| w == *i)
+            f.is_finite() && f.fract() == 0.0 && float_to_int(*f).is_some_and(|w| w == *i)
         }
         (String(x), String(y)) => x == y,
         (DateTime(x), DateTime(y)) => {

@@ -23,7 +23,7 @@ _COMMANDS = (
     "capture review",
     "rename-scope old new",
     "export",
-    "rollback --since 1d",
+    "rollback --by-actor client --since 2026-01-01",
     "serve",
     "up --foreground",
     "status",

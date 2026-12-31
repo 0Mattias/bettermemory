@@ -80,9 +80,9 @@ def _refusal(section: str, key: str, spelled: str, expected: str) -> str:
     return f"[{section}] {key} = {spelled} must be {expected}"
 
 
-@pytest.mark.parametrize("spelled", ["true", "false"])
+@pytest.mark.parametrize("spelled", ["true", "false", "inf", "-inf", "nan"])
 @pytest.mark.parametrize(("section", "key", "expected"), NUMERIC, ids=_IDS)
-def test_a_boolean_for_a_numeric_key_does_not_load(
+def test_no_number_for_a_numeric_key_does_not_load(
     tmp_path: Path, section: str, key: str, expected: str, spelled: str
 ) -> None:
     """Refused as a string that is no number is: the same located error,
@@ -105,9 +105,9 @@ def test_a_boolean_for_a_numeric_key_does_not_load(
     )
 
 
-@pytest.mark.parametrize("spelled", ["true", "false"])
+@pytest.mark.parametrize("spelled", ["true", "false", "inf", "-inf", "nan"])
 @pytest.mark.parametrize(("section", "key", "expected"), NUMERIC, ids=_IDS)
-def test_config_check_reports_a_boolean_for_a_numeric_key(
+def test_config_check_reports_no_number_for_a_numeric_key(
     section: str, key: str, expected: str, spelled: str
 ) -> None:
     _config.default_config_path().write_text(
