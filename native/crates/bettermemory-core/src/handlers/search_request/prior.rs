@@ -9,7 +9,7 @@ use crate::pyvalue::PyValue;
 use crate::time_utils::ensure_utc;
 
 /// `find_prior_session_boundary(events, current_session_id,
-/// current_harness_session_id=)`. `events` is called only when the
+/// current_harness_session_id=, now=)`. `events` is called only when the
 /// current session id is truthy, as the reference's generator is never
 /// advanced otherwise; it hands each row to the visitor it is given, in
 /// order, one at a time (no row is kept, as the generator keeps none),
@@ -22,19 +22,10 @@ use crate::time_utils::ensure_utc;
 /// current or the harness session, is skipped; so is a `ts` that is not a
 /// `str` or does not parse (`time_utils.parse_event_ts`, naive read as
 /// UTC). The latest instant wins, the first of equal instants kept, with
-/// its own offset.
+/// its own offset. A row dated after `now` was written while the clock was
+/// ahead and is no boundary; when no other session's row is left, the
+/// boundary is the epoch.
 pub fn find_prior_session_boundary<E>(
-    events: impl FnOnce(&mut dyn FnMut(&PyValue)) -> Option<E>,
-    current_session_id: Option<&[u32]>,
-    current_harness_session_id: Option<&[u32]>,
-) -> Result<Option<DateTime>, E> {
-    find_prior_session_boundary_at(events, current_session_id, current_harness_session_id, None)
-}
-
-/// [`find_prior_session_boundary`] with `now=`: a row dated after it was
-/// written while the clock was ahead and is no boundary; when no other
-/// session's row is left, the boundary is the epoch.
-pub fn find_prior_session_boundary_at<E>(
     events: impl FnOnce(&mut dyn FnMut(&PyValue)) -> Option<E>,
     current_session_id: Option<&[u32]>,
     current_harness_session_id: Option<&[u32]>,

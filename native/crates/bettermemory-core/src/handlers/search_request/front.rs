@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use super::prior::find_prior_session_boundary_at;
+use super::prior::find_prior_session_boundary;
 use super::width::{request_width_and_mode, RequestError, Width};
 use super::Hydrator;
 use crate::datetime::DateTime;
@@ -199,7 +199,7 @@ pub fn prior_session_boundary(
     let now = (deps.clock)();
     // The log walked one event at a time, as the reference's generator
     // is: none is kept past the visit.
-    find_prior_session_boundary_at(
+    find_prior_session_boundary(
         |visit| visit_events(conn, 0, &mut |ev| visit(&ev)),
         Some(&session),
         deps.harness_session,

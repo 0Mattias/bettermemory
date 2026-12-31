@@ -3667,7 +3667,7 @@ tool. Its map, by function:
 
 ### What searchfront reproduces
 
-- `prior::find_prior_session_boundary(events, current, harness)`: the
+- `prior::find_prior_session_boundary(events, current, harness, now)`: the
   latest event timestamp of another session. The events are a closure,
   called only when the current session id is truthy (the reference's
   generator is never advanced otherwise), that hands each row to a
@@ -3680,8 +3680,7 @@ tool. Its map, by function:
   current or the harness session, is skipped, and so is a `ts` that is
   not a `str` or does not parse (`parse_event_ts`, naive read as UTC).
   The latest instant wins; of equal instants the first is kept, with its
-  own offset. `find_prior_session_boundary_at` takes the reference's
-  `now=` too, which the front reads from its clock: a row dated after it
+  own offset. A row dated after `now`, which the front reads from its clock,
   is no boundary, and when only such rows are left the answer is the epoch.
 - `front::front(deps, request, admission, table, host)`: lines 405-466 of
   `memory_search` but 427-428, in the reference's order: the session for
