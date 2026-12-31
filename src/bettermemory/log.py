@@ -1046,7 +1046,11 @@ def append_row(
         "SELECT seq, mac FROM log ORDER BY seq DESC LIMIT 1"
     ).fetchone()
     seq = 1 if previous is None else int(previous[0]) + 1
-    prev_mac = GENESIS_MAC if previous is None else stood_in(previous[1])
+    if previous is None:
+        prev_mac = GENESIS_MAC
+    else:  # A BLOB is chained to by its `str`, as `last_row` reads it.
+        blob = type(previous[1]) is bytes
+        prev_mac = str(previous[1]) if blob else stood_in(previous[1])
     stamp = ts or _utcnow_iso()
     text = canonical_payload(payload)
     mac = compute_mac(

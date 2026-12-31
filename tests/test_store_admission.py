@@ -617,17 +617,17 @@ def test_a_read_that_runs_past_the_deadline_is_refused(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A file whose schema is this build's can still be made slow to read:
-    a ``meta`` of half a million rows. The deadline ends the read, and the
+    a ``meta`` of a hundred thousand rows. The deadline ends the read, and the
     refusal says it ran out of time (``timed_out``), not that the schema is
     foreign; with the deadline at its value the same file opens."""
     path = repo / PROJECT_DIR_NAME / STORE_FILENAME
     _sql(
         path,
         "INSERT INTO meta(key, value) WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL "
-        "SELECT x + 1 FROM n WHERE x < 500000) SELECT 'padding' || x, x FROM n",
+        "SELECT x + 1 FROM n WHERE x < 100000) SELECT 'padding' || x, x FROM n",
     )
     with monkeypatch.context() as patched:
-        patched.setattr(store_admission, "ADMISSION_DEADLINE_SECONDS", 0.01)
+        patched.setattr(store_admission, "ADMISSION_DEADLINE_SECONDS", 0.001)
         with pytest.raises(ValueError, match="ran past") as refused:
             Store.open(path)
     assert isinstance(refused.value, store_admission.StoreRefusedError)
