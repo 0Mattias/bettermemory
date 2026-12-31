@@ -8,7 +8,9 @@ nothing of it is removed.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -224,6 +226,20 @@ def test_a_repeat_of_what_has_ended_says_how_it_holds_again(desk: Desk) -> None:
     assert dated.count(f'memory_update(id="{id}", until="{_day(4)}")') == 1
     assert "until" not in desk.call("memory_update", id=id, until="none")
     assert standing_ids(desk.store, EVERY_RECORD, [id]) == [id]
+
+
+def test_a_damaged_row_with_a_date_ends_no_read(desk: Desk) -> None:
+    dated = desk.write("The staging cluster is frozen.", until=_day(2))["id"]
+    plain = desk.write("The kettle is in the hall.")["id"]
+    path, keys = desk.store.path, desk.store.keyring.keys_dir
+    with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute(
+            "UPDATE log SET payload = substr(payload, 1, length(payload) - 2) "
+            "WHERE instr(payload, '\"valid_until\"') > 0"
+        )
+    with contextlib.closing(Store.open(path, keys_dir=keys)) as store:
+        assert store.ends_of([dated, plain]) == {}
+        assert Desk(store).hit("where is the kettle", plain)["id"] == plain
 
 
 def test_the_next_value_of_a_key_brings_its_own_date(desk: Desk) -> None:

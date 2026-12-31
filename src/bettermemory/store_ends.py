@@ -85,7 +85,7 @@ def _dated(self: Store) -> set[str]:
         for raw in conn.execute(
             "SELECT json_extract(payload, '$.memory.id') FROM log "
             "WHERE kind = 'memory_put' AND seq > ? "
-            "AND instr(payload, '\"valid_until\"') > 0",
+            "AND instr(payload, '\"valid_until\"') > 0 AND json_valid(payload)",
             (after,),
         )
     }
