@@ -125,13 +125,11 @@ mod tests {
     fn a_path_below_a_spaced_root_is_read_whole() {
         let root = "/home/me/code - personal/app";
         let whole = format!("{root}/src/x.py");
-        assert_eq!(read(&format!("See `{whole}`."), &[root]), [whole.clone()]);
-        assert_eq!(
-            read(&format!("In {whole}, first."), &[root]),
-            [whole.clone()]
-        );
+        let one = std::slice::from_ref(&whole);
+        assert_eq!(read(&format!("See `{whole}`."), &[root]), one);
+        assert_eq!(read(&format!("In {whole}, first."), &[root]), one);
         let short = "In ~/code - personal/app/src/x.py now.";
-        assert_eq!(read(short, &[root]), [whole]);
+        assert_eq!(read(short, &[root]), one);
         assert_eq!(read(&format!("See {root}."), &[root]), [root.to_owned()]);
     }
 

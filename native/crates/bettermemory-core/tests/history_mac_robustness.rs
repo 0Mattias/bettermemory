@@ -43,15 +43,12 @@ fn row(seq: i64) -> LogRow {
 }
 
 #[test]
-fn a_payload_nested_past_the_budget_is_recursion_error() {
+fn a_payload_nested_past_the_budget_names_no_keys() {
     let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
     let conn = store([(2, deep)]);
     let ring = KeyRing::default();
-    match RowVerifier::new(&conn, &ring, "") {
-        Err(StoreError::Py(PyError::RecursionError)) => {}
-        Err(e) => panic!("{e:?}"),
-        Ok(_) => panic!("no error"),
-    }
+    let v = RowVerifier::new(&conn, &ring, "").expect("verifier");
+    assert_eq!(v.verified(&row(1)), None);
 }
 
 #[test]

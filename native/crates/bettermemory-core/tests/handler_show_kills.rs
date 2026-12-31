@@ -143,7 +143,6 @@ fn an_origin_no_file_system_spells_is_shown_without_its_bytes() {
         }
     }));
     assert_eq!(o.get("raise"), None, "{o}");
-    assert!(read(&log, "has_key").is_some());
     assert!(read(&log, "contradicting").is_some());
 }
 

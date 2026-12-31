@@ -307,7 +307,7 @@ fn windows_reading(store_file: &Path, wait: Duration) -> Result<Option<File>, Re
     if record_running(store_file, wait) {
         return Err(Refused::Running);
     }
-    Ok(Some(ReadHold { _file: handle }))
+    Ok(Some(handle))
 }
 
 /// `restore_lock._MARKER_CAP_BYTES`: the most of a marker read.

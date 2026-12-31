@@ -148,6 +148,7 @@ fn entry(git_dir: &str, why: Option<Refusal>, own: bool, provisional: bool) -> J
         why,
         own,
         provisional,
+        bare: false,
     }))
 }
 

@@ -475,8 +475,8 @@ fn hit_resolver_hands_the_walk_the_pass_place_and_heads() {
 /// compare by their expansion (`_normalize_for_compare`), so each dedups
 /// against the absolute path it expands to. The reference answers
 /// `('~/proj/src/x.py',)` under HOME=/h and `('~u/src/y.py',)` with
-/// `pwd.getpwnam('u').pw_dir == '/hu'` (and raises RuntimeError for an
-/// unknown user).
+/// `pwd.getpwnam('u').pw_dir == '/hu'` (and leaves an unknown user's as it
+/// is spelled).
 #[test]
 #[cfg(unix)]
 fn the_anchors_expand_against_the_home_and_the_user_table() {
@@ -497,9 +497,11 @@ fn the_anchors_expand_against_the_home_and_the_user_table() {
         json!([["open"], ["lookup", absent.clone()]]),
     );
     assert_eq!(resolved_anchors(&calls), Some(json!(["~u/src/y.py"])));
-    let (calls, answers) = run(json!({}), json!([["open"], ["lookup", absent]]));
-    assert_eq!(answers[1], json!("Anchors"), "an unknown user raises");
-    assert_eq!(resolved_anchors(&calls), None);
+    let (calls, _) = run(json!({}), json!([["open"], ["lookup", absent]]));
+    assert_eq!(
+        resolved_anchors(&calls),
+        Some(json!(["~u/src/y.py", "/hu/src/y.py"]))
+    );
 }
 
 /// The tallies are read around the resolution alone: a git call that

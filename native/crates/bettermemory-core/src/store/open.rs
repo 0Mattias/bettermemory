@@ -2339,7 +2339,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn binding_reads_preserve_decoder_errors_at_both_stages() {
+    fn a_binding_that_cannot_be_read_is_written_anew_and_a_folder_stays() {
         let mut nonce = [0; 12];
         getrandom::fill(&mut nonce).unwrap();
         let dir = std::env::temp_dir().join(format!("bm-binding-{nonce:x?}"));
@@ -2347,30 +2347,6 @@ mod tests {
         let dir = dir.canonicalize().unwrap();
         let document = dir.join("test.path");
         let resolved = dir.join("file");
-        let beyond_decoder_limit = crate::json::MAX_DEPTH + 2;
-        for raw in [
-            b"[".repeat(beyond_decoder_limit),
-            br#"{"x":"#.repeat(beyond_decoder_limit),
-        ] {
-            fs::write(&document, &raw).unwrap();
-            let error = planned_binding(&dir, "test", &resolved, || {
-                panic!("unexpected history read")
-            })
-            .unwrap_err();
-            assert_eq!(error.class(), "RecursionError");
-            let locked_error = bind(&dir, "test", &resolved).unwrap_err();
-            assert_eq!(locked_error.class(), error.class());
-            assert_eq!(locked_error.to_string(), error.to_string());
-            assert_eq!(fs::read(&document).unwrap(), raw);
-            // Returning from the locked read releases its guard.
-            let lock = fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(dir.join("test.path.lock"))
-                .unwrap();
-            lock.try_lock().unwrap();
-        }
-        fs::remove_file(&document).unwrap();
         fs::create_dir(&document).unwrap();
         assert!(planned_binding(&dir, "test", &resolved, || panic!(
             "unexpected history read"
@@ -2380,7 +2356,9 @@ mod tests {
         assert!(!bind(&dir, "test", &resolved).unwrap());
         assert!(document.is_dir());
         fs::remove_dir(&document).unwrap();
-        for malformed in [None, Some(b"not json".as_slice())] {
+        let deep = "[".repeat(crate::json::MAX_DEPTH + 2);
+        let nested = r#"{"x":"#.repeat(crate::json::MAX_DEPTH + 2);
+        for malformed in [None, Some("not json"), Some(&*deep), Some(&*nested)] {
             if let Some(raw) = malformed {
                 fs::write(&document, raw).unwrap();
             }

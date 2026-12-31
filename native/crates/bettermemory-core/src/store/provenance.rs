@@ -609,7 +609,7 @@ impl<'a> Provenance<'a> {
         while let Some(row) = rows.next()? {
             let read: &rusqlite::Statement<'_> = row.as_ref();
             let mut columns = Vec::with_capacity(read.column_count());
-            for (i, name) in read.column_names().into_iter().enumerate() {
+            for (i, name) in read.column_names().enumerate() {
                 columns.push((name.to_owned(), value(row.get_ref(i)?)?));
             }
             visit(Row { columns })?;

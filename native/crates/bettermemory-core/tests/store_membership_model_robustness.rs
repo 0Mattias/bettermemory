@@ -194,10 +194,11 @@ fn batches_joined_past_the_limit_raise_recursion_error_without_overflowing() {
         .spawn(|| {
             let (at, b, mut m) = setup("robust-nested-limit");
             let before = written::last_seq(&at.file);
-            // The outermost batch and JOINED_LIMIT joined ones commit.
-            nest(&b, &mut m, JOINED_LIMIT + 1).expect("at the limit");
+            // The outermost batch and JOINED_LIMIT joined ones commit, the
+            // write's own among them.
+            nest(&b, &mut m, JOINED_LIMIT).expect("at the limit");
             assert_eq!(written::last_seq(&at.file), before + 1);
-            let past = nest(&b, &mut m, JOINED_LIMIT + 2).map_err(|e| class(&e));
+            let past = nest(&b, &mut m, JOINED_LIMIT + 1).map_err(|e| class(&e));
             assert_eq!(past, Err("RecursionError".to_owned()));
             let far = nest(&b, &mut m, 10 * JOINED_LIMIT).map_err(|e| class(&e));
             assert_eq!(far, Err("RecursionError".to_owned()));

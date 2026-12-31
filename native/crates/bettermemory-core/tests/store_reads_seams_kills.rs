@@ -72,23 +72,20 @@ fn ranked_size_errors_follow_cpython_3_13() {
     assert_eq!(blank.batches(-1).count(), 0);
 }
 
-/// `conn.execute` steps once before `fetchmany` checks the size: a step
-/// that fails raises SQLite's error, not the size's. A plain table named
-/// `memories_fts` fails at the step (MATCH and bm25 out of context);
-/// CPython 3.13 raises OperationalError there for a size of -1.
+/// The first statement a query sends, for the forms of its words, raises
+/// SQLite's error where the index is not one, whatever size a batch would
+/// have been asked for.
 #[test]
-fn ranked_first_step_fails_before_the_size_check() {
+fn a_query_of_what_is_no_index_raises_sqlites_error() {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE memories_fts (memories_fts TEXT); INSERT INTO memories_fts VALUES ('alpha');",
     )
     .unwrap();
-    let mut q = RankedQuery::new(&conn, &unicode::cps("alpha")).unwrap();
-    for size in [-1, 0, i64::from(u32::MAX) + 1, 5] {
-        let got: Vec<_> = q.batches(size).collect();
-        assert_eq!(got.len(), 1, "size {size}");
-        assert_eq!(got[0].as_ref().unwrap_err().class(), "native:sqlite");
-    }
+    let Err(e) = RankedQuery::new(&conn, &unicode::cps("alpha")) else {
+        panic!("a query");
+    };
+    assert_eq!(e.class(), "native:sqlite");
 }
 
 #[test]

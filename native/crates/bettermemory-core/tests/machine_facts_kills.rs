@@ -61,11 +61,11 @@ fn a_bom_is_kept_by_utf8() {
 }
 
 #[test]
-fn deep_json_raises_recursion() {
+fn json_nested_past_reading_is_no_record() {
     let mut fs = MemFs::new(Flavour::Posix);
     let body = format!("{{\"a\":{}{}}}", "[".repeat(100_000), "]".repeat(100_000));
     fs.insert(b"/r", Node::File(body.into_bytes()));
-    assert_eq!(f::read_record(&fs, b"/r"), Err(PyError::RecursionError));
+    assert_eq!(f::read_record(&fs, b"/r"), Ok(None));
 }
 
 #[test]

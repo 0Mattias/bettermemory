@@ -48,8 +48,15 @@ fn emptied(name: &str) -> Paired {
     let said = json!({"blocks": blocks, "kinds": ["search", "show"],
         "repeats": [[puts[1].seq, puts[1].mac]]});
     let said = payload(&said.to_string());
-    let row = next_row(log.last(), key.bytes(), EMPTIED, &said, None, "2001-02-03T04:00:00Z")
-        .expect("a row");
+    let row = next_row(
+        log.last(),
+        key.bytes(),
+        EMPTIED,
+        &said,
+        None,
+        "2001-02-03T04:00:00Z",
+    )
+    .expect("a row");
     let conn = Connection::open(&p.file).expect("open");
     conn.execute(
         "UPDATE log SET payload = ? WHERE kind = 'show' OR seq = ?",
@@ -58,7 +65,15 @@ fn emptied(name: &str) -> Paired {
     .expect("emptied");
     conn.execute(
         "INSERT INTO log(seq, ts, session, kind, payload, prev_mac, mac) VALUES (?,?,?,?,?,?,?)",
-        params![row.seq, row.ts, row.session, row.kind, row.payload, row.prev_mac, row.mac],
+        params![
+            row.seq,
+            row.ts,
+            row.session,
+            row.kind,
+            row.payload,
+            row.prev_mac,
+            row.mac
+        ],
     )
     .expect("appended");
     p

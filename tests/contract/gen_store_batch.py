@@ -707,6 +707,7 @@ _ATTESTED = (
     "verified_absent_paths",
     "verified_path_targets",
     "verified_absent_path_targets",
+    "verified_blobs",
     "claims",
     "verified_head",
 )

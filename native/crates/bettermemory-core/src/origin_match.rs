@@ -207,7 +207,7 @@ static GITDIR: LazyLock<Regex> = LazyLock::new(|| {
 
 fn primary_prefix(raw: &[u8]) -> Result<Option<PyStr>, MatchError> {
     let decoded = String::from_utf8_lossy(raw);
-    let text = cps(&decoded.replace("\r\n", "\n").replace('\r', "\n"));
+    let text = cps(&decoded);
     let Some(hit) = GITDIR
         .search(text.as_slice(), 0, isize::MAX)
         .map_err(MatchError::Regex)?

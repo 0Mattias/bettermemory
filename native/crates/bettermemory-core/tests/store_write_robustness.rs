@@ -305,7 +305,10 @@ fn a_store_copied_in_waits_for_a_busy_writer_to_switch_to_wal() {
         .connection()
         .query_row("PRAGMA journal_mode", [], |r| r.get(0))
         .expect("journal_mode");
-    assert_eq!((journal.as_str(), synchronous(store.connection())), ("wal", 2));
+    assert_eq!(
+        (journal.as_str(), synchronous(store.connection())),
+        ("wal", 2)
+    );
 }
 
 /// A reader's connection keeps SQLite's default: the setting is the

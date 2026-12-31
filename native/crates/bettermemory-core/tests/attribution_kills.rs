@@ -96,10 +96,7 @@ fn normalization() {
     let toks: Vec<Vec<u32>> = content_token_set(&cps("The SRC/foo.py is_ok K\u{e4}ufer"))
         .into_iter()
         .collect();
-    assert_eq!(
-        toks,
-        ["foo", "is_ok", "k\u{e4}ufer", "py", "src"].map(|t| cps(t))
-    );
+    assert_eq!(toks, ["foo", "is_ok", "k\u{e4}ufer", "py", "src"].map(cps));
     // Unit separators are whitespace to `str.isspace`.
     assert_eq!(normalize(&cps("a\u{1f}b")), cps("a b"));
 }

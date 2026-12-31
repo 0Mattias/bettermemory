@@ -240,14 +240,14 @@ fn an_anchor_keeps_the_key_without_reading_the_log() {
     };
     let st = state(KeyStatus::Foreign, &fp(&other), Some(&ours));
     let got = reader_keys(&log, &in_memory, &st);
-    assert!(matches!(got, Err(_)));
+    assert!(got.is_err());
     // An anchor that does not parse is none: the log decides, and its
     // failure leaves the open.
     for text in ["not json", "{}", "[]", r#"{"seq": "1", "mac": "x"}"#] {
         let anchored = Anchored::new(text);
         let st = anchored.state(KeyStatus::Foreign, &fp(&other), Some(&ours));
         let got = reader_keys(&log, &ring(Some(&ours)), &st);
-        assert!(matches!(got, Err(_)), "{text}");
+        assert!(got.is_err(), "{text}");
     }
     assert!(log.reads.get() > 0);
 }

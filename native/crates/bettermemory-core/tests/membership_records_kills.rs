@@ -55,11 +55,12 @@ fn the_number_ignores_the_birth_time_and_a_missing_key() {
 }
 
 #[test]
-fn the_flavour_is_an_ascii_letter_and_a_colon_or_a_backslash() {
+fn the_flavour_is_a_slash_first_then_a_drive_or_a_backslash() {
     assert_eq!(paths::flavour(&cps("1:a")), Flavour::Posix);
     assert_eq!(paths::flavour(&cps("\u{3a3}:a")), Flavour::Posix);
     assert_eq!(paths::flavour(&cps("z:")), Flavour::Windows);
-    assert_eq!(paths::flavour(&cps("/a\\b")), Flavour::Windows);
+    assert_eq!(paths::flavour(&cps("a\\b")), Flavour::Windows);
+    assert_eq!(paths::flavour(&cps("/a\\b")), Flavour::Posix);
 }
 
 #[test]

@@ -525,21 +525,24 @@ fn linked_ids(
         .collect())
 }
 
-/// `_response_objections.disputing`: per id of `ids`, the open pairs it is
-/// in, each the other id and the pair's; ids in none are left out. A read
+/// Per id, the open pairs it is in: each the other id and the pair's.
+pub type Disputes = Vec<(PyStr, Vec<(PyStr, PyStr)>)>;
+
+/// `_response_objections.disputing`: the [`Disputes`] of `ids`; ids in none
+/// are left out. A read
 /// that raises `OSError` or `sqlite3.Error` answers none.
 pub fn disputing(
     store: &mut dyn ObjectionStore,
     ids: &[PyStr],
     admission: Option<&mut dyn ObjectionAdmission>,
     excluded_scopes: &[PyStr],
-) -> Result<Vec<(PyStr, Vec<(PyStr, PyStr)>)>, Fault> {
+) -> Result<Disputes, Fault> {
     let pairs = match store.open_conflict_pairs() {
         Ok(pairs) => pairs,
         Err(ReadError::Os | ReadError::Sqlite) => return Ok(Vec::new()),
         Err(e) => return Err(Fault::Read(e)),
     };
-    let mut found: Vec<(PyStr, Vec<(PyStr, PyStr)>)> = Vec::new();
+    let mut found = Disputes::new();
     for (a, b, pair) in pairs {
         for (one, other) in [(&a, &b), (&b, &a)] {
             if !ids.contains(one) {

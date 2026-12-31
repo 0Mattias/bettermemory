@@ -33,6 +33,7 @@ fn prefix_of(path: &str) -> &str {
 /// arbitrated by its prefix (spaced), dropped (ambiguous) or recorded as a
 /// route, in that order; otherwise recorded once per key in `checked`
 /// and in `missing`, `claim_anchored`, `expected_absent` or `verified`.
+#[allow(clippy::too_many_arguments)]
 pub fn check_body_candidates(
     candidates: &[(String, bool, bool)],
     verified_set: &HashSet<String>,

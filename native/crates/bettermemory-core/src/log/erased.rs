@@ -338,7 +338,7 @@ mod tests {
         let mut rows: Vec<LogRow> = Vec::new();
         for kind in kinds {
             let payload = PyValue::Dict(vec![(PyValue::str("id"), PyValue::str("a"))]);
-            let session = (rows.len() % 2 == 0).then_some("s");
+            let session = rows.len().is_multiple_of(2).then_some("s");
             let row = next_row(rows.last(), key.bytes(), kind, &payload, session, "t").unwrap();
             rows.push(row);
         }

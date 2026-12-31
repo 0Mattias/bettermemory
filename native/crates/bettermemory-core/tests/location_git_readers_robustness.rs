@@ -182,35 +182,21 @@ fn tips_then_filler(filler: usize) -> MemFs {
 }
 
 #[test]
-fn packed_refs_stops_reading_at_the_last_tip() {
-    // `for raw in fh` ... `break`: the reference reads no further than the
-    // 64th tip, so a file of any size behind it costs one chunk.
-    let fs = Counted {
-        fs: tips_then_filler(8 << 20),
+fn packed_refs_is_read_whole_and_a_failed_read_names_no_tip() {
+    // `read_leading` reads the file before a line is looked at, so half of
+    // one is never taken for all of it.
+    let whole = Counted {
+        fs: tips_then_filler(1 << 20),
         reads: Cell::new(0),
         fail_after: usize::MAX,
     };
-    assert_eq!(ref_tips(&fs, b"/s").len(), 64);
-    assert_eq!(fs.reads.get(), 1);
-}
-
-#[test]
-fn a_failed_read_keeps_the_packed_tips_before_it() {
-    // An `OSError` partway through leaves the set the loop already filled.
-    let mut data = Vec::new();
-    for i in 0..10 {
-        data.extend(format!("{} refs/heads/b{i}\n", hash("p", i)).bytes());
-    }
-    data.resize(1 << 16, b'x');
-    data.extend(format!("\n{} refs/heads/late\n", hash("q", 0)).bytes());
-    let fs = Counted {
-        fs: mem_tree(&[Entry::File(b"packed-refs".to_vec(), data)], b"/s"),
+    assert_eq!(ref_tips(&whole, b"/s").len(), 64);
+    let broken = Counted {
+        fs: tips_then_filler(1 << 20),
         reads: Cell::new(0),
         fail_after: 1,
     };
-    let mut want: Vec<String> = (0..10).map(|i| hash("p", i)).collect();
-    want.sort();
-    assert_eq!(ref_tips(&fs, b"/s"), want);
+    assert_eq!(ref_tips(&broken, b"/s"), Vec::<String>::new());
 }
 
 #[test]

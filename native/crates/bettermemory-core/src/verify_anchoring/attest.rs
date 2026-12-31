@@ -314,7 +314,7 @@ pub fn unverifiable_attestations(
         };
         let Some(resolved) = resolved else { continue };
         let path = (reads.normalize_for_compare)(&resolved);
-        if !(reads.path_exists)(&path) && !(stored && (reads.unread)(&path).is_some()) {
+        if !((reads.path_exists)(&path) || stored && (reads.unread)(&path).is_some()) {
             bad.push(resolved);
         }
     }
