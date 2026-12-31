@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from bettermemory import _paths as paths
 from bettermemory import attestation_paths as ap
 
 from ._common import jsonl
@@ -110,7 +111,7 @@ def scripted(nt: bool) -> Iterator[None]:
         ),
         lstat=_lstat,
     )
-    with mock.patch.object(ap, "os", fake):
+    with mock.patch.object(ap, "os", fake), mock.patch.object(paths, "os", fake):
         yield
 
 
