@@ -613,6 +613,9 @@ at the default it had.
 - One damaged value in a store or beside it no longer keeps the store from
   opening or a search from answering: it is read as missing and named in the
   log.
+- The same words saved again under a `key:` with another last day take that day,
+  and a value that had ended holds again. The old day stayed, under a reply that
+  said the write was saved.
 - A store opened through a symbolic link is held back while a restore replaces
   the file behind it, so nothing written meanwhile is lost, and `backup unlock`
   finds the store that a stopped restore moved aside there.

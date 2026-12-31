@@ -680,7 +680,7 @@ async def memory_write(
             supersedes=supersedes,
             review=review,
             everywhere=everywhere,
-            valid_until=ends,
+            end={"valid_until": ends} if (until or "").strip() else {},
         ),
     )
     if reply is None:
@@ -779,7 +779,7 @@ def _decide_write(
     supersedes: list[str] | None,
     review: dict[str, Any] | None,
     everywhere: bool,
-    valid_until: str | None,
+    end: dict[str, str | None],
 ) -> dict[str, Any]:
     """One decision over the memories as they stand, and its commit.
     Raises `write_settle.Overtaken`, nothing written, when another call
@@ -827,7 +827,8 @@ def _decide_write(
     _refuse_unseen_change(deps, payload, review)
     if everywhere:
         payload["everywhere"] = True
-    payload["valid_until"] = valid_until
+    # Absent where the call says nothing of one, which is not the same as no end.
+    payload.update(end)
     holder: Memory | None = None
     # What the write leaves as it is: the project's own slot of its key, and
     # the project's exception to the holder.
@@ -2046,7 +2047,8 @@ def _rewritten(
     its id, its home, when it was created and its links, takes everything
     the call gives, and loses what was verified of the old words. The old
     value stays in the log. The same words sent again say only that it still
-    holds: what the call leaves out, or at its default, stays as it was."""
+    holds: what the call leaves out, or at its default, stays as it was, but
+    for a last day that is over."""
     kept = list(holder.links)
     have = {(link.type, link.target_id) for link in kept}
     for entry in links:
@@ -2071,6 +2073,9 @@ def _rewritten(
         for name, default in _UNSAID.items():
             if payload.get(name) not in (None, [], default):
                 given[name] = payload[name]
+        over = holder.valid_until is not None and has_ended(holder.valid_until)
+        if over or "valid_until" in payload:
+            given["valid_until"] = payload.get("valid_until")
         return holder.model_copy(update=given)
     return holder.model_copy(
         update={

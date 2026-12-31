@@ -251,6 +251,48 @@ def test_the_next_value_of_a_key_brings_its_own_date(desk: Desk) -> None:
     assert desk.store.load_one(second["id"]).valid_until is None
 
 
+def test_the_same_words_sent_to_a_key_again_move_the_date(desk: Desk) -> None:
+    slot = {"content": "Frozen.", "scopes": ["tools", "key:freeze"], "review": _REVIEW}
+    id = desk.call("memory_write", until=_day(2), **slot)["id"]
+    assert desk.call("memory_write", until=_day(9), **slot)["until"] == _day(9)
+    # A repeat that says nothing of a day leaves the one it has.
+    assert desk.call("memory_write", **slot)["until"] == _day(9)
+    assert desk.call("memory_write", until="", **slot)["until"] == _day(9)
+    assert "until" not in desk.call("memory_write", until="none", **slot)
+    assert desk.store.load_one(id).valid_until is None
+
+
+@pytest.mark.parametrize("until", [None, _day(9)])
+def test_a_value_that_has_ended_holds_again_when_it_is_sent_again(
+    desk: Desk, until: str | None
+) -> None:
+    slot = {"content": "Frozen.", "scopes": ["tools", "key:freeze"], "review": _REVIEW}
+    id = desk.call("memory_write", **slot)["id"]
+    desk.call("memory_update", id=id, until=_day(-1))
+    reply = desk.call("memory_write", until=until, **slot)
+    assert reply["status"] == "committed" and "ended" not in reply
+    assert reply.get("until") == until
+    assert desk.store.load_one(id).valid_until == until
+
+
+def test_a_rule_that_has_ended_is_in_force_again_when_it_is_sent_again(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_tau(monkeypatch)
+    said = "never deploy the parser on a friday"
+    rule = {
+        "content": "Never deploy the parser on a Friday.",
+        "scopes": ["tools", "key:deploys"],
+        "review": {**_REVIEW, "standing": 1.0, "said": said},
+        "everywhere": True,
+    }
+    id = desk.call("memory_write", **rule)["id"]
+    desk.call("memory_update", id=id, until=_day(-1), said="the rule is over")
+    assert standing_ids(desk.store, EVERY_RECORD, [id]) == []
+    assert desk.call("memory_write", **rule)["status"] == "committed"
+    assert standing_ids(desk.store, EVERY_RECORD, [id]) == [id]
+
+
 def test_a_removed_and_restored_memory_keeps_its_date(desk: Desk) -> None:
     store = desk.store
     id = desk.write("The staging cluster is frozen.", until=_day(9))["id"]
