@@ -944,3 +944,26 @@ def test_a_brief_does_not_wait_for_slow_files(
     monkeypatch.setattr(recall_checked, "CHECK_SECONDS", 5.0)
     monkeypatch.setattr("bettermemory.verify_anchoring.detect_path_drift", broken)
     assert len(world.brief(session_id="latest").ids) == 3
+
+
+def test_a_memory_whose_files_fail_hides_no_others_mark(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bettermemory import recall_checked
+
+    (world.repo / "docs").mkdir(exist_ok=True)
+    (world.repo / "docs" / "guide.md").write_text("steps")
+    gone = world.fresh("The steps for an import are in `docs/guide.md`.")
+    newer = world.fresh("The import takes an hour.")
+    (world.repo / "docs" / "guide.md").unlink()
+    against = recall_checked._against
+
+    def one_fails(memory: Memory, anchoring: Any) -> str:
+        if memory.id == newer.id:
+            raise OSError("a disk that answers nothing")
+        return against(memory, anchoring)
+
+    monkeypatch.setattr(recall_checked, "_against", one_fails)
+    said = world.brief(session_id="one").stdout
+    assert newer.body.strip() in said
+    assert f"{_line(gone)} (check before you rely on it: docs/guide.md is gone)" in said
