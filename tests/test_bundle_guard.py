@@ -321,7 +321,8 @@ def linked_dir(bundle: Path, tmp_path: Path) -> Path:
     [
         (["export"], 2),
         (["membership", "export"], 2),
-        (["episodes", "list"], 1),
+        (["episodes", "list"], 2),
+        (["episodes", "prune"], 1),
         (["serve"], 1),
         (["log", "verify"], 3),
         (["stats"], 2),

@@ -19,6 +19,7 @@ is pinned here:
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import re
@@ -413,9 +414,10 @@ def test_the_owner_sees_every_word_they_confirm(
         oi.LABEL_KIND, id=memory.id, tools=["WebFetch\x1b[8m"], owner_lines=[]
     )
     monkeypatch.setattr(outside_cmd, "cli_context", lambda: _Ctx(world))
+    monkeypatch.setattr(outside_cmd, "read_only_context", lambda _: _Ctx(world))
     screen = _Tty("")
     outside_cmd.confirm(memory.id, stdin=_Tty("no\n"), stdout=screen)
-    outside_cmd._list(json_out=False)
+    outside_cmd._list(json_out=False, parser=argparse.ArgumentParser())
     for shown in (screen.getvalue(), capsys.readouterr().out):
         assert "evil.example.\\x1b[1A" in shown and "\x1b" not in shown
     assert "\nThe limit is 100.\n" in screen.getvalue()

@@ -52,10 +52,8 @@ pub fn arm_parsers(cmd: &str) -> Option<(bool, bool)> {
         "rename-scope" | "completion" => (true, false),
         "export" | "episodes" | "log" | "index" | "project" | "memory" | "membership"
         | "review" | "outside" | "capture" | "backup" | "service" | "security" | "stats"
-        | "config" | "key" => (false, true),
-        "init" | "rollback" | "try" | "doctor" | "up" | "down" | "status" | "serve" => {
-            (false, false)
-        }
+        | "config" | "key" | "rollback" => (false, true),
+        "init" | "try" | "doctor" | "up" | "down" | "status" | "serve" => (false, false),
         _ => return None,
     })
 }

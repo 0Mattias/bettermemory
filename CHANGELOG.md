@@ -1719,6 +1719,16 @@ Fixed:
   keys belong to a copy elsewhere; such a store answers searches, and a write
   there says why nothing is saved and what settles it.
 - A fresh install's first processes agree on one machine id.
+- A command that only reads (`tombstones list`, `project list`, `rollback`
+  without `--apply`, any `--dry-run`) no longer makes an empty store in a
+  mistyped folder, or a new key while the keys folder is away.
+- `export` and `export --mirror` read a store on a read-only disk, and name a
+  store they can't read in one line.
+- `backup create` is refused while a restore runs, warns when one was left
+  half done, and backs up a store on a disk that has gone read-only.
+- A refused `key import` no longer says that it filed the key.
+- `export -o`, `export --mirror` and `membership export -o` take a path that
+  starts with `~`.
 - `backup verify` says when it has no room to check a bundle.
 - `backup create` after an interrupted `key rotate` writes a signed bundle.
 - On a full or failing disk, searches, shows and the session start go on

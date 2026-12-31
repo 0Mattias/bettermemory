@@ -364,6 +364,7 @@ def test_import_refuses_when_nothing_could_sign_its_record(
     report = lifecycle.import_keys(path, kept)
     assert report["status"] == "refused"
     assert "nothing could sign" in report["detail"]
+    assert report["keys"] == [{"fingerprint": fingerprint(old), "action": "not_filed"}]
     assert _ring_files(keys_dir, store_id) == before
 
 
@@ -467,6 +468,23 @@ def test_adopt_binds_the_ring_to_a_copy_on_the_record(
     with Store.open_or_create(path) as original:
         assert original.has_key is False
     assert _verify(copy) == "ok"
+
+
+def test_a_failed_adopt_leaves_an_unbound_ring_unbound(
+    tmp_path: Path, keys_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, store_id = _store(tmp_path / "home")
+    ring = _ring(keys_dir, store_id)
+    ring.binding_path().unlink()
+
+    def no_row(*_: object) -> int:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(lifecycle, "_append_row", no_row)
+    report = lifecycle.adopt_ring(path, apply=True)
+    assert report["status"] == "failed"
+    assert "the binding was put back" in report["detail"]
+    assert ring.read_binding() is None
 
 
 def test_adopt_of_a_ring_bound_here_already_changes_nothing(

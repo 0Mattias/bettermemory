@@ -91,7 +91,7 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
         sub_parser.print_help()
         raise SystemExit(2)
     if command == "export":
-        _export(args.output)
+        _export(args.output, sub_parser)
     elif command == "import":
         _import(args.file)
     elif command == "migrate":
@@ -114,28 +114,16 @@ def _fail(line: str) -> NoReturn:
 # ---------------------------------------------------------------------------
 
 
-def _export(output: str | None) -> None:
-    """Read-only, as `bettermemory export` is: no store is created and a
-    store whose key is absent is read without rekeying it. A store file
-    inside a backup bundle is refused with exit 2, this command's code for
-    a store it cannot read (`backup.bundle_refusal`): even this open would
-    change the bundle's snapshot and fail its hash."""
+def _export(output: str | None, parser: argparse.ArgumentParser) -> None:
+    """The document, from the store read as `bettermemory export` reads it."""
     from .._fsutil import atomic_write_bytes
     from .._response import isoformat
-    from ..backup import bundle_refusal
-    from ..config import load_config
     from ..membership import EXPORT_FORMAT, EXPORT_FORMAT_VERSION, portable_export
     from ..models import utcnow
-    from ..store import STORE_FILENAME, Store
     from .log_cmd import store_file_refusal
+    from .project_cmd import reading
 
-    path = load_config().resolved_directory() / STORE_FILENAME
-    if not path.is_file():
-        _fail(f"no bettermemory 9 store at {quoted(str(path))}")
-    refusal = bundle_refusal(path)
-    if refusal is not None:
-        _fail(refusal)
-    store = Store.open(path, allow_rekey=False)
+    store = reading(parser).store
     try:
         if output is not None:
             refusal = store_file_refusal(Path(output), store)
@@ -154,7 +142,7 @@ def _export(output: str | None) -> None:
     if output is None:
         sys.stdout.write(text)
         return
-    target = Path(output)
+    target = Path(output).expanduser()
     if not target.parent.is_dir():
         _fail(f"--output parent directory does not exist: {quoted(str(target.parent))}")
     try:

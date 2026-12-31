@@ -79,7 +79,7 @@ def _case(phase: str, behavior: str, code: int, raw: bool) -> dict[str, Any]:
         )
         return SimpleNamespace(st_mode=mode)
 
-    def bundle(supplied: Path) -> str | None:
+    def bundle(supplied: Path, *, named: bool = False) -> str | None:
         step("bundle", supplied)
         if phase == "bundle" and key == "refuse":
             return "bundle-\udcfe" if raw else "bundle"

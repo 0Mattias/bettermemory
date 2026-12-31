@@ -55,12 +55,13 @@ def add_subparser(
 def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> None:
     """Dispatch handler for ``bettermemory capture ...``."""
     from .. import capture_review as cr
-    from ._common import cli_context
+    from ._common import cli_context, read_only_context
 
     if args.capture_cmd is None:
         sub_parser.print_help()
         raise SystemExit(2)
-    store = cli_context().store
+    commits = args.capture_cmd == "undo" and args.apply
+    store = (cli_context() if commits else read_only_context(sub_parser)).store
     if args.capture_cmd == "review":
         doc = cr.review(store)
         sys.stdout.write(

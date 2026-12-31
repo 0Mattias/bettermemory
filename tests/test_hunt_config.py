@@ -186,7 +186,8 @@ def test_a_refused_store_path_says_where_its_memories_are(
             text=True,
             timeout=60,
         )
-        assert done.returncode == (3 if "verify" in argv else 1), argv
+        code = {"log": 3, "export": 2}.get(argv[0] if argv else "", 1)
+        assert done.returncode == code, argv
         assert "Traceback" not in done.stderr, argv
         assert "a folder of this very name in each folder a session ran in" in (
             done.stderr

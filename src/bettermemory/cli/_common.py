@@ -35,6 +35,7 @@ from ..store import (
     Store,
     StoreRefusedError,
     UnmigratedV8DirectoryError,
+    refuse_unmigrated_v8,
 )
 
 if TYPE_CHECKING:
@@ -160,7 +161,11 @@ def read_only_store_path(
 
 
 def open_read_only(
-    parser: argparse.ArgumentParser, path: Path, *, exit_code: int = 2
+    parser: argparse.ArgumentParser,
+    path: Path,
+    *,
+    exit_code: int = 2,
+    named: bool = False,
 ) -> Store:
     """The store at `path`, opened for reading: ``read_only=True``, so
     a missing key is reported, never replaced, no rekey row is written,
@@ -183,6 +188,8 @@ def open_read_only(
     the file out first), as every command refuses it: this open leaves
     the snapshot as it is, but a bundle is checked with `backup verify`,
     and a writing command's open would rewrite the snapshot's header.
+    `named` says the user gave the file on the command line, which chooses
+    the remedy for one with other names.
 
     A store a restore holds is not read: the open takes the restore lock
     shared, and keeps every restore off until the store closes
@@ -203,7 +210,7 @@ def open_read_only(
         _refuse(parser, f"cannot read the store at {path}: {exc}", exit_code)
     if not stat.S_ISREG(mode):
         parser.error(f"no bettermemory 9 store at {path}")
-    refusal = bundle_refusal(path)
+    refusal = bundle_refusal(path, named=named)
     if refusal is not None:
         _refuse(parser, refusal, exit_code)
     try:
@@ -344,6 +351,24 @@ def cli_context(*, migrate: bool = True) -> CliContext:
             store.close()
             raise
     return CliContext(config=config, directory=directory, store=store)
+
+
+def read_only_context(parser: argparse.ArgumentParser) -> CliContext:
+    """`cli_context` for a command that only reads: the same fixtures over
+    the store as `open_read_only` opens it, so a mistyped directory is
+    refused, not made into an empty store, and a key directory that is away
+    for a moment is not answered with a new key."""
+    path = read_only_store_path(parser)
+    # A folder that cannot be looked into is refused by the open.
+    with contextlib.suppress(OSError):
+        try:
+            refuse_unmigrated_v8(path)
+        except UnmigratedV8DirectoryError as exc:
+            _refuse(parser, str(exc), 2)
+    store = open_read_only(parser, path)
+    return CliContext(
+        config=load_config(create=False), directory=path.parent, store=store
+    )
 
 
 def migrate_at_open(store: Store, config: Config) -> None:

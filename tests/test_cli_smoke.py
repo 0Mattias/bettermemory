@@ -133,7 +133,7 @@ def _default_config(monkeypatch: pytest.MonkeyPatch) -> None:
     resolves it."""
     from bettermemory.cli import _common
 
-    monkeypatch.setattr(_common, "load_config", lambda: Config())
+    monkeypatch.setattr(_common, "load_config", lambda **_: Config())
 
 
 def test_tombstones_restore_brings_back_a_removed_memory(
@@ -637,6 +637,7 @@ def test_tombstones_list_subcommand_runs_on_empty_store(
     """`tombstones list` against an empty store should not error — it
     should report zero tombstones cleanly. The CLI is a thin wrapper
     around `store.load_tombstones`; this pins the wiring."""
+    _seeded_store(tmp_path, monkeypatch)
     _run_main(["tombstones", "list"], monkeypatch=monkeypatch, storage=tmp_path)
     out = capsys.readouterr().out
     # Either an explicit "no tombstones" message or an empty body —
@@ -649,6 +650,7 @@ def test_tombstones_list_json_subcommand_runs_on_empty_store(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    _seeded_store(tmp_path, monkeypatch)
     _run_main(
         ["tombstones", "list", "--json"],
         monkeypatch=monkeypatch,
@@ -691,6 +693,7 @@ def test_episodes_list_subcommand_runs_on_empty_store(
 ) -> None:
     """`episodes list` on an empty store reports zero entries
     cleanly. CLI is a thin wrapper over `Store.episodes_by_session`."""
+    _seeded_store(tmp_path, monkeypatch)
     _run_main(["episodes", "list"], monkeypatch=monkeypatch, storage=tmp_path)
     out = capsys.readouterr().out
     assert "no episodes" in out.lower()
@@ -701,6 +704,7 @@ def test_episodes_list_json_subcommand_runs_on_empty_store(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    _seeded_store(tmp_path, monkeypatch)
     _run_main(
         ["episodes", "list", "--json"],
         monkeypatch=monkeypatch,
@@ -718,6 +722,7 @@ def test_episodes_prune_dry_run_on_empty_store(
 ) -> None:
     """`episodes prune --dry-run` reports zero candidates on an empty
     store and does not touch disk."""
+    _seeded_store(tmp_path, monkeypatch)
     _run_main(
         ["episodes", "prune", "--dry-run", "--json"],
         monkeypatch=monkeypatch,

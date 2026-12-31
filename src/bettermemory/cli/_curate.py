@@ -15,6 +15,7 @@ standing` records the answers it can and exits 2 when one was left out.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import sys
@@ -22,7 +23,7 @@ from collections.abc import Callable, Coroutine, Mapping
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from ..history import printable
-from ._common import CliContext, cli_context, cli_recorder
+from ._common import CliContext, cli_context, cli_recorder, read_only_context
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -75,15 +76,18 @@ def _deps(ctx: CliContext, attribution: str) -> ToolHandlers:
 def _run(
     attribution: str,
     make: Callable[[ToolHandlers], Coroutine[Any, Any, dict[str, Any]]],
+    *,
+    reads: argparse.ArgumentParser | None = None,
 ) -> dict[str, Any]:
     """Run one body and return its reply, refusing as the tool boundary
     refuses: the body's own words, or the store's for a record that is not
-    there or a store that is busy or full."""
+    there or a store that is busy or full. A body that only reads gives its
+    command's parser as `reads`, and the store is opened for reading."""
     from .._handlers import _ABSENT, RefusedError, _kept_or_retryable
     from ..control_tokens import named_tokens
     from ..store_schema import absent_text
 
-    ctx = cli_context()
+    ctx = cli_context() if reads is None else read_only_context(reads)
     try:
         reply = asyncio.run(_kept_or_retryable(make, _deps(ctx, attribution)))
     except _ABSENT as exc:
@@ -168,6 +172,7 @@ def conflicts(
     note: str | None,
     limit: int,
     json_out: bool,
+    parser: argparse.ArgumentParser,
 ) -> None:
     """`bettermemory review conflicts`: list, scan for, or rule on the
     pairs that may contradict each other."""
@@ -187,6 +192,7 @@ def conflicts(
             note=note,
             max_results=limit,
         ),
+        reads=None if scan or resolve is not None else parser,
     )
     if json_out:
         _json(reply)

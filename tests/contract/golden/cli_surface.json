@@ -374,7 +374,7 @@
      "flags": [
       "--store"
      ],
-     "help": "With --mirror: the store file to read. Default: memory.sqlite in the resolved store directory. A file inside a backup bundle, or one with other names (hard links), is refused: opening it would change it and fail the bundle's hash, so copy it out first.",
+     "help": "With --mirror: the store file to read. Default: memory.sqlite in the resolved store directory. A file inside a backup bundle, or one with other names (hard links), is refused: copy it out first.",
      "metavar": "FILE",
      "nargs": null,
      "required": false,

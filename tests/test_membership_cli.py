@@ -1686,24 +1686,25 @@ def test_a_command_migrates_an_unhomed_store_at_open(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Design 8.6, the run at open: the first command over a store with a
-    record homed nowhere homes every record before it runs and says so in
-    one stderr line; the next command finds nothing to home."""
+    """Design 8.6, the run at open: the first command that writes to a store
+    with a record homed nowhere homes every record before it runs and says so
+    in one stderr line; the next one finds nothing to home."""
     root = tmp_path.resolve()
     repo, _gone = _unhomed_store(root, monkeypatch)
-    bm(monkeypatch, "project", "list")
-    captured = capsys.readouterr()
-    assert captured.err == (
+    bm(monkeypatch, "episodes", "prune")
+    assert capsys.readouterr().err == (
         "bettermemory: membership migrated: 4 records homed, "
         "0 legacy questions opened\n"
     )
+    bm(monkeypatch, "project", "list")
+    captured = capsys.readouterr()
+    assert captured.err == ""
     assert '"app"' in captured.out
     assert f"live at {quoted(str(repo))}" in captured.out
     homed = _rows("homes", "log")
     assert len(homed["homes"]) == 4
-    bm(monkeypatch, "project", "list")
-    again = capsys.readouterr()
-    assert (again.out, again.err) == (captured.out, "")
+    bm(monkeypatch, "episodes", "prune")
+    assert capsys.readouterr().err == ""
     assert _rows("homes", "log") == homed
 
 

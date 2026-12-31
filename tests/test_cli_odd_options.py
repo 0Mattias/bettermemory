@@ -120,7 +120,7 @@ def test_a_group_without_a_command_prints_its_help_and_exits_2(
         (["memory", "history", "ID"], "ID: memory, active"),
         (["memory", "verify", "ID"], "Checked ID"),
         (["memory", "move", "ID", "--project", "global"], "ID is already in"),
-        (["project", "why", "ID"], "ID: every project"),
+        (["project", "why", "ID"], "ID: no home recorded"),
         (["review", "standing", "--answer", "ID=0.1"], "Answered: 1"),
         (["tombstones", "restore", "ID"], "Restored ID"),
     ],

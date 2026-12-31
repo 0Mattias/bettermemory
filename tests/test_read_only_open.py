@@ -26,6 +26,7 @@ build without them and each test fails there on its own.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import stat
 import subprocess
@@ -40,6 +41,7 @@ import pytest
 from bettermemory import (
     _daemon_client,
     claude_paths,
+    config,
     sandbox_settings,
     store_schema,
 )
@@ -59,6 +61,27 @@ COMMANDS: dict[str, list[str]] = {
     "doctor": ["doctor"],
     "stats": ["stats"],
     "memory history": ["memory", "history", "{record}"],
+    "key show": ["key", "show"],
+    "tombstones list": ["tombstones", "list"],
+    "tombstones prune --dry-run": [
+        *("tombstones", "prune", "--older-than", "5", "--dry-run")
+    ],
+    "rollback": ["rollback", "--by-actor", "x"],
+    "rollback --apply": ["rollback", "--by-actor", "x", "--apply"],
+    "outside list": ["outside", "list"],
+    "episodes list": ["episodes", "list"],
+    "episodes prune --dry-run": ["episodes", "prune", "--dry-run"],
+    "capture review": ["capture", "review"],
+    "capture undo": ["capture", "undo", "a-batch"],
+    "project list": ["project", "list"],
+    "project show": ["project", "show", "P001"],
+    "project why": ["project", "why", "{record}"],
+    "project pending": ["project", "pending"],
+    "project folder": ["project", "folder", "Q001"],
+    "review conflicts": ["review", "conflicts"],
+    "export": ["export"],
+    "export --mirror": ["export", "--mirror", "{mirror}"],
+    "membership export": ["membership", "export"],
 }
 SHAPES = ("current", "older", "live")
 
@@ -150,6 +173,14 @@ def _state(path: Path) -> dict[str, object]:
     }
 
 
+def _argv(command: str, store: Path, record: str) -> list[str]:
+    mirror = store.parents[2] / "mirror"
+    return [
+        part.format(store=store, record=record, mirror=mirror)
+        for part in COMMANDS[command]
+    ]
+
+
 def _run(
     argv: list[str],
     *,
@@ -194,7 +225,7 @@ def test_the_command_leaves_the_store_as_it_was(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     path, record = stores[shape]
-    argv = [part.format(store=path, record=record) for part in COMMANDS[command]]
+    argv = _argv(command, path, record)
     before = _state(path)
     code, out, err = _run(argv, store=path, monkeypatch=monkeypatch, capsys=capsys)
     after = _state(path)
@@ -205,6 +236,103 @@ def test_the_command_leaves_the_store_as_it_was(
     for part in ("bytes", "mode", "mtime", "beside", "directory_mtime"):
         assert after[part] == before[part], part
     assert list(scratch.iterdir()) == []
+
+
+@pytest.mark.parametrize("command", [c for c in COMMANDS if c != "doctor"])
+def test_the_command_makes_no_store(
+    command: str,
+    tmp_path: Path,
+    quiet_home: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A mistyped directory is said to hold no store, and still holds none."""
+    path = tmp_path / "stores" / "mistyped" / STORE_FILENAME
+    before = sorted(tmp_path.rglob("*"))
+    argv = _argv(command, path, generate_ulid())
+    code, out, err = _run(argv, store=path, monkeypatch=monkeypatch, capsys=capsys)
+    assert (code, out) == (2, ""), err
+    assert "no bettermemory 9 store at" in err
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+def test_a_reading_command_names_the_import_a_version_8_folder_needs(
+    tmp_path: Path,
+    quiet_home: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = tmp_path / "v8" / STORE_FILENAME
+    (path.parent / ".tombstones").mkdir(parents=True)
+    argv = ["tombstones", "list"]
+    code, out, err = _run(argv, store=path, monkeypatch=monkeypatch, capsys=capsys)
+    assert (code, out) == (2, "")
+    assert "run `bettermemory migrate v8` to import it" in err
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("command", list(COMMANDS))
+def test_the_command_writes_no_key_for_one_that_is_away(
+    command: str,
+    tmp_path: Path,
+    quiet_home: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A key directory on a volume that is not mounted right now: the store
+    is read, and neither a key nor a rekey row is written."""
+    path, record, _ = _store(tmp_path, "current")
+    away = tmp_path / "away"
+    away.mkdir()
+    monkeypatch.setenv(config.KEYS_DIR_ENV, str(away))
+    before = _state(path)
+    argv = _argv(command, path, record)
+    code, out, err = _run(argv, store=path, monkeypatch=monkeypatch, capsys=capsys)
+    assert code in (0, 1, 2, 3), (code, err)
+    assert out or err
+    assert list(away.iterdir()) == []
+    assert _state(path) == before
+
+
+def test_a_dry_run_of_the_migration_writes_no_key(
+    tmp_path: Path,
+    quiet_home: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """It writes to roll back, which takes the key: one line says it is away."""
+    path, _, _ = _store(tmp_path, "current")
+    away = tmp_path / "away"
+    away.mkdir()
+    monkeypatch.setenv(config.KEYS_DIR_ENV, str(away))
+    argv = ["membership", "migrate", "--dry-run"]
+    code, out, err = _run(argv, store=path, monkeypatch=monkeypatch, capsys=capsys)
+    assert (code, out) == (2, "")
+    assert err.splitlines()[-1].startswith("bettermemory: store ")
+    assert "no key for this store" in err
+    assert list(away.iterdir()) == []
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs a directory mode"
+)
+@pytest.mark.parametrize("command", list(COMMANDS))
+def test_the_command_reads_a_store_whose_directory_cannot_be_written(
+    command: str,
+    tmp_path: Path,
+    quiet_home: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path, record, _ = _store(tmp_path, "current")
+    argv = _argv(command, path, record)
+    path.parent.chmod(0o500)
+    try:
+        code, out, err = _run(argv, store=path, monkeypatch=monkeypatch, capsys=capsys)
+    finally:
+        path.parent.chmod(0o700)
+    assert code in (0, 1, 2), (code, err)
+    assert out or err
 
 
 def test_a_closed_wal_store_is_read_from_a_private_copy(

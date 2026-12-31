@@ -4,7 +4,7 @@
 {"a":["migrate"],"arm":"migrate","ns":[["cmd","migrate"],["opt",null]],"root":"bettermemory","sub":"bettermemory migrate"}
 {"a":["export"],"arm":"export","ns":[["cmd","export"],["opt",null]],"root":null,"sub":"bettermemory export"}
 {"a":["tombstones"],"arm":"tombstones","ns":[["cmd","tombstones"],["opt",null]],"root":"bettermemory","sub":"bettermemory tombstones"}
-{"a":["rollback"],"arm":"rollback","ns":[["cmd","rollback"],["opt",null]],"root":null,"sub":null}
+{"a":["rollback"],"arm":"rollback","ns":[["cmd","rollback"],["opt",null]],"root":null,"sub":"bettermemory rollback"}
 {"a":["episodes"],"arm":"episodes","ns":[["cmd","episodes"],["opt",null]],"root":null,"sub":"bettermemory episodes"}
 {"a":["log"],"arm":"log","ns":[["cmd","log"],["opt",null]],"root":null,"sub":"bettermemory log"}
 {"a":["index"],"arm":"index","ns":[["cmd","index"],["opt",null]],"root":null,"sub":"bettermemory index"}

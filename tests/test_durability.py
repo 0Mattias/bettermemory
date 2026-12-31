@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from bettermemory import durability
 from bettermemory.durability import (
     SHA_MARKER,
     TRANSIENT_PHRASE_MARKERS,
@@ -764,3 +765,30 @@ def test_a_version_number_does_not_cut_a_sentence() -> None:
     whole = " We moved to Python 3.12 with 40 tests"
     for at in range(text.index("3.12"), text.index("3.12") + 5):
         assert sentence_around(text, at) == whole
+
+
+def test_each_sentence_of_a_long_body_is_judged_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each "the new" was looked up from the start of the body, and judged
+    again beside its neighbour: a body as long as a write may be took minutes."""
+    walks: list[str] = []
+    judged: list[str] = []
+    starts = durability._sentence_starts
+    judge = durability._anchored_new_reference
+
+    def counted_starts(text: str) -> list[int]:
+        walks.append(text)
+        return starts(text)
+
+    def counted_judge(sentence: str) -> bool:
+        judged.append(sentence)
+        return judge(sentence)
+
+    monkeypatch.setattr(durability, "_sentence_starts", counted_starts)
+    monkeypatch.setattr(durability, "_anchored_new_reference", counted_judge)
+    moved = "We switched the new parser and the new cache from Redis 6 to Redis 7"
+    assert find_transient_markers(f"{moved}. " * 50) == []
+    assert (len(walks), len(judged)) == (1, 50)
+    assert find_transient_markers(f"{moved}, " * 50) == []
+    assert (len(walks), len(judged)) == (2, 51)

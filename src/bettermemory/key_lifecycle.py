@@ -565,6 +565,8 @@ def import_keys(
         entry["action"] == "current" for entry, _ in installs
     )
     if not present_after:
+        for entry, _ in installs:
+            entry["action"] = "not_filed"
         return _refused(
             report,
             f"{_state_refusal(state)}. None of these keys is the store's own "
@@ -597,6 +599,10 @@ def import_keys(
         report["detail"] = (
             f"the key ring under {ring.keys_dir} cannot be written: {exc}"
         )
+        filed = {fp for fp, _, _ in _held_keys(ring)[0]}
+        for entry, _ in installs:
+            if entry["fingerprint"] not in filed:
+                entry["action"] = "not_filed"
         return report
     installed = [
         {"fingerprint": e["fingerprint"], "as": e["action"]}
@@ -759,9 +765,7 @@ def adopt_ring(
                 )
         except (ValueError, sqlite3.Error, OSError, RuntimeError) as exc:
             # Nothing is on the record, so the binding goes back as it was.
-            if previous is not None:
-                with contextlib.suppress(OSError):
-                    ring.rebind_store(previous)
+            _restore_binding(ring, previous)
             report["status"] = FAILED
             report["detail"] = f"the binding was put back; the record failed: {exc}"
             return report

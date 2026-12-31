@@ -36,8 +36,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 
 
 # ---------------------------------------------------------------------------
@@ -462,8 +464,10 @@ def quoted_spans(text: str) -> tuple[tuple[int, int], ...]:
 
 
 def in_quoted_span(spans: tuple[tuple[int, int], ...], start: int, end: int) -> bool:
-    """True when `[start, end)` is wholly contained in one of `spans`."""
-    return any(a <= start and end <= b for a, b in spans)
+    """True when `[start, end)` is wholly contained in one of `spans`, which
+    are as `quoted_spans` gives them: in order, none over another."""
+    before = bisect_right(spans, start, key=lambda span: span[0])
+    return before > 0 and end <= spans[before - 1][1]
 
 
 @dataclass(frozen=True)
@@ -559,23 +563,35 @@ def _is_titlecase_name(text: str, match: re.Match[str]) -> bool:
 _SENTENCE_END_RE = re.compile(r"[!?\n]|(?<!\d)\.|\.(?!\d)")
 
 
+def _sentence_starts(text: str) -> list[int]:
+    """Where each sentence of `text` starts: at 0, and past each terminator."""
+    return [0, *(m.end() for m in _SENTENCE_END_RE.finditer(text))]
+
+
+def _sentence_from(text: str, start: int) -> str:
+    end = _SENTENCE_END_RE.search(text, start)
+    return text[start : end.start() if end else len(text)]
+
+
 def sentence_around(text: str, pos: int) -> str:
     """The sentence containing `pos`: from the previous terminator (or
     the start) to the next one (or the end)."""
-    start = 0
-    # Over the whole text, not `finditer(text, 0, pos)`: a dot right before
-    # `pos` is a version's only when the digit after it can be seen.
-    for m in _SENTENCE_END_RE.finditer(text):
-        if m.end() > pos:
-            break
-        start = m.end()
-    end_match = _SENTENCE_END_RE.search(text, pos)
-    end = end_match.start() if end_match else len(text)
-    return text[start:end]
+    starts = _sentence_starts(text)
+    return _sentence_from(text, starts[bisect_right(starts, pos) - 1])
 
 
-def _anchored_new_reference(text: str, match: re.Match[str]) -> bool:
-    """True when a lowercase "the new" sits in a sentence that names the
+def _judged_by_sentence(
+    text: str, judge: Callable[[str], bool]
+) -> Callable[[int], bool]:
+    """`judge` of the sentence around a position, asked once for each
+    sentence: a long body can repeat one phrase thousands of times."""
+    starts = _sentence_starts(text)
+    said = lru_cache(maxsize=None)(lambda start: judge(_sentence_from(text, start)))
+    return lambda pos: said(starts[bisect_right(starts, pos) - 1])
+
+
+def _anchored_new_reference(sentence: str) -> bool:
+    """True when a sentence with a lowercase "the new" in it names the
     transition it refers to: a change cue and a concrete identifier (a
     number, a proper noun, a compound with a digit or three parts). See
     the `_PATTERN_OVERRIDES` comment for the shape and the evidence. The
@@ -586,7 +602,6 @@ def _anchored_new_reference(text: str, match: re.Match[str]) -> bool:
     from .search import _raw_content_token_set
     from .supersession import anchor_tokens, change_cues
 
-    sentence = sentence_around(text, match.start())
     if not change_cues(sentence):
         return False
     return bool(anchor_tokens(sentence, _raw_content_token_set(sentence)))
@@ -603,6 +618,7 @@ def find_transient_markers(content: str) -> list[TransientMatch]:
     hits: list[TransientMatch] = []
     seen: set[str] = set()
     spans = quoted_spans(content)
+    anchored = _judged_by_sentence(content, _anchored_new_reference)
 
     for canonical, regex in _PHRASE_REGEXES:
         if canonical in seen:
@@ -618,7 +634,7 @@ def find_transient_markers(content: str) -> list[TransientMatch]:
                 content, match
             ):
                 continue
-            if canonical == "the new" and _anchored_new_reference(content, match):
+            if canonical == "the new" and anchored(match.start()):
                 continue
             hits.append(
                 TransientMatch(
@@ -810,6 +826,8 @@ def find_capture_rule_hits(content: str) -> list[CaptureRuleHit]:
     of the bar; the rest (one claim, specific, true to the conversation)
     is the model's to keep."""
     spans = quoted_spans(content)
+    undated = _judged_by_sentence(content, lambda s: not _ISO_DATE_RE.search(s))
+    unanchored = _judged_by_sentence(content, _unanchored_test_total)
     found: tuple[tuple[int, str, re.Match[str] | None], ...] = (
         (
             3,
@@ -837,7 +855,7 @@ def find_capture_rule_hits(content: str) -> list[CaptureRuleHit]:
                 (_DRIFTING_COUNT_RE,),
                 content,
                 spans,
-                lambda m: not _ISO_DATE_RE.search(sentence_around(content, m.start())),
+                lambda m: undated(m.start()),
             ),
         ),
         (
@@ -847,7 +865,7 @@ def find_capture_rule_hits(content: str) -> list[CaptureRuleHit]:
                 (_TEST_TOTAL_RE,),
                 content,
                 spans,
-                lambda m: _unanchored_test_total(sentence_around(content, m.start())),
+                lambda m: unanchored(m.start()),
             ),
         ),
         (5, "absolute_date", _first_unquoted(_RELATIVE_DATE_PATTERNS, content, spans)),
