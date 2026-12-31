@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from bettermemory.opposition import WHEN, opposing_clause, own_words
+from bettermemory.opposition import opposing_clause, own_words
 from bettermemory.outside_input import fold
 
 
@@ -19,15 +19,10 @@ from bettermemory.outside_input import fold
             "Labels name the plant first",
             "price",
         ),
-        (
-            f"Beds are dug in March.\n{WHEN}spades, soil orders, spring plans",
-            "Beds are dug in March",
-            "soil",
-        ),
         ('Call it "Moss" in every text.', "Moss", "\x00"),
     ],
 )
-def test_quotes_dates_and_occasions_are_no_claims(
+def test_quotes_and_who_said_them_are_no_claims(
     text: str, kept: str, left_out: str
 ) -> None:
     own = own_words(text)
@@ -58,10 +53,10 @@ def test_an_edit_takes_no_outside_mark_away() -> None:
     def row(*tools: str) -> dict[str, object]:
         return {"kind": "outside_input", "id": "A", "door": "write", "tools": tools}
 
-    rows = [row("connection:phone", "marked from_outside")]
-    rows += [row(f"connection:n{i}") for i in range(30)]
+    rows = [row("WebFetch")]
+    rows += [row(f"mcp__mail__read{i}") for i in range(30)]
     label = fold([{**r, "tools": list(r["tools"])} for r in rows], ["A"])  # type: ignore[arg-type,call-overload]
-    assert label["A"].tools[0] == "marked from_outside"
+    assert label["A"].tools[0] == "WebFetch"
 
 
 def test_a_long_text_with_one_quote_is_read_at_once() -> None:

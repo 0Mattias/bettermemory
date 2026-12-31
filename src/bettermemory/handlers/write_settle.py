@@ -662,7 +662,7 @@ def give_back(store: Store, holder: Memory, by: Iterable[str]) -> None:
 def read_outside(store: Store) -> bool:
     """Whether this session read outside content (`outside_input`)."""
     session = identity.current_harness_session()
-    return bool(_outside.session_tools(store.path, session))
+    return bool(_outside.OUTSIDE.tools(store.path, session))
 
 
 def _slots_of(

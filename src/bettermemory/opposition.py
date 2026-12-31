@@ -31,7 +31,6 @@ from functools import lru_cache
 from .search import raw_content_tokens
 
 __all__ = [
-    "WHEN",
     "aligned",
     "denies_several",
     "one_word",
@@ -39,10 +38,6 @@ __all__ = [
     "own_words",
     "statements",
 ]
-
-#: How the last line of a memory's text begins that says for which work it
-#: should come up, in other words than its own.
-WHEN = "Comes up for: "
 
 #: The words that negate a clause, once each time they occur.
 _NEGATES = re.compile(
@@ -187,12 +182,7 @@ def own_words(text: str) -> str:
     """`text` less the quotes that say who said it. A rule kept with the
     user's words for it states itself once and proves it with them, and two
     rules of one day, by one person, share both without being about one thing.
-    A text that is nothing but a quote is what the quote says. The line that
-    says when a memory should come up (`WHEN`) names other work and claims
-    nothing."""
-    head, _, last = text.rstrip().rpartition("\n")
-    if head and last.startswith(WHEN):
-        text = head
+    A text that is nothing but a quote is what the quote says."""
     text = _WHEN_SAID.sub("", text)
     left = _LEFTOVER.sub(". ", _SAID_BY.sub("\x00", _QUOTE.sub("\x00", text)))
     said = any(len(_words(clause)) >= _SHARED_WORDS for clause in _CLAUSE.split(left))
