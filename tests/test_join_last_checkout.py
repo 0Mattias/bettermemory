@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from bettermemory._printable import quoted
 from bettermemory.cli import main
 
 from .test_membership_security import _git
@@ -105,4 +106,4 @@ def test_the_command_says_what_becomes_of_a_worktree(
     said = capsys.readouterr().out
     assert ("in the project's folders that are gone: " in said) == gone
     assert ("its worktrees stay in " in said) == (not gone)
-    assert said.count(str(tree)) == 1
+    assert said.count(quoted(str(tree))) == 1
