@@ -422,11 +422,11 @@ def _costs(rule_lists: Sequence[Sequence[tuple[str, str]]]) -> int:
 
 def _kept_for_values(printed: Sequence[tuple[str, str]], asked: int) -> int:
     """What the rules leave for the values `printed` of the `asked` ones:
-    their room up to `KEPT`, and the line that names the ones left out."""
+    their room up to `KEPT`, and the line that names the ones left out. No
+    more than they take, where that is room for all of them."""
     cost = _cost(VALUES_LABEL, printed)
-    if cost <= KEPT and len(printed) == asked:
-        return cost
-    return min(cost, KEPT) + _NAMES_ROOM + 1
+    kept = min(cost, KEPT) + _NAMES_ROOM + 1
+    return cost if len(printed) == asked and cost <= kept else kept
 
 
 def _that_fit(texts: Sequence[tuple[str, str]], left: int) -> list[tuple[str, str]]:

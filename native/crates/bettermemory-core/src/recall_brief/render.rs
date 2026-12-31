@@ -477,10 +477,11 @@ fn fitting(
 /// `_kept_for_values(printed, asked)`: what the rules leave for the values.
 fn kept_for_values(printed: &[(PyStr, PyStr)], asked: usize) -> usize {
     let takes = cost(LABELS[2], printed);
-    if takes <= KEPT && printed.len() == asked {
+    let kept = takes.min(KEPT) + NAMES_ROOM + 1;
+    if printed.len() == asked && takes <= kept {
         return takes;
     }
-    takes.min(KEPT) + NAMES_ROOM + 1
+    kept
 }
 
 /// `_that_fit(texts, left)`: the items of a list that fit `left`.
