@@ -25,6 +25,7 @@ prose.
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import shlex
 from pathlib import Path
@@ -274,7 +275,7 @@ def _copied_to(words: list[str]) -> list[str]:
     if os.path.splitext(last.rstrip("/"))[1] not in ("", "."):
         return []
     return [
-        os.path.join(last, os.path.basename(source))
+        posixpath.join(last, posixpath.basename(source))
         for source in sources
         if _is_prose(source)
     ]

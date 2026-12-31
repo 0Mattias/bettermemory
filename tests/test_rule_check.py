@@ -434,7 +434,10 @@ def test_a_document_a_script_writes_is_checked_as_a_written_one() -> None:
         "cwd": "/w",
         "tool_input": {"command": "sed -i s/a/b/ plan.md; cp plan.md docs/"},
     }
-    assert _rule_targets.checked_targets(call) == ["/w/plan.md", "/w/docs/plan.md"]
+    assert _rule_targets.checked_targets(call) == [
+        os.path.normpath("/w/plan.md"),
+        os.path.normpath("/w/docs/plan.md"),
+    ]
 
 
 @pytest.mark.parametrize(
