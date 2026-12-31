@@ -1914,6 +1914,8 @@ Added:
 - A mistake in `config.toml` ends any command in one line that names the file
   and the mistake, not in a traceback. With `BETTERMEMORY_DIR` set it no longer
   keeps an agent from a daemon that is already running.
+- Commands start in about a third of the time: they no longer load the MCP
+  server first.
 
 ### 9.0.0rc19
 

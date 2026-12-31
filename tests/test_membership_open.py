@@ -36,7 +36,7 @@ from typing import Any
 
 import pytest
 
-from bettermemory import __version__, _daemon_client, _entry, location
+from bettermemory import __version__, _daemon_client, _entry, builder, location
 from bettermemory import daemon as _daemon
 from bettermemory._daemon_client import health, read_state, shutdown_daemon
 from bettermemory import hook
@@ -238,7 +238,7 @@ def open_serve(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
         kwargs["store"].close()
         return Server()
 
-    monkeypatch.setattr(serve_cmd, "build_server", build_server)
+    monkeypatch.setattr(builder, "build_server", build_server)
     return serve_cmd.run_serve
 
 
