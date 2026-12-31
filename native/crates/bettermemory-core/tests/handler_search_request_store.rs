@@ -207,6 +207,11 @@ fn prepare_and_earlier_record_errors_keep_their_precedence() {
     )
     .unwrap();
     let bad = vec![0xd800];
+    // The signed log still has the memory: the error is the later id's.
+    let error = get_many_python_ids(&conn, &[cps(&id), bad.clone()]).unwrap_err();
+    assert_eq!(error.class(), "UnicodeEncodeError");
+    conn.execute("UPDATE memories SET log_mac = '' WHERE id = ?", [&id])
+        .unwrap();
     let error = get_many_python_ids(&conn, &[cps(&id), bad.clone()]).unwrap_err();
     assert!(matches!(error, ReadError::Record(_)));
     assert_eq!(error.class(), "ValueError");
