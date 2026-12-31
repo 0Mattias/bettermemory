@@ -121,7 +121,7 @@ fn deep_and_odd_paths_answer() {
 fn a_huge_config_answers() {
     let mut config = b"[core]\n".to_vec();
     for _ in 0..100_000 {
-        config.extend_from_slice(b"\tsparseCheckout = \xff\r");
+        config.extend_from_slice(b"\tsparseCheckout = \xff\r\n");
     }
     config.extend_from_slice(b"\tsparseCheckout = true\n");
     let fs = world(config, index(1));

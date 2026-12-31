@@ -107,26 +107,6 @@ fn read_bytes<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, path: &[u8]) -> Result<Vec<u8>, 
     }
 }
 
-/// `Path.read_text(encoding="utf-8", errors="replace")`: decoded, then
-/// universal newlines (`\r\n` and a lone `\r` read as `\n`).
-fn read_text<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, path: &[u8]) -> Result<Vec<u32>, Failure> {
-    let decoded = text(&read_bytes(ctx, path)?);
-    let mut out = Vec::with_capacity(decoded.len());
-    let mut i = 0;
-    while i < decoded.len() {
-        if decoded[i] == 0x0D {
-            out.push(0x0A);
-            if decoded.get(i + 1) == Some(&0x0A) {
-                i += 1;
-            }
-        } else {
-            out.push(decoded[i]);
-        }
-        i += 1;
-    }
-    Ok(out)
-}
-
 /// `_sparse_enabled(found)`: `core.sparseCheckout` in the common
 /// directory's `config`, then in the git directory's `config.worktree`,
 /// the last file that sets it winning; a file not read is passed over.
@@ -138,12 +118,12 @@ pub fn sparse_enabled<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, found: &GitDir) -> bool 
         joined(&found.commondir, b"config"),
         joined(&found.gitdir, b"config.worktree"),
     ] {
-        let Ok(text) = read_text(ctx, &config) else {
+        let Ok(data) = read_regular(ctx, &config) else {
             continue;
         };
         // The text is decoded with `replace` and the name is ASCII, so
         // the encode never fails.
-        if let Ok(Some(value)) = config_switch(&text, &section, &key) {
+        if let Ok(Some(value)) = config_switch(&text(&data), &section, &key) {
             enabled = value;
         }
     }
