@@ -102,8 +102,9 @@ def _list(*, json_out: bool) -> None:
 
 def confirm(memory_id: str, *, stdin: TextIO, stdout: TextIO) -> int:
     """Confirm one waiting memory; the exit code. 2 without a terminal on
-    both ends, for an id that is not active, or when the typed id does not
-    match; 0 when confirmed or when nothing waits on the id."""
+    both ends, for an id that is not active, when the typed id does not
+    match, or when the memory is not the one printed any more; 0 when
+    confirmed or when nothing waits on the id."""
     from ..handlers.slots import beside
     from ..models import LinkType, MemoryLink
     from ..outside_input import confirm as _confirm
@@ -148,6 +149,15 @@ def confirm(memory_id: str, *, stdin: TextIO, stdout: TextIO) -> int:
         for held in before
     ]
     with ctx.store.batch():
+        # The session that wrote it can rewrite it while the user reads.
+        now = next(iter(ctx.store.load_many([memory_id])), None)
+        if now is None or now.updated != memory.updated:
+            print(
+                "Not confirmed: the memory was changed or removed while you read "
+                "it. Run this again to read it as it is now.",
+                file=stdout,
+            )
+            return 2
         _confirm(cli_recorder(ctx, attribution="cli_outside_confirm"), memory_id)
         if links:
             ctx.store.update(

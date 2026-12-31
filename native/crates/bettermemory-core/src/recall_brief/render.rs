@@ -40,8 +40,11 @@ pub const OPENING_TWO: usize = 300;
 /// takes.
 const COUNT_ROOM: usize = 130;
 const NAMES_ROOM: usize = 300;
-/// `DISPUTED_MARK` and `CUT_MARK`.
+/// `DISPUTED_MARK`, `CHANGED_MARK`, `WAITS_MARK` and `CUT_MARK`.
 pub const DISPUTED_MARK: &str = "(disputed by another memory)";
+pub const CHANGED_MARK: &str = "(part of this changed since; memory_search finds the newer one)";
+pub const WAITS_MARK: &str =
+    "(a newer value waits for the user to confirm it; memory_search finds it)";
 pub const CUT_MARK: &str = "(cut here; memory_search finds the rest)";
 
 const INDENT: &str = "\n  ";
@@ -90,6 +93,12 @@ pub struct Item {
     pub disputed: bool,
     /// Who said a rule that is not the user's own statement; else empty.
     pub source: PyStr,
+    /// Whether a newer record says that a part of it changed.
+    pub changed: bool,
+    /// Whether a newer value of its slot waits for the user.
+    pub waits: bool,
+    /// What the files say against it; else empty.
+    pub untrue: PyStr,
 }
 
 /// `Layout`: each list's label and its printed items as `(id, text)`, how
@@ -331,23 +340,35 @@ fn printed(block: &Block<'_>, share: Option<usize>) -> Option<PyStr> {
         cut = true;
     }
     let item = block.item;
-    let mut marks: Vec<String> = Vec::new();
+    let mut marks: Vec<PyStr> = Vec::new();
     if cut {
-        marks.push(CUT_MARK.to_owned());
+        marks.push(cps(CUT_MARK));
     }
     if item.said > 1 {
-        marks.push(format!("(said {} times)", item.said));
+        marks.push(cps(&format!("(said {} times)", item.said)));
     }
     if item.disputed {
-        marks.push(DISPUTED_MARK.to_owned());
+        marks.push(cps(DISPUTED_MARK));
+    }
+    if item.changed {
+        marks.push(cps(CHANGED_MARK));
+    }
+    if item.waits {
+        marks.push(cps(WAITS_MARK));
+    }
+    if !item.untrue.is_empty() {
+        // `CHECK_MARK`.
+        marks.push(
+            [
+                cps("(check before you rely on it: "),
+                item.untrue.clone(),
+                cps(")"),
+            ]
+            .concat(),
+        );
     }
     if !item.source.is_empty() {
-        let source: String = item
-            .source
-            .iter()
-            .filter_map(|&c| char::from_u32(c))
-            .collect();
-        marks.push(format!("[source: {source}]"));
+        marks.push([cps("[source: "), item.source.clone(), cps("]")].concat());
     }
     let mut out = cps("- ");
     let name = join_words(&item.name);
@@ -358,7 +379,7 @@ fn printed(block: &Block<'_>, share: Option<usize>) -> Option<PyStr> {
     out.extend_from_slice(kept);
     for mark in marks {
         out.push(0x20);
-        out.extend(cps(&mark));
+        out.extend(mark);
     }
     Some(out)
 }

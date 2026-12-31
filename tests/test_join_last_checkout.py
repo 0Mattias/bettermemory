@@ -8,9 +8,12 @@ written there goes along."""
 from __future__ import annotations
 
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
+
+from bettermemory.cli import main
 
 from .test_membership_security import _git
 from .test_worktree_projects import _World, _cloned_in_place, _joined, _saved
@@ -70,3 +73,28 @@ def test_a_worktree_that_is_there_stays(world: _World) -> None:
     _joined(world, "app", "other")
     assert world.stand("tree").project == here == _home(world, record)
     assert world.stand("app").project == world.stand("other").project != here
+
+
+@pytest.mark.parametrize("gone", [False, True])
+def test_the_command_says_what_becomes_of_a_worktree(
+    world: _World,
+    memory_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    gone: bool,
+) -> None:
+    app, tree = world.at["app"], world.at["app"] / ".wt"
+    world.worktree("tree", app, tree)
+    world.stand("tree")
+    if gone:
+        _git(app, "worktree", "remove", "--force", str(tree))
+    other = str(world.stand("other").project)
+    monkeypatch.setenv("BETTERMEMORY_DIR", str(memory_dir))
+    monkeypatch.chdir(app)
+    monkeypatch.setattr(sys, "argv", ["bettermemory", "project", "join", other])
+    capsys.readouterr()
+    main()
+    said = capsys.readouterr().out
+    assert ("in the project's folders that are gone: " in said) == gone
+    assert ("its worktrees stay in " in said) == (not gone)
+    assert said.count(str(tree)) == 1

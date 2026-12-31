@@ -822,12 +822,12 @@ def _question_for(
     return _join_question(model, asked, target)
 
 
-def _along(model: Membership, k: Checkout, mine: str, target: str) -> str:
-    """The checkouts a join takes along with `k`: its whole project's, where
-    no other is left (`_join_checkout`)."""
+def _along(model: Membership, k: Checkout) -> str:
+    """The checkouts whose memories a join of `k` takes along: its whole
+    project's, where none of the others is there any more (`_join_checkout`)."""
     from ..membership_declare import _left_there
 
-    others = [x for x in model._checkouts_of(mine) if x.id != k.id]
+    others = [x for x in model._checkouts_of(k.project) if x.id != k.id]
     if _left_there(model, k):
         return ""
     return ", ".join(f"{x.id} at {_where(x)}" for x in others)
@@ -883,9 +883,12 @@ def _join(project_id: str) -> None:
             f"{named(model, mine)} and joins {named(model, target)}; what was "
             "written there goes with it"
         )
-        along = _along(model, k, mine, target)
+        along = _along(model, k)
         if along:
-            print(f"  as do the project's other checkouts: {along}")
+            print(
+                "  and so does what was written in the project's folders that are "
+                f"gone: {along}"
+            )
         elif stay := _worktrees_left(model, k):
             print(
                 f"  its worktrees stay in {named(model, mine)}: {stay}; the same "

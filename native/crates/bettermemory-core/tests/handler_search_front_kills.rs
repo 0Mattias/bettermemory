@@ -50,6 +50,7 @@ fn the_events_are_read_only_for_a_truthy_session() {
             },
             current.as_deref(),
             None,
+            None,
         );
         assert_eq!(found, Ok(None));
     }
@@ -64,6 +65,7 @@ fn a_read_error_after_the_rows_is_raised() {
             Some("OperationalError")
         },
         Some(&cps("a")),
+        None,
         None,
     );
     assert_eq!(found, Err("OperationalError"));
@@ -103,6 +105,7 @@ fn equal_instants_keep_the_first_and_its_offset() {
             None
         },
         Some(&cps("a")),
+        None,
         None,
     )
     .expect("no error")

@@ -628,7 +628,7 @@ def test_a_repeat_goes_through_where_the_ledger_cannot_be_written(
     paused at every repeat, so their agent could write no README."""
     world = World(tmp_path)
     world.seed_eng_430()
-    refused = Path(tempfile.gettempdir()) / "bettermemory-rule-check"
+    refused = rule_check._ledger_path(tmp_path, "s").parent
     refused.mkdir()
     refused.chmod(0o777)
     readme = world.payload("Write", {"file_path": "README.md", "content": "# x\n"})
@@ -637,6 +637,8 @@ def test_a_repeat_goes_through_where_the_ledger_cannot_be_written(
     assert world.hook(readme) is None
     assert world.hook(notes) is not None
     assert world.hook(readme) is None
+    if hasattr(os, "getuid"):
+        assert not list(refused.iterdir())
 
 
 @pytest.mark.parametrize("notes", [8, 40])

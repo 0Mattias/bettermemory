@@ -265,6 +265,12 @@ def _cases() -> Iterator[dict[str, Any]]:
         ["t", "w/.git", "gitdir: @/m/.git/worktrees/w\n"],
     ]
     yield case("a linked worktree", linked + _objects("m/.git", objs), "w")
+    # Its repository moved: the `.git` file met first names what is gone. One
+    # that names no directory is passed over.
+    lost = [["d", "w/sub"], ["t", "w/.git", "gitdir: @/m/.git/worktrees/w\n"]]
+    yield case("a linked worktree whose repository moved", lost, "w/sub")
+    named = [["d", "p"], ["t", "p/.git", "no git file\n"]]
+    yield case("a .git file that names no directory", named, "p")
     # A bare repository cloned as `.git` has no main working tree around its
     # worktrees, and a `core.worktree` puts it elsewhere (ENG-441).
     for note, core in (

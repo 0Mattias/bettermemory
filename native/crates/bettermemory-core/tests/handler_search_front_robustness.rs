@@ -52,8 +52,12 @@ fn the_boundary_grows_linearly_with_the_log() {
     timing::grows_within(
         "the boundary over 10,000 and 100,000 events",
         timing::TENFOLD,
-        &mut || timing::once(|| find_prior_session_boundary(over(&small), Some(&current), None)),
-        &mut || timing::once(|| find_prior_session_boundary(over(&large), Some(&current), None)),
+        &mut || {
+            timing::once(|| find_prior_session_boundary(over(&small), Some(&current), None, None))
+        },
+        &mut || {
+            timing::once(|| find_prior_session_boundary(over(&large), Some(&current), None, None))
+        },
     );
 }
 
@@ -93,7 +97,7 @@ fn odd_event_values_are_skipped() {
         PyValue::Dict(vec![(PyValue::Int("1".into()), PyValue::None)]),
         PyValue::Float(f64::NAN),
     ];
-    let found = find_prior_session_boundary(over(&rows), Some(&cps("a")), Some(&[0xDC80]))
+    let found = find_prior_session_boundary(over(&rows), Some(&cps("a")), Some(&[0xDC80]), None)
         .expect("no error");
     // The latest instant, past year 9999 in UTC, is still ordered.
     assert_eq!(

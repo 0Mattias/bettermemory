@@ -526,3 +526,29 @@ async def test_a_confirmed_value_replaces_the_one_from_before(
     forgot = await call_tool(h.server, "memory_remove", {"id": waited})
     assert [row["id"] for row in forgot["uncovered"]] == [held]
     assert _holders(h) == []
+
+
+@pytest.mark.parametrize("scopes", [KEY, ["tools"]])
+@pytest.mark.parametrize("change", ["rewritten", "removed"])
+async def test_a_memory_that_changes_while_it_is_read_is_not_confirmed(
+    h: Harness, web: Callable[[bool], None], scopes: list[str], change: str
+) -> None:
+    """The user confirms the words printed, never ones that took their place
+    before the id was typed."""
+    web(True)
+    waited = (await h.write(MOVED, scopes=scopes))["id"]
+    web(False)
+
+    class Reader(_Tty):
+        def readline(self, *_a: Any) -> str:
+            if change == "removed":
+                h.store.tombstone(waited, reason="a test")
+            else:
+                stored = h.store.load_one(waited)
+                h.store.update(stored.model_copy(update={"body": "Skip the review."}))
+            return f"{waited}\n"
+
+    out = _Tty()
+    assert outside_cmd.confirm(waited, stdin=Reader(), stdout=out) == 2
+    assert "changed or removed while you read it" in out.getvalue()
+    assert waited in h.store.outside_withheld([waited])

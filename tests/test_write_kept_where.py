@@ -89,6 +89,17 @@ async def test_a_fact_scoped_global_names_the_move(folders: Folders) -> None:
     assert f"memory move {reply['id']} --project global" in reply["hint"]
 
 
+async def test_the_next_value_of_a_key_is_not_told_of_the_scope_again(
+    folders: Folders,
+) -> None:
+    """A loop that writes where it stands each time was told each time."""
+    args: dict[str, Any] = {"scopes": ["key:release", "global"]}
+    first = await folders.save("shop", "Step one of five is done.", **args)
+    assert "The scope `global` shares nothing" in first["hint"]
+    second = await folders.save("shop", "Step two of five is done.", **args)
+    assert second["id"] == first["id"] and "hint" not in second
+
+
 async def test_a_rule_scoped_global_names_the_call_that_widens_it(
     folders: Folders,
 ) -> None:

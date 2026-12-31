@@ -377,6 +377,9 @@ fn items(row: &Value) -> Vec<Item> {
             said: item["said"].as_i64().expect("said"),
             disputed: item["disputed"].as_bool().expect("disputed"),
             source: cps(item["source"].as_str().expect("source")),
+            changed: item["changed"].as_bool().expect("changed"),
+            waits: item["waits"].as_bool().expect("waits"),
+            untrue: text_field(item, "untrue"),
         })
         .collect()
 }
