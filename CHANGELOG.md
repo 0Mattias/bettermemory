@@ -1911,6 +1911,9 @@ Added:
 - The installation page says how to uninstall without the plugin. The upgrade
   guide takes a project's own store back to version 8 too, says what stays
   behind, and says what to do when you come back.
+- A mistake in `config.toml` ends any command in one line that names the file
+  and the mistake, not in a traceback. With `BETTERMEMORY_DIR` set it no longer
+  keeps an agent from a daemon that is already running.
 
 ### 9.0.0rc19
 

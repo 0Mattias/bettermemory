@@ -50,6 +50,16 @@ pub fn load_config_creating(
     path: &str,
     ctx: &mut Ctx,
 ) -> (bool, Result<Config, Raised>) {
+    let (made, loaded) = load_creating(world, create, path, ctx);
+    (made, loaded.map_err(Raised::from_the_load))
+}
+
+fn load_creating(
+    world: &World,
+    create: &dyn Create,
+    path: &str,
+    ctx: &mut Ctx,
+) -> (bool, Result<Config, Raised>) {
     #[cfg(unix)]
     debug_assert!(is_posix_spelled(path), "path not spelled as Path spells it");
     if let Some(raised) = dangling_link(world.fs, path) {

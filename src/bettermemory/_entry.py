@@ -42,11 +42,19 @@ def main() -> None:
     route_hook_word(sys.argv[1:])
     from ._paths import PathRefusedError
     from .cli import main as cli_main
+    from .config import ConfigError, default_config_path
 
     try:
         cli_main()
     except PathRefusedError as exc:
         sys.exit(f"bettermemory: {exc}")
+    except ConfigError as exc:
+        sys.exit(f"bettermemory: the config does not load: {exc}")
+    except OSError as exc:
+        # Only of the config file: a file its account may not read.
+        if exc.filename != str(default_config_path()):
+            raise
+        sys.exit(f"bettermemory: the config does not load: {exc}")
 
 
 __all__ = ["main", "route_hook_word"]
