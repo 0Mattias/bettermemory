@@ -47,9 +47,9 @@ pub struct Finished {
 }
 
 /// Where the port does not answer: the reference raised past every
-/// `except` (RecursionError from a binding nested past the JSON limit),
-/// or the binding must be compared with a resolved path under the
-/// Windows flavour, which `fsdata` does not resolve (ENG-124).
+/// `except` (ValueError from a path that does not resolve), or the
+/// binding must be compared with a resolved path under the Windows
+/// flavour, which `fsdata` does not resolve (ENG-124).
 #[derive(Debug)]
 pub enum Declined {
     Py(PyError),

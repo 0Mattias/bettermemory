@@ -837,15 +837,14 @@ mod steps {
         )})
     }
 
-    /// A key ring binding nested past the JSON reader's depth is raised
-    /// where the reference raises it: once the steps (three, under the
-    /// barrier), `engine_version` and the membership step have written,
-    /// since `key_state` reads the binding after `check_versions` and
-    /// `_add_membership_tables`. The depth is staged here, 100,000 lists,
-    /// past the native reader's limit; `store_open_python.jsonl` holds the
+    /// A key ring binding nested past the JSON reader's depth is no binding
+    /// (`read_binding`): the steps (under the barrier), `engine_version` and
+    /// the membership step write as on any store, and the open binds the ring
+    /// to its own file over it. The depth is staged here, 100,000 lists, past
+    /// the native reader's limit; `store_open_python.jsonl` holds the
     /// reference's answer where its interpreter stops.
     #[test]
-    fn a_nested_binding_is_raised_after_the_steps() {
+    fn a_nested_binding_is_replaced_and_the_steps_are_taken() {
         let (_d, c) = made(
             "nested-binding",
             &[
@@ -857,12 +856,12 @@ mod steps {
         );
         opened::setup(&[json!({"nested_binding": 100_000})], &c, &store_id());
         let binding = c.join("keys").join(format!("{}.path", store_id()));
-        let written = fs::read(&binding).expect("the binding");
         let mut d = draws();
-        let e = open_for_writing_mut(&c.join("memory.sqlite"), &c.join("keys"), &mut d)
-            .expect_err("the binding raises");
-        assert_eq!(e.class(), "RecursionError", "{e}");
-        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("8"));
+        open_for_writing_mut(&c.join("memory.sqlite"), &c.join("keys"), &mut d)
+            .expect("the open goes on")
+            .close()
+            .expect("close");
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some(NEWEST));
         assert_eq!(meta(&c, "min_writer_revision").as_deref(), Some("5"));
         let entries: Value =
             serde_json::from_str(&meta(&c, "schema_steps").expect("the entries")).expect("JSON");
@@ -872,12 +871,17 @@ mod steps {
             .iter()
             .map(|e| e["step"].as_i64().expect("a step"))
             .collect();
-        assert_eq!(numbers, [4, 5, 6, 7, 8]);
+        assert_eq!(numbers, [4, 5, 6, 7, 8, 9]);
         assert_eq!(meta(&c, "engine_version").as_deref(), Some("9.0.0"));
         assert!(has_index(&c, "log_corroborations"), "the membership step");
-        assert_eq!(d.wall.len(), 2, "a clock reading per step");
+        // The open that goes on reads the clock once more, for the old usage
+        // it empties.
+        assert_eq!(d.wall.len(), 0, "a clock reading per step, and one");
         assert!(!c.join("memory.sqlite.restore-lock").exists());
-        assert_eq!(fs::read(&binding).expect("kept"), written);
+        let bound: Value =
+            serde_json::from_slice(&fs::read(&binding).expect("the binding")).expect("JSON");
+        let file = fs::canonicalize(c.join("memory.sqlite")).expect("the store");
+        assert_eq!(bound["path"].as_str(), file.to_str());
     }
 
     /// A restore lock this thread already holds is borrowed by the barrier
@@ -956,58 +960,54 @@ mod steps {
 
     /// A failed record's line reaches the caller with an error the open
     /// raises once the steps are done (`OpenError::SchemaLogged`), in the
-    /// reference's order: logged, then raised. Both raises the open holds
-    /// until then: the key that cannot be read (`KeyUnreadableError`) and
-    /// a binding nested past the JSON reader's depth (RecursionError). The
-    /// line is the reference's, read under 3.13.13.
+    /// reference's order: logged, then raised. The raise the open holds until
+    /// then is the key that cannot be read (`KeyUnreadableError`). The line is
+    /// the reference's, read under 3.13.13.
     #[test]
     fn a_failed_records_line_is_kept_by_a_held_raise() {
-        let unreadable = vec![
-            json!({"rmtree": "keys"}),
-            json!({"symlink": "keys", "to": "nowhere"}),
-        ];
-        let nested = vec![json!({"nested_binding": 100_000})];
-        for (name, recipe, class) in [
-            ("key", unreadable, "KeyUnreadableError"),
-            ("binding", nested, "RecursionError"),
-        ] {
-            let dir = scratch(&format!("steps-held-{name}"));
-            let c = dir.0.join("c");
-            opened::made("intact", &c);
-            let mut all = vec![rev("5"), json!({"sql": "DROP INDEX log_by_session;"})];
-            all.extend(recipe);
-            opened::setup(&all, &c, &store_id());
-            let file = c.join("memory.sqlite");
-            let mut hook = |b: Boundary| {
-                if b == Boundary::Connected {
-                    let other = rusqlite::Connection::open(&file).expect("another writer");
-                    other
-                        .execute_batch(
-                            "INSERT INTO meta(key, value) VALUES ('schema_steps', \
-                             CAST(X'5BFF5D' AS TEXT)) \
-                             ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
-                        )
-                        .expect("not UTF-8");
-                }
-            };
-            let e = open_for_writing_mut_with(&file, &c.join("keys"), &mut draws(), &mut hook)
-                .expect_err("the held raise");
-            assert!(matches!(e, OpenError::SchemaLogged { .. }), "{name}: {e:?}");
-            assert_eq!((e.class(), e.inner().class()), (class, class), "{name}");
-            assert!(e.upkeep().is_empty(), "{name}");
-            assert_eq!(
-                e.schema_logged(),
-                [format!(
-                    "store {}: schema step 6 (the index of the log's rows by session) not \
-                     recorded (Could not decode to UTF-8 column 'value' with text \
-                     '[\u{fffd}]'); the next writing open records it",
-                    file.display()
-                )],
-                "{name}"
-            );
-            assert_eq!(meta(&c, "schema_revision").as_deref(), Some("5"), "{name}");
-            assert!(has_index(&c, "log_by_session"), "{name}: the step's apply");
-        }
+        let dir = scratch("steps-held-key");
+        let c = dir.0.join("c");
+        opened::made("intact", &c);
+        opened::setup(
+            &[
+                rev("5"),
+                json!({"sql": "DROP INDEX log_by_session;"}),
+                json!({"rmtree": "keys"}),
+                json!({"symlink": "keys", "to": "nowhere"}),
+            ],
+            &c,
+            &store_id(),
+        );
+        let file = c.join("memory.sqlite");
+        let mut hook = |b: Boundary| {
+            if b == Boundary::Connected {
+                let other = rusqlite::Connection::open(&file).expect("another writer");
+                other
+                    .execute_batch(
+                        "INSERT INTO meta(key, value) VALUES ('schema_steps', \
+                         CAST(X'5BFF5D' AS TEXT)) \
+                         ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+                    )
+                    .expect("not UTF-8");
+            }
+        };
+        let e = open_for_writing_mut_with(&file, &c.join("keys"), &mut draws(), &mut hook)
+            .expect_err("the held raise");
+        assert!(matches!(e, OpenError::SchemaLogged { .. }), "{e:?}");
+        assert_eq!(e.class(), "KeyUnreadableError");
+        assert_eq!(e.inner().class(), "KeyUnreadableError");
+        assert!(e.upkeep().is_empty());
+        assert_eq!(
+            e.schema_logged(),
+            [format!(
+                "store {}: schema step 6 (the index of the log's rows by session) not \
+                 recorded (Could not decode to UTF-8 column 'value' with text \
+                 '[\u{fffd}]'); the next writing open records it",
+                file.display()
+            )]
+        );
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("5"));
+        assert!(has_index(&c, "log_by_session"), "the step's apply");
     }
 
     /// An error raised before the steps log anything, or after steps that

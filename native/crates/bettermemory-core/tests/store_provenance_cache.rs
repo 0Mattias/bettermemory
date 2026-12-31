@@ -42,7 +42,8 @@
 //!
 //! The last tests are a pool's reads on stores whose rows are not what a
 //! store writes: the `store_created` payload as bytes, a payload that
-//! cannot be read, and two records that fail in different ways.
+//! names no tokenizer or cannot be read, and two records that fail in
+//! different ways.
 
 mod common;
 
@@ -1192,11 +1193,12 @@ fn set_created_payload(conn: &Connection, payload: &dyn rusqlite::ToSql) {
 }
 
 /// An edit of a store, by name, and the class of what reading its stored
-/// tokenizer then raises.
-type Unreadable = (&'static str, fn(&Connection), &'static str);
+/// tokenizer then raises, None where it names no tokenizer and meta's copy
+/// is read.
+type Unreadable = (&'static str, fn(&Connection), Option<&'static str>);
 
-/// Stores whose stored tokenizer cannot be read: a payload nested past any
-/// parser's depth, and one whose text is not UTF-8.
+/// Stores whose log names no tokenizer that can be read: a payload nested
+/// past any parser's depth, and one whose text is not UTF-8.
 fn unreadable_stamps() -> [Unreadable; 2] {
     [
         (
@@ -1205,7 +1207,7 @@ fn unreadable_stamps() -> [Unreadable; 2] {
                 let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
                 set_created_payload(conn, &deep);
             },
-            "RecursionError",
+            None,
         ),
         (
             "a payload that is not UTF-8",
@@ -1215,7 +1217,7 @@ fn unreadable_stamps() -> [Unreadable; 2] {
                 )
                 .expect("update");
             },
-            "OperationalError",
+            Some("OperationalError"),
         ),
     ]
 }
@@ -1225,21 +1227,29 @@ fn unreadable_stamps() -> [Unreadable; 2] {
 const BAD_CONFIDENCE: &str =
     "UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 2";
 
-/// Every pool on a store whose stored tokenizer cannot be read: one that
-/// reads no record, and one whose only record the model refuses.
-fn unreadable_cases(name: &str, class: &str) -> Vec<Case> {
-    let raised = json!({"raised": class});
-    [NO_HIT, "postgres", ""]
-        .iter()
-        .map(|query| Case {
+/// Every pool on such a store: one that reads no record, and two that reach
+/// the record the model refuses. Where the tokenizer raises, that error;
+/// else the records' own answer.
+fn unreadable_cases(name: &str, class: Option<&str>) -> Vec<Case> {
+    let refused = json!({"raised": "ValidationError"});
+    [
+        (NO_HIT, json!([])),
+        ("postgres", refused.clone()),
+        ("", refused),
+    ]
+    .into_iter()
+    .map(|(query, records)| {
+        let answer = class.map_or(records, |class| json!({"raised": class}));
+        Case {
             plan: json!({
                 "name": format!("{name}: a pool for {query:?}"),
                 "opens": [[["pool", query, 2]]],
             }),
-            reference: raised.clone(),
-            native: raised.clone(),
-        })
-        .collect()
+            reference: answer.clone(),
+            native: answer,
+        }
+    })
+    .collect()
 }
 
 fn unreadable_fixture(edit: fn(&Connection)) -> Fixture {
@@ -1250,12 +1260,13 @@ fn unreadable_fixture(edit: fn(&Connection)) -> Fixture {
 }
 
 #[test]
-fn a_pool_raises_what_reading_the_stored_tokenizer_raises_before_its_records() {
+fn a_pool_reads_the_stored_tokenizer_before_its_records() {
     for (name, edit, class) in unreadable_stamps() {
         let fixture = unreadable_fixture(edit);
         for case in unreadable_cases(name, class) {
-            // The stamp's error, for a pool with no record too, and not
-            // the refused record's ValidationError, which comes after it.
+            // The stamp's error where it raises, for a pool with no record
+            // too, and not the refused record's ValidationError, which
+            // comes after it.
             let got = native(&fixture, &case.plan);
             assert_eq!(got, json!([case.native]), "{}", case.plan["name"]);
         }
@@ -1263,12 +1274,12 @@ fn a_pool_raises_what_reading_the_stored_tokenizer_raises_before_its_records() {
 }
 
 #[test]
-fn the_reference_raises_the_same_for_a_stored_tokenizer_it_cannot_read() {
+fn the_reference_answers_the_same_for_a_stored_tokenizer_it_cannot_read() {
     // The reference reads the stamp when it opens the store, so its open
     // raises what this port's pool does (`StoreFile::open` does not read
     // it): the same class, one step earlier.
     let Some(python) =
-        python("the_reference_raises_the_same_for_a_stored_tokenizer_it_cannot_read")
+        python("the_reference_answers_the_same_for_a_stored_tokenizer_it_cannot_read")
     else {
         return;
     };
