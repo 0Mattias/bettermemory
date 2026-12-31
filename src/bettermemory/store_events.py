@@ -374,11 +374,12 @@ def events_of_kinds(
 
 
 def session_events_of_kinds(
-    self: Store, session: str, kinds: Collection[str]
+    self: Store, session: str, kinds: Collection[str], *, since: datetime | None = None
 ) -> Iterator[dict[str, Any]]:
     """The telemetry rows of `kinds` recorded under `session`, in log
     order, whenever they were stamped: what a session's recall state
-    is rebuilt from. Read through `log_by_session`, named by ``INDEXED
+    is rebuilt from. `since` keeps the ones `events_of_kinds` would, before
+    any is parsed. Read through `log_by_session`, named by ``INDEXED
     BY`` because the planner otherwise takes the kind index and compares
     the session on every row the log holds of those kinds. A store
     without the index (schema step 6 has not run on it) refuses the
@@ -387,16 +388,20 @@ def session_events_of_kinds(
     if not names:
         return
     placeholders = ",".join("?" * len(names))
+    held, values = "", [session, *names]
+    if since is not None:
+        held = "AND ts >= ? "
+        values.append(_iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19])
     hinted = (
         "SELECT seq, ts, session, kind, payload, prev_mac, mac "
         "FROM log INDEXED BY log_by_session "
-        f"WHERE session = ? AND kind IN ({placeholders}) ORDER BY seq"
+        f"WHERE session = ? AND kind IN ({placeholders}) {held}ORDER BY seq"
     )
     try:
-        rows = self._conn.execute(hinted, (session, *names))
+        rows = self._conn.execute(hinted, values)
     except sqlite3.OperationalError:
         rows = self._conn.execute(
-            hinted.replace(" INDEXED BY log_by_session", ""), (session, *names)
+            hinted.replace(" INDEXED BY log_by_session", ""), values
         )
     for raw in rows:
         event = self._event_from_raw(raw)

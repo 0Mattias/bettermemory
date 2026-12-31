@@ -217,8 +217,13 @@ fn step(
             out.push(json!(read.items.len()));
         }
         "session" => {
-            let read =
-                event_reads::session_events_of_kinds(conn, &cps(SESSION), &kinds(&[TELEMETRY]));
+            let read = event_reads::session_events_of_kinds(
+                conn,
+                &cps(SESSION),
+                &kinds(&[TELEMETRY]),
+                None,
+                &|_| None,
+            );
             assert!(read.error.is_none());
             out.push(json!(read.items.len()));
         }

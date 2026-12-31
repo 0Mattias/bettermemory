@@ -30,6 +30,7 @@ from bettermemory.store_rows import _event_from_columns
 
 from ._internal_rows import raw_hits
 
+from .test_recall_prompt import PromptWorld, world as world
 from .test_server_negative_outcomes import _call, _seed, _unwrap
 
 SINCE = datetime.now(timezone.utc) - timedelta(days=1)
@@ -103,6 +104,58 @@ def test_naming_spells_a_string_as_the_log_does(store: Store) -> None:
     _use(store, ["plain"])
     found = list(store.events_of_kinds(("use",), since=SINCE, naming=[odd]))
     assert [event["ids"] for event in found] == [[odd]]
+
+
+def test_a_sessions_rows_since_a_moment_are_the_windows_rows_of_it(
+    store: Store,
+) -> None:
+    now = datetime.now(timezone.utc)
+    with store._transaction() as tx:
+        for minutes in (90, 30, 61, 60, 59, 0):
+            ts = (now - timedelta(minutes=minutes)).isoformat()[:19] + "Z"
+            for session in ("s", "other"):
+                store._append(
+                    tx, "use", {"ids": [str(minutes)]}, session=session, ts=ts
+                )
+            store._append(tx, "show", {"id": "x"}, session="s", ts=ts)
+    since = now - timedelta(minutes=60)
+    window = store.events_of_kinds(("use",), since=since)
+    wanted = [event for event in window if event["session"] == "s"]
+    assert [event["ids"] for event in wanted] == [["30"], ["60"], ["59"], ["0"]]
+    assert list(store.session_events_of_kinds("s", ("use",), since=since)) == wanted
+    with store._transaction() as tx:
+        tx.execute("DROP INDEX log_by_session")
+    assert list(store.session_events_of_kinds("s", ("use",), since=since)) == wanted
+    assert len(list(store.session_events_of_kinds("s", ("use",)))) == 6
+
+
+def test_a_prompt_parses_no_other_sessions_rows_but_those_that_name_a_hit(
+    world: PromptWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    memory = world.write()
+    earlier = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat()
+    ts = earlier.replace("+00:00", "Z")
+
+    def log(kind: str, session: str, **fields: Any) -> None:
+        with world.store._transaction() as tx:
+            world.store._append(tx, kind, fields, session=session, ts=ts)
+
+    for index in range(30):
+        log("search", "other", returned=[f"01OTHER{index:019d}"])
+        log("turn_audited", "other", session_id="other", prompt_id=str(index))
+    parsed: list[str | None] = []
+
+    def counting(ts: str, session: str | None, kind: str, payload: str) -> Any:
+        parsed.append(session)
+        return _event_from_columns(ts, session, kind, payload)
+
+    monkeypatch.setattr(store_module, "_event_from_columns", counting)
+    assert world.recall(session_id="one").ids == (memory.id,)
+    assert "other" not in parsed
+    # A search this conversation made on its server names the hit: it is read.
+    log("search", "server", returned=[memory.id], harness_session="two")
+    assert world.recall(session_id="two").ids == ()
+    assert "server" in parsed and "other" not in parsed
 
 
 async def test_a_search_parses_only_the_rows_that_name_its_hits(

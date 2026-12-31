@@ -74,7 +74,7 @@ fn no_file_reads_nothing() {
 #[test]
 fn the_recorder_is_built_before_the_read() {
     let (_, log) = run("int", &json!({"turns": []}));
-    assert_eq!(kinds(&log), ["path", "eok", "recorder", "turns"]);
+    assert_eq!(kinds(&log), ["path", "seok", "recorder", "turns"]);
 }
 
 /// A refused `triggered_from` raises after the probe, the earlier rows

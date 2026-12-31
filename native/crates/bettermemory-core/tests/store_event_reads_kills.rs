@@ -136,7 +136,8 @@ fn a_dropped_index_falls_back_to_the_plain_query() {
         window_floor(&conn, "2026-01-01T12:00:00", Some(0)).unwrap(),
         None
     );
-    let read = session_events_of_kinds(&conn, &unicode::cps("s"), &kinds(&["use"]));
+    let read =
+        session_events_of_kinds(&conn, &unicode::cps("s"), &kinds(&["use"]), None, &no_local);
     assert_eq!(ids(&read.items), ["late", "early"]);
 }
 
@@ -245,6 +246,6 @@ fn too_many_kinds_is_an_operational_error() {
         &no_local,
     );
     assert_eq!(read.error.unwrap().class(), "OperationalError");
-    let read = session_events_of_kinds(&conn, &unicode::cps("s"), &many);
+    let read = session_events_of_kinds(&conn, &unicode::cps("s"), &many, None, &no_local);
     assert_eq!(read.error.unwrap().class(), "OperationalError");
 }

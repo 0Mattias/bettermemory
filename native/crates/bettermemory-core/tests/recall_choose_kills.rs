@@ -170,12 +170,11 @@ fn a_hit_ranked_twice_is_chosen_twice() {
 #[test]
 fn the_log_is_read_from_the_earlier_cut() {
     let (log, _) = run(&case(json!({"own": "2026-01-01T10:00:00+00:00", "at": T})));
-    let eok = PyValue::List(vec![
-        PyValue::str("eok"),
-        PyValue::DateTime(dt("2026-01-01T10:00:00+00:00")),
-    ]);
+    let cut = PyValue::DateTime(dt("2026-01-01T10:00:00+00:00"));
     let PyValue::List(calls) = &log else { panic!() };
-    assert!(calls.contains(&eok));
+    let read =
+        |c: &PyValue| matches!(c, PyValue::List(x) if x[0] == PyValue::str("eok") && x[1] == cut);
+    assert!(calls.iter().any(read));
 }
 
 #[test]

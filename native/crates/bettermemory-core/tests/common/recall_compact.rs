@@ -118,6 +118,10 @@ impl SettleStore for Store<'_, '_> {
         self.0.events("ev")
     }
 
+    fn session_events_of_kinds(&mut self, _: &[u32], _: &[&str], _: &DateTime) -> Vec<PyValue> {
+        unreachable!()
+    }
+
     fn events_since(&mut self, since: &DateTime) -> Vec<PyValue> {
         self.0
             .push(vec![PyValue::str("es"), PyValue::DateTime(*since)]);

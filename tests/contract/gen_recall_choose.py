@@ -82,9 +82,9 @@ class _Fakes:
         self.log: list[Any] = []
 
     # the store
-    def events_of_kinds(self, kinds: Any, *, since: datetime) -> list[Any]:
+    def events_of_kinds(self, kinds: Any, *, since: datetime, naming: Any) -> list[Any]:
         assert set(kinds) == {*recall._SEEN_KINDS, *recall._SHOWN_FIELDS}
-        self.log.append(["eok", since])
+        self.log.append(["eok", since, list(naming)])
         return [dict(e) for e in self.case.get("ev", [])]
 
     def inbound_links(self, targets: Any, types: Any) -> dict[str, Any]:

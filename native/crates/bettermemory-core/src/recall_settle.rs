@@ -65,6 +65,13 @@ pub enum LoadFailure {
 pub trait SettleStore {
     /// `store.events_of_kinds(kinds, since=since)`.
     fn events_of_kinds(&mut self, kinds: &[&str], since: &DateTime) -> Vec<PyValue>;
+    /// `store.session_events_of_kinds(session, kinds, since=since)`.
+    fn session_events_of_kinds(
+        &mut self,
+        session: &[u32],
+        kinds: &[&str],
+        since: &DateTime,
+    ) -> Vec<PyValue>;
     /// `sessions.join_window(store, key[1], since=)`: `events_since`, led
     /// by the row of the session's own older /clear or /resume.
     fn events_since(&mut self, since: &DateTime) -> Vec<PyValue>;
@@ -398,10 +405,7 @@ pub fn previous_audit_at(
 ) -> Result<Option<DateTime>, SettleError> {
     let since = seconds_before(now, STATE_IDLE_SECONDS)?;
     let mut latest: Option<DateTime> = None;
-    for event in store.events_of_kinds(&["turn_audited"], &since) {
-        if !matches!(either(&event, "session", "session_id"), PyValue::Str(x) if x == session_id) {
-            continue;
-        }
+    for event in store.session_events_of_kinds(session_id, &["turn_audited"], &since) {
         if let Some(stamp) = stamp_of(&event) {
             if latest.as_ref().is_none_or(|l| at(&stamp) > at(l)) {
                 latest = Some(stamp);

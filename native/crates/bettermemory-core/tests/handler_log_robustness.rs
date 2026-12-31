@@ -284,7 +284,7 @@ fn an_interrupt_before_the_first_row_reads_again_without_the_hint() {
             }),
         )
         .unwrap();
-        let read = session_events_of_kinds(&conn, &cps("proc"), &kinds);
+        let read = session_events_of_kinds(&conn, &cps("proc"), &kinds, None, &|_| None);
         if !fired.load(Ordering::Relaxed) {
             assert_eq!((read.items.len(), read.error.is_none()), (2, true));
             break;

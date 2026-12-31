@@ -156,13 +156,26 @@ impl Fake {
 }
 
 impl SettleStore for Fake {
-    fn events_of_kinds(&mut self, kinds: &[&str], since: &DateTime) -> Vec<PyValue> {
+    fn events_of_kinds(&mut self, _: &[&str], _: &DateTime) -> Vec<PyValue> {
+        unreachable!()
+    }
+    fn session_events_of_kinds(
+        &mut self,
+        session: &[u32],
+        kinds: &[&str],
+        since: &DateTime,
+    ) -> Vec<PyValue> {
         self.push(l(vec![
-            PyValue::str("eok"),
+            PyValue::str("seok"),
+            PyValue::Str(session.to_vec()),
             l(kinds.iter().map(|k| PyValue::str(k)).collect()),
             PyValue::DateTime(*since),
         ]));
-        self.events("audits")
+        let under = |e: &&Value| e["session"].as_str().map(cps).as_deref() == Some(session);
+        self.case["audits"]
+            .as_array()
+            .map(|a| a.iter().filter(under).map(pv).collect())
+            .unwrap_or_default()
     }
     fn events_since(&mut self, since: &DateTime) -> Vec<PyValue> {
         self.push(l(vec![PyValue::str("es"), PyValue::DateTime(*since)]));

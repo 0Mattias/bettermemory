@@ -11,9 +11,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{
-    either, field, seconds_before, Recorder, RecorderSpec, SettleStore, RULE, STATE_IDLE_SECONDS,
-};
+use super::{field, seconds_before, Recorder, RecorderSpec, SettleStore, RULE, STATE_IDLE_SECONDS};
 use crate::audit::report::{turn_audited_fields, AuditError, MissReport, TurnAuditedOptions};
 use crate::datetime::DateTime;
 use crate::fsdata::{Fs, Kind, OsError, PyErr};
@@ -275,11 +273,7 @@ where
         None => seconds_before(a.now, STATE_IDLE_SECONDS).map_err(|_| Fault::OverflowError)?,
     };
     let mut audited: BTreeSet<PyStr> = BTreeSet::new();
-    for event in store.events_of_kinds(&["turn_audited"], &since) {
-        if !matches!(either(&event, "session", "session_id"), PyValue::Str(x) if x == a.session_id)
-        {
-            continue;
-        }
+    for event in store.session_events_of_kinds(a.session_id, &["turn_audited"], &since) {
         if let PyValue::Str(named) = field(&event, "prompt_id") {
             audited.insert(named.clone());
         }

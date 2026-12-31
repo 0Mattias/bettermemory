@@ -317,6 +317,19 @@ def _reads(name: str, statements: list[list[Any]]) -> list[dict[str, Any]]:
                 {"session": _text(session), "kinds": kinds},
                 store_events.session_events_of_kinds(target, session, kinds),
             )
+        for since in AWARE[:3] + AWARE[6:7] if full else AWARE[:1]:
+            target = shim if "\ud800" not in session else _Shim(_connect(statements))
+            add(
+                "session_events_of_kinds",
+                {
+                    "session": _text(session),
+                    "kinds": ["use", "recall"],
+                    "since": since.isoformat(),
+                },
+                store_events.session_events_of_kinds(
+                    target, session, ["use", "recall"], since=since
+                ),
+            )
     return rows
 
 
