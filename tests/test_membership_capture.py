@@ -712,6 +712,7 @@ print(json.dumps(sorted(sys.modules)))
         "bettermemory.location_stamps",
         "bettermemory.location_witness",
         "bettermemory.machine",
+        "bettermemory.origin_remote",
         "bettermemory.project_file",
         "bettermemory.time_utils",
     }, sorted(ours)
