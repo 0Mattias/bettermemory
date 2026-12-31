@@ -356,10 +356,13 @@ def test_a_memory_of_a_removed_worktree_can_be_checked_again(shop: Shop) -> None
     shop.git("worktree", "add", "-q", "-b", "feature", str(tree))
     shop.stand(tree)
     (tree / "promo.py").write_text("CAP = 10\n")
+    (tree / "rates").mkdir()
+    (tree / "rates/lamps.toml").write_text("rate = 1\n")
     shop.git("add", "-A", at=tree)
     shop.git("commit", "-q", "-m", "vouchers", at=tree)
     held = shop.write("`limits.py` holds the cap of a basket.", "limits.py")
     lost = shop.write("`promo.py` holds the cap of a voucher.", "promo.py")
+    told = shop.write("The lamp shop reads its rates from rates/lamps.toml.")
     shop.stand(shop.root)
     shop.git("worktree", "remove", "--force", str(tree))
     head = shop.git("rev-parse", "HEAD")
@@ -367,6 +370,7 @@ def test_a_memory_of_a_removed_worktree_can_be_checked_again(shop: Shop) -> None
     assert shop.verdict(held) == FRESH
     # A file only that branch had is not here to be looked at.
     assert shop.call("memory_verify", id=lost)["verified_head"] is None
+    assert shop.call("memory_verify", id=told)["verified_head"] is None
     shop.commit({"limits.py": "MAX = 60\n"})
     assert shop.verdict(held) == RECOMMENDED
 
