@@ -61,6 +61,16 @@ def whole_days(text: str) -> int:
     return value
 
 
+def typed_id(text: str) -> str:
+    """The record id an argument gives (an argparse ``type``). One typed in
+    lower case, as a mirror's file names spell it, is the same id; what is no
+    id goes on as it is, for the command to refuse in its own words."""
+    from ..models import is_valid_ulid
+
+    upper = text.upper()
+    return upper if is_valid_ulid(upper) else text
+
+
 def blackhole_stdout() -> None:
     """Point stdout's descriptor at /dev/null after the reader went away,
     so the interpreter's own flush at exit does not fail again and

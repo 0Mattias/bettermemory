@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 
+from ._common import typed_id
+
 
 def add_subparser(
     sub: argparse._SubParsersAction[argparse.ArgumentParser],
@@ -122,7 +124,8 @@ def _standing_answers(
     """``ID=P`` pairs as a mapping; the body checks the id and the range."""
     answers: dict[str, float] = {}
     for pair in given:
-        record, _, value = pair.partition("=")
+        name, _, value = pair.partition("=")
+        record = typed_id(name)
         if record in answers:
             parser.error(f"--answer names {record} twice")
         try:

@@ -1610,9 +1610,6 @@ Fixed:
   the project when the merge is undone.
 - `project answer ... separate` says when what was written in the folder leaves
   the project, and how to put it back, where it said that nothing moved.
-- `bettermemory health` no longer calls `key:` scopes typos of each other, no
-  longer advises removing standing rules, and lists no memory as never
-  retrieved that replies have used.
 - After two projects were merged by mistake, a save under a key both hold no
   longer overwrites the other project's value, and `project unjoin` gives each
   its own back.
@@ -1628,9 +1625,10 @@ Fixed:
   line of a session's words and escapes control characters in them.
 - `log export --kinds` refuses a kind that is misspelt, where it wrote nothing
   and exited 0.
-- `review conflicts --limit 0` is refused by the option's own name, `memory
-  history` takes an id in lower case, and `episodes`, `migrate`, `outside` and
-  `tombstones` without a command exit 2, as the other groups do.
+- `review conflicts --limit 0` is refused by the option's own name, every
+  command that takes a memory's id takes it in lower case, as a mirror's file
+  names spell it, and `episodes`, `migrate`, `outside` and `tombstones` without
+  a command exit 2, as the other groups do.
 - `bettermemory hook --help` and the shell completion name `pre-tool`.
 - A rule whose text changed no longer shows how often the old one was said.
 - A fact that 9.0.0rc19 put back in force and that was rewritten since stays

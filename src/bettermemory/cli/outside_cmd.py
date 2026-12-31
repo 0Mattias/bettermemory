@@ -20,7 +20,7 @@ import json
 import sys
 from typing import Any, TextIO
 
-from ._common import cli_context, cli_recorder
+from ._common import cli_context, cli_recorder, typed_id
 
 HELP = (
     "Review the memories written in a session that read outside content "
@@ -50,7 +50,7 @@ def add_subparser(
     confirming = outside_sub.add_parser(
         "confirm", help=confirm_help, description=confirm_help
     )
-    confirming.add_argument("id", metavar="ID", help="The memory's id.")
+    confirming.add_argument("id", type=typed_id, metavar="ID", help="The memory's id.")
     return parser
 
 
@@ -138,7 +138,7 @@ def confirm(memory_id: str, *, stdin: TextIO, stdout: TextIO) -> int:
         print("", file=stdout)
     print("Type the id to confirm, anything else to cancel: ", end="", file=stdout)
     stdout.flush()
-    if stdin.readline().strip() != memory_id:
+    if typed_id(stdin.readline().strip()) != memory_id:
         print("Not confirmed.", file=stdout)
         return 2
     links = [

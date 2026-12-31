@@ -10,7 +10,7 @@ from typing import Any
 
 from ..models import utcnow, validate_scope
 from .._response import isoformat
-from ._common import MAX_DAYS, cli_context, cli_recorder
+from ._common import MAX_DAYS, cli_context, cli_recorder, typed_id
 
 
 def add_subparser(
@@ -53,6 +53,7 @@ def add_subparser(
     )
     trestore_parser.add_argument(
         "id",
+        type=typed_id,
         metavar="ID",
         help="Id of the tombstoned memory to restore.",
     )

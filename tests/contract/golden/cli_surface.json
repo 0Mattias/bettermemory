@@ -489,7 +489,7 @@
      "metavar": "ID",
      "nargs": null,
      "required": true,
-     "type": null
+     "type": "typed_id"
     },
     {
      "action": "store_true",
@@ -1520,7 +1520,7 @@
      "metavar": "RECORD_ID",
      "nargs": null,
      "required": true,
-     "type": null
+     "type": "typed_id"
     }
    ],
    "command": [
@@ -1943,7 +1943,7 @@
      "metavar": "RECORD_ID",
      "nargs": null,
      "required": true,
-     "type": null
+     "type": "typed_id"
     },
     {
      "action": "store",
@@ -1989,7 +1989,7 @@
      "metavar": "RECORD_ID",
      "nargs": null,
      "required": true,
-     "type": null
+     "type": "typed_id"
     },
     {
      "action": "store_true",
@@ -2049,7 +2049,7 @@
      "metavar": "RECORD_ID",
      "nargs": null,
      "required": true,
-     "type": null
+     "type": "typed_id"
     },
     {
      "action": "append",
@@ -2595,7 +2595,7 @@
      "metavar": "ID",
      "nargs": null,
      "required": true,
-     "type": null
+     "type": "typed_id"
     }
    ],
    "command": [
@@ -4416,6 +4416,72 @@
    {
     "text": "\u0661",
     "value": 1
+   }
+  ],
+  "typed_id": [
+   {
+    "text": "0",
+    "value": "0"
+   },
+   {
+    "text": "1",
+    "value": "1"
+   },
+   {
+    "text": "7",
+    "value": "7"
+   },
+   {
+    "text": " 7 ",
+    "value": " 7 "
+   },
+   {
+    "text": "+7",
+    "value": "+7"
+   },
+   {
+    "text": "1_000",
+    "value": "1_000"
+   },
+   {
+    "text": "-1",
+    "value": "-1"
+   },
+   {
+    "text": "1.5",
+    "value": "1.5"
+   },
+   {
+    "text": "0x10",
+    "value": "0x10"
+   },
+   {
+    "text": "x",
+    "value": "x"
+   },
+   {
+    "text": "",
+    "value": ""
+   },
+   {
+    "text": "365",
+    "value": "365"
+   },
+   {
+    "text": "366",
+    "value": "366"
+   },
+   {
+    "text": "3660",
+    "value": "3660"
+   },
+   {
+    "text": "3661",
+    "value": "3661"
+   },
+   {
+    "text": "\u0661",
+    "value": "\u0661"
    }
   ],
   "whole_days": [
