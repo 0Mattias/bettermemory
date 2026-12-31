@@ -720,6 +720,37 @@ def test_a_store_reached_through_a_link_is_refused_as_the_file_is(
         store.put_memory(_memory("gamma, through the link"))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege")
+def test_unlock_through_a_link_puts_back_the_store_a_stopped_restore_moved(
+    store_file: Path, keys_dir: Path, tmp_path: Path
+) -> None:
+    """Between its two renames a restore leaves no store file, and the link
+    to it stands all the same. Unlocked by the link, the record was removed
+    and the store stayed under its other name: the next session through the
+    link made an empty one."""
+    from bettermemory import doctor_store, restore_lock
+    from bettermemory.restore_aside import unlock
+
+    linked = tmp_path / "elsewhere" / STORE_FILENAME
+    linked.parent.mkdir()
+    linked.symlink_to(store_file)
+    aside = store_file.with_name(f"{STORE_FILENAME}.pre-restore-20260101T000000Z")
+    held = restore_lock.acquire(store_file)
+    assert held is not None
+    held.mark(aside=aside.name, stage="moving the store aside")
+    store_file.rename(aside)
+    held.release(clear=False)
+
+    (store, _key) = doctor_store._missing_store_checks(linked.parent, linked, {})
+    assert str(aside) in store.summary
+    planned = unlock(linked, apply=False)
+    assert planned["put_back"] == [{"from": str(aside), "to": str(store_file)}]
+    assert unlock(linked, apply=True)["status"] == restore_lock.CLEARED
+    assert store_file.is_file() and not aside.exists()
+    with Store.open(linked, keys_dir=keys_dir) as opened:
+        assert len(list(opened.iter_memories())) == 2
+
+
 @pytest.mark.parametrize("record", ["[" * 200_000, "{", ""])
 def test_a_record_nothing_can_be_read_from_never_raises_past_the_refusal(
     store_file: Path, keys_dir: Path, record: str

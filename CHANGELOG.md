@@ -614,7 +614,8 @@ at the default it had.
   opening or a search from answering: it is read as missing and named in the
   log.
 - A store opened through a symbolic link is held back while a restore replaces
-  the file behind it, so nothing written meanwhile is lost.
+  the file behind it, so nothing written meanwhile is lost, and `backup unlock`
+  finds the store that a stopped restore moved aside there.
 - Saves and searches work in a folder whose name is not UTF-8 and that holds a
   `bettermemory.toml`.
 - A repository reached at `ssh.github.com`, `www.github.com`, or GitLab's and

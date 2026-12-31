@@ -280,6 +280,14 @@ def real_file(store_file: Path) -> Path:
     return _leads_to(store_file)[-1]
 
 
+def recorded_file(store_file: Path) -> Path:
+    """The first of `store_file` and the files it leads to that a restore's
+    record lies beside, the one an open is refused for; `store_file` itself
+    where none has one."""
+    marked = (f for f in _leads_to(store_file) if lock_path(f).exists())
+    return next(marked, store_file)
+
+
 class _Unlockable(Exception):
     """``flock`` does not lock this file where it lives: an errno other
     than the ones for a lock another holds (ENOTSUP or EOPNOTSUPP on a
@@ -1262,10 +1270,8 @@ def unlock(store_file: Path, *, apply: bool) -> dict[str, Any]:
     store or an open opening it, which a dead restore's marker must not
     be blamed for), ``planned`` (a marker, `apply` false: nothing done)
     or ``cleared``. ``holder`` is None unless ``held``. Where the store is a
-    link, the marker is the first one found beside it or beside a file it
-    leads to (`_leads_to`), the one an open is refused for."""
-    marked = (f for f in _leads_to(store_file) if lock_path(f).exists())
-    store_file = next(marked, store_file)
+    link, the marker may lie beside a file it leads to (`recorded_file`)."""
+    store_file = recorded_file(store_file)
     lock = lock_path(store_file)
     report: dict[str, Any] = {
         "status": CLEAR,
@@ -1406,6 +1412,7 @@ __all__ = [
     "read_marker",
     "reading",
     "real_file",
+    "recorded_file",
     "restore_state",
     "state_finding",
     "unlock",
