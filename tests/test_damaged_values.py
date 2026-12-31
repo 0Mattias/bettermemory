@@ -288,7 +288,7 @@ async def test_one_damaged_log_row_keeps_no_read_from_answering(
 
 
 @pytest.mark.parametrize("column", ["ts", "session", "kind", "payload", "mac"])
-def test_a_last_log_row_that_is_no_text_stops_no_write(
+def test_a_last_log_row_that_is_no_text_stops_no_write_and_no_forget(
     store_file: Path, keys_dir: Path, column: str
 ) -> None:
     """Every row is chained to the one before it: nothing was saved again."""
@@ -301,9 +301,13 @@ def test_a_last_log_row_that_is_no_text_stops_no_write(
         ),
     )
     with Store.open(store_file, keys_dir=keys_dir) as store:
+        (first,) = store.iter_memories()
         store.put_memory(_memory("the ink is changed on Monday"))
-        assert len(list(store.iter_memories())) == 2
         assert store.log_verify()["status"] == "tampered"
+        store.forget([first.id])
+        assert [m.body for m in store.iter_memories()] == [
+            "the ink is changed on Monday\n"
+        ]
 
 
 @pytest.mark.parametrize("payload", ["7", "[", '"ab"'])

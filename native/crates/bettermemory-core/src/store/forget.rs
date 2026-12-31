@@ -369,6 +369,7 @@ fn forget_batch(
         missing,
     } = of;
     let ids: BTreeSet<PyStr> = batch.iter().map(|id| unicode::cps(id)).collect();
+    let bodies = bodies_held(tx.connection(), batch)?;
     for id in batch {
         if missing == Missing::Refused
             && !is_held(tx.connection(), id)?
@@ -458,7 +459,7 @@ fn forget_batch(
     }
     // The rows that repeat a forgotten memory and name none.
     let done = replaced[before..].iter().map(|(seq, _)| *seq).collect();
-    let told = Told::new(tx.connection(), &named, &ids)?.rows(&done)?;
+    let told = Told::new(tx.connection(), &named, &ids, &bodies)?.rows(&done)?;
     let of: Vec<LogRow> = told.iter().map(|(row, _)| row.clone()).collect();
     let broken = match paired::devices(tx.connection())?.is_some() {
         true => broken_rows(tx, &of)?,
@@ -733,6 +734,25 @@ fn column_of(
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
         out.push(sql_value(row.get_ref(0)?)?);
+    }
+    Ok(out)
+}
+
+/// `bodies_held`: the body of each of `ids` that a table holds and that can
+/// be read.
+fn bodies_held(conn: &Connection, ids: &[String]) -> rusqlite::Result<Vec<(PyStr, PyStr)>> {
+    let mut statement = conn.prepare(
+        "SELECT body FROM memories WHERE id = ?1 UNION ALL \
+         SELECT body FROM tombstones WHERE id = ?1",
+    )?;
+    let mut out = Vec::new();
+    for id in ids {
+        let mut rows = statement.query([id])?;
+        while let Some(row) = rows.next()? {
+            if let Ok(body) = row.get_ref(0)?.as_str() {
+                out.push((unicode::cps(id), unicode::cps(body)));
+            }
+        }
     }
     Ok(out)
 }

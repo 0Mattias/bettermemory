@@ -9,14 +9,16 @@
 //! content words with it, or one that no memory left in the store uses, or
 //! every content word it has.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Row};
 
 use super::writers::{py_failed, RecordWriteError};
-use super::{log_row_any, LOG_SELECT};
+use super::{any_text, log_row_any, LOG_SELECT};
 use crate::json;
 use crate::lexicon::{expand_kebab, fts_phrase, strip_stopwords, tokenize};
+use crate::log::erased::ERASED_PAYLOAD;
 use crate::log::LogRow;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::store::rows::not_telemetry;
@@ -112,6 +114,14 @@ fn strings_of(value: Option<&PyValue>) -> Vec<&PyStr> {
     out
 }
 
+/// A text column of a row of the log, as [`any_text`] reads one that is not
+/// UTF-8.
+fn looked_through<'r>(row: &'r Row<'_>, column: usize) -> rusqlite::Result<Cow<'r, str>> {
+    let raw = row.get_ref(column)?.as_bytes_or_null().ok().flatten();
+    let raw = raw.unwrap_or_default();
+    Ok(std::str::from_utf8(raw).map_or_else(|_| any_text(raw).into(), Cow::from))
+}
+
 fn less(fields: &PyValue, name: &str) -> PyValue {
     let PyValue::Dict(items) = fields else {
         return fields.clone();
@@ -153,11 +163,13 @@ pub(super) struct Told<'c> {
 
 impl<'c> Told<'c> {
     /// Read from the rows that name `ids`, inside the transaction that
-    /// forgets them, when no table holds them any more.
+    /// forgets them, when no table holds them any more, and from `bodies`,
+    /// what each said last: the row that put it can be damaged.
     pub(super) fn new(
         conn: &'c Connection,
         named: &[LogRow],
         ids: &BTreeSet<PyStr>,
+        bodies: &[(PyStr, PyStr)],
     ) -> Result<Self, RecordWriteError> {
         let mut told = Told {
             conn,
@@ -167,6 +179,9 @@ impl<'c> Told<'c> {
             sessions: BTreeSet::new(),
             scopes: BTreeSet::new(),
         };
+        for (id, body) in bodies {
+            told.learn(id, body);
+        }
         for row in named {
             let key = match row.kind.as_str() {
                 "memory_put" => "memory",
@@ -188,8 +203,8 @@ impl<'c> Told<'c> {
             }
             let mut texts = strings_of(record.get("body"));
             texts.extend(strings_of(record.get("claims")));
-            for word in texts.into_iter().flat_map(|text| content_words(text)) {
-                told.about.entry(word).or_default().insert(id.clone());
+            for text in texts {
+                told.learn(id, text);
             }
             let scopes = strings_of(record.get("scopes")).into_iter().cloned();
             told.scopes.extend(scopes);
@@ -198,6 +213,12 @@ impl<'c> Told<'c> {
             told.leave_held_scopes()?;
         }
         Ok(told)
+    }
+
+    fn learn(&mut self, id: &PyStr, text: &[u32]) {
+        for word in content_words(text) {
+            self.about.entry(word).or_default().insert(id.clone());
+        }
     }
 
     /// `_scopes_held`: the scopes a memory or a tombstone still carries are
@@ -333,12 +354,8 @@ impl<'c> Told<'c> {
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
             let seq: i64 = row.get(0)?;
-            let (Ok(kind), Ok(payload)) = (row.get_ref(1)?.as_str(), row.get_ref(2)?.as_str())
-            else {
-                // Damaged: whoever reads the whole row says how.
-                out.push(seq);
-                continue;
-            };
+            let (kind, payload) = (looked_through(row, 1)?, looked_through(row, 2)?);
+            let (kind, payload) = (kind.as_ref(), payload.as_ref());
             if skip.contains(&seq) || not_telemetry(kind) {
                 continue;
             }
@@ -366,8 +383,10 @@ impl<'c> Told<'c> {
 
     /// `payload`: what `row` keeps, or None when it repeats nothing.
     fn payload(&mut self, row: &LogRow) -> Result<Option<String>, RecordWriteError> {
-        let Ok(fields @ PyValue::Dict(_)) = json::loads(&cps(&row.payload)) else {
-            return Ok(None);
+        let text = cps(&row.payload);
+        let Ok(fields @ PyValue::Dict(_)) = json::loads(&text) else {
+            // No store writes one, and nothing says which of its words is whose.
+            return Ok(self.says(&text, false)?.then(|| ERASED_PAYLOAD.to_owned()));
         };
         let PyValue::Dict(items) = &fields else {
             return Ok(None);

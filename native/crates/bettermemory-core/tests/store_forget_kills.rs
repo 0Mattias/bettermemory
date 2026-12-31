@@ -575,6 +575,39 @@ fn a_damaged_import_row_stops_no_forget_of_an_imported_memory() {
     }
 }
 
+/// The start of a prompt that stated the memory names no memory, and is found
+/// by its words, whatever damage the row has and the put of the memory. As
+/// the last row of the log it stops neither an open nor a write.
+#[test]
+fn no_damaged_row_keeps_a_forgotten_memorys_words() {
+    let whole = format!(r#"{{"probe_query":{{"preview":"the {WORD} is"}},"top_hits":[]}}"#);
+    let torn = &whole[..whole.find(WORD).expect("the word") + WORD.len() + 2];
+    for (n, prompt) in [&whole, torn].iter().enumerate() {
+        let (f, mut store) = fresh(&format!("damaged-{n}"));
+        three(&mut store);
+        let conn = store.connection();
+        conn.execute(
+            "INSERT INTO log (ts, kind, payload, prev_mac, mac) VALUES \
+             ('t', 'prompt_recall', CAST(CAST(? AS BLOB) || x'ff' AS TEXT), 'p', 'm')",
+            [prompt],
+        )
+        .expect("the prompt");
+        conn.execute(
+            "UPDATE log SET payload = CAST(CAST(payload AS BLOB) || x'ff' AS TEXT) \
+             WHERE kind = 'memory_put' AND instr(payload, ?)",
+            [WORD],
+        )
+        .expect("the put");
+        drop(store);
+        let keys = f.c.join("keys");
+        let mut store =
+            open_for_writing(&f.file, &keys, &opened::engine_provider()).expect("open again");
+        forget(&mut store, &both());
+        drop(store);
+        assert!(!holds_the_word(&f.c), "{prompt}");
+    }
+}
+
 /// The versions of a forgotten memory leave the table and the log, salt and
 /// commitment with them; another memory's stay.
 #[test]

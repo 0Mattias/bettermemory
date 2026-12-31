@@ -50,7 +50,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .erasure import erased_payload, without_links
-from .erasure_told import Told, row_at, walk
+from .erasure_told import Told, bodies_held, row_at, walk
 from .log import (
     ERASED,
     LogRow,
@@ -192,7 +192,8 @@ def look(self: Store, ids: Sequence[str]) -> Found:
     conn = self._conn
     walked = walk(conn, ids)
     named = _rows_at(conn, walked.naming)
-    telling = Told(conn, named, frozenset(ids)).rows(walked)
+    told = Told(conn, named, frozenset(ids), bodies_held(conn, ids))
+    telling = told.rows(walked)
     return Found(walked.upto, walked.naming, tuple(telling))
 
 
@@ -224,6 +225,7 @@ def _forget(
     log rows were replaced, and the records put again without a link."""
     from .store_digest import drop_records
 
+    bodies = bodies_held(tx, ids)
     for memory_id in ids:
         if not (missing_ok or _is_held(tx, memory_id)):
             if memory_id not in leftover_ids(tx):
@@ -253,7 +255,7 @@ def _forget(
         entries.append([row.seq, row.mac, payload_sha256(left)])
     # The rows that repeat a forgotten memory and name none.
     done = {entry[0] for entry in entries}
-    told = Told(tx, named, frozenset(ids))
+    told = Told(tx, named, frozenset(ids), bodies)
     for row, left in (*found.telling, *tuple(told.rows(walked))):
         if row.seq in done:
             continue

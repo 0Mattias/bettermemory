@@ -354,7 +354,7 @@ def test_the_walk_finds_what_parsing_every_row_finds(tmp_path: Path) -> None:
             store._append(tx, kind, payload, session=None)
 
     named = [row for row in store.log_rows() if memory.id in row.payload]
-    told = Told(store.conn, named, frozenset([memory.id]))
+    told = Told(store.conn, named, frozenset([memory.id]), ())
     walked = walk(store.conn, [memory.id])
     assert list(walked.naming) == [row.seq for row in named]
     by_walk = dict((row.seq, left) for row, left in told.rows(walked))

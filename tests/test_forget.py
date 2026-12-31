@@ -370,6 +370,46 @@ def test_a_damaged_import_row_stops_no_forget_of_an_imported_memory(
     }
 
 
+_TORN = "substr(payload, 1, length(payload) - 1)"
+
+
+@pytest.mark.parametrize(
+    ("kind", "damage"),
+    [
+        ("prompt_recall", _TORN),
+        ("prompt_recall", f"substr(payload, 1, instr(payload, '{WORD}') + 11)"),
+        ("prompt_recall", "CAST(CAST(payload AS BLOB) || x'ff' AS TEXT)"),
+        ("memory_put", _TORN),
+        ("memory_put", "CAST(CAST(payload AS BLOB) || x'ff' AS TEXT)"),
+    ],
+)
+def test_no_damaged_row_keeps_a_forgotten_memorys_words(
+    store: Store, memory_dir: Path, kind: str, damage: str
+) -> None:
+    """The start of the prompt that stated it names no memory, and is found
+    by the words of a put that can be damaged itself."""
+    store.record_event("prompt_recall", probe_query=f"the {WORD} key", top_hits=[])
+    old = store.write(content=f"The {WORD} key is under the mat.", scopes=["x"])
+    store.write(content="Deploys go through the vault.", scopes=["x"])
+    changed = f"UPDATE log SET payload = {damage} WHERE kind = ?"
+    _edit(store, f"{changed} AND payload LIKE '%{WORD}%'", kind)
+    assert store.forget([old.id]).cleared
+    assert _bytes_with(memory_dir) == {}
+
+
+def test_a_damaged_row_that_names_two_memories_is_erased_whole(store: Store) -> None:
+    """Nothing of it is kept, or the stand-in for its damage would be signed."""
+    old, new = _told_everywhere(store)
+    _edit(
+        store,
+        "UPDATE log SET payload = CAST(replace(CAST(payload AS BLOB), CAST('vault' "
+        "AS BLOB), x'76ff') AS TEXT) WHERE kind = 'prompt_recall'",
+    )
+    store.forget([old.id])
+    rows = [p for kind, p in _payloads(store).values() if kind == "prompt_recall"]
+    assert rows == [ERASED_PAYLOAD]
+
+
 def test_two_memories_forgotten_one_after_the_other(store: Store) -> None:
     """A row that names both is replaced twice, and stands by the later."""
     a = store.write(content="a", scopes=["x"])

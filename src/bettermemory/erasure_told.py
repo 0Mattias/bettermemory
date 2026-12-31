@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .events import redact_query
-from .log import ERASED, LogRow, canonical_payload
+from .log import ERASED, ERASED_PAYLOAD, LogRow, canonical_payload, stood_in
 from .search_lexicon import _expand_kebab, _fts_phrase, _strip_stopwords, tokenize
 from .store_schema import _NOT_TELEMETRY
 
@@ -121,15 +121,6 @@ class Walked:
     other: tuple[int, ...]
 
 
-def _text(payload: str | bytes) -> str:
-    """A payload to look through, with a stand-in for each byte of a damaged one
-    that is no UTF-8: such a row stops no forget, and is erased like the
-    others where it names the memory."""
-    if isinstance(payload, bytes):
-        return payload.decode("utf-8", "replace")
-    return payload
-
-
 def walk(conn: sqlite3.Connection, ids: Collection[str], after: int = 0) -> Walked:
     """Read every payload of the log past `after` once, for a forget of
     `ids`. Nothing is parsed: a log of years is read in a second or two."""
@@ -142,7 +133,7 @@ def walk(conn: sqlite3.Connection, ids: Collection[str], after: int = 0) -> Walk
     for seq, kind, payload in conn.execute(
         "SELECT seq, kind, payload FROM log WHERE seq > ? AND seq <= ?", (after, upto)
     ):
-        payload = _text(payload)
+        payload = stood_in(payload)
         if one in payload if one is not None else names(payload):
             naming.append(seq)
         if kind in _NOT_TELEMETRY:
@@ -174,8 +165,9 @@ def _only_preview(payload: str, asked: int) -> str | None:
     if start < 0:
         return None if '"preview"' in payload else ""
     start += len(_PREVIEW)
-    text = payload[start : payload.index('"', start)]
-    return None if "\\" in text else text
+    end = payload.find('"', start)
+    text = payload[start:end]
+    return None if end < 0 or "\\" in text else text
 
 
 def row_at(conn: sqlite3.Connection, seq: int) -> LogRow | None:
@@ -188,21 +180,26 @@ def row_at(conn: sqlite3.Connection, seq: int) -> LogRow | None:
         return None
     return LogRow(
         int(raw[0]),
-        str(raw[1]),
-        None if raw[2] is None else str(raw[2]),
-        str(raw[3]),
-        _text(raw[4]),
-        str(raw[5]),
-        str(raw[6]),
+        stood_in(raw[1]),
+        None if raw[2] is None else stood_in(raw[2]),
+        stood_in(raw[3]),
+        stood_in(raw[4]),
+        stood_in(raw[5]),
+        stood_in(raw[6]),
     )
 
 
 class Told:
     """What the forgotten memories `ids` said, read from the rows that name
-    them, and whether another text says it again."""
+    them and from `bodies`, what each said last (`bodies_held`): the row that
+    put it can be damaged. And whether another text says it again."""
 
     def __init__(
-        self, conn: sqlite3.Connection, named: Sequence[LogRow], ids: Collection[str]
+        self,
+        conn: sqlite3.Connection,
+        named: Sequence[LogRow],
+        ids: Collection[str],
+        bodies: Iterable[tuple[str, str]],
     ) -> None:
         self._conn = conn
         self._ids = tuple(sorted(ids))
@@ -210,6 +207,8 @@ class Told:
         self._used: dict[str, bool] = {}
         self._said: dict[str, bool] = {}
         self._sessions: set[str] = set()
+        for memory_id, body in bodies:
+            self._learn(memory_id, body)
         scopes: set[str] = set()
         for row in named:
             if row.kind not in ("memory_put", "tombstone_put"):
@@ -223,12 +222,15 @@ class Told:
             if row.session is not None:
                 self._sessions.add(row.session)
             for text in _strings([record.get("body"), record.get("claims")]):
-                for word in content_words(text):
-                    self._about.setdefault(word, set()).add(record["id"])
+                self._learn(record["id"], text)
             scopes.update(_strings(record.get("scopes")))
         self.scopes = (
             frozenset(scopes - _scopes_held(conn, self._ids)) if scopes else frozenset()
         )
+
+    def _learn(self, memory_id: str, text: str) -> None:
+        for word in content_words(text):
+            self._about.setdefault(word, set()).add(memory_id)
 
     def _is_used(self, word: str) -> bool:
         """Does another memory of the store use `word`?"""
@@ -337,9 +339,10 @@ class Told:
         try:
             fields = json.loads(row.payload)
         except (ValueError, RecursionError):
-            return None
+            fields = None
         if not isinstance(fields, dict):
-            return None
+            # No store writes one, and nothing says which of its words is whose.
+            return ERASED_PAYLOAD if self.says(row.payload) else None
         kept = {
             name: value
             for name, value in fields.items()
@@ -418,6 +421,20 @@ def without_preview(fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "probe_query": stand_in}
 
 
+def bodies_held(conn: sqlite3.Connection, ids: Sequence[str]) -> list[tuple[str, str]]:
+    """The body of each of `ids` that a table holds and that can be read."""
+    marks = _marks(ids)
+    return [
+        (str(row[0]), row[1])
+        for row in conn.execute(
+            f"SELECT id, body FROM memories WHERE id IN ({marks}) "
+            f"UNION ALL SELECT id, body FROM tombstones WHERE id IN ({marks})",
+            (*ids, *ids),
+        )
+        if isinstance(row[1], str)
+    ]
+
+
 def _marks(ids: Sequence[str]) -> str:
     return ",".join("?" * len(ids))
 
@@ -444,6 +461,7 @@ def _scopes_held(conn: sqlite3.Connection, ids: Sequence[str]) -> set[str]:
 __all__ = [
     "Told",
     "Walked",
+    "bodies_held",
     "content_words",
     "last_prompt_was_told",
     "row_at",

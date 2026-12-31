@@ -688,7 +688,7 @@ def _unknown_record_fields(conn: sqlite3.Connection, record_id: str) -> list[str
         "UNION ALL SELECT log_mac FROM tombstones WHERE id = ?)",
         (record_id, record_id),
     ):
-        carried = _RECORD_PUTS.get(str(kind))
+        carried = _RECORD_PUTS.get(kind)
         if carried is None:
             continue
         key, model = carried
