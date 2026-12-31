@@ -49160,10 +49160,10 @@ out of `store_schema.SCHEMA`, in memory; every branch of the pure
 functions; the joins, the bounds, blobs, text that is not UTF-8,
 surrogates, NUL, the seq bounds, the snapshot's three modes) and
 `history_rows_python.jsonl` (class ii, gated on the Python release:
-payloads nested half the budget deep or ten levels past
-`json.loads`'s budget, where RecursionError is the interpreter's; the
-exact bound moves with the caller's own C stack, 9,988 levels raising
-under pytest, so no case sits near it).
+payloads nested at most 900 deep, which every system reads, or ten
+levels past `json.loads`'s budget, where RecursionError is the
+interpreter's; the exact bound moves with the caller's own C stack,
+9,988 levels raising under pytest, so no case sits near it).
 `history_rows_kills` and `history_rows_robustness` hold the rest; the
 second shows a history read growing linearly with the log (40,000 rows
 against 20,000, fastest of three).

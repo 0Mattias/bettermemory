@@ -47,11 +47,11 @@ read a dict: a value nested that deep has no `neutral` form),
 under ``*_cps``.
 
 A case goes in ``_python`` where a payload nests near what `json.loads`
-reads before RecursionError, which is the interpreter's. Each nests half
-``depth`` or less, or ten levels past it: the exact bound moves with the
-caller's own C stack (a nest of 9,997 objects raises inside this
-generator, and of 9,988 under pytest, and reads at the top level of an
-interpreter).
+reads before RecursionError, which is the interpreter's. Each nests
+``SHALLOW`` or less, which every system reads, or ten levels past
+``depth``: the exact bound moves with the caller's own C stack (a nest of
+9,997 objects raises inside this generator, and of 9,988 under pytest, and
+reads at the top level of an interpreter).
 """
 
 from __future__ import annotations
@@ -83,6 +83,9 @@ B = "01BX5ZZKBKACTAV9WEVGEMMVRZ"
 C = "01CX5ZZKBKACTAV9WEVGEMMVS0"
 D = "01DX5ZZKBKACTAV9WEVGEMMVS1"
 DEPTH = 9998
+#: Below the least of the interpreter's C recursion limits: 10,000 on macOS and
+#: Linux, 3,000 on Windows and 1,000 on Windows ARM64.
+SHALLOW = 900
 
 
 def _cell(value: Any) -> Any:
@@ -529,7 +532,7 @@ def _table_cases() -> list[dict[str, Any]]:
 
 
 def _python_cases() -> list[dict[str, Any]]:
-    deep: dict[str, Any] = {"nest": ["[", DEPTH // 2, "", "]"]}
+    deep: dict[str, Any] = {"nest": ["[", SHALLOW, "", "]"]}
     deeper: dict[str, Any] = {"nest": ["[", DEPTH + 10, "", "]"]}
     inner = (
         '{"memory": {"id": "%s", "links": [{"type": "t", "target_id": "%s"}]}, "x": '
@@ -538,12 +541,10 @@ def _python_cases() -> list[dict[str, Any]]:
     return [
         _pure("parsed", "memory_put", deep),
         _pure("parsed", "memory_put", deeper),
-        _pure("parsed", "memory_put", {"nest": ['{"a":', DEPTH // 2, "1", "}"]}),
-        _pure("parsed", "memory_put", {"nest": ['{"a":', DEPTH // 3, "1", "}"]}),
+        _pure("parsed", "memory_put", {"nest": ['{"a":', SHALLOW, "1", "}"]}),
+        _pure("parsed", "memory_put", {"nest": ['{"a":', SHALLOW // 2, "1", "}"]}),
         _pure("parsed", "memory_put", {"nest": ['{"a":', DEPTH + 10, "1", "}"]}),
-        _pure(
-            "types", "memory_put", {"nest": ["[", DEPTH // 2, "", "]", inner, "}"]}, A
-        ),
+        _pure("types", "memory_put", {"nest": ["[", SHALLOW, "", "]", inner, "}"]}, A),
         _table_case(
             "deep",
             [
@@ -571,7 +572,7 @@ def _python_cases() -> list[dict[str, Any]]:
                 {
                     "s": 10,
                     "k": "tombstone_delete",
-                    "p": {"nest": ["[", DEPTH // 2, '"%s"' % D, "]"]},
+                    "p": {"nest": ["[", SHALLOW, '"%s"' % D, "]"]},
                 },
             ],
             [

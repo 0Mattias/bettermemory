@@ -458,7 +458,7 @@ fn a_raise_on_either_conflict_verdict_row_is_raised_after_its_link_work() {
 fn a_failed_show_row_is_raised_and_no_reply_is_made() {
     use bettermemory_core::fsdata::Flavour;
     let header = json!({
-        "clock": ["2026-03-04T05:06:07+00:00", "2026-03-04T05:06:08+00:00"],
+        "clock": "2026-03-04T05:06:07+00:00",
         "stale_days": 30,
         "sid": "sess_fixture"
     });

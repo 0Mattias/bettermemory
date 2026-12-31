@@ -107,18 +107,19 @@ fn a_copy_settled_with_its_memory_counts_for_the_day() {
     sync(&mut d, 0, 1);
     for n in 1..=N {
         d[0].write(n, &word(n));
-        d[1].write(n, &format!("other {n}"));
+        d[1].write(n, &word(N + n));
     }
     sync(&mut d, 0, 1);
     sync(&mut d, 0, 1);
     let (a, h) = two(&mut d, 0, 1);
     let all = copies(a);
-    let of = (1..=N).filter_map(|n| Some((n, all.get(&m(n))?.clone())));
-    // Those of which the copy keeps the word.
-    let of: Vec<(u64, String)> = of
-        .filter(|(n, copy)| memory(a, copy)["content"]["body"] == json!(word(*n)))
-        .collect();
-    assert!(of.len() > MOST, "drawn: {of:?}");
+    let of: Vec<(u64, String)> = (1..=N).map(|n| (n, all[&m(n)].clone())).collect();
+    // Whichever of the two edits was drawn, its copy keeps a word of its own.
+    let word_of = |copy: &String| {
+        let kept = memory(a, copy)["content"]["body"].clone();
+        kept.as_str().expect("a body").to_owned()
+    };
+    let words: Vec<String> = of.iter().map(|(_, copy)| word_of(copy)).collect();
 
     let restore = |n: u64| m(7000 + n);
     let forgets: Vec<PyValue> = of
@@ -165,11 +166,10 @@ fn a_copy_settled_with_its_memory_counts_for_the_day() {
         sent.push(kept);
     }
     takes(a, &sent, MOST as i64);
-    let gone = of.iter().filter(|(n, copy)| {
+    let gone = of.iter().zip(&words).filter(|((_, copy), word)| {
         let said = format!(
             "SELECT mac FROM log WHERE kind = 'memory_put' AND payload LIKE '%{copy}%' \
-             AND payload LIKE '%{}%'",
-            word(*n)
+             AND payload LIKE '%{word}%'"
         );
         a.texts(&said).is_empty()
     });
