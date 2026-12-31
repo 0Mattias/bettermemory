@@ -115,6 +115,11 @@ pub trait MembershipStore {
     /// `Store.membership_rows(table, **query)`: each row a dict of its
     /// columns, the `_json` ones decoded.
     fn membership_rows(&self, table: &str, query: &Query) -> Result<Vec<PyValue>, Self::Error>;
+    /// `Store.removed_among(record_ids)`: the removed memories among them.
+    /// None for a store that holds no records.
+    fn removed_among(&self, _record_ids: &[PyStr]) -> Result<BTreeSet<PyStr>, Self::Error> {
+        Ok(BTreeSet::new())
+    }
     /// `Store.next_membership_id(table, prefix)`.
     fn next_membership_id(&self, table: &str, prefix: &str) -> Result<PyStr, Self::Error>;
     /// `Store.next_membership_number(table, column)`.

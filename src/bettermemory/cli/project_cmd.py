@@ -596,6 +596,8 @@ def _show(project_id: str) -> None:
         }
     )
     homes = ctx.store.membership_rows("homes", column_in=("project", members))
+    removed = ctx.store.removed_among([str(r["record_id"]) for r in homes])
+    homes = [r for r in homes if r["record_id"] not in removed]
     memories = sum(1 for r in homes if r["kind"] == "memory")
     print(f"{pid} {quoted(p.name)}{_markers(model, p)}")
     print(f"  witnesses: {len(witnesses)} commits")

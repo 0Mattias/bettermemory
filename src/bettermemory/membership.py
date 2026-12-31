@@ -1729,7 +1729,8 @@ class Membership:
     # -- record counts -------------------------------------------------------------------
 
     def _record_counts(self, project_id: str) -> tuple[int, int]:
-        """(memories, episodes) whose homes name the project."""
+        """(memories, episodes) whose homes name the project, the removed
+        ones aside."""
         return self._records_by_project([project_id]).get(
             self._canon(project_id), (0, 0)
         )
@@ -1744,9 +1745,11 @@ class Membership:
         members = [m for pid in wanted for m in index.get(pid, ())]
         counts: dict[str, list[int]] = {pid: [0, 0] for pid in wanted}
         if members:
-            for r in self._store.membership_rows(
-                "homes", column_in=("project", members)
-            ):
+            rows = self._store.membership_rows("homes", column_in=("project", members))
+            removed = self._store.removed_among([str(r["record_id"]) for r in rows])
+            for r in rows:
+                if r["record_id"] in removed:
+                    continue
                 tally = counts.setdefault(self._canon(str(r["project"])), [0, 0])
                 tally[0 if r["kind"] == "memory" else 1] += 1
         return {pid: (m, e) for pid, (m, e) in counts.items()}

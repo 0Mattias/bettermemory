@@ -970,6 +970,32 @@ pub fn declared_scopes(
     Ok(out)
 }
 
+/// `Store.removed_among(record_ids)`: those that are removed memories.
+pub fn removed_among(
+    conn: &Connection,
+    record_ids: &[PyStr],
+) -> Result<std::collections::BTreeSet<PyStr>, WriteError> {
+    let mut out = std::collections::BTreeSet::new();
+    for batch in record_ids.chunks(BATCH) {
+        if let Some(e) = batch.iter().find_map(|id| unencodable(id)) {
+            return Err(e);
+        }
+        let marks = vec!["?"; batch.len()].join(",");
+        let mut statement =
+            conn.prepare(&format!("SELECT id FROM tombstones WHERE id IN ({marks})"))?;
+        let params = batch
+            .iter()
+            .map(|id| unicode::to_string(id).unwrap_or_default());
+        let ids = statement.query_map(rusqlite::params_from_iter(params), |r| {
+            r.get::<_, String>(0)
+        })?;
+        for id in ids {
+            out.insert(unicode::cps(&id?));
+        }
+    }
+    Ok(out)
+}
+
 /// `Store.reissue_membership_store_id(record_id=, source=, session=)`
 /// with the new id `new` already drawn (the reference draws it before
 /// entering its transaction), inside `tx`: the old id read under the write

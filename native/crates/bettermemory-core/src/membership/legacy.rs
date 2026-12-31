@@ -383,13 +383,22 @@ impl<S: MembershipStore> Membership<S> {
                 column_in: Some((cps("project"), members)),
                 ..Query::default()
             };
-            for r in self.read("homes", &query)? {
-                let pid = self.canon(&str_of(column(&r, "project")?)?)?;
+            let homes = self.read("homes", &query)?;
+            let ids = homes
+                .iter()
+                .map(|r| str_of(column(r, "record_id")?))
+                .collect::<Result2<Vec<PyStr>, S::Error>>()?;
+            let removed = self.store.removed_among(&ids).map_err(Error::Store)?;
+            for (r, id) in homes.iter().zip(&ids) {
+                if removed.contains(id) {
+                    continue;
+                }
+                let pid = self.canon(&str_of(column(r, "project")?)?)?;
                 let slot = *at.entry(pid.clone()).or_insert_with(|| {
                     counts.push((pid, [0, 0]));
                     counts.len() - 1
                 });
-                let kind = column(&r, "kind")?;
+                let kind = column(r, "kind")?;
                 let memory = matches!(kind, PyValue::Str(t) if is(t, "memory"));
                 counts[slot].1[usize::from(!memory)] += 1;
             }

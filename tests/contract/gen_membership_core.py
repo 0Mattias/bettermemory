@@ -109,6 +109,11 @@ class _Stub:
         finally:
             self.depth -= 1
 
+    def removed_among(self, record_ids: Any) -> set[str]:
+        """Not logged: the store's answer, which writes nothing."""
+        gone = {str(r["id"]) for r in self.tables.get("tombstones", [])}
+        return gone.intersection(record_ids)
+
     def _written(self) -> _W:
         self.seq += 1
         return _W(self.seq)
