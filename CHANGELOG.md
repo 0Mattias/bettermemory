@@ -1863,6 +1863,8 @@ Fixed:
   memories at once (`id`: a list).
 - The reply to a save is its status and id, and only what the call could not
   know. An edit that takes back a check of the old text says so.
+- `outside confirm` confirms only the words it printed. A memory rewritten while you
+  read it was confirmed as it stood by then.
 
 Changed:
 
