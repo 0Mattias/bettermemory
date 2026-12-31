@@ -282,6 +282,7 @@ _EXCHANGED = (
     (frozenset({"is", "are"}), frozenset({"was", "were"})),
 )
 _WORD = re.compile(r"[a-z]+")
+_WAY = re.compile(r"\b(?:to|from)\b")
 _SECURE = re.compile(rf"\b({'|'.join(sorted(PROTOCOLS))})s\b", re.IGNORECASE)
 _SCHEMES = PROTOCOLS | {f"secure{name}" for name in PROTOCOLS}
 #: A number with what stands at it: a minus, a comparison, a currency.
@@ -351,7 +352,9 @@ def rearranges(body: str, memory: Memory) -> bool:
         return True
     new, old = (_content_words(text) for text in texts)
     if new == old:
-        return False
+        # "From A to B" and "to A from B" leave the index the same words.
+        ways, theirs = (_WAY.findall(text.lower()) for text in texts)
+        return ways != theirs and sorted(ways) == sorted(theirs)
     if sorted(new) == sorted(old):
         clauses = [_clauses(text) for text in texts]
         return clauses[0] != clauses[1]

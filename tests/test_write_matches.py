@@ -355,6 +355,7 @@ async def test_the_same_words_in_another_order_confirm_nothing(
         ("Only admins can delete records.", "Admins can delete records.", True),
         ("Dana is the team lead.", "Dana was the team lead.", True),
         ("Copy the keys to the host.", "Copy the keys from the host.", True),
+        ("Copy it from the vault to disk.", "Copy it to the vault from disk.", True),
         ("The proxy talks HTTP.", "The proxy talks HTTPS.", True),
         ("Use HTTP and not HTTPS.", "Use HTTPS and not HTTP.", True),
         ("The proxy serves HTTP and HTTPS.", "The proxy serves HTTPS.", True),
