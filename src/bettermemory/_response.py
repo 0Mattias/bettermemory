@@ -1,7 +1,7 @@
 """Response-shape helpers for the MCP tool surface.
 
-Serialisation takes domain objects (`MemoryHit`, `MemorySummary`,
-`Memory`, `Origin`, `SimilarHit`, `TransientMatch`) and the per-request
+Serialisation takes domain objects (`MemoryHit`, `Memory`, `Origin`,
+`SimilarHit`, `TransientMatch`) and the per-request
 inputs they need (a pinned `now`, the caller's origin, etc.) and returns
 JSON-serializable dicts. Post-rank annotations reuse candidate snapshots
 and make bounded, best-effort store reads. Event recording and session
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 import os
+import posixpath
 import sqlite3
 import threading
 import time
@@ -26,26 +27,22 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
 
-from .attestation_paths import commit_paths
+from .attestation_paths import absolute_spelling, commit_paths
 from . import _caches, githead
 from ._git import timed_out_calls
 from . import git_read_budget
 from ._response_commit_counts import count_hits as _count_hits
 from ._response_links import candidate_link_rows
+from ._response_objections import dispute_reason, out_of_use
 from .credentials import CredentialMatch
 from .durability import TransientMatch
-from .control_tokens import named_tokens
-from .events import _event_id_items, wrote_text
 from .models import (
     Category,
     Memory,
     MemoryHit,
-    MemorySummary,
     SimilarHit,
-    TombstonedSummary,
 )
 from .identity import SOURCE_PROCESS_CWD, Actor
-from .in_force import CHANGE_NOTE, brought_up
 from .native_text import has_surrogates
 from .origin import (
     Origin,
@@ -60,12 +57,19 @@ from .origin import (
 )
 from .origin_dates import commit_author_timestamps
 from .origin_history import Walked, note_unread
+from .store_ends import end_fields
 from .verify_basis import CommitDriftUnread, unread_recommendation
 from .verify_trees import Trees, settle
 from .time_utils import isoformat_utc as _isoformat_utc
 from .time_utils import isoformat_utc_optional as _isoformat_utc_optional
 from .time_utils import parse_event_ts
-from .claims import Claim, governed_claim_paths, load_claims
+from .claims import (
+    FILE_GONE,
+    Claim,
+    FalseClaim,
+    governed_claim_paths,
+    load_claims,
+)
 
 if TYPE_CHECKING:
     from .admission import Admission, DriftScope
@@ -102,11 +106,6 @@ __all__ = ["ResponseBuilder", "check_reason", "isoformat", "isoformat_optional"]
 # the rename.
 isoformat = _isoformat_utc
 isoformat_optional = _isoformat_utc_optional
-
-# The window over which a negative use outcome (ignored / contradicted)
-# stays live for `attach_recent_negative_outcomes`, the hit annotation.
-# Ranking never reads it: the usage multipliers left in 9.0.0.
-NEGATIVE_OUTCOME_WINDOW_DAYS = 30
 
 # A write response lists at most this many similar memories per list, the
 # most similar first, and counts the rest in a `<list>_more` field. On a
@@ -164,7 +163,7 @@ _DriftKey: TypeAlias = tuple[
     tuple[str, ...],
     tuple[str, ...],
     datetime,
-    str | None,
+    tuple[object, ...],
     tuple[object, ...] | None,
     tuple[object, ...],
 ]
@@ -558,7 +557,7 @@ class _DriftPass:
         # anchors are its declared claims is fully governed — the
         # declaration is the anchor (`verify._resolve_with_claims`) —
         # so the gate is two-term, the same condition
-        # `verify.compute_commit_drift` and both health rollups apply.
+        # `verify.compute_commit_drift` applies.
         # Anchor derivation and stored-claim parsing are pure CPU
         # (bounded regex; lenient parse).
         anchors = commit_drift_anchor_paths(record.body, commit_paths(record))
@@ -613,6 +612,7 @@ class _DriftPass:
                 anchors=anchors,
                 claims=parsed_claims,
                 walked=self._walked,
+                blobs=getattr(record, "verified_blobs", None),
             )
         if (
             key is not None
@@ -683,7 +683,10 @@ class _DriftPass:
             anchors,
             tuple(record.claims),
             since,
-            record.verified_head,
+            (
+                record.verified_head,
+                *sorted((getattr(record, "verified_blobs", None) or {}).items()),
+            ),
             attributes,
             self._walk_files,
         )
@@ -862,8 +865,9 @@ class ResponseBuilder:
             or hit.path_drift_verified_paths
             or hit.path_drift_expected_absent_paths
             or hit.path_drift_present_but_attested_absent
+            or hit.path_check_failed
         ):
-            out["path_drift"] = {
+            drift: dict[str, Any] = {
                 "checked": list(hit.path_drift_checked_paths),
                 "missing": list(hit.path_drift_missing_paths),
                 "verified": list(hit.path_drift_verified_paths),
@@ -872,11 +876,9 @@ class ResponseBuilder:
             # absent-attestation that actually fired, so consumers
             # pinned to the three-key shape never see a surprise key.
             if hit.path_drift_expected_absent_paths:
-                out["path_drift"]["expected_absent"] = list(
-                    hit.path_drift_expected_absent_paths
-                )
+                drift["expected_absent"] = list(hit.path_drift_expected_absent_paths)
             if hit.path_drift_present_but_attested_absent:
-                out["path_drift"]["present_but_attested_absent"] = list(
+                drift["present_but_attested_absent"] = list(
                     hit.path_drift_present_but_attested_absent
                 )
 
@@ -887,9 +889,7 @@ class ResponseBuilder:
             # `MemoryHit` carried the bucket, the per-hit dict was the
             # one surface that silently dropped it.
             if hit.path_drift_dropped_as_route_paths:
-                out["path_drift"]["dropped_as_route"] = list(
-                    hit.path_drift_dropped_as_route_paths
-                )
+                drift["dropped_as_route"] = list(hit.path_drift_dropped_as_route_paths)
             # Additive on the same rule, and the reason it is additive
             # here while `to_dict()` emits it unconditionally: this key
             # rides EVERY hit of every search, and the bucket is empty on
@@ -899,9 +899,12 @@ class ResponseBuilder:
             # and a present key is then itself the signal — these are the
             # paths that moved the verdict, act on these first.
             if hit.path_drift_claim_anchored_missing_paths:
-                out["path_drift"]["claim_anchored_missing"] = list(
+                drift["claim_anchored_missing"] = list(
                     hit.path_drift_claim_anchored_missing_paths
                 )
+            if hit.path_check_failed:
+                drift["failed"] = hit.path_check_failed
+            out["path_drift"] = drift
         return out
 
     def render_hit(self, row: dict[str, Any]) -> dict[str, Any]:
@@ -909,11 +912,13 @@ class ResponseBuilder:
         assembled (`hit_to_dict` and the attach passes).
 
         A hit carries what choosing and acting on it needs: its id, the
-        snippet, the relevance, the verdict, a reason where the verdict
+        whole text or a snippet marked `cut` (`handlers.search._attach_texts`),
+        the relevance, the verdict, a reason where the verdict
         asks for a check (`check_reason`), the ids of the records that
         supersede or contradict it, how it entered the store when not by a
         write on this host (`provenance`), who its claim is from when not
         the user's own statement (`source`), whether it is held out of force, the
+        day it ends or ended, the
         body when `expand_top` inlined it, and its use token. The path
         lists, the verification block, the stamps, the actor and the
         commit detail are `memory_show`'s.
@@ -933,6 +938,8 @@ class ResponseBuilder:
             "relevance": row["relevance"],
             "staleness_verdict": verdict,
         }
+        if row.get("cut"):
+            out["cut"] = True
         if reason is not None:
             out["reason"] = reason
         if row.get("trust_unavailable"):
@@ -952,19 +959,23 @@ class ResponseBuilder:
             superseded_by = [entry["id"] for entry in row.get("superseded_by") or ()]
         if superseded_by:
             out["superseded_by"] = superseded_by
-        changed_by = [entry["id"] for entry in row.get("partly_superseded_by") or ()]
-        if changed_by:
-            out["partly_superseded_by"] = changed_by
+        if row.get("partly_superseded_by"):
+            out["partly_superseded_by"] = row["partly_superseded_by"]
         if contradicts:
             out["contradicts"] = contradicts
         if row.get("held"):
             out["held"] = True
+        for key in ("until", "ended"):
+            if key in row:
+                out[key] = row[key]
         if row.get("category") == Category.HUNCH.value:
             # A hunch is not a claim, and a hit is acted on as it stands:
             # the one category a hit names.
             out["category"] = row["category"]
         if "body" in row:
             out["body"] = row["body"]
+        if row.get("part"):
+            out["part"] = row["part"]
         if "use_token" in row:
             out["use_token"] = row["use_token"]
         return out
@@ -991,6 +1002,8 @@ class ResponseBuilder:
         out["use_token"] = state["use_token"]
         out["scopes"] = state["scopes"]
         out["body"] = state["body"]
+        if state.get("part"):
+            out["part"] = state["part"]
         out["created"] = state["created"]
         if state["updated"] != state["created"]:
             out["updated"] = state["updated"]
@@ -1017,7 +1030,9 @@ class ResponseBuilder:
             declared = {key: value for key, value in actor.items() if value is not None}
             if declared:
                 out["actor"] = declared
-        paths, claims = _path_states(memory, path_drift)
+        paths, claims = _path_states(
+            memory, path_drift, state.get("_claims_false") or ()
+        )
         if paths:
             out["paths"] = paths
             if path_drift.anchor is not None:
@@ -1050,7 +1065,10 @@ class ResponseBuilder:
         for key, end in (("links", "target_id"), ("reverse_links", "source_id")):
             if state.get(key):
                 out[key] = _grouped_links(state[key], end)
+        if memory.valid_until is not None:
+            out.update(end_fields(memory.valid_until))
         for key in (
+            "partly_superseded_by",
             "trust_unavailable",
             "held",
             "held_hint",
@@ -1059,85 +1077,6 @@ class ResponseBuilder:
             if state.get(key):
                 out[key] = state[key]
         return out
-
-    def summary_to_dict(
-        self,
-        summary: MemorySummary,
-        *,
-        now: datetime,
-    ) -> dict[str, Any]:
-        """Serialise a summary, the row 8.x's memory_list served, with
-        verification status attached.
-
-        Same contract as `hit_to_dict`: `now` injected for consistency,
-        `verification` carries the actionable signal, raw `last_verified_at`
-        kept for back-compat. Listing is the cheap-triage view, exactly the
-        surface where staleness should be visible — a curator scrolling the
-        list shouldn't have to call memory_show to see whether a row is
-        fresh.
-
-        A list row carries no verdict word: the list view runs no check
-        (it loads no body for path drift and resolves no commit leg), and a
-        verdict it did not compute would read as one it had.
-        """
-        verification = compute_verification_status(
-            summary.last_verified_at, now=now, stale_after_days=self._stale_after_days
-        )
-        row: dict[str, Any] = {
-            "id": summary.id,
-            "scopes": summary.scopes,
-            "confidence": summary.confidence.value,
-            "category": summary.category.value
-            if summary.category is not None
-            else None,
-            "summary": summary.summary,
-            "created": isoformat(summary.created),
-            "updated": isoformat(summary.updated),
-            "last_verified_at": isoformat_optional(summary.last_verified_at),
-            "verification": verification.to_dict(),
-        }
-        # The COMPACT actor, not `actor_to_dict`'s full shape: this is
-        # the cheap-triage view, and the two declared fields the `client`
-        # / `model` filters read are the whole reason a triage row wants
-        # one — so a curator can see the spellings to filter on. Omitted
-        # entirely when the writer declared neither, which keeps a row
-        # written before 7.10.0 the same shape it has always been.
-        actor = summary.actor
-        if actor is not None:
-            declared = {
-                key: value
-                for key, value in (
-                    ("client", actor.client),
-                    ("model", actor.model),
-                )
-                if value is not None
-            }
-            if declared:
-                row["actor"] = declared
-        return row
-
-    def tombstone_summary_to_dict(self, summary: TombstonedSummary) -> dict[str, Any]:
-        """Same shape as `summary_to_dict` plus removal metadata.
-
-        Mirroring the active shape lets a curator iterate uniformly: a row
-        has `removed` set if and only if it's a tombstone. `removed_session`
-        is `null` for legacy tombstones written before that field shipped.
-        """
-        return {
-            "id": summary.id,
-            "scopes": summary.scopes,
-            "confidence": summary.confidence.value,
-            "category": summary.category.value
-            if summary.category is not None
-            else None,
-            "summary": summary.summary,
-            "created": isoformat(summary.created),
-            "updated": isoformat(summary.updated),
-            "last_verified_at": isoformat_optional(summary.last_verified_at),
-            "removed": isoformat(summary.removed),
-            "removed_reason": summary.removed_reason,
-            "removed_session": summary.removed_session,
-        }
 
     # ---- write / update / restore commit responses ----------------------
 
@@ -1153,8 +1092,17 @@ class ResponseBuilder:
         hint: str | None = None,
         update_suggested: list[str] | None = None,
         extends: list[dict[str, Any]] | None = None,
+        sent: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Serialise a freshly-written Memory into the tool response shape.
+
+        `sent` holds the scopes, confidence, source and category the caller
+        knows the record by: what the call named, or for an update what the
+        record held before it. With it the reply repeats none of them, nor
+        the stamps and the actor, and names a field only where the store
+        kept another value. `created` stays when it is older than the write:
+        the call rewrote a memory that was there, as one into a `key:` slot
+        does. Without `sent` (a restore) the whole record is named.
 
         `supersedes` and `conflicts_filed` are the write-time supersession
         rows the handler rendered (`handlers.write.SupersessionOutcome`):
@@ -1196,9 +1144,22 @@ class ResponseBuilder:
             "updated": isoformat(memory.updated),
             "last_verified_at": isoformat_optional(memory.last_verified_at),
         }
+        if getattr(memory, "valid_until", None) is not None:
+            out.update(end_fields(memory.valid_until))
         actor = self.actor_to_dict(memory.actor)
         if actor is not None:
             out["actor"] = actor
+        if sent is not None:
+            known = dict(sent)
+            if "created" not in known and memory.created == memory.updated:
+                known["created"] = out["created"]
+            for key in ("updated", "last_verified_at", "actor"):
+                out.pop(key, None)
+            out = {
+                key: value
+                for key, value in out.items()
+                if key not in known or known[key] != value
+            }
         if related:
             self.add_similar(out, "related", related)
         if removed_related:
@@ -1339,9 +1300,11 @@ class ResponseBuilder:
             value = payload.get(field)
             if isinstance(value, str) and has_surrogates(value):
                 payload[field] = None
-                payload[field + "_bytes_base64"] = base64.b64encode(
-                    os.fsencode(value)
-                ).decode("ascii")
+                try:
+                    raw = os.fsencode(value)
+                except UnicodeEncodeError:
+                    continue  # no file system spells it: there are no bytes to give
+                payload[field + "_bytes_base64"] = base64.b64encode(raw).decode("ascii")
         return payload
 
     def actor_to_dict(self, actor: Actor | None) -> dict[str, Any] | None:
@@ -1511,11 +1474,12 @@ class ResponseBuilder:
         the request's LINKS admission on `memory_search`): a hit whose
         home it counts there (`commit_legs.counted_at_caller`) is counted
         in the caller's checkout, with no admission none is. With
-        `anchoring` every other hit is counted where health's estate check
-        counts it, at its home's live view (`ClaimAnchor.commit_root`) or
-        its recorded worktree, or carries `commit_drift_unchecked: true`
-        where nothing here reads it (`apply_commit_drift_unchecked`,
-        ENG-229); without it, such a hit carries no count, as before.
+        `anchoring` every other hit is counted
+        where the record's anchor resolves, at its home's live view
+        (`ClaimAnchor.commit_root`) or its recorded worktree, or carries
+        `commit_drift_unchecked: true` where nothing here reads it
+        (`apply_commit_drift_unchecked`, ENG-229); without it, such a hit
+        carries no count, as before.
 
         The signal mirrors `path_drift_checked` / `path_drift_missing` in
         KIND — a cheap integer the model self-triages on, picking which hit
@@ -1563,8 +1527,8 @@ class ResponseBuilder:
         (`max_results` caps that at 50 on the MCP surface, 30 on the
         web's), and by ``1 + len(hits)`` for an all-author-date result.
         The narrowing call buys the SAME claim-anchored narrowing
-        `memory_show` and the health rollups run — a cheaper per-surface
-        shortcut here is precisely how the four surfaces used to disagree
+        `memory_show` runs — a cheaper per-surface
+        shortcut here is precisely how the surfaces used to disagree
         — and the untethered gate (no anchors, no declared claims) keeps
         that shape at zero extra forks.
 
@@ -1666,16 +1630,14 @@ class ResponseBuilder:
         - `superseded_by`: ACTIVE memories that supersede this hit (inbound
           `supersedes` edges). Per the LinkType contract the consumer should
           prefer the superseding memory; surfacing it lets the model do so.
-        - `partly_superseded_by`: ACTIVE memories that say a value in this hit
-          changed, where the hit says other things too (inbound `extends`
-          edges the cue code set).
         - `contradicts`: memories in unresolved contradiction with this hit,
           either direction (the relation is symmetric per the LinkType
           docstring — both surface, reconcile, typically via memory_verify).
 
         Each entry: `{id, scopes, summary, link_note}`. A key is omitted
         (absent, not null) when empty — the same absence-as-signal contract
-        as `depends_on_resolved`. Bounded by `max_per_hit` / `max_total`.
+        as `depends_on_resolved`. Bounded by `max_per_hit` and by `max_total`
+        over the whole list.
 
         Edges come from the store's canonical `memory_links` table. A
         successful answer, including an empty one, wins over the older
@@ -1747,19 +1709,12 @@ class ResponseBuilder:
 
         total = 0
         for hit_dict, hit in zip(out, hits):
-            if total >= max_total:
-                break
             outbound, inbound = links_map.get(hit.id, ([], []))
             if not outbound and not inbound:
                 continue
 
             superseded_by = [
                 (oid, note) for (t, oid, note) in inbound if t == "supersedes"
-            ]
-            changed_by = [
-                (oid, note)
-                for (t, oid, note) in inbound
-                if t == "extends" and (note or "").startswith(CHANGE_NOTE)
             ]
             # Contradiction is symmetric: collect both directions, dedup by
             # the other memory's id (a bidirectional pair links twice).
@@ -1773,7 +1728,6 @@ class ResponseBuilder:
             emitted = 0
             for key, pairs in (
                 ("superseded_by", superseded_by),
-                ("partly_superseded_by", changed_by),
                 ("contradicts", contradicts),
             ):
                 resolved: list[dict[str, Any]] = []
@@ -1781,14 +1735,6 @@ class ResponseBuilder:
                     if emitted >= max_per_hit or total >= max_total:
                         break
                     entry = _resolve(oid, note)
-                    held = memory_by_id.get(hit.id)
-                    if (
-                        entry is not None
-                        and key == "partly_superseded_by"
-                        and held is not None
-                        and brought_up(note, held, memory_by_id[oid])
-                    ):
-                        continue  # It was brought up to date since.
                     if entry is not None:
                         resolved.append(entry)
                         emitted += 1
@@ -1796,166 +1742,6 @@ class ResponseBuilder:
                 if resolved:
                     hit_dict[key] = resolved
         return dict(links_map)
-
-    def attach_recent_negative_outcomes(
-        self,
-        out: list[dict[str, Any]],
-        hits: list[MemoryHit],
-        events: list[dict[str, Any]],
-        *,
-        now: datetime,
-        window_days: int = NEGATIVE_OUTCOME_WINDOW_DAYS,
-        settled: Mapping[str, datetime] | None = None,
-    ) -> None:
-        """Mutate `out` in-place, adding `recent_negative_outcomes` to any
-        hit whose memory has been ignored or contradicted within the
-        window AND not since been applied, corrected or verified.
-
-        Negative outcomes that have been superseded by a later applied
-        event are filtered out — the user already validated the memory
-        after the rejection, surfacing the rejection would be misleading.
-        So are the ones at or before the id's moment in `settled`, when
-        its text was last changed or it was last verified
-        (`recent_rejections`): the text that was rejected is corrected or
-        attested since. Health goes by any update
-        (`health_model._has_unresolved_contradiction`).
-        Only "ignored" and "contradicted" count as negative; "corrected"
-        is audit-only (the model fixed and moved on); "applied" is the
-        positive case.
-
-        Shape per hit (when present):
-
-            "recent_negative_outcomes": [
-                {
-                    "outcome": "ignored" | "contradicted",
-                    "most_recent_ts": "...",
-                    "count_in_window": N,
-                    "session_id": "...",
-                    "note": str | None,
-                    "claim_excerpt": str | None,
-                }
-            ]
-
-        Keyed by `outcome` so each hit gets at most one entry per outcome
-        type (so 2 entries max — one ignored, one contradicted). The
-        `claim_excerpt` field (T1.1) is the load-bearing claim recorded
-        at rejection time, when present — it tells the model not just
-        "this was rejected" but "*this specific claim* was rejected",
-        which it can use to rephrase or skip the body's bad sentence.
-
-        The field is OMITTED (key absent from the dict, not null) when
-        no qualifying negative outcomes exist — same absence-as-signal
-        contract as `commit_drift_count`.
-        """
-        if not out or not hits or not events:
-            return
-
-        hit_ids = {hit.id for hit in hits}
-        cutoff = now.timestamp() - window_days * 86400
-
-        # Walk events once. Build per-id timelines of use events filtered
-        # to the window and to the hit ids — we don't care about events
-        # for memories that aren't in this result set.
-        per_id_events: dict[str, list[dict[str, Any]]] = {}
-        for event in events:
-            if event.get("kind") != "use":
-                continue
-            ts_str = event.get("ts")
-            if not isinstance(ts_str, str):
-                continue
-            # Canonical parse: tz-aware UTC, or None on malformed input.
-            # An offset-less event ts (e.g. a hand-written or legacy
-            # "2026-05-31T12:00:00") would otherwise come back naive, and
-            # then (a) `ts.timestamp()` below would read the wall-clock in
-            # the host's LOCAL zone — silently mis-windowing the event by
-            # the local UTC offset — and (b) the `timeline.sort(...)` further
-            # down would mix naive and tz-aware datetimes and raise
-            # `TypeError`. `parse_event_ts` stamps UTC on offset-less input
-            # so both the window math and the sort stay correct everywhere.
-            ts = parse_event_ts(ts_str)
-            if ts is None or ts.timestamp() < cutoff:
-                continue
-            # Legacy fallback for `memory_ids` — same class as the
-            # 70e41a4 llm.py fix. Old `use` archives have `memory_ids`.
-            #
-            # Never iterate the raw field: this attach runs on every
-            # hit-producing memory_search with NO flag gate, so one
-            # scalar / nested-list `ids` in the plaintext event log was
-            # a full retrieval outage until rotation. `_event_id_items`
-            # (the shared normalizer) preserves each id's ORIGINAL index
-            # so `claim_excerpts` — recorded parallel to the raw list —
-            # still attributes to the right slot when malformed elements
-            # are dropped.
-            seen_ids: set[str] = set()
-            for i, mid in _event_id_items(event.get("ids") or event.get("memory_ids")):
-                if mid not in hit_ids or mid in seen_ids:
-                    continue
-                seen_ids.add(mid)
-                # A row written before 9.0.0rc18 can hold a token in its
-                # note or excerpt, read here as its bare name (ENG-189).
-                per_id_events.setdefault(mid, []).append(
-                    {
-                        "ts": ts,
-                        "outcome": event.get("outcome"),
-                        "auto": bool(event.get("auto")),
-                        "session": event.get("session") or event.get("session_id"),
-                        "note": named_tokens(event.get("note")),
-                        "claim_excerpt": named_tokens(_claim_at_index(event, i)),
-                    }
-                )
-
-        for hit_dict, hit in zip(out, hits):
-            timeline = per_id_events.get(hit.id)
-            if not timeline:
-                continue
-            timeline.sort(key=lambda e: e["ts"])
-
-            # Walk timeline chronologically. A GENUINE applied event after a
-            # negative supersedes it: the user/model validated the memory
-            # after rejecting it earlier, so the rejection no longer tells us
-            # anything actionable. But the auto-`record_use` fallback emits
-            # outcome="applied" with no model/user judgment — it fires merely
-            # because a re-surfaced use-token was never explicitly settled. An
-            # auto-apply must NOT clear a contradiction, or a memory the model
-            # explicitly flagged as wrong would lose its warning the next time
-            # it's retrieved. Only a non-auto applied event supersedes.
-            ignored_active: list[dict[str, Any]] = []
-            contradicted_active: list[dict[str, Any]] = []
-            settled_ts = (settled or {}).get(hit.id)
-            for entry in timeline:
-                if settled_ts is not None and entry["ts"] <= settled_ts:
-                    continue
-                outcome = entry["outcome"]
-                if outcome == "applied" and not entry.get("auto"):
-                    ignored_active.clear()
-                    contradicted_active.clear()
-                elif outcome == "ignored":
-                    ignored_active.append(entry)
-                elif outcome == "contradicted":
-                    contradicted_active.append(entry)
-                # "corrected" is audit-only; skip.
-
-            entries: list[dict[str, Any]] = []
-            for bucket, outcome_label in (
-                (ignored_active, "ignored"),
-                (contradicted_active, "contradicted"),
-            ):
-                if not bucket:
-                    continue
-                most_recent = bucket[-1]
-                entries.append(
-                    {
-                        "outcome": outcome_label,
-                        "most_recent_ts": isoformat(most_recent["ts"]),
-                        "count_in_window": len(bucket),
-                        "session_id": most_recent.get("session"),
-                        "note": most_recent.get("note"),
-                        "claim_excerpt": most_recent.get("claim_excerpt"),
-                    }
-                )
-
-            if entries:
-                hit_dict["recent_negative_outcomes"] = entries
 
 
 def _admitted_ids(
@@ -2110,91 +1896,6 @@ def _linked_ids(
     }
 
 
-def settled_at(record: Memory | MemoryHit) -> datetime:
-    """When `record` was made or last verified, whichever came later: a use
-    that rejected it at or before then objects to nothing now. A change of
-    its text settles one too, and `updated` does not say when that was: a
-    change of scopes, links or category moves it and answers no doubt about
-    what the memory says. `recent_rejections` reads the log for that."""
-    if record.last_verified_at is None:
-        return record.created
-    return max(record.created, record.last_verified_at)
-
-
-def recent_rejections(
-    store: Any,
-    records: Sequence[Memory | MemoryHit],
-    *,
-    now: datetime,
-) -> dict[str, list[dict[str, Any]]]:
-    """The uses recorded through memory_record_use that rejected each of
-    `records` (ignored or contradicted) within
-    `NEGATIVE_OUTCOME_WINDOW_DAYS`, after its last verify (`settled_at`)
-    and the last change of its text, and were not followed by an applied
-    use, by id (`ResponseBuilder.attach_recent_negative_outcomes`'s
-    entries).
-
-    Two reads, as the search makes them: the window's negative rows
-    (`Store.negative_uses`), and only when one names an id, the window's
-    ``use`` and ``update`` rows that name it (`Store.events_of_kinds`),
-    which say whether it was applied or its text changed since. Ids nothing
-    rejected read no such row."""
-    from datetime import timedelta
-    from types import SimpleNamespace
-
-    since = now - timedelta(days=NEGATIVE_OUTCOME_WINDOW_DAYS)
-    settled = {record.id: settled_at(record) for record in records}
-    rejected: set[str] = set()
-    for event in store.negative_uses(since):
-        named = event.get("ids") or event.get("memory_ids")
-        rejected.update(mid for _, mid in _event_id_items(named) if mid in settled)
-    if not rejected:
-        return {}
-    events = list(
-        store.events_of_kinds(
-            ("use", "update", "write"), since=since, naming=sorted(rejected)
-        )
-    )
-    for event in events:
-        if not wrote_text(event) or event["id"] not in settled:
-            continue
-        at = parse_event_ts(event.get("ts"))
-        if at is not None and at > settled[event["id"]]:
-            settled[event["id"]] = at
-    rows: list[dict[str, Any]] = [{"id": mid} for mid in sorted(rejected)]
-    ResponseBuilder(stale_after_days=0).attach_recent_negative_outcomes(
-        rows,
-        [SimpleNamespace(id=row["id"]) for row in rows],  # type: ignore[misc]
-        events,
-        now=now,
-        settled=settled,
-    )
-    return {
-        row["id"]: row["recent_negative_outcomes"]
-        for row in rows
-        if row.get("recent_negative_outcomes")
-    }
-
-
-def _rejection_note(entries: Sequence[dict[str, Any]]) -> str:
-    """One sentence per outcome: what the user did, how often, and when."""
-    parts = []
-    for entry in entries:
-        count = entry["count_in_window"]
-        times = (
-            ""
-            if count == 1
-            else f" {count} times in the last {NEGATIVE_OUTCOME_WINDOW_DAYS} days, last"
-        )
-        day = str(entry["most_recent_ts"])[:10]
-        parts.append(f"A use marked it {entry['outcome']}{times} on {day}.")
-    parts.append(
-        "It clears once the memory's text is corrected, it is verified, "
-        "or a later use applies it."
-    )
-    return " ".join(parts)
-
-
 #: The paths a reason names before it counts the rest.
 _REASON_PATHS = 3
 
@@ -2226,18 +1927,24 @@ def check_reason(
     trust_unavailable: bool = False,
     untrusted: str | None = None,
     contradicted_by: Sequence[str] = (),
-    rejections: Sequence[dict[str, Any]] = (),
+    disputed_by: Sequence[tuple[str, str]] = (),
+    marked_wrong: str | None = None,
     claims_false: Sequence[str] = (),
+    check_failed: str | None = None,
 ) -> str | None:
-    """Why a row asks for a check, naming what to check: the missing
-    paths, the paths attested absent that are present, the commits since the stamp and the claims they touch, a
-    commit leg that could not be read and why, a stamp this host did not
-    make, the records a link says it contradicts, and the uses that
-    rejected it lately. None when there is nothing a check could act on."""
+    """Why a row asks for a check, naming what to check: a check of its
+    files that failed, the missing paths, the paths attested absent that are
+    present, the commits since the stamp and the claims they touch, a commit
+    leg that could not be read and why, a stamp this host did not make, the
+    records a link says it contradicts, the open pairs it is in, and the use
+    that marked it wrong (`recall_admission.marked_wrong`). None when there is
+    nothing a check could act on."""
     parts: list[str] = []
     anchored = [path for path in missing if path in set(anchored_missing)]
     anchored += [path for path in anchored_missing if path not in anchored]
     prose = [path for path in missing if path not in set(anchored)]
+    if check_failed:
+        parts.append(f"The files it names could not be checked ({check_failed}).")
     if anchored:
         parts.append(f"Attested or anchored path missing: {_named(anchored)}.")
     if prose:
@@ -2246,24 +1953,31 @@ def check_reason(
         parts.append(
             f"Attested absent but present: {_named(list(attested_absent_present))}."
         )
-    if commits:
+    if claims_false:
+        parts.append(
+            f"No longer true in the code: {'; '.join(claims_false)}. Check the "
+            "code: when the memory is out of date, correct its text with "
+            "memory_update(id, content=...); when the code is wrong, say so."
+        )
+    # A claim that is false says so above; the commit that made it so adds
+    # nothing to act on.
+    moved = [
+        claim
+        for claim in claims_drifted
+        if not any(said.startswith(f"{claim}: ") for said in claims_false)
+    ]
+    if commits and (moved or not claims_drifted):
         plural = "" if commits == 1 else "s"
-        if claims_drifted:
+        if moved:
             parts.append(
                 f"{commits} commit{plural} since the last verify touched the "
-                f"claims {_named(list(claims_drifted))}."
+                f"claims {_named(moved)}."
             )
         else:
             parts.append(
                 f"{commits} commit{plural} since the last verify touched the "
                 "paths it cites."
             )
-    if claims_false:
-        parts.append(
-            f"No longer true in the code: {'; '.join(claims_false)}. Read the "
-            "file: when the memory is out of date, correct its text with "
-            "memory_update(id, content=...); when the code is wrong, say so."
-        )
     if leg_note:
         parts.append(leg_note)
     if remote:
@@ -2281,8 +1995,15 @@ def check_reason(
             "it, then fix whichever is wrong or remove the link; "
             "memory_update(id, verified=True) does not clear it."
         )
-    if rejections:
-        parts.append(_rejection_note(rejections))
+    disputed = dispute_reason(disputed_by)
+    if disputed:
+        parts.append(disputed)
+    if marked_wrong:
+        parts.append(
+            f"A use marked it wrong on {marked_wrong[:10]}, so nothing brings it up "
+            "by itself. If it holds, memory_update(id, verified=True) clears that; "
+            "if not, correct its text."
+        )
     return " ".join(parts) or None
 
 
@@ -2290,11 +2011,11 @@ def check_reason(
 #: host's log asks for a check, by its provenance label.
 _UNTRUSTED_PROVENANCE = {
     "unaccounted": (
-        "It entered the store without a log record on this host, so nothing "
-        "says who wrote it; memory_update(id, verified=True) does not clear "
-        "that. Remove it; one you recognise comes back with "
-        "`bettermemory tombstones restore <id>` after a memory_remove with "
-        "restorable=True."
+        "It does not stand as this host's log has it: it was put in, or "
+        "changed, in the store's file around bettermemory, and nothing says by "
+        "whom. No edit or check of it is kept. Remove it; after a "
+        "memory_remove with restorable=True, `bettermemory tombstones restore "
+        "<id>` brings it back as the log has it."
     ),
     "synced": (
         "It arrived by sync and has not been verified on this host; "
@@ -2321,19 +2042,27 @@ def verdict_and_reason(row: dict[str, Any]) -> tuple[str, str | None]:
     row: the row's own verdict, raised by what on record objects to the
     record (`verdict.with_objection`): a contradiction among the
     admitted, active records (`contradicting_ids`, kept on the row as
-    `_contradicted_by`), a claim of a record never verified that no longer
-    holds (`verdict.claims_gone_false`, `_claims_false`), a recent rejection, a store opened without its
+    `_contradicted_by`), an open pair that gives another value
+    (`_response_objections.disputing`, `_disputed_by`), a claim that no
+    longer holds (`verdict.claims_gone_false`, `_claims_false`), a check of
+    its files that failed, a use that marked it wrong, a store opened without its
     key, or a trust row that says the record did not come through this
-    host's log (`_untrusted`). One function for both surfaces, so they
-    cannot read one record two ways."""
+    host's log (`_untrusted`). A memory that was replaced, or is held out of
+    force, reads so whatever its checks found (`_response_objections`). One
+    function for both surfaces, so they cannot read one record two ways."""
     from .verdict import with_objection
 
+    unused = out_of_use(row, _named)
+    if unused is not None:
+        return unused
     contradicted_by = row.get("_contradicted_by") or ()
     untrusted = _untrusted(row)
     objected = bool(
         contradicted_by
+        or row.get("_disputed_by")
         or row.get("_claims_false")
-        or row.get("recent_negative_outcomes")
+        or (row.get("path_drift") or {}).get("failed")
+        or row.get("_marked_wrong")
         or row.get("trust_unavailable")
         or untrusted
     )
@@ -2386,8 +2115,19 @@ def _row_reason(
         trust_unavailable=trust_unavailable,
         untrusted=untrusted,
         contradicted_by=contradicted_by,
-        rejections=row.get("recent_negative_outcomes") or (),
-        claims_false=row.get("_claims_false") or (),
+        disputed_by=[
+            pair
+            for pair in row.get("_disputed_by") or ()
+            if pair[0] not in contradicted_by
+        ],
+        marked_wrong=row.get("_marked_wrong"),
+        check_failed=drift.get("failed"),
+        claims_false=[
+            found.said
+            for found in row.get("_claims_false") or ()
+            # A file the text names too is among the missing paths already.
+            if found.gone is None or found.gone not in (drift.get("missing") or ())
+        ],
     )
 
 
@@ -2403,7 +2143,7 @@ def _slashed(path: str) -> str:
 
 
 def _path_states(
-    memory: Memory, drift: PathDriftReport
+    memory: Memory, drift: PathDriftReport, claims_false: Sequence[FalseClaim] = ()
 ) -> tuple[dict[str, str], list[str]]:
     """Every path the read checked, the record attests or its claims name,
     once, with what the read found; and the claims that name more than a
@@ -2438,12 +2178,16 @@ def _path_states(
 
     def spelled(path: str) -> str:
         """The key the read already holds for an attested or claimed
-        spelling (the read resolves a relative one against the record's
-        root, joined with the platform's separator), else the spelling
-        itself."""
-        if path in states:
+        spelling, else the spelling itself. The read resolves a relative one
+        against `drift.root`, joined with the platform's separator; a report
+        that does not say its root is asked for a path that ends in it."""
+        if path in states or absolute_spelling(path):
             return path
-        tail = "/" + _slashed(path).lstrip("./")
+        below = posixpath.normpath(_slashed(path))
+        if drift.root is not None:
+            whole = _slashed(drift.root).rstrip("/") + "/" + below
+            return next((key for key in states if _slashed(key) == whole), path)
+        tail = "/" + below
         return next((key for key in states if _slashed(key).endswith(tail)), path)
 
     for path in memory.verified_paths:
@@ -2458,6 +2202,7 @@ def _path_states(
         for spelling, target in (targets or {}).items():
             if target is not None and target != spelling:
                 add(spelled(spelling), f"target {target}")
+    gone = {found.said for found in claims_false if found.gone is not None}
     claims: list[str] = []
     for raw in memory.claims:
         try:
@@ -2466,7 +2211,10 @@ def _path_states(
             claims.append(raw)
             continue
         if claim.kind == "path":
-            add(spelled(claim.rel_path), "claimed present")
+            key = spelled(claim.rel_path)
+            if key not in states and f"{claim.render()}: {FILE_GONE}" in gone:
+                add(key, "missing")
+            add(key, "claimed present")
         elif claim.kind == "absent":
             add(spelled(claim.rel_path), "claimed absent")
         else:
@@ -2558,15 +2306,3 @@ def _stamp_hit_drift(
         cited_missing=len(hit.path_drift_missing_paths),
         attested_absent_present=len(hit.path_drift_present_but_attested_absent),
     )
-
-
-def _claim_at_index(event: dict[str, Any], index: int) -> str | None:
-    """Pluck the `claim_excerpts[index]` entry from a use event if the
-    event carries the field (T1.1). Returns None when claim_excerpts
-    is absent or the index is out of range — both legitimate states
-    for older events written before T1.1 landed."""
-    excerpts = event.get("claim_excerpts")
-    if not isinstance(excerpts, list) or index >= len(excerpts):
-        return None
-    value = excerpts[index]
-    return value if isinstance(value, str) else None

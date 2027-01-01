@@ -14,9 +14,7 @@ the user in ``--said``, which the row keeps. `init` is the one caller of `projec
 bettermemory writes into a working tree (design 1.1). Where it writes
 decides what the file names (design 2.1, decision D13): at a repository's
 root, the repository's project; below the root, a new sub-project of the
-project enclosing that folder; in a plain folder, a folder project. A file
-with `boundary = true` makes the project it binds a tenant wherever it lies
-(B9); `--rebind` sets the project's boundary from the fresh file (B12).
+project enclosing that folder; in a plain folder, a folder project.
 
 A checkout that leaves its project (`new`, or a `join` that moves it)
 takes along the parts whose files were bound inside it (B10). A part whose
@@ -36,13 +34,15 @@ import json
 import os
 import sqlite3
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn, TypeVar
 
 from .._printable import printable, quoted
 from .._paths import basename
+from ..native_text import utf8_text
+from ._common import typed_id
 
 _T = TypeVar("_T")
 
@@ -89,7 +89,9 @@ def add_subparser(
         "in, the rule that decided it and every log row behind it."
     )
     why = project_sub.add_parser("why", help=text, description=text)
-    why.add_argument("record", metavar="RECORD_ID", help="A memory or episode id.")
+    why.add_argument(
+        "record", type=typed_id, metavar="RECORD_ID", help="A memory or episode id."
+    )
 
     text = (
         "Every open question with its line, which names the call that answers "
@@ -109,7 +111,7 @@ def add_subparser(
     folder.add_argument(
         "id",
         metavar="ID",
-        help="An open question's id (Q12) or a project file's id (bmp_...).",
+        help="An open question's id (Q12).",
     )
 
     text = (
@@ -202,13 +204,6 @@ def add_subparser(
         metavar="N",
         help="The display name the file carries. Default: the folder's name.",
     )
-    init.add_argument(
-        "--boundary",
-        action="store_true",
-        help="Make the project the file names a tenant boundary that nothing "
-        "crosses, at a repository's root, below it or in a plain folder; a "
-        "replaced file keeps its boundary.",
-    )
     return parser
 
 
@@ -219,13 +214,13 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
         sub_parser.print_help()
         raise SystemExit(2)
     if command == "list":
-        _list()
+        _list(sub_parser)
     elif command == "show":
-        _show(args.id)
+        _show(args.id, sub_parser)
     elif command == "why":
-        _why(args.record)
+        _why(args.record, sub_parser)
     elif command == "pending":
-        _pending()
+        _pending(sub_parser)
     elif command == "folder":
         _folder(args.id, sub_parser)
     elif command == "join":
@@ -251,7 +246,7 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
 
         unjoin(args.id, json_out=args.json)
     elif command == "init":
-        _init(new=args.new, rebind=args.rebind, name=args.name, boundary=args.boundary)
+        _init(new=args.new, rebind=args.rebind, name=args.name)
     else:
         sub_parser.error(f"unknown project command: {command!r}")
 
@@ -387,6 +382,22 @@ def context() -> CliContext:
     return cli_context()
 
 
+def reading(parser: argparse.ArgumentParser) -> CliContext:
+    """`_common.read_only_context` for what reads the projects. A store from
+    before they were kept is not given their tables by a reading open."""
+    from ._common import read_only_context
+
+    ctx = read_only_context(parser)
+    if not ctx.store.conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'homes'"
+    ).fetchone():
+        refuse(
+            f"the store at {quoted(str(ctx.store.path))} keeps no projects yet: "
+            "the next session that opens it adds them"
+        )
+    return ctx
+
+
 def open_model(ctx: CliContext) -> Membership:
     """The membership model of this process's machine over the CLI's store,
     its machine row written first, with a token writer: a declaration that
@@ -516,8 +527,6 @@ def _markers(model: Membership, p: Project) -> str:
         marks.append(f"provisional: {p.provisional}")
     if p.folder:
         marks.append("folder")
-    if p.boundary:
-        marks.append("boundary")
     if p.parent:
         marks.append(f"part of {named(model, p.parent)}")
     return f" [{'; '.join(marks)}]" if marks else ""
@@ -553,8 +562,8 @@ def _checkouts_by_project(model: Membership) -> dict[str, list[Checkout]]:
     return out
 
 
-def _list() -> None:
-    ctx = context()
+def _list(parser: argparse.ArgumentParser) -> None:
+    ctx = reading(parser)
     model = read_model(ctx)
     projects = model.projects()
     if not projects:
@@ -570,10 +579,10 @@ def _list() -> None:
             print(f"  {checkout_line(model, k)}")
 
 
-def _show(project_id: str) -> None:
+def _show(project_id: str, parser: argparse.ArgumentParser) -> None:
     from ..membership_records import SYNC_NAMES
 
-    ctx = context()
+    ctx = reading(parser)
     model = read_model(ctx)
     pid = project_or_refuse(model, project_id)
     p = model.project(pid)
@@ -603,6 +612,8 @@ def _show(project_id: str) -> None:
         }
     )
     homes = ctx.store.membership_rows("homes", column_in=("project", members))
+    removed = ctx.store.removed_among([str(r["record_id"]) for r in homes])
+    homes = [r for r in homes if r["record_id"] not in removed]
     memories = sum(1 for r in homes if r["kind"] == "memory")
     print(f"{pid} {quoted(p.name)}{_markers(model, p)}")
     print(f"  witnesses: {len(witnesses)} commits")
@@ -628,8 +639,8 @@ def _show(project_id: str) -> None:
         print(f"    {pr.id} in checkout {pr.checkout}: {pr.line}")
 
 
-def _why(record_id: str) -> None:
-    ctx = context()
+def _why(record_id: str, parser: argparse.ArgumentParser) -> None:
+    ctx = reading(parser)
     model = read_model(ctx)
     why = model.why(record_id)
     print(why.text)
@@ -665,8 +676,8 @@ def _shown_json(value: object) -> str:
     return json.dumps(value)
 
 
-def _pending() -> None:
-    ctx = context()
+def _pending(parser: argparse.ArgumentParser) -> None:
+    ctx = reading(parser)
     model = read_model(ctx)
     asked = model.pending()
     if not asked:
@@ -693,17 +704,11 @@ def _folder(ref: str, parser: argparse.ArgumentParser) -> None:
     always preserves `os.fsencode`'s exact bytes for a filesystem-aware
     caller. The lookup opens the store read-only and resolves no checkout.
     """
-    from .. import location, project_file
+    from .. import location
     from ..membership import Membership
-    from ._common import open_read_only, read_only_store_path
 
-    if ref.startswith(project_file.ID_PREFIX):
-        folder = _file_folder(ref)
-    else:
-        with open_read_only(parser, read_only_store_path(parser)) as store:
-            folder = _question_folder(
-                Membership(store, location.process_machine().id), ref
-            )
+    with reading(parser).store as store:
+        folder = _question_folder(Membership(store, location.process_machine().id), ref)
     if not os.path.isabs(folder) or "\0" in folder:
         refuse(f"the stored folder {quoted(folder)} is not an absolute directory path")
     try:
@@ -820,28 +825,6 @@ def _backslash_folders(path: str) -> list[str]:
     return sorted(found)
 
 
-def _file_folder(file_id: str) -> str:
-    """The folder at or above the working directory that holds the
-    project file `file_id`, the nearest: the folder a boundary's line names
-    (`membership_lines.line_boundary_dropped`), which a sighting there
-    found the file in."""
-    from .. import project_file
-
-    try:
-        here = Path(os.getcwd())
-    except OSError as exc:
-        refuse(
-            f"the working directory cannot be read ({exc.strerror}); nothing printed"
-        )
-    for directory in (here, *here.parents):
-        found = project_file.parse(directory / project_file.PROJECT_FILE_NAME)
-        if isinstance(found, project_file.ProjectFile) and found.id == file_id:
-            return str(directory)
-    refuse(
-        f"no project file {quoted(file_id)} at or above {quoted(str(here))}; nothing printed"
-    )
-
-
 # ---------------------------------------------------------------------------
 # Declarations
 # ---------------------------------------------------------------------------
@@ -851,24 +834,39 @@ def _question_for(
     model: Membership, asked: list[Proposal], target: str
 ) -> Proposal | None:
     """The open question `project join <target>` answers: one naming the
-    target (as a candidate, or as the imported project an ``import``
-    question is about), else its first checkout-level question. A part's
-    question can match its offered project but is never the fallback."""
+    target (as a candidate, or as the project whose records it is about),
+    else its first about the checkout's own project."""
     from ..membership_declare import _join_question
 
     return _join_question(model, asked, target)
 
 
-def _along(model: Membership, k: Checkout, mine: str, target: str) -> str:
-    """The checkouts a join takes along with `k`: its whole project's, where
-    only its own boundary kept the two apart (`_join_checkout`)."""
-    others = [x for x in model._checkouts_of(mine) if x.id != k.id]
-    if not others or target not in model._apart_from(mine):
+def _along(model: Membership, k: Checkout) -> str:
+    """The checkouts whose memories a join of `k` takes along: its whole
+    project's, where none of the others is there any more (`_join_checkout`)."""
+    from ..membership_declare import _left_there
+
+    others = [x for x in model._checkouts_of(k.project) if x.id != k.id]
+    if _left_there(model, k):
         return ""
     return ", ".join(f"{x.id} at {_where(x)}" for x in others)
 
 
+def _worktrees_left(model: Membership, k: Checkout) -> str:
+    """The linked worktrees of `k` that a join of `k` leaves where they are."""
+    from ..membership_records import LINKED
+    from ..membership_declare import _left_there
+
+    return ", ".join(
+        f"{x.id} at {_where(x)}"
+        for x in _left_there(model, k)
+        if x.kind == LINKED and x.common_object_key == k.object_key
+    )
+
+
 def _join(project_id: str) -> None:
+    from ..handlers.slots import declare
+    from ..membership_declare import _about
     from ..membership import (
         FILE_CONTRADICTION,
         REMOTE_DIVERGED,
@@ -895,7 +893,9 @@ def _join(project_id: str) -> None:
             f"at {_where(k)}:"
         )
         print(f"  {pr.line}")
-        print(f"  with: the same project as {named(model, target)}")
+        # Named by the project whose records it is about, it joins them here.
+        into = mine if _about(model, pr) == target else target
+        print(f"  with: the same project as {named(model, into)}")
     # A changed remote asks about the checkout's own project; another one
     # named there moves the checkout, as with no question open.
     moves = pr is None or (pr.kind == REMOTE_DIVERGED and target != mine)
@@ -905,21 +905,31 @@ def _join(project_id: str) -> None:
             f"{named(model, mine)} and joins {named(model, target)}; what was "
             "written there goes with it"
         )
-        along = _along(model, k, mine, target)
+        along = _along(model, k)
         if along:
-            print(f"  as do the project's other checkouts: {along}")
+            print(
+                "  and so does what was written in the project's folders that are "
+                f"gone: {along}"
+            )
+        elif stay := _worktrees_left(model, k):
+            print(
+                f"  its worktrees stay in {named(model, mine)}: {stay}; the same "
+                "command run in one moves that one"
+            )
     if moves or (pr is not None and pr.kind == FILE_CONTRADICTION):
         parts = _parts_said(model, k)
         if parts:
             print(parts)
-    done = model.declare(
+    done, values = declare(
+        ctx.store,
+        model,
         Declaration(
             "join",
             principal(),
             checkout=k.id,
             proposal=pr.id if pr is not None else None,
             target=target,
-        )
+        ),
     )
     answered = f"; question {pr.id} answered" if pr is not None else ""
     current = model.checkout(k.id)
@@ -938,6 +948,8 @@ def _join(project_id: str) -> None:
             f"{named(model, target)}'s "
             "remote for shallow clones (D18)"
         )
+    if values:
+        print(f"bettermemory: {values}")
 
 
 def _folder_name(k: Checkout, cwd: str) -> str:
@@ -999,27 +1011,20 @@ def _parts_said(model: Membership, k: Checkout) -> str:
 
 
 def _new() -> None:
+    from ..handlers.slots import declare
     from .. import location
-    from ..membership import (
-        LEGACY,
-        REMOTE_DIVERGED,
-        SUBPROJECT_CONTRADICTION,
-        Declaration,
-    )
+    from ..membership import REMOTE_DIVERGED, Declaration
+    from ..membership_shared import _ABOUT_ELSE
 
     ctx = context()
     # The resolution first, so the model reads the projects it minted.
     cwd, res = caller(ctx)
     model = open_model(ctx)
     k = _checkout_of(model, res, cwd)
-    # A part's question (L7) is answered `init --new` in that folder.
-    asked = [x for x in _open_on(model, k.id) if x.kind != SUBPROJECT_CONTRADICTION]
+    # A part's question (L7) is answered `init --new` in that folder, and
+    # one about other records by its id: `project answer`.
+    asked = [x for x in _open_on(model, k.id) if x.kind not in _ABOUT_ELSE]
     pr = asked[0] if asked else None
-    legacy = (
-        pr is not None
-        and pr.kind == LEGACY
-        and isinstance(pr.evidence.get("unresolved_project"), str)
-    )
     name = _folder_name(k, cwd)
     mine = model.canonical(k.project) or k.project
     filed = _filed_root(model, k)
@@ -1052,23 +1057,26 @@ def _new() -> None:
         parts = _parts_said(model, k)
         if parts:
             print(parts)
-    done = model.declare(
+    done, values = declare(
+        ctx.store,
+        model,
         Declaration(
             "new",
             principal(),
             checkout=k.id,
             proposal=pr.id if pr is not None else None,
-            name=None if legacy else name,
-        )
+            name=name,
+        ),
     )
     location.forget(cwd)
     answered = f"; question {pr.id} answered" if pr is not None else ""
     current = model.checkout(k.id)
     actual = model.canonical(current.project) or current.project
-    records = f"; records stay project {named(model, done.project)}" if legacy else ""
     print(
-        f"bettermemory: checkout {k.id} is project {named(model, actual)}{records}{answered}{_token_said(ctx, done)}"
+        f"bettermemory: checkout {k.id} is project {named(model, actual)}{answered}{_token_said(ctx, done)}"
     )
+    if values:
+        print(f"bettermemory: {values}")
 
 
 def _init_position(
@@ -1119,19 +1127,12 @@ def _init_position(
     return k, below, bound
 
 
-def _outer_boundary(model: Membership, keeps: str, chain: Sequence[str]) -> str | None:
-    """The first boundary on the caller's `chain` outside the chain of the
-    project a rebind keeps (`keeps`), which the declaration names as the
-    tenant it sits in; None where there is none."""
-    own = model.chain_of(keeps)
-    return next((c for c in chain if c not in own and model.project(c).boundary), None)
-
-
 def _init_proposal(
     model: Membership, k: Checkout | None, new: bool, below: bool, cwd: str
 ) -> Proposal | None:
     """Find the open question ``--new`` answers here; returns it, or None."""
     from ..membership import SUBPROJECT_CONTRADICTION
+    from ..membership_shared import _ABOUT_ELSE
 
     pr: Proposal | None = None
     if k is not None and new:
@@ -1148,7 +1149,7 @@ def _init_proposal(
             ]
             pr = here[0] if here else None
         else:
-            others = [x for x in asked if x.kind != SUBPROJECT_CONTRADICTION]
+            others = [x for x in asked if x.kind not in _ABOUT_ELSE]
             pr = others[0] if others else None
     return pr
 
@@ -1162,7 +1163,6 @@ def _print_init_plan(
     names: str,
     display: str,
     cwd: str,
-    boundary: bool,
     enclosing: str | None,
     new: bool,
     pr: Proposal | None,
@@ -1172,10 +1172,9 @@ def _print_init_plan(
     from ..membership import FOLDER
 
     verb = "replaces" if existing is not None else "writes"
-    shape = f"name {quoted(display)}" + (", a boundary" if boundary else "")
     print(
         f"bettermemory project init {verb} {quoted(str(path))}{names} with a new "
-        f"id ({shape})"
+        f"id (name {quoted(display)})"
     )
     if k is None:
         print(f"  and makes {quoted(cwd)} a folder project")
@@ -1223,11 +1222,8 @@ def _print_init_done(
     path: Path,
     written: ProjectFile,
     enclosing: str | None,
-    boundary: bool,
-    fence: str,
     new: bool,
     pr: Proposal | None,
-    lifted: bool,
 ) -> None:
     """Print what ``project init`` wrote and what it is bound to."""
     from ..membership import FOLDER
@@ -1236,13 +1232,9 @@ def _print_init_done(
         kind = "a folder project" if k.kind == FOLDER else "a sub-project"
         print(
             f"bettermemory: wrote {quoted(str(path))} ({written.id}), {kind} "
-            f"{named(model, done.project)} of {named(model, enclosing)}"
-            + (
-                fence
-                if boundary
-                else ": a session here gets its own and its parents' memories, "
-                "never a sibling's"
-            )
+            f"{named(model, done.project)} of {named(model, enclosing)}: "
+            "a session here gets its own and its parents' memories, "
+            "never a sibling's"
             + (
                 f"; checkout {k.id} keeps project {named(model, k.project)}"
                 if new
@@ -1252,18 +1244,17 @@ def _print_init_done(
         )
         return
     answered = f"; question {pr.id} answered" if pr is not None else ""
-    if lifted:
-        fence = ", no longer a boundary"
     print(
         f"bettermemory: wrote {quoted(str(path))} ({written.id}), bound to "
         "project "
-        f"{named(model, done.project)}{fence}{answered}{_token_said(ctx, done)}; "
+        f"{named(model, done.project)}{answered}{_token_said(ctx, done)}; "
         "commit it so every clone and CI runner finds the project"
     )
 
 
-def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
+def _init(*, new: bool, rebind: bool, name: str | None) -> None:
     from .. import location, project_file
+    from ..handlers.slots import declare
     from ..membership import Declaration
 
     ctx = context()
@@ -1272,7 +1263,8 @@ def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
     model = open_model(ctx)
     directory = Path(cwd)
     path = directory / project_file.PROJECT_FILE_NAME
-    display = name or directory.name or cwd
+    # The file is UTF-8, and so is the name in it: a folder's own may not be.
+    display = utf8_text(name or directory.name or cwd)
     existing = project_file.parse(path) if path.exists() else None
     if isinstance(existing, project_file.ProjectFile):
         names = f" (it names {quoted(existing.name)}, {existing.id})"
@@ -1291,11 +1283,6 @@ def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
             "project init --rebind; a project of its own: bettermemory project init "
             "--new"
         )
-    # A replaced file keeps its boundary; `--boundary` sets one anywhere (B9).
-    boundary = boundary or (
-        isinstance(existing, project_file.ProjectFile) and existing.boundary
-    )
-    fence = ", a boundary: nothing crosses it" if boundary else ""
     k, below, bound = _init_position(model, res, cwd, existing, rebind, path)
     pr = _init_proposal(model, k, new, below, cwd)
     kept = bound if below and rebind else None
@@ -1309,24 +1296,14 @@ def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
         names=names,
         display=display,
         cwd=cwd,
-        boundary=boundary,
         enclosing=enclosing,
         new=new,
         pr=pr,
         kept=kept,
     )
-    keeps = None if part else model.canonical(kept or (k.project if k else None))
-    lifted = (
-        rebind and not boundary and keeps is not None and model.project(keeps).boundary
-    )
-    if lifted:
-        print(
-            f"  and lifts the boundary of {named(model, keeps)}: the fresh file "
-            "declares none"
-        )
     try:
         written = project_file.write(
-            directory, name=display, boundary=boundary, rebind=existing is not None
+            directory, name=display, rebind=existing is not None
         )
     except (OSError, ValueError) as exc:
         refuse(f"could not write {quoted(str(path))}: {exc}; nothing changed")
@@ -1350,14 +1327,6 @@ def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
         action = "init"
     else:
         action = "init_new" if new else "init_rebind" if rebind else "init"
-    outer: str | None = None
-    if rebind and keeps is not None:
-        kept_id, chain = keeps, res.chain
-        outer = _stored(
-            lambda: _outer_boundary(model, kept_id, chain),
-            "the read of the boundaries above it",
-            written,
-        )
     declaration = Declaration(
         action,
         principal(),
@@ -1367,14 +1336,14 @@ def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
         file_id=written.id,
         name=display,
         directory=cwd,
-        boundary=boundary,
-        outer_tenant=outer,
         replaced=(
             existing.id if isinstance(existing, project_file.ProjectFile) else None
         ),
     )
     try:
-        done = _stored(lambda: model.declare(declaration), "the declaration", written)
+        done, values = _stored(
+            lambda: declare(ctx.store, model, declaration), "the declaration", written
+        )
     except ValueError as exc:
         # The model refuses what it cannot place (a folder the checkout the
         # file's first sight made does not hold, ENG-207's round 8), as
@@ -1394,16 +1363,15 @@ def _init(*, new: bool, rebind: bool, name: str | None, boundary: bool) -> None:
             path=path,
             written=written,
             enclosing=enclosing,
-            boundary=boundary,
-            fence=fence,
             new=new,
             pr=pr,
-            lifted=lifted,
         ),
         "the report of what it declared",
         written,
         declared=True,
     )
+    if values:
+        print(f"bettermemory: {values}")
 
 
 __all__ = [

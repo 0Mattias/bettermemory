@@ -19,16 +19,24 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import logging
 import math
 import sqlite3
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TypeVar
 
 from .events import _redact_event_fields
 from .log import is_erased
 from .identity import Actor
-from .models import Episode, Memory, MemoryLink, TombstonedMemory, validate_path_targets
+from .models import (
+    SIGNED_ONLY_FIELDS,
+    Episode,
+    Memory,
+    MemoryLink,
+    TombstonedMemory,
+    validate_path_targets,
+)
 from .origin import Origin, is_full_commit_sha
 from .search import fts_index_text
 from .store_schema import (
@@ -42,11 +50,13 @@ from .store_schema import (
     _QUARANTINE_COLUMNS,
     _TABLE_KEYS,
     _VERIFICATION_LISTS,
-    _PATH_TARGET_FIELDS,
     _WRITABLE_PROVENANCE,
     UnknownFieldsError,
     _MembershipTable,
 )
+
+
+log = logging.getLogger("bettermemory.store")
 
 
 def body_sha256(body: str) -> str:
@@ -96,6 +106,54 @@ def _json_or_none(value: Mapping[str, Any]) -> str | None:
     return _json_text(value) if value else None
 
 
+class NotText(bytes):
+    """What a text column holds that is no UTF-8, which only damage to the file
+    leaves. Whatever reads one record refuses it like any other value its column
+    cannot hold, and goes on with the others, where `sqlite3` would raise as it
+    fetches the row. `str` of it raises the same, so that no stand-in for the
+    text is ever shown or signed."""
+
+    __slots__ = ()
+
+    def __str__(self) -> str:
+        raise sqlite3.OperationalError("Could not decode to UTF-8")
+
+
+def text_or_bytes(raw: bytes) -> str | NotText:
+    """An open store's ``text_factory``."""
+    try:
+        return raw.decode()
+    except UnicodeDecodeError:
+        return NotText(raw)
+
+
+def whole(value: Any) -> Any:
+    """A column's value, for a reader that hands it on as it is: raises for one
+    that is `NotText`."""
+    return str(value) if isinstance(value, NotText) else value
+
+
+def readable(value: Any) -> Any:
+    """A column's value, None for one that is `NotText`."""
+    return None if isinstance(value, NotText) else value
+
+
+def text_of(value: Any) -> str | None:
+    """`str` of a column's value, None where it holds none that is readable."""
+    return None if readable(value) is None else str(value)
+
+
+#: What reading a column raises that does not hold what it should; the last
+#: is `NotText`'s.
+UNREADABLE = (
+    ValueError,
+    TypeError,
+    OverflowError,
+    RecursionError,
+    sqlite3.OperationalError,
+)
+
+
 def _load_json(text: str | None, default: Any) -> Any:
     if text is None:
         return default
@@ -104,6 +162,17 @@ def _load_json(text: str | None, default: Any) -> Any:
     if text == "[]":
         return []
     return json.loads(text)
+
+
+def _load_scopes(text: str | None) -> list[Any] | None:
+    """The scopes a row's ``scopes_json`` spells, None where it holds no list
+    of them. The reads that ask only which records are admitted leave such a
+    record out, and go on with the others."""
+    try:
+        scopes = _load_json(text, None)
+    except UNREADABLE:
+        return None
+    return scopes if isinstance(scopes, list) else None
 
 
 def _origin_json(origin: Origin | None) -> str | None:
@@ -265,6 +334,21 @@ def _sync_links(conn: sqlite3.Connection, memory: Memory) -> None:
     )
 
 
+def _memory_columns(
+    memory: Memory, *, provenance: str, filename: str | None
+) -> dict[str, Any]:
+    """A memory's row but for its index text and its pointer into the log."""
+    return {
+        **_record_columns(memory),
+        "scopes_text": _scopes_text(memory.scopes),
+        "filename": filename,
+        "provenance": provenance,
+        "links_json": _links_json(memory.links),
+        "corroborations": memory.corroborations,
+        "last_corroborated": _iso_opt(memory.last_corroborated),
+    }
+
+
 def _write_memory_row(
     conn: sqlite3.Connection,
     memory: Memory,
@@ -273,22 +357,39 @@ def _write_memory_row(
     filename: str | None,
     log_mac: str | None,
 ) -> None:
-    columns = _record_columns(memory)
+    columns = _memory_columns(memory, provenance=provenance, filename=filename)
     columns.update(
         {
             "body_fts": fts_index_text(memory.body),
-            "scopes_text": _scopes_text(memory.scopes),
             "scopes_fts": fts_index_text(" ".join(memory.scopes)),
-            "filename": filename,
-            "provenance": provenance,
-            "links_json": _links_json(memory.links),
-            "corroborations": memory.corroborations,
-            "last_corroborated": _iso_opt(memory.last_corroborated),
             "log_mac": log_mac,
         }
     )
     conn.execute(_UPSERT_MEMORY, tuple(columns[c] for c in _MEMORY_COLUMNS))
     _sync_links(conn, memory)
+
+
+def _tombstone_columns(
+    dead: TombstonedMemory,
+    *,
+    provenance: str,
+    filename: str | None,
+    links: list[dict[str, Any]],
+    corroborations: int,
+    last_corroborated: str | None,
+) -> dict[str, Any]:
+    """A tombstone's row but for its pointer into the log."""
+    return {
+        **_record_columns(dead),
+        "filename": filename,
+        "provenance": provenance,
+        "links_json": _json_text(links),
+        "corroborations": corroborations,
+        "last_corroborated": last_corroborated,
+        "removed": _iso(dead.removed),
+        "removed_reason": dead.removed_reason,
+        "removed_session": dead.removed_session,
+    }
 
 
 def _write_tombstone_row(
@@ -302,21 +403,58 @@ def _write_tombstone_row(
     last_corroborated: str | None,
     log_mac: str | None,
 ) -> None:
-    columns = _record_columns(dead)
-    columns.update(
-        {
-            "filename": filename,
-            "provenance": provenance,
-            "links_json": _json_text(links),
-            "corroborations": corroborations,
-            "last_corroborated": last_corroborated,
-            "removed": _iso(dead.removed),
-            "removed_reason": dead.removed_reason,
-            "removed_session": dead.removed_session,
-            "log_mac": log_mac,
-        }
-    )
+    columns = {
+        **_tombstone_columns(
+            dead,
+            provenance=provenance,
+            filename=filename,
+            links=links,
+            corroborations=corroborations,
+            last_corroborated=last_corroborated,
+        ),
+        "log_mac": log_mac,
+    }
     conn.execute(_UPSERT_TOMBSTONE, tuple(columns[c] for c in _TOMBSTONE_COLUMNS))
+
+
+#: What a row of each table is compared with its log row by (`_as_logged`):
+#: all of it but the index text, which a new tokenizer spells anew, and the
+#: pointer itself.
+LOGGED_COLUMNS: dict[str, tuple[str, ...]] = {
+    "memory_put": tuple(
+        c for c in _MEMORY_COLUMNS if c not in (*INDEX_TEXT_COLUMNS, "log_mac")
+    ),
+    "tombstone_put": tuple(c for c in _TOMBSTONE_COLUMNS if c != "log_mac"),
+}
+
+
+def _as_logged(kind: str, payload: Mapping[str, Any]) -> tuple[Any, ...] | None:
+    """The `LOGGED_COLUMNS` of the row that a put of `kind` with `payload`
+    writes, as `_apply_mutation` does. None for a record a later build wrote
+    with fields of its own, whose columns this one can't tell, and for a
+    payload that puts nothing."""
+    name, model = _RECORD_PUTS[kind]
+    try:
+        given = payload[name]
+        if any(field not in model.model_fields for field in given):
+            return None
+        record = model.model_validate(given)
+        label = str(payload["provenance"])
+        filename = payload.get("filename")
+        if isinstance(record, Memory):
+            columns = _memory_columns(record, provenance=label, filename=filename)
+        else:
+            columns = _tombstone_columns(
+                record,
+                provenance=label,
+                filename=filename,
+                links=payload.get("links") or [],
+                corroborations=int(payload.get("corroborations") or 0),
+                last_corroborated=payload.get("last_corroborated"),
+            )
+    except (ValueError, KeyError, TypeError):
+        return None
+    return tuple(columns[c] for c in LOGGED_COLUMNS[kind])
 
 
 def _anchor_or_none(value: Any) -> str | None:
@@ -329,17 +467,14 @@ def _anchor_or_none(value: Any) -> str | None:
     return candidate if is_full_commit_sha(candidate) else None
 
 
-def _path_targets(row: sqlite3.Row) -> dict[str, Any]:
-    """Optional targets from the signed payload selected beside a row.
-
-    The SQLite record keeps rc3's column shape. A raw row from an older
-    store, or a payload with no target extension, retains legacy grammar.
-    """
+def _signed_record(row: sqlite3.Row) -> dict[str, Any]:
+    """The record the signed payload selected beside a row carries for it,
+    or an empty dict where there is none to read."""
     if "attestation_payload" not in row.keys() or row["attestation_payload"] is None:
         return {}
     try:
         payload = json.loads(row["attestation_payload"])
-    except (ValueError, RecursionError):
+    except (ValueError, TypeError, RecursionError):
         return {}
     if not isinstance(payload, dict):
         return {}
@@ -348,7 +483,38 @@ def _path_targets(row: sqlite3.Row) -> dict[str, Any]:
         return {}
     if "id" in row.keys() and record.get("id") != row["id"]:
         return {}
-    return {name: record[name] for name in _PATH_TARGET_FIELDS if name in record}
+    return record
+
+
+def _signed_only(row: sqlite3.Row) -> dict[str, Any]:
+    """The fields no column holds (`models.SIGNED_ONLY_FIELDS`), from the
+    signed payload selected beside a row.
+
+    The SQLite record keeps rc3's column shape. A raw row from an older
+    store, or a payload that names none, reads as without them.
+    """
+    record = _signed_record(row)
+    return {name: record[name] for name in SIGNED_ONLY_FIELDS if name in record}
+
+
+_Record = TypeVar("_Record", Memory, TombstonedMemory)
+
+
+def _as_signed(row: sqlite3.Row, model: type[_Record], cause: Exception) -> _Record:
+    """The record of a row one column of which cannot be read, as the signed
+    payload beside it has it, so that no damaged column keeps a search over
+    all of them from answering; `cause` where there is none beside it."""
+    record = _signed_record(row)
+    if not record:
+        raise cause
+    signed = model.model_validate(record)
+    log.warning(
+        "memory %s: its row in the store cannot be read (%s); it is shown as the "
+        "signed log has it, and `bettermemory log verify` checks the store",
+        row["id"],
+        type(cause).__name__,
+    )
+    return signed
 
 
 def _row_origin(row: sqlite3.Row) -> Origin | None:
@@ -370,6 +536,13 @@ def _row_origin(row: sqlite3.Row) -> Origin | None:
 
 
 def _row_to_memory(row: sqlite3.Row) -> Memory:
+    try:
+        return _memory_in(row)
+    except UNREADABLE as exc:
+        return _as_signed(row, Memory, exc)
+
+
+def _memory_in(row: sqlite3.Row) -> Memory:
     return Memory(
         id=row["id"],
         created=_dt(row["created"]),
@@ -390,19 +563,23 @@ def _row_to_memory(row: sqlite3.Row) -> Memory:
         verified_commits=_load_json(row["verified_commits_json"], []),
         verified_versions=_load_json(row["verified_versions_json"], []),
         verified_absent_paths=_load_json(row["verified_absent_paths_json"], []),
-        **_path_targets(row),
+        **_signed_only(row),
         claims=_load_json(row["claims_json"], []),
         verified_head=_anchor_or_none(row["verified_head"]),
-        links=[
-            MemoryLink.model_validate(entry)
-            for entry in _load_json(row["links_json"], [])
-        ],
+        links=_load_json(row["links_json"], []),
         corroborations=int(row["corroborations"]),
         last_corroborated=_dt_opt(row["last_corroborated"]),
     )
 
 
 def _row_to_tombstone(row: sqlite3.Row) -> TombstonedMemory:
+    try:
+        return _tombstone_in(row)
+    except UNREADABLE as exc:
+        return _as_signed(row, TombstonedMemory, exc)
+
+
+def _tombstone_in(row: sqlite3.Row) -> TombstonedMemory:
     return TombstonedMemory(
         id=row["id"],
         created=_dt(row["created"]),
@@ -423,7 +600,7 @@ def _row_to_tombstone(row: sqlite3.Row) -> TombstonedMemory:
         verified_commits=_load_json(row["verified_commits_json"], []),
         verified_versions=_load_json(row["verified_versions_json"], []),
         verified_absent_paths=_load_json(row["verified_absent_paths_json"], []),
-        **_path_targets(row),
+        **_signed_only(row),
         claims=_load_json(row["claims_json"], []),
         verified_head=_anchor_or_none(row["verified_head"]),
         removed=_dt(row["removed"]),
@@ -480,7 +657,7 @@ def _verification_row(row: sqlite3.Row) -> dict[str, Any]:
         "verified_at": row["verified_at"],
         "verified_head": row["verified_head"],
         **{name: _load_json(row[f"{name}_json"], []) for name in _VERIFICATION_LISTS},
-        **_path_targets(row),
+        **_signed_only(row),
     }
 
 
@@ -511,13 +688,13 @@ def _unknown_record_fields(conn: sqlite3.Connection, record_id: str) -> list[str
         "UNION ALL SELECT log_mac FROM tombstones WHERE id = ?)",
         (record_id, record_id),
     ):
-        carried = _RECORD_PUTS.get(str(kind))
+        carried = _RECORD_PUTS.get(kind)
         if carried is None:
             continue
         key, model = carried
         try:
             record = json.loads(payload).get(key)
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError, RecursionError):
             continue
         if isinstance(record, dict):
             unknown.update(
@@ -786,29 +963,41 @@ def _known_columns() -> dict[str, tuple[str, ...]]:
 
 def _table_rows(
     conn: sqlite3.Connection, table: str, *, skip: Collection[str] = ()
-) -> dict[tuple[Any, ...], tuple[Any, ...]]:
-    """Every row of a folded table keyed by its key columns, over the
-    columns this build's schema gives the table (`_known_columns`), named
-    and in the schema's order, rowid left out: the fold compares records,
+) -> dict[tuple[Any, ...], bytes]:
+    """A digest of every row of a folded table, by the row's key columns:
+    two tables hold the same rows when these are equal, and neither has to
+    be held in memory to tell. Over the columns this build's schema gives
+    the table (`_known_columns`), named and in the schema's order, rowid
+    left out: the fold compares records,
     and rowids are the tie order the candidate query is graded on
     elsewhere. A column a later build added to the live table is not read
     (ENG-107): this build's fold cannot produce it, so reading it made
     every row of the table differ and an older `log verify` report the
     store tampered. Reading by name also keeps the two sides aligned when
-    a table holds its columns in another order than the schema's. The
-    columns in `skip` are not read either: the fold passes a memory's
+    a table holds its columns in another order than the schema's. A column
+    the live table lacks (a store an earlier build made, open for reading
+    before a writing open has added it) reads as the null that open gives
+    it, so only a value the log holds and the table lost is a difference.
+    The columns in `skip` are not read either: the fold passes a memory's
     index text there while the signed log names another tokenizer than the
     one the fold spells it with (`INDEX_TEXT_COLUMNS`, ENG-100)."""
-    have = [str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})")]
-    known = _known_columns().get(table)
-    order = have if known is None else [c for c in known if c in have]
-    columns = [c for c in order if c != "rowid" and c not in skip]
-    keys = _TABLE_KEYS[table]
-    out: dict[tuple[Any, ...], tuple[Any, ...]] = {}
-    for row in conn.execute(f"SELECT {', '.join(columns)} FROM {table}"):
-        values = tuple(row[c] for c in columns)
-        out[tuple(row[k] for k in keys)] = values
+    have = {str(r[1]) for r in conn.execute(f"PRAGMA table_info({table})")}
+    columns = [c for c in _known_columns()[table] if c != "rowid" and c not in skip]
+    keys = [columns.index(k) for k in _TABLE_KEYS[table]]
+    read = ", ".join(c if c in have else f"NULL AS {c}" for c in columns)
+    out: dict[tuple[Any, ...], bytes] = {}
+    for row in conn.execute(f"SELECT {read} FROM {table}"):
+        out[tuple(row[k] for k in keys)] = _row_digest(row)
     return out
+
+
+def _row_digest(row: Iterable[Any]) -> bytes:
+    """A whole float is its integer, as SQLite compares them."""
+    values = [
+        int(v) if isinstance(v, float) and v.is_integer() else v for v in tuple(row)
+    ]
+    text = repr(values).encode("utf-8", errors="surrogatepass")
+    return hashlib.blake2b(text, digest_size=20).digest()
 
 
 def _key_label(table: str, key: tuple[Any, ...]) -> Any:
@@ -831,7 +1020,7 @@ def _event_from_columns(
         return None
     try:
         fields = json.loads(payload)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if not isinstance(fields, dict):
         return None

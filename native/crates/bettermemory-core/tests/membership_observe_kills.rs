@@ -175,7 +175,7 @@ fn a_root_file_is_bound_with_its_evidence() {
         *col(&bound[0], "evidence"),
         s("checkout K1 at /w/r (tracked at HEAD)")
     );
-    assert_eq!(puts(&calls, "project").len(), 1, "a boundary file");
+    assert!(puts(&calls, "project").is_empty());
     let (_, calls) = port(&case("folder"));
     assert_eq!(
         *col(&puts(&calls, "project_file")[0], "evidence"),
@@ -252,11 +252,7 @@ fn strict_neither_merges_nor_rejoins() {
 fn rejoin_lines_follow_the_joined_line() {
     let (o, calls) = port(&case("rejoin"));
     assert_eq!(list(&list(&o)[1]).to_vec(), vec![s("alias line")]);
-    let call = calls
-        .iter()
-        .find(|c| list(c)[0] == s("rejoin"))
-        .expect("rejoin");
-    assert_eq!(list(call)[1], s("ten"));
+    assert_eq!(named(&calls, "rejoin"), 1);
 }
 
 #[test]

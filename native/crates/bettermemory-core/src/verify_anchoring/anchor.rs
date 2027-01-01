@@ -118,6 +118,16 @@ impl ClaimAnchor {
         }
     }
 
+    /// The places the record's checkout was at: `root`, `origin_root` and
+    /// `recorded_roots`.
+    pub fn roots(&self) -> Vec<PyStr> {
+        let of = |r: &String| r.chars().map(u32::from).collect();
+        let mut out: Vec<PyStr> = self.root.iter().map(of).collect();
+        out.extend(self.origin_root.clone());
+        out.extend(self.recorded_roots.iter().map(of));
+        out
+    }
+
     /// `convicting`: a root under a convicting rule.
     pub fn convicting(&self) -> bool {
         self.root.is_some() && CONVICTING_ANCHORS.contains(&self.rule.as_str())

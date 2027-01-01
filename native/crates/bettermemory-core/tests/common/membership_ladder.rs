@@ -105,8 +105,7 @@ pub fn location(spec: &PyValue) -> Location {
                         name: text(Some(&f[1])).expect("a name"),
                         dir,
                         path,
-                        boundary: f[3] == PyValue::Bool(true),
-                        object_key: key(Some(&f[4])),
+                        object_key: key(Some(&f[3])),
                     }
                 })
                 .collect()
@@ -485,10 +484,9 @@ pub fn answer(
         }
         "prefetch" => prefetch(m, case, &tables, reads, held)?,
         "enclosing" => {
-            let (chain, tenant, lines) = m.enclosing(&loc)?;
-            l(vec![strs(&chain), opt(tenant.as_ref()), strs(&lines)])
+            let (chain, lines) = m.enclosing(&loc)?;
+            l(vec![strs(&chain), strs(&lines)])
         }
-        "filed_tenant" => opt(m.filed_tenant(&loc, text(case.get("tenant")))?.as_ref()),
         "rekey" => m
             .folder_became_repository(&loc)?
             .map_or(PyValue::None, |k| rows::checkout_row(&k)),
@@ -642,13 +640,7 @@ pub fn drawn(rng: &mut Lcg, bases: &PyValue) -> PyValue {
     let head = pick(rng, &[None, Some("h")]);
     let mf = pick(rng, &[None, Some("m")]);
     let files_here = if rng.next(2) == 1 {
-        l(vec![l(vec![
-            s("F1"),
-            s("n"),
-            s(root),
-            PyValue::Bool(false),
-            PyValue::None,
-        ])])
+        l(vec![l(vec![s("F1"), s("n"), s(root), PyValue::None])])
     } else {
         l(Vec::new())
     };

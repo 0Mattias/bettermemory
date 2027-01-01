@@ -464,22 +464,14 @@ fn scope_findings(
         } else {
             "write the scope the way memory_write takes it".to_owned()
         };
-        let (level, effect) = if key == "allowed" {
-            (
-                ERROR,
-                "no write can carry it, so the allowlist admits nothing by it",
-            )
-        } else {
-            (WARNING, "no scope can match it, so the entry is inert")
-        };
         out.push(Finding::new(
-            level,
+            ERROR,
             "invalid_scope",
             Some(role),
             Some("scopes"),
             Some(key),
             format!(
-                "[scopes] {key} entry {} is not a scope (lowercase letters and digits, joined by - or :); {effect}.",
+                "[scopes] {key} entry {} is not a scope (lowercase letters and digits, joined by - or :); no write can carry it, so the allowlist admits nothing by it.",
                 dumps_unicode(entry)
             ),
             Some(suggestion),
@@ -1038,7 +1030,11 @@ pub(crate) fn resolved_directory(
         str::to_owned,
         |source, named| {
             refuse_a_variable(source, &named)?;
-            let resolved = fs.resolve(&expanded(world, &named)?)?;
+            let whole = expanded(world, &named).map_err(|e| match e.class {
+                "RuntimeError" => no_home_below(&pure(world, &named), source),
+                _ => e,
+            })?;
+            let resolved = fs.resolve(&whole)?;
             if let Some(warning) = system_dir_warning(world, source, &resolved) {
                 notices.push(warning);
             }
@@ -1053,7 +1049,10 @@ pub(crate) fn resolved_directory(
                 Ok(None)
             }
         },
-        || fs.resolve(&fs.join(&fs.home().unwrap_or_default(), GLOBAL_DIR_NAME)),
+        || match fs.home() {
+            Some(home) => fs.resolve(&fs.join(&home, GLOBAL_DIR_NAME)),
+            None => Err(no_home_below("~", OWN_PLACE)),
+        },
     )
 }
 

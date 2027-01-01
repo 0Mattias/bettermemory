@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 import secrets
 import time
-from datetime import datetime, timezone
+import unicodedata
+from datetime import date, datetime, timezone
 from enum import Enum
 from typing import Annotated, Any
 
@@ -142,23 +143,14 @@ class Category(str, Enum):
     HUNCH = "hunch"
 
 
-# Closed-protocol whitelist: the `Category` values a relabel or an
-# automated / unattended path is allowed to set. ``user-inference`` is
-# deliberately excluded. The exclusion was first written while that
-# tier staged every write for the user's confirmation, which these
-# paths could not supply. The tier now commits directly, and the
-# exclusion was kept as it stood rather than widened in the same
-# change: dropping the conversational confirmation is one decision,
-# and letting a relabel or an unattended LLM pass mint claims about
-# the user — the class where misattribution sticks — is another that
-# nothing has measured. Until it is made, the label is set only where
-# a claim about the user is filed as one (``memory_write``, an
-# ingested ``type: user`` file). The production site that reads the
-# set is ``handlers.update.memory_update``'s ``category`` retag gate:
-# ``fact`` and ``ambient`` only; a claim about the user is filed
-# through ``memory_write`` instead. 8.x's ``llm`` validators, the
-# proposable set for an LLM running ``consolidate --llm``, were the
-# second until 9.0 removed them.
+# The `Category` values `memory_update` takes (`handlers.update._new_category`):
+# every one but ``hunch``, since what is stored is a claim already, and a doubt
+# about it is a new memory of its own. ``user-inference`` was kept out until
+# 9.0.0, so that no relabel would mint a claim about the user. A new memory
+# takes that label from the same caller without a question, and the refusal
+# only sent the agent round: a claim about the user, stored first as a hunch
+# or in a memory filed as a fact, could be neither confirmed nor corrected
+# where it stood, and `memory_write` refused it as a duplicate of itself.
 #
 # Kept here (alongside the ``Category`` enum that defines the
 # universe of values) so adding a fourth ``Category`` member ships
@@ -168,7 +160,7 @@ class Category(str, Enum):
 # ``_EXPECTED_UPDATE_PROPOSABLE_CATEGORIES`` in
 # ``tests/test_server.py``.
 _PROPOSABLE_CATEGORIES: frozenset[str] = frozenset(
-    {Category.FACT.value, Category.AMBIENT.value}
+    {Category.FACT.value, Category.USER_INFERENCE.value, Category.AMBIENT.value}
 )
 
 
@@ -316,6 +308,14 @@ class MemoryLink(BaseModel):
 ScopesField = Annotated[list[str], Field(min_length=1)]
 
 
+def check_day(text: str) -> str:
+    """`text` when it is one day of the calendar as ``YYYY-MM-DD``, the one
+    spelling a record keeps; ValueError for anything else."""
+    if len(text) != 10 or date.fromisoformat(text).isoformat() != text:
+        raise ValueError(f"not a day as YYYY-MM-DD: {text!r}")
+    return text
+
+
 def _validate_verified_head(v: str | None) -> str | None:
     """`verified_head` is handed to git as a revision by the commit-drift
     leg, so the record admits one shape only: a full lowercase commit
@@ -411,6 +411,18 @@ class Memory(BaseModel):
     `Store.mark_verified`, whole on every stamp; cleared with
     `last_verified_at` on a body edit.
 
+    `valid_until` is the last day the memory holds, ``YYYY-MM-DD``, for one
+    that ends by itself ("no merges until Friday"); None for one that holds
+    until it is changed (`store_ends`). An edit of the text keeps it.
+
+    `verified_blobs` belongs to `verified_head`: the cited and claimed
+    files that differed from that commit when they were checked, by their
+    path from the repository's root, each with the id git gives the text
+    that was checked (null for a file that was gone). So the commit of what
+    was checked says nothing against the memory
+    (`verify_trees.settle`). None, and absent from the signed record, where
+    the files were as committed.
+
     `corroborations` / `last_corroborated` are the recurrence rollup:
     bumped by `Store.record_corroboration` when a `memory_write` is
     dedup-rejected against this memory — the stored claim re-entered a
@@ -445,6 +457,8 @@ class Memory(BaseModel):
     verified_absent_path_targets: dict[str, str | None] | None = None
     claims: list[str] = Field(default_factory=list)
     verified_head: str | None = None
+    verified_blobs: dict[str, str | None] | None = None
+    valid_until: str | None = None
     links: list[MemoryLink] = Field(default_factory=list)
     corroborations: int = Field(default=0, ge=0)
     last_corroborated: datetime | None = None
@@ -461,7 +475,9 @@ class Memory(BaseModel):
             raise ValueError(f"invalid ULID: {v!r}")
         return v
 
-    @field_validator("verified_path_targets", "verified_absent_path_targets")
+    @field_validator(
+        "verified_path_targets", "verified_absent_path_targets", "verified_blobs"
+    )
     @classmethod
     def _cap_path_targets(
         cls, value: dict[str, str | None] | None
@@ -474,6 +490,11 @@ class Memory(BaseModel):
     @classmethod
     def _check_verified_head(cls, v: str | None) -> str | None:
         return _validate_verified_head(v)
+
+    @field_validator("valid_until")
+    @classmethod
+    def _check_valid_until(cls, v: str | None) -> str | None:
+        return None if v is None else check_day(v)
 
     @field_validator(
         "verified_paths",
@@ -605,27 +626,10 @@ class MemoryHit(BaseModel):
     path_drift_present_but_attested_absent: list[str] = []
     path_drift_dropped_as_route_paths: list[str] = []
     path_drift_claim_anchored_missing_paths: list[str] = []
+    #: The error that ended this hit's file check (`PathDriftReport.failed`).
+    path_check_failed: str | None = None
     category: Category | None = None
     query_unique: int = 0
-
-
-class MemorySummary(BaseModel):
-    """One row of `Store.list_summaries`, which 8.x's memory_list served —
-    body stripped, just a one-line summary."""
-
-    id: str
-    scopes: list[str]
-    confidence: Confidence
-    summary: str
-    created: datetime
-    updated: datetime
-    last_verified_at: datetime | None = None
-    category: Category | None = None
-    #: Who wrote the record, when the writing request declared anything.
-    #: Carried on the summary so an unfiltered listing shows the exact
-    #: spellings the `client` / `model` filters match on — an exact-match
-    #: filter whose values cannot be discovered is a guessing game.
-    actor: Actor | None = None
 
 
 class TombstonedMemory(BaseModel):
@@ -662,6 +666,8 @@ class TombstonedMemory(BaseModel):
     verified_absent_path_targets: dict[str, str | None] | None = None
     claims: list[str] = Field(default_factory=list)
     verified_head: str | None = None
+    verified_blobs: dict[str, str | None] | None = None
+    valid_until: str | None = None
 
     # Removal metadata. `removed` and `removed_reason` are required —
     # a tombstone without them is malformed and won't load.
@@ -681,7 +687,9 @@ class TombstonedMemory(BaseModel):
             raise ValueError(f"invalid ULID: {v!r}")
         return v
 
-    @field_validator("verified_path_targets", "verified_absent_path_targets")
+    @field_validator(
+        "verified_path_targets", "verified_absent_path_targets", "verified_blobs"
+    )
     @classmethod
     def _cap_path_targets(
         cls, value: dict[str, str | None] | None
@@ -694,6 +702,11 @@ class TombstonedMemory(BaseModel):
     @classmethod
     def _check_verified_head(cls, v: str | None) -> str | None:
         return _validate_verified_head(v)
+
+    @field_validator("valid_until")
+    @classmethod
+    def _check_valid_until(cls, v: str | None) -> str | None:
+        return None if v is None else check_day(v)
 
     @field_validator(
         "verified_paths",
@@ -713,8 +726,7 @@ class TombstonedMemory(BaseModel):
 
 class TombstonedSummary(BaseModel):
     """One row from `memory_list_tombstones` — body stripped, plus removal
-    metadata. Mirrors `MemorySummary` in shape so triage tooling can treat
-    the two uniformly modulo the extra `removed_*` fields."""
+    metadata."""
 
     id: str
     scopes: list[str]
@@ -766,10 +778,9 @@ class SimilarHit(BaseModel):
 # durability gate (durability.TRANSIENT_PHRASE_MARKERS) explicitly rejects on
 # memory_write: loop-iteration state, "what we tried", run-local takeaways.
 # Stored as rows of the store's `episodes` table, pruned by session past the
-# TTL (default 30 days). Excluded from memory_search and the health report's
-# memory buckets — episodes are a sibling primitive, not a tier of memory.
-# (8.x could *promote* an episodic takeaway into a durable memory through
-# `episode_promote`; 9.x has no promote.)
+# TTL (default 30 days). Excluded from memory_search — episodes are a sibling
+# primitive, not a tier of memory. (8.x could *promote* an episodic takeaway
+# into a durable memory through `episode_promote`; 9.x has no promote.)
 
 
 class Episode(BaseModel):
@@ -808,14 +819,13 @@ class Episode(BaseModel):
     - `swarm_id`: optional cohort link for multi-agent swarm fan-in.
       When a coordinator fans out N parallel sub-agents, each sub-agent
       stamps its episodes with the coordinator's id here; the
-      coordinator then gathers every sub-agent's takeaways across their
-      sessions by it (`Store.episodes_by_swarm`; 8.x's
-      `episode_search(swarm_id=…)`). Distinct from the single-chain
-      `episode_handoff` predecessor link (1:1, temporal "my previous
-      self") — a swarm is an N:1 cohort. Optional/additive like
-      `is_floor`: legacy episodes load as None and the writer only
-      emits the frontmatter key when set, so the on-disk shape is
-      unchanged when absent (no SCHEMA_VERSION bump needed).
+      coordinator then gathered every sub-agent's takeaways across their
+      sessions by it (8.x's `episode_search(swarm_id=…)`). Distinct from the
+      single-chain `episode_handoff` predecessor link (1:1, temporal "my
+      previous self") — a swarm is an N:1 cohort. Optional/additive like
+      `is_floor`: legacy episodes load as None and the writer only emits the
+      frontmatter key when set, so the on-disk shape is unchanged when absent
+      (no SCHEMA_VERSION bump needed).
     """
 
     id: str
@@ -892,7 +902,11 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
-_SLUG_RE = re.compile(r"[^a-z0-9]+")
+# Letters that Unicode takes for one of their own, by the plain ones they are
+# written with where they can't be typed.
+_SLUG_LETTERS = str.maketrans(
+    {"ß": "ss", "æ": "ae", "œ": "oe", "ø": "o", "ł": "l", "đ": "d", "ð": "d", "þ": "th"}
+)
 # Leading ISO-8601 date (with optional time) at the start of the first line.
 # `build_filename` already prepends the memory's `created` date, so a body
 # beginning with its own date would otherwise produce a doubled prefix
@@ -901,6 +915,22 @@ _LEADING_DATE_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}(?:[ tT]\d{2}:\d{2}(?::\d{2})?(?:[zZ]|[+\-]\d{2}:?\d{2})?)?"
     r"[\s\-_:.,;|/]*"
 )
+
+
+def _slug_words(text: str) -> list[str]:
+    """The words of `text`, their Latin letters plain ("Façade" reads
+    "facade") and the letters of other scripts as they are, in the form most
+    file systems keep. A mark goes with the letter it stands on: a vowel of
+    Hindi or Thai is one, and an accent on a plain letter is dropped."""
+    plain = unicodedata.normalize("NFKD", text).translate(_SLUG_LETTERS)
+    out: list[str] = []
+    for char in plain:
+        if unicodedata.category(char).startswith("M"):
+            if out and not out[-1].isascii():
+                out.append(char)
+        else:
+            out.append(char if char.isalnum() else " ")
+    return unicodedata.normalize("NFC", "".join(out)).split()
 
 
 def make_slug(content: str, max_words: int = 6, max_chars: int = 60) -> str:
@@ -912,10 +942,10 @@ def make_slug(content: str, max_words: int = 6, max_chars: int = 60) -> str:
     # date prefix. If the body is *only* a date, fall through to the
     # `["memory"]` fallback below.
     text = _LEADING_DATE_RE.sub("", text)
-    words = [w for w in _SLUG_RE.split(text) if w]
-    if not words:
-        words = ["memory"]
-    slug = "-".join(words[:max_words])[:max_chars].strip("-")
+    words = _slug_words(text) or ["memory"]
+    slug = "-".join(words[:max_words])[:max_chars]
+    # A file name is bounded in bytes, and a Japanese character takes three.
+    slug = slug.encode()[: 2 * max_chars].decode(errors="ignore").strip("-")
     return slug or "memory"
 
 
@@ -1145,7 +1175,6 @@ __all__ = [
     "Source",
     "Memory",
     "MemoryHit",
-    "MemorySummary",
     "SimilarHit",
     "TombstonedMemory",
     "TombstonedSummary",
@@ -1163,6 +1192,10 @@ __all__ = [
 
 
 PATH_TARGET_FIELDS = ("verified_path_targets", "verified_absent_path_targets")
+
+#: The fields a signed record names only where they are set, and no column
+#: holds: readers take them from the record's log row.
+SIGNED_ONLY_FIELDS = (*PATH_TARGET_FIELDS, "verified_blobs", "valid_until")
 
 
 def validate_path_targets(record: Memory | TombstonedMemory) -> None:
@@ -1187,15 +1220,15 @@ def validate_path_targets(record: Memory | TombstonedMemory) -> None:
 
 
 def record_payload(record: Memory | TombstonedMemory) -> dict[str, Any]:
-    """The signed record, omitting optional target metadata while unset.
+    """The signed record, less the `SIGNED_ONLY_FIELDS` that are unset.
 
     Ordinary records remain writable by an older build. A record carrying
-    targets uses the existing unknown-field guard on that build instead
-    of allowing it to discard the stamp's interpretation on a later edit.
+    one of them uses the existing unknown-field guard on that build instead
+    of allowing it to discard what the field says on a later edit.
     """
     validate_path_targets(record)
     payload = record.model_dump(mode="json")
-    for field in PATH_TARGET_FIELDS:
+    for field in SIGNED_ONLY_FIELDS:
         if payload[field] is None:
             del payload[field]
     return payload

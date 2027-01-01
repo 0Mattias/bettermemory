@@ -35,6 +35,11 @@ pub trait ReadAnchor {
     fn rule(&self) -> String;
     fn convicting(&self) -> bool;
     fn absolute(&self, path: &[u32]) -> (Option<PyStr>, String);
+    /// The places the record's checkout was at: `root`, `origin_root` and
+    /// `recorded_roots`.
+    fn roots(&self) -> Vec<PyStr> {
+        self.root().into_iter().collect()
+    }
 }
 
 /// The module functions the passes call.
@@ -43,6 +48,11 @@ pub trait ClaimReads {
     fn key(&mut self, path: &[u32]) -> PyStr;
     /// `_path_exists(path)`.
     fn path_exists(&mut self, path: &[u32]) -> bool;
+    /// `_unread(path)`: why nobody can tell whether a path that was not
+    /// found is there.
+    fn unread(&mut self, _path: &[u32]) -> Option<&'static str> {
+        None
+    }
     /// `_absent_by_sparsity(path)`.
     fn absent_by_sparsity(&mut self, path: &[u32]) -> bool;
     /// `_once_here(path)`.
@@ -275,6 +285,8 @@ pub fn read_attestations(
             } else {
                 out.unconfirm(target, &found.rule);
             }
+        } else if let Some(why) = reads.unread(target) {
+            out.unconfirm(target, why);
         } else if is_absent {
             out.checked.push(target.clone());
             out.expected_absent.push(target.clone());
@@ -314,6 +326,12 @@ pub fn read_citations(
         if reads.path_exists(&resolved) {
             if !alone {
                 out.checked.push(resolved);
+            }
+            continue;
+        }
+        if let Some(why) = reads.unread(&resolved) {
+            if !alone {
+                out.unconfirm(&resolved, why);
             }
             continue;
         }
@@ -377,8 +395,15 @@ pub fn check_anchored_attestations(
             }
             let held = absent_set.contains(&norm);
             out.seen.insert(norm);
+            let exists = reads.path_exists(&resolved);
+            if !exists {
+                if let Some(why) = reads.unread(&resolved) {
+                    out.unconfirm(&resolved, why);
+                    continue;
+                }
+            }
             out.checked.push(resolved.clone());
-            if reads.path_exists(&resolved) {
+            if exists {
                 if !held {
                     out.verified.push(resolved);
                 }
@@ -449,6 +474,12 @@ pub fn check_anchored_citations(
         if reads.path_exists(&resolved) {
             if !alone {
                 out.checked.push(resolved);
+            }
+            continue;
+        }
+        if let Some(why) = reads.unread(&resolved) {
+            if !alone {
+                out.unconfirm(&resolved, why);
             }
             continue;
         }

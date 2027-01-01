@@ -191,7 +191,6 @@ fn home_json(a: &Admission<'_>, key: &[u32]) -> Value {
         Ok(h) => json!([
             val_json(&h.project),
             h.chain.iter().map(|c| text_json(c)).collect::<Vec<_>>(),
-            val_json(&h.tenant),
             h.unresolved
         ]),
         Err(_) => json!("E"),

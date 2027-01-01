@@ -3,32 +3,31 @@
 //! was read from the reference (CPython 3.13.13).
 
 use bettermemory_core::verify_candidates::validate::{
-    self, bounded_scan_text, escapes_root, line_suffix, normalize_candidate, IndexError,
+    self, bounded_scan_text, escapes_root, line_suffix, normalize_candidate,
 };
 
 fn cps(s: &str) -> Vec<u32> {
     s.chars().map(u32::from).collect()
 }
 
-fn norm(s: &str) -> Result<Option<String>, IndexError> {
-    normalize_candidate(&cps(s))
-        .map(|o| o.map(|v| v.iter().map(|&c| char::from_u32(c).unwrap()).collect()))
+fn norm(s: &str) -> Option<String> {
+    normalize_candidate(&cps(s)).map(|v| v.iter().map(|&c| char::from_u32(c).unwrap()).collect())
 }
 
 fn same(s: &str) {
-    assert_eq!(norm(s), Ok(Some(s.to_string())), "{s:?} kept as spelled");
+    assert_eq!(norm(s), Some(s.to_string()), "{s:?} kept as spelled");
 }
 
 fn none(s: &str) {
-    assert_eq!(norm(s), Ok(None), "{s:?} refused");
+    assert_eq!(norm(s), None, "{s:?} refused");
 }
 
 /// `$` matches before a newline that ends the text, so the line suffix is
 /// cut even then (a reader taking `$` as the end alone keeps the colon).
 #[test]
 fn the_end_anchor_admits_a_final_newline() {
-    assert_eq!(norm("/a/foo.py:1\n."), Ok(Some("/a/foo.py".into())));
-    assert_eq!(norm("/a/foo.py:1\n"), Ok(Some("/a/foo.py".into())));
+    assert_eq!(norm("/a/foo.py:1\n."), Some("/a/foo.py".into()));
+    assert_eq!(norm("/a/foo.py:1\n"), Some("/a/foo.py".into()));
     assert!(line_suffix(&cps("/a/b:1\n\n")).is_none());
     assert_eq!(line_suffix(&cps("a/b:1:2\n")), Some(&cps("a/b")[..]));
 }
@@ -44,15 +43,15 @@ fn the_newline_reads_differently_on_each_side_of_the_separator() {
 /// `\d` is Unicode decimal digits, not ASCII.
 #[test]
 fn line_numbers_are_unicode_digits() {
-    assert_eq!(norm("/a/b:\u{661}\u{662}"), Ok(Some("/a/b".into())));
+    assert_eq!(norm("/a/b:\u{661}\u{662}"), Some("/a/b".into()));
     assert!(line_suffix(&cps("/a/b:\u{b2}")).is_none());
 }
 
-/// A text that trims to whitespace alone raises, as `parts[0]` does.
+/// A text that trims to whitespace alone is no path.
 #[test]
-fn a_whitespace_candidate_raises() {
-    assert_eq!(norm("\\ \\ ."), Err(IndexError));
-    assert_eq!(validate::command_shaped(&cps("  ")), Err(IndexError));
+fn a_whitespace_candidate_is_none() {
+    assert_eq!(norm("\\ \\ ."), None);
+    assert!(validate::command_shaped(&cps("  ")));
 }
 
 /// Only a space or a tab makes a candidate spaced; any whitespace splits.
@@ -65,7 +64,7 @@ fn a_no_break_space_is_no_space_for_the_command_rule() {
 /// A balanced `)` stays; one more is cut.
 #[test]
 fn closing_parentheses_are_cut_while_unbalanced() {
-    assert_eq!(norm("/a/b (x86))"), Ok(Some("/a/b (x86)".into())));
+    assert_eq!(norm("/a/b (x86))"), Some("/a/b (x86)".into()));
     same("/a/b (x86)");
 }
 
@@ -109,7 +108,7 @@ fn the_remote_rule_reads_first_positions() {
 #[test]
 fn home_spellings_and_slashes() {
     none("$HOME");
-    assert_eq!(norm("$HOME/x"), Ok(Some("~/x".into())));
+    assert_eq!(norm("$HOME/x"), Some("~/x".into()));
     none("/tmp///");
 }
 

@@ -4,8 +4,8 @@ objection, and the trust appliers (``response_reason.jsonl``, not gated).
 The native build reads it in
 ``native/crates/bettermemory-core/src/response_reason.rs`` and
 ``response_trust.rs``. This pins it to `_response`'s `check_reason` (and
-through it `_named` and `_rejection_note`), `_untrusted`,
-`verdict_and_reason`, `_row_reason`, `_claim_at_index`,
+through it `_named`), `_untrusted`,
+`verdict_and_reason`, `_row_reason`,
 `ResponseBuilder.apply_trust_unavailable`, `apply_trust` and
 `attach_provenance`, and to `verdict.with_objection`.
 
@@ -20,7 +20,6 @@ keys in sorted order, so its order is the same read either way.
 - ``vr``: ``verdict_and_reason(a)``; ``o`` ``[verdict, reason]``.
 - ``rr``: ``_row_reason(a.row, a.c, a.u)``.
 - ``wo``: ``with_objection(*a)``.
-- ``ci``: ``_claim_at_index(*a)``.
 - ``tu``: ``apply_trust_unavailable(a.row)`` (``a.rec`` the
   recommendation when given); ``o`` the row after.
 - ``at``: ``apply_trust(a.row, provenance=a.p, verified_locally_at=a.v)``
@@ -59,22 +58,13 @@ from bettermemory.verdict import with_objection
 from ._common import jsonl
 
 _P = ["a.py", "b/c.md", "d", "e.txt", "f"]
-_REJ1 = {
-    "count_in_window": 1,
-    "most_recent_ts": "2026-01-02T03:04:05Z",
-    "outcome": "ignored",
-}
-_REJ2 = {
-    "count_in_window": 4,
-    "most_recent_ts": "2026-02-03T00:00:00+00:00",
-    "outcome": "contradicted",
-}
+_WHEN = "2026-01-02T03:04:05Z"
 
 
 def _sweep() -> list[dict[str, Any]]:
     """The product: missing (0, 1, 3, 4, 5 paths), anchored, attested,
     commits, claims, leg note, remote, trust unavailable, untrusted,
-    contradicted, rejections; the last varies fastest."""
+    contradicted, marked wrong; the last varies fastest."""
     out = []
     combos: Any = itertools.product(
         [0, 1, 3, 4, 5],
@@ -87,9 +77,9 @@ def _sweep() -> list[dict[str, Any]]:
         [False, True],
         [None, "Untrusted."],
         [0, 1, 4],
-        [0, 1, 2],
+        [None, _WHEN],
     )
-    for m, an, at, c, cl, ln, rm, tu, ut, cb, rj in combos:
+    for m, an, at, c, cl, ln, rm, tu, ut, cb, mw in combos:
         out.append(
             {
                 "missing": _P[:m],
@@ -102,7 +92,7 @@ def _sweep() -> list[dict[str, Any]]:
                 "trust_unavailable": tu,
                 "untrusted": ut,
                 "contradicted_by": _P[:cb],
-                "rejections": [_REJ1, _REJ2][:rj],
+                "marked_wrong": mw,
             }
         )
     return out
@@ -151,7 +141,7 @@ _CR: list[dict[str, Any]] = [
     {"leg_note": "Leg."},
     {"leg_note": ""},
     {"leg_note": 5},
-    {"leg_note": 5, "rejections": 4},
+    {"leg_note": 5, "marked_wrong": _WHEN},
     {"remote": True},
     {"trust_unavailable": True},
     {"untrusted": "U."},
@@ -162,23 +152,9 @@ _CR: list[dict[str, Any]] = [
     {"contradicted_by": 3},
     {"contradicted_by": True},
     {"contradicted_by": [1]},
-    {"rejections": [_REJ1]},
-    {"rejections": [_REJ1, _REJ2]},
-    {"rejections": [{"count_in_window": True, "most_recent_ts": 12, "outcome": None}]},
-    {"rejections": [{"count_in_window": 1.0, "most_recent_ts": "x", "outcome": "o"}]},
-    {
-        "rejections": [
-            {"count_in_window": 2.5, "most_recent_ts": [1], "outcome": {"a": 1}}
-        ]
-    },
-    {"rejections": [{"count_in_window": 1}]},
-    {"rejections": [{"most_recent_ts": "x"}]},
-    {"rejections": [{"count_in_window": 2, "most_recent_ts": "x"}]},
-    {"rejections": ["s"]},
-    {"rejections": "s"},
-    {"rejections": [[1]]},
-    {"rejections": 3},
-    {"rejections": {"k": 1}},
+    {"marked_wrong": _WHEN},
+    {"marked_wrong": ""},
+    {"marked_wrong": "x"},
 ]
 
 
@@ -194,8 +170,34 @@ def _rows() -> list[dict[str, Any]]:
         {"staleness_verdict": "fresh", "_contradicted_by": "m"},
         {"staleness_verdict": "fresh", "_contradicted_by": 0},
         {"staleness_verdict": "fresh", "_contradicted_by": 4},
-        {"staleness_verdict": "fresh", "recent_negative_outcomes": [_REJ1]},
-        {"staleness_verdict": "fresh", "recent_negative_outcomes": []},
+        # Replaced, out of force, disputed: the first two whatever else is so.
+        {"staleness_verdict": "fresh", "_superseded_by": ["m2"]},
+        {
+            "staleness_verdict": "spot_check_required",
+            "_superseded_by": _P,
+            "_contradicted_by": ["m2"],
+            "held": True,
+        },
+        {"staleness_verdict": "fresh", "_superseded_by": [], "held": True},
+        {"staleness_verdict": "stale", "held": True, "commit_drift_count": 2},
+        {"staleness_verdict": "fresh", "held": False, "_disputed_by": []},
+        {"staleness_verdict": "fresh", "_disputed_by": [["m2", "cf-1"]]},
+        {
+            "staleness_verdict": "spot_check_required",
+            "_contradicted_by": ["m2"],
+            "_disputed_by": [["m2", "cf-1"], ["m3", "cf-2"], ["m4", "cf-3"]],
+        },
+        {
+            "staleness_verdict": "fresh",
+            "_disputed_by": [["m2", "cf-1"], ["m3", "cf-2"], ["m4", "cf-3"]],
+        },
+        {
+            "staleness_verdict": "fresh",
+            "_contradicted_by": ["m2"],
+            "_disputed_by": [["m2", "cf-1"]],
+        },
+        {"staleness_verdict": "fresh", "_marked_wrong": _WHEN},
+        {"staleness_verdict": "fresh", "_marked_wrong": None},
         {"staleness_verdict": "fresh", "trust_unavailable": True},
         {"staleness_verdict": "fresh", "trust_unavailable": 0},
         {"staleness_verdict": "fresh", "provenance": "unaccounted"},
@@ -308,13 +310,12 @@ def _rows() -> list[dict[str, Any]]:
             "provenance": "synced",
             "verification": {"status": "never"},
             "_contradicted_by": ["m9"],
-            "recent_negative_outcomes": [_REJ2],
+            "_marked_wrong": _WHEN,
             "trust_unavailable": True,
             "path_drift": {"missing": _P},
             "commit_drift_count": 7,
             "claim_drift": {"drifted": _P},
         },
-        {"staleness_verdict": "stale", "recent_negative_outcomes": "s"},
         {"staleness_verdict": "stale", "_contradicted_by": [1]},
     ]
 
@@ -395,22 +396,6 @@ def _cases() -> list[dict[str, Any]]:
         ["fresh", "stale", "spot_check_required", 1, None], [False, True]
     ):
         cases.append({"f": "wo", "a": [v, o], "o": with_objection(v, o)})  # type: ignore[arg-type]
-    for ev, i in itertools.product(
-        [
-            {},
-            {"claim_excerpts": None},
-            {"claim_excerpts": "abc"},
-            {"claim_excerpts": ["x", 2, "z"]},
-        ],
-        [0, 1, 2, 3, 4, -1, -2, -3, -4, 2**62],
-    ):
-        cases.append(
-            {
-                "f": "ci",
-                "a": [ev, i],
-                "o": _run(lambda ev=ev, i=i: _response._claim_at_index(ev, i)),
-            }
-        )
     for row in _trust_rows():
         for rec in (None, "Other."):
             got = copy.deepcopy(row)

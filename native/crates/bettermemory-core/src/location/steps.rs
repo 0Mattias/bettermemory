@@ -28,8 +28,10 @@ use crate::gitfile_rule::bounded::Answers;
 use crate::gitfile_rule::discovery::Rule;
 use crate::gitfile_rule::follow::{fsencode, Records};
 use crate::gitfile_rule::gitdir::Failure;
+use crate::gitfile_rule::gitfile_target;
+use crate::gitfile_rule::hostpath::join;
 use crate::gitfile_rule::hostpath::text::{self, Process, Raised as TextRaised};
-use crate::githead::discovery::{across_filesystems, Env as DiscoveryEnv};
+use crate::githead::discovery::{across_filesystems, probed, Env as DiscoveryEnv};
 use crate::githead::signature::CtxRefs;
 use crate::githead::{full_hash, PEEL_DEPTH};
 use crate::gitobjects::files::reader::{Fault, MAX_OBJECT_BYTES};
@@ -366,6 +368,29 @@ where
         ))
     }
 
+    fn lost_git_dir(&mut self, real: &[u32]) -> Result<Option<PyStr>, Declined> {
+        let ctx = self.rule.ctx;
+        for dir in probed(ctx, self.discovery, &enc(real)?, None).map_err(failure)? {
+            let dotgit = join(ctx.flavour, &dir.map_err(failure)?, b".git");
+            if !Steps::isfile(self, &dec(&dotgit)) {
+                continue;
+            }
+            let Some(named) = gitfile_target(ctx, &dotgit).map_err(failure)? else {
+                return Ok(None);
+            };
+            let state =
+                location_probe::path_state(self.fs(), self.host, &named).map_err(probe_declined)?;
+            let mut how = match state {
+                Probed::Present(_) => return Ok(None),
+                Probed::Gone(_) => dec(b"is gone, "),
+                Probed::Unreachable(_) => dec(b"cannot be read, "),
+            };
+            how.extend(dec(&named));
+            return Ok(Some(how));
+        }
+        Ok(None)
+    }
+
     fn kept_apart(&mut self, git: &GitPaths) -> Result<bool, Declined> {
         leaves::kept_apart(self.rule.ctx, &git_bytes(git)?, self.rule.git).map_err(failure)
     }
@@ -449,6 +474,12 @@ where
         let (head, branch) = location_git::resolve_head(&refs, &g, &mut read);
         if let Some(f) = raised {
             return Err(fault_text(f));
+        }
+        if head.is_none()
+            && branch.is_none()
+            && location_git::refs_in_reftable(ctx.fs, ctx.flavour, &g.git_dir)
+        {
+            return Err(not_ported("git is asked for the refs of a reftable"));
         }
         Ok((head.as_deref().map(cps), branch.as_deref().map(cps)))
     }
@@ -631,7 +662,6 @@ impl<F: Fs + ?Sized> ProjectFiles for LiveFiles<'_, F> {
             name: f.name.clone(),
             directory: project_file::directory(self.flavour, &f.path),
             path: f.path.clone(),
-            boundary: f.boundary,
         };
         Ok(Walk {
             files: walk.files().into_iter().map(file).collect(),

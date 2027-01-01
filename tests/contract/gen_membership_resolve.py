@@ -155,9 +155,9 @@ def _run(case: dict[str, Any], wired: bool = False) -> dict[str, Any]:  # noqa: 
         if case.get("prefetch_raises"):
             raise ValueError("unread")
 
-    def rejoin(model: Any, k: Any, at: Any, tenant: Any) -> list[str]:
+    def rejoin(model: Any, k: Any, at: Any) -> list[str]:
         assert model is m
-        log.append(["rejoin", k.id, tenant])
+        log.append(["rejoin", k.id])
         return list(case.get("rejoin", []))
 
     def planned(model: Any, projects: Any, at: Any, k: Any = None) -> Any:
@@ -181,7 +181,6 @@ def _run(case: dict[str, Any], wired: bool = False) -> dict[str, Any]:  # noqa: 
                 "direct",
                 direct["outcome"],
                 [],
-                None,
                 proposal=direct.get("proposal"),
                 witnesses=direct.get("witnesses"),
             )
@@ -300,7 +299,7 @@ def _q(qid: str, line: str, **kw: Any) -> dict[str, Any]:
 
 def _ladder_cases() -> list[dict[str, Any]]:
     known = {"checkouts": [_KNOWN], "checkout_views": _SEEN}
-    ws = [["F9", "ws", "/w", True, None]]
+    ws = [["F9", "ws", "/w", None]]
     folder = {
         "kind": "folder",
         "st": "outside",
@@ -308,7 +307,7 @@ def _ladder_cases() -> list[dict[str, Any]]:
         "cwd": "/w/f",
         "g": None,
         "o": ["1", "50", None],
-        "files": [["F1", "fold", "/w/f", False, None]],
+        "files": [["F1", "fold", "/w/f", None]],
     }
     return [
         _case("unreadable", loc={"st": "indeterminate", "d": "denied"}),
@@ -364,7 +363,7 @@ def _ladder_cases() -> list[dict[str, Any]]:
                 folder,
                 r="/w/link",
                 cwd="/w/link",
-                files=[["F1", "fold", "/w/link", False, None]],
+                files=[["F1", "fold", "/w/link", None]],
             ),
             projects=_projects(_p("P4", folder=1)),
             project_files=[{"file_id": "F1", "project": "P4", "evidence": "e"}],
@@ -377,7 +376,7 @@ def _ladder_cases() -> list[dict[str, Any]]:
                 folder,
                 r="/w/link",
                 cwd="/w/link",
-                files=[["F1", "fold", "/w/link", False, None]],
+                files=[["F1", "fold", "/w/link", None]],
             ),
             projects=_projects(_p("P4", folder=1)),
             project_files=[{"file_id": "F1", "project": "P4", "evidence": "e"}],
@@ -418,7 +417,7 @@ def _repository_cases() -> list[dict[str, Any]]:
         _case(
             "folder_became_repository",
             loc={
-                "files": [["F1", "fold", "/w/r", False, None]],
+                "files": [["F1", "fold", "/w/r", None]],
                 "ro": ["1", "50", None],
             },
             projects=_projects(_p("P4", folder=1)),
@@ -535,7 +534,7 @@ def _need_cases() -> list[dict[str, Any]]:
 
 
 def _caller_cases() -> list[dict[str, Any]]:
-    own = [["F1", "own", "/w/r", True, None]]
+    own = [["F1", "own", "/w/r", None]]
     bound = [{"file_id": "F1", "project": "P1", "evidence": "e"}]
     return [
         _case(
@@ -559,35 +558,23 @@ def _caller_cases() -> list[dict[str, Any]]:
         ),
         _case("caller_subproject_empty", loc=_HERE, sub=["", []], **_KNOWN_TABLES),
         _case(
-            "caller_boundary_in_chain",
+            "caller_parent_in_chain",
             loc=_HERE,
-            projects=_projects(_p("P1", parent="B1"), _p("B1", boundary=1, folder=1)),
+            projects=_projects(_p("P1", parent="B1"), _p("B1", folder=1)),
             **_KNOWN_TABLES,
         ),
         _case(
-            "caller_boundary_in_enclosing",
-            loc=dict(_HERE, files=[["F9", "ws", "/w", True, None]]),
-            projects=_projects(_p("B1", boundary=1, folder=1)),
+            "caller_parent_in_enclosing",
+            loc=dict(_HERE, files=[["F9", "ws", "/w", None]]),
+            projects=_projects(_p("B1", folder=1)),
             project_files=[{"file_id": "F9", "project": "B1", "evidence": "e"}],
             **_KNOWN_TABLES,
         ),
-        # ENG-252: a known checkout outside the workspace that assigned its
-        # project a tenant keeps that tenant.
         _case(
-            "ENG-252",
-            loc=_HERE,
-            projects=_projects(_p("P1", tenant="W1"), _p("W1", boundary=1, folder=1)),
-            **_KNOWN_TABLES,
-        ),
-        # ENG-281: a sub-project carried into a boundary by a merge resolves
-        # with its own tenant where no boundary is in its chain.
-        _case(
-            "ENG-281",
+            "caller_subproject_parent",
             loc=_HERE,
             sub=["P2", []],
-            projects=_projects(
-                _p("P2", parent="P1", tenant="W1"), _p("W1", boundary=1, folder=1)
-            ),
+            projects=_projects(_p("P2", parent="P1"), _p("W1", folder=1)),
             **_KNOWN_TABLES,
         ),
         _case(
@@ -608,7 +595,7 @@ def _caller_cases() -> list[dict[str, Any]]:
         ),
         # `_caller` called directly (``caller``) where no rung reaches it
         # so: witness codes out of order, whose sort is `_caller`'s; the
-        # caller GLOBAL, whose tenant is not read; an empty proposal, which
+        # caller GLOBAL; an empty proposal, which
         # an open question's id replaces (`proposal or pr.id`).
         _case(
             "caller_direct_witnesses_unsorted",
@@ -689,8 +676,8 @@ def _split_cases() -> list[dict[str, Any]]:
     new = {"c": ["5", "6", "b"], "o": ["7", "80", None]}
     inside = {"kind": "linked", "mt": True, "r": "/w/r/wt/x", "cwd": "/w/r/wt/x"}
     inside |= {"g": "/w/r/.git/worktrees/x"}
-    main = [["F5", "app", "/w/r", False, None]]
-    keyed = [["F5", "app", "/w/r", False, ["1", "50", None]]]
+    main = [["F5", "app", "/w/r", None]]
+    keyed = [["F5", "app", "/w/r", ["1", "50", None]]]
     primary = dict(new, o=["5", "6", "b"], files=main)
     first, second = (
         _k(kid, pid, kind="linked", object_device="7", object_inode=inode, **store)
@@ -806,11 +793,11 @@ def _split_cases() -> list[dict[str, Any]]:
             log=[split],
             **old,
         ),
-        # A checkout moved out of the boundary its own file still names.
+        # A checkout moved out of the project its own file still names.
         _case(
             "moved_out_of_its_file",
-            loc=dict(here, files=[["F6", "x", "/w/r/wt/x", True, None]]),
-            projects=_projects(_p("P2", boundary=1, tenant="P2")),
+            loc=dict(here, files=[["F6", "x", "/w/r/wt/x", None]]),
+            projects=_projects(_p("P2")),
             project_files=[{"file_id": "F6", "project": "P2", "evidence": "e"}],
             **tables(first),
         ),
@@ -910,25 +897,25 @@ def _split_cases() -> list[dict[str, Any]]:
             **tables(first, folder, **ws),
             **to("P4"),
         ),
-        # The file bound to a tenant, at the first sight of a worktree.
+        # The file bound to another project, at the first sight of a worktree.
         _case(
-            "main_tenant_joins",
+            "main_elsewhere_joins",
             loc=dict(x, h=_A, c=None),
             history={"holds": [_A]},
-            projects=_projects(_p("P2", boundary=1, tenant="P2")),
+            projects=_projects(_p("P2")),
             project_witnesses=[_w("P1", _A, 1), _w("P2", _A, 2)],
             **to("P2"),
         ),
         _case(
-            "main_tenant_new",
+            "main_elsewhere_new",
             loc=dict(x, c=None),
-            projects=_projects(_p("P2", boundary=1, tenant="P2")),
+            projects=_projects(_p("P2")),
             **to("P2"),
         ),
         _case(
-            "main_tenant_own_file",
-            loc=dict(x, c=None, files=[["F6", "x", "/w/r/wt/x", False, None], *main]),
-            projects=_projects(_p("P2", boundary=1, tenant="P2")),
+            "main_elsewhere_own_file",
+            loc=dict(x, c=None, files=[["F6", "x", "/w/r/wt/x", None], *main]),
+            projects=_projects(_p("P2")),
             project_files=[
                 {"file_id": "F5", "project": "P2", "evidence": "e"},
                 {"file_id": "F6", "project": "P3", "evidence": "e"},
@@ -939,7 +926,7 @@ def _split_cases() -> list[dict[str, Any]]:
         _case("main_file_to_main", loc=dict(here), **tables(first, known)),
         _case("main_file_split_off", loc=dict(here), log=[split], **tables(first)),
         # A store an earlier client split: the worktree reads the folder
-        # project the file made, unless `project new` or a tenant parts them.
+        # project the file made, unless `project new` parts them.
         _case("split_before", loc=dict(here, files=keyed), **old),
         _case("split_before_other_folder", loc=dict(here, files=main), **old),
         _case("split_before_declared", loc=dict(here, files=keyed), log=[split], **old),
@@ -950,53 +937,28 @@ def _split_cases() -> list[dict[str, Any]]:
             **to("P4"),
         ),
         _case(
-            "split_before_tenants",
-            loc=dict(here, files=keyed),
-            **old
-            | {"projects": _projects(_p("P4", folder=1, boundary=1, tenant="P4"))},
-        ),
-        _case(
             "split_before_no_folder",
             loc=dict(here),
             **tables(first, known),
             **to("P3"),
         ),
-        # A project in the tenant that a file passed over inside the main
-        # tree makes keeps it, whatever boundary lies further out.
+        # A file passed over inside the main tree, bound to another project,
+        # below one that is bound further out.
         *(
             _case(
-                f"passed_wall_{note}",
+                f"passed_over_{note}",
                 loc=dict(
                     here,
-                    files=[
-                        ["F5", "app", folder, True, None],
-                        ["F7", "ws", "/w", True, None],
-                    ],
+                    files=[["F5", "app", folder, None], ["F7", "ws", "/w", None]],
                 ),
-                projects=_projects(
-                    _p("P1", tenant=tenant),
-                    _p("P2", boundary=1, tenant="P2"),
-                    _p("P3", boundary=1, tenant="P3", folder=1),
-                ),
+                projects=_projects(_p("P1"), _p("P2"), _p("P3", folder=1)),
                 project_files=[
                     {"file_id": "F5", "project": "P2", "evidence": "e"},
                     {"file_id": "F7", "project": "P3", "evidence": "e"},
                 ],
                 **tables(first),
             )
-            for note, folder, tenant in (
-                ("main", "/w/r", "P2"),
-                ("part", "/w/r/wt", "P2"),
-                ("other", "/w/r", "P4"),
-                ("none", "/w/r", None),
-            )
-        ),
-        # A flag added to the main checkout's file, seen from the worktree.
-        _case(
-            "main_file_flag_added",
-            loc=dict(here, files=[["F5", "app", "/w/r", True, None]]),
-            **tables(first),
-            **to("P1"),
+            for note, folder in (("main", "/w/r"), ("part", "/w/r/wt"))
         ),
     ]
 
@@ -1005,8 +967,7 @@ def _main_file_cases() -> list[dict[str, Any]]:
     """ENG-441: the project file of the main working tree around a linked
     worktree, bound to none yet, is bound to the worktree's project; to a
     project still in question at first sight only, and to none where the
-    repository's checkouts are in two projects. A file declaring a boundary
-    keeps every known project out at first sight. A main working tree known
+    repository's checkouts are in two projects. A main working tree known
     as a folder only is joined by its object and file."""
     at = {
         "kind": "linked",
@@ -1015,9 +976,8 @@ def _main_file_cases() -> list[dict[str, Any]]:
         "g": "/w/r/.git/worktrees/x",
         "mt": True,
     }
-    main = [["F5", "app", "/w/r", False, None]]
-    tenant = [["F5", "app", "/w/r", True, None]]
-    keyed = [["F5", "app", "/w/r", False, ["1", "50", None]]]
+    main = [["F5", "app", "/w/r", None]]
+    keyed = [["F5", "app", "/w/r", ["1", "50", None]]]
     stored = at | {"c": ["5", "6", "b"], "o": ["7", "8", None]}
     known = {
         "checkouts": [dict(_KNOWN, kind="linked", git_dir="/w/r/.git/worktrees/x")],
@@ -1055,19 +1015,13 @@ def _main_file_cases() -> list[dict[str, Any]]:
         ],
         "checkout_views": [_v("K4", "/w/r", 1)],
     }
-    own = [["F1", "app", "/w/r", True, None]]
+    own = [["F1", "app", "/w/r", None]]
     to_p2 = [{"file_id": "F1", "project": "P2", "evidence": "e"}]
     return [
         _case("main_file_new", loc=dict(at, h=_A, files=main), history={"holds": []}),
-        _case(
-            "main_file_new_boundary",
-            loc=dict(at, h=_A, files=tenant),
-            history={"holds": []},
-        ),
         _case("main_file_first_sight_asks", loc=dict(at, files=main), **asks),
         _case("main_file_first_sight_joins", loc=dict(at, h=_A, files=main), **held),
         _case("main_file_known", loc=dict(at, files=main) | _HERE, **known),
-        _case("main_file_known_boundary", loc=dict(at, files=tenant) | _HERE, **known),
         _case(
             "main_file_known_in_question",
             loc=dict(at, files=main) | _HERE,
@@ -1097,13 +1051,11 @@ def _main_file_cases() -> list[dict[str, Any]]:
             projects=_projects(_p("P2", merged_into="P1")),
             **split,
         ),
-        # A boundary declared before the first match, in the main tree's
-        # file and in the repository's own; once bound it is a tenant's.
-        _case("declared_boundary_worktree", loc=dict(at, h=_A, files=tenant), **held),
-        _case("declared_boundary_primary", loc={"h": _A, "files": own}, **held),
-        _case("declared_boundary_asks_none", loc={"files": own}, **asks),
+        # The repository's own file, bound to none yet and bound.
+        _case("own_file_held", loc={"h": _A, "files": own}, **held),
+        _case("own_file_asks", loc={"files": own}, **asks),
         _case(
-            "declared_boundary_bound",
+            "own_file_bound",
             loc={"h": _A, "files": own},
             project_files=to_p2,
             **held,
@@ -1111,7 +1063,7 @@ def _main_file_cases() -> list[dict[str, Any]]:
         _case("main_folder", loc=dict(stored, files=keyed), **folder),
         _case(
             "main_folder_other_object",
-            loc=dict(stored, files=[["F5", "app", "/w/r", False, ["1", "51", None]]]),
+            loc=dict(stored, files=[["F5", "app", "/w/r", ["1", "51", None]]]),
             **folder,
         ),
         _case("main_folder_no_object", loc=dict(stored, files=main), **folder),
@@ -1146,9 +1098,9 @@ def _drawn(rng: _Lcg) -> dict[str, Any]:
         loc["cwd"] = "/w/c"
     files = []
     if rng.next(2):
-        files.append(["F9", "ws", "/w", rng.next(2) == 1, None])
+        files.append(["F9", "ws", "/w", None])
     if rng.next(2):
-        files.append(["F1", "own", "/w/r", rng.next(2) == 1, None])
+        files.append(["F1", "own", "/w/r", None])
     loc["files"] = files
     checkouts: list[Any] = []
     views: list[Any] = []
@@ -1335,8 +1287,8 @@ def _wired_cases() -> list[dict[str, Any]]:
         "others": [_FULL],
     }
     nested = [
-        ["F2", "sub", "/w/r/sub", False, None],
-        ["F1", "root", "/w/r", False, None],
+        ["F2", "sub", "/w/r/sub", None],
+        ["F1", "root", "/w/r", None],
     ]
     below = dict(_HERE, cwd="/w/r/sub", files=nested)
     through = next(
@@ -1349,13 +1301,13 @@ def _wired_cases() -> list[dict[str, Any]]:
         dict(through, n="declared_held", declared={"/w/real": "/w/link"}),
         dict(through, n="declared_held_unread", declared={"/w/real": None}),
         _case(
-            "alias_rejoined_in_tenant",
-            loc=dict(_HERE, files=[["F9", "ws", "/w", True, None]]),
+            "alias_rejoined_in_folder",
+            loc=dict(_HERE, files=[["F9", "ws", "/w", None]]),
             history=held,
             projects=_projects(
-                _p("P1", tenant="B1"),
-                _p("P2", tenant="B1"),
-                _p("B1", boundary=1, folder=1),
+                _p("P1"),
+                _p("P2"),
+                _p("B1", folder=1),
             ),
             project_files=[{"file_id": "F9", "project": "B1", "evidence": "e"}],
             **alias,
@@ -1475,15 +1427,6 @@ def _wired_cases() -> list[dict[str, Any]]:
                     "_seen_folder",
                     {"h": _A},
                     {"checkout_views": [_v("K1", "/gone/client", 1)]},
-                ),
-                (
-                    "_another_tenant",
-                    {"h": _A},
-                    {
-                        "projects": _projects(
-                            _p("P1", tenant="B1"), _p("B1", boundary=1, folder=1)
-                        )
-                    },
                 ),
             )
         ),

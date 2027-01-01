@@ -2,8 +2,8 @@
 
 The handler is the busiest of the five tools: it issues use-tokens,
 attaches per-hit drift signals, optionally expands the top hit, and
-records its own event with a generous payload shape so the eval CLI
-can rebuild what the model saw.
+records its own event with a generous payload shape so a reader of
+the log can rebuild what the model saw.
 
 Description-edit history:
 
@@ -60,7 +60,9 @@ import sqlite3
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple, cast
 
+from ..answer_size import WHOLE_HIT_CHARS, WHOLE_TEXTS_CHARS, Room
 from ..models import Source, utcnow, validate_scope
+from ..recall_admission import marked_wrong
 from ..search import (
     CorpusStats,
     SearchMode,
@@ -70,7 +72,6 @@ from ..search import (
     top_hit_leads_runner_up,
 )
 from ..store import MemoryNotFoundError, Store, TombstonedError
-from ..time_utils import parse_event_ts
 from ..verdict import claims_gone_false, memory_verdict
 from ..commit_legs import UNCHECKED_RECOMMENDATIONS
 from ..verify_basis import UNREAD_RECOMMENDATIONS
@@ -95,8 +96,7 @@ DESC_MEMORY_SEARCH = (
     "Rank stored memories for `query`. Auto-scoped to the caller's project "
     "(auto_scope=False: cross-project). `scopes` keeps tags, "
     "`exclude_scopes` drops them; `since_prior_session`: this session's "
-    "changes; `expand_top`: the top hit's body; `client`, `model`: one "
-    "declared writer."
+    "changes; `expand_top`: the top hit's body."
 )
 
 
@@ -316,13 +316,7 @@ def _admitted_candidates(
     )
     rows: list[int] = []
     if not query.strip():
-        offset = 0
-        while len(rows) < size:
-            newest = store.newest_rows(limit=_FIRST_READ, offset=offset)
-            rows.extend(store.admitted_rows(newest, admit))
-            if len(newest) < _FIRST_READ:
-                break
-            offset += len(newest)
+        rows = _newest_admitted(store, admit, size)
     else:
         # The index's best `_FIRST_READ` rows cost less than its whole
         # ranking, which sorts every match (62 ms against 85 ms for a
@@ -342,6 +336,52 @@ def _admitted_candidates(
                 query, admit, size=size, batch=_FIRST_READ
             )
     return store.light_many(rows[:size], seed_tokens=store.index_spelled_here())
+
+
+def _newest_admitted(
+    store: Store, admit: Callable[[list[str], str | None, Any], bool], size: int
+) -> list[int]:
+    """The row numbers of at least the newest `size` records `admit`
+    admits, newest first, or of all of them. Each read is twice the last
+    one: a read walks past the rows of those before it, so reads of one
+    length cost the square of the store."""
+    rows: list[int] = []
+    offset, limit = 0, _FIRST_READ
+    while len(rows) < size:
+        newest = store.newest_rows(limit=limit, offset=offset)
+        rows.extend(store.admitted_rows(newest, admit))
+        if len(newest) < limit:
+            break
+        offset += len(newest)
+        limit *= 2
+    return rows
+
+
+def newest_within(
+    store: Store, *, admission: Admission, within: Admission, size: int
+) -> tuple[list[Any], bool]:
+    """Of the pool an empty query has under `admission`
+    (`resolve_search_pool` at `size`), the records `within` admits too, and
+    whether more may follow that pool (`SearchPool.more`). The others are
+    not read: a caller that is shown a few of a large store's newest would
+    build thousands of records to drop them."""
+
+    def admits(under: Admission) -> Callable[[list[str], str | None, Any], bool]:
+        return _admit_predicate(
+            scopes=None,
+            excluded=set(),
+            admission=under,
+            client_filter=None,
+            model_filter=None,
+        )
+
+    rows = _newest_admitted(store, admits(admission), size)[:size]
+    memories = store.light_many(
+        store.admitted_rows(rows, admits(within)),
+        seed_tokens=store.index_spelled_here(),
+    )
+    kept = [m for m in memories if m.category != _models.Category.HUNCH]
+    return kept, len(rows) >= size
 
 
 def _admit_predicate(
@@ -477,6 +517,10 @@ async def memory_search(
     surface = SEARCH_AUTO_SCOPE if auto_scope else SEARCH_UNSCOPED
     admission = Admission.of(surface, caller)
     links = admission.on(LINKS)
+    # What replaced or disputes a hit is looked for as far as the hits are: a
+    # search over every project lists a memory whose replacement the LINKS
+    # surface, which is the caller's own project, would not admit.
+    relations = links if auto_scope else admission
     prior_boundary = _prior_session_boundary(deps, since_prior_session)
     pool = _candidate_pool(
         deps,
@@ -531,10 +575,9 @@ async def memory_search(
         out,
         hits,
         memories,
-        links=links,
+        links=relations,
         excluded=excluded,
         disabled=set(state.disabled_scopes),
-        now=now,
     )
     expansion = _expand_top_hit(
         deps,
@@ -546,6 +589,8 @@ async def memory_search(
         anchoring=anchoring,
         links=links,
     )
+
+    whole = _attach_texts(out, memories)
 
     # Issue use-tokens after every other field is in place so the
     # bookkeeping reflects the canonical response shape the model
@@ -569,6 +614,7 @@ async def memory_search(
         admission=admission,
         since_prior_session=since_prior_session,
         prior_boundary=prior_boundary,
+        whole=whole,
     )
     note_overtaken(deps, [str(row["id"]) for row in out], read_at, search=True)
     # The rows above are the search's working state, which the event
@@ -580,9 +626,55 @@ async def memory_search(
         # these are not all of them.
         rendered[-1]["more_matches_not_listed"] = unlisted
     if tell is not None:
+        if not rendered:
+            tell(
+                _nothing_found(
+                    deps,
+                    query,
+                    admission=admission,
+                    auto_scope=auto_scope,
+                    disabled=set(state.disabled_scopes),
+                    since=since_prior_session,
+                    boundary=prior_boundary,
+                    filters={
+                        "scopes": scopes,
+                        "exclude_scopes": exclude_scopes,
+                        "client": client,
+                        "model": model,
+                    },
+                )
+            )
         for line in _open_questions(deps, state, caller.resolution):
             tell(f"Tell the user: {line}")
     return rendered
+
+
+def _nothing_found(
+    deps: ToolHandlers,
+    query: str,
+    *,
+    admission: Admission,
+    auto_scope: bool,
+    disabled: set[str],
+    since: bool,
+    boundary: datetime | None,
+    filters: dict[str, object],
+) -> str:
+    """The sentence an empty answer carries (`empty_search.why_empty`)."""
+    from . import empty_search
+
+    if since:
+        if boundary is None:
+            return empty_search.FIRST_SESSION
+        return empty_search.NO_CHANGE
+    return empty_search.why_empty(
+        deps.store,
+        query,
+        admission=admission,
+        auto_scope=auto_scope,
+        filters=filters,
+        disabled=disabled,
+    )
 
 
 class _TopExpansion(NamedTuple):
@@ -641,21 +733,14 @@ def _prior_session_boundary(
     # cheap regardless of store size).
     prior_boundary = None
     if since_prior_session:
-        from ..health import find_prior_session_boundary
+        from ..sessions import find_prior_session_boundary
 
-        # A row stamped ahead of the clock was recorded while the clock was
-        # wrong. As the boundary it hid everything saved since it was set
-        # right, until its date came; without it the boundary falls on the
-        # last row before it.
-        now = utcnow()
         prior_boundary = find_prior_session_boundary(
-            (
-                event
-                for event in deps.store.iter_events()
-                if (at := parse_event_ts(event.get("ts"))) is None or at <= now
-            ),
+            deps.store.iter_events_by_stamp_backward(),
             deps.recorder.session_for_request(),
             current_harness_session_id=identity.current_harness_session(),
+            latest_first=True,
+            now=utcnow(),
         )
     return prior_boundary
 
@@ -734,7 +819,7 @@ def _rank_pool(
     anchoring: Anchoring,
 ) -> tuple[list[MemoryHit], dict[str, str], int]:
     """Take the pool and the request; return the ranked hits, each hit's leg
-    and how many more records of the pool matched."""
+    and how many more records matched."""
     # Filled by `run_search` with `{memory_id: lexical|expansion}` for
     # the returned hits — see the note in `search_steps._record_matched_legs`
     # for why the leg travels as an out-parameter rather than a `MemoryHit`
@@ -771,7 +856,19 @@ def _rank_pool(
         hydrate=pool.hydrate,
         unlisted_out=unlisted,
     )
-    return hits, matched_leg, sum(unlisted)
+    left_out = sum(unlisted)
+    if hits and pool.more:
+        # The pool stops at `POOL_SIZE`; what matched beyond it counts too.
+        admit = _admit_predicate(
+            scopes=scopes,
+            excluded=excluded,
+            admission=admission,
+            client_filter=client,
+            model_filter=model,
+        )
+        matched = deps.store.admitted_rows(deps.store.ranked_rows(query), admit)
+        left_out += max(0, len(matched) - len(pool.memories))
+    return hits, matched_leg, left_out
 
 
 def _attach_hit_signals(
@@ -831,8 +928,9 @@ def _attach_hit_signals(
     # has not classified the row; never read from the file.
     deps.responses.attach_provenance(out, store=deps.store)
     _attach_sources(out, memories)
-    # The commit leg counts from a verify's stamp; a hit without one has its
-    # claims on names asked again, as `memory_show` asks them.
+    # The commit leg counts commits from a verify's stamp and does not say
+    # whether a claim still holds, so each hit's claims are asked again, as
+    # `memory_show` asks them.
     wanted = {row["id"] for row in out}
     gone_false = claims_gone_false(
         (m for m in memories if m.id in wanted), anchoring=anchoring
@@ -840,6 +938,36 @@ def _attach_hit_signals(
     for row in out:
         if row["id"] in gone_false:
             row["_claims_false"] = gone_false[row["id"]]
+
+
+def _attach_texts(out: list[dict[str, Any]], memories: list[Any]) -> list[str]:
+    """Put the whole text of a short memory in its hit's snippet
+    (`answer_size.WHOLE_HIT_CHARS`), in rank order, until the next one would
+    take the search over `WHOLE_TEXTS_CHARS`; every later hit keeps the snippet
+    the ranker cut. A row whose snippet is a part of the text is marked `cut`,
+    and the text `expand_top` inlined is cut to what one answer carries.
+    Returns the ids whose text came whole where a snippet would have cut it."""
+    texts = {m.id: m.body.strip() for m in memories}
+    left = WHOLE_TEXTS_CHARS
+    given: list[str] = []
+    for row in out:
+        text = texts.get(row["id"])
+        if "body" in row:
+            row["body"], part = Room().take(row["id"], row["body"])
+            if part is not None:
+                row["part"] = part
+            left -= len(row["body"])
+            continue
+        if text is None or row["snippet"] == text:
+            continue
+        if len(text) <= WHOLE_HIT_CHARS and left > 0:
+            left -= len(text)
+            if left >= 0:
+                row["snippet"] = text
+                given.append(row["id"])
+                continue
+        row["cut"] = True
+    return given
 
 
 def _attach_sources(out: list[dict[str, Any]], memories: list[Any]) -> None:
@@ -870,31 +998,11 @@ def _attach_hit_relations(
     links: Admission,
     excluded: set[str],
     disabled: set[str],
-    now: datetime,
 ) -> None:
-    """Take the response rows; attach recent negative outcomes and link
-    relations. `excluded` keeps records out of the annotation pass; only
+    """Take the response rows; attach link relations and what objects to
+    each hit, and put a listed replacement ahead of what it replaced. `excluded` keeps records out of the annotation pass; only
     `disabled`, the session's disabled scopes, keeps the record that
     contradicts or replaces a hit from being named on it."""
-    # Per-hit `recent_negative_outcomes`: a hit that was ignored or
-    # contradicted inside the window and not applied, corrected or verified
-    # since says so, so the model does not keep re-suggesting what was
-    # rejected. The window
-    # is thirty days and nearly every ``use`` row in it is an applied
-    # one, so the read is in two steps: the window's negative rows, which
-    # the store keeps as it reads them (`Store.negative_uses`), and, only
-    # when one of them names a hit, the window's ``use`` rows that name
-    # that hit (`Store.events_of_kinds`'s `naming`), which say whether it
-    # was applied since. A search none of whose hits was rejected reads
-    # no ``use`` row.
-    if out:
-        from .._response import recent_rejections
-
-        rejected = recent_rejections(deps.store, hits, now=now)
-        for row in out:
-            if row["id"] in rejected:
-                row["recent_negative_outcomes"] = rejected[row["id"]]
-
     if out:
         # Per-hit `superseded_by` / `contradicts`: activate the
         # supersedes/contradicts MemoryLink edges as trust signals. Like
@@ -920,6 +1028,11 @@ def _attach_hit_relations(
         # hit are read the same way: a hit whose replacement goes unnamed
         # reads as current.
         from .._response import contradicting_ids, superseding_ids
+        from .._response_objections import (
+            disputing,
+            partly_superseding,
+            replacements_first,
+        )
 
         contradicted = contradicting_ids(
             deps.store,
@@ -935,49 +1048,60 @@ def _attach_hit_relations(
             excluded_scopes=disabled,
             links_map=links_map,
         )
+        disputed = disputing(
+            deps.store,
+            [str(row["id"]) for row in out],
+            admission=links,
+            excluded_scopes=disabled,
+        )
+        marks = marked_wrong(deps.store, memories)
         for row in out:
+            row["_marked_wrong"] = marks.get(row["id"])
             row["_contradicted_by"] = contradicted.get(row["id"], [])
             row["_superseded_by"] = superseded.get(row["id"], [])
+            row["_disputed_by"] = disputed.get(row["id"], [])
+            if any(
+                kind == "extends" for kind, *_ in links_map.get(row["id"], ([], []))[1]
+            ):
+                row["partly_superseded_by"] = partly_superseding(
+                    deps.store, row["id"], links, disabled
+                )
             _leave_out_exceptions(row, links)
         # A hit held out of force (a standing record no roster has read,
         # ENG-200, or a fact whose replacement was removed) is flagged, so
         # a search is not read as putting it back in force.
         from ..standing import out_of_force
+        from ..store_ends import end_fields
 
         held = out_of_force(deps.store, [str(row["id"]) for row in out])
+        ends = deps.store.ends_of(str(row["id"]) for row in out)
         for row in out:
             if row["id"] in held:
                 row["held"] = True
+            if row["id"] in ends:
+                row.update(end_fields(ends[row["id"]]))
+        replacements_first(out, hits)
 
 
-def _leave_out_exceptions(row: dict[str, Any], links: Admission | None) -> None:
+def _leave_out_exceptions(row: dict[str, Any], links: Admission) -> None:
     """Drop from a hit's replacements those that hold in a part of the
-    caller's project alone. A search in a repository lists the memories of
-    its sub-projects too, but a rule of one part replaces the repository's
-    only there (`uncovered`): at the root "write tests with pytest" is in
-    force, whatever ``legacy/`` says. The annotated entries and the whole
-    list of ids (`_superseded_by`) alike."""
-    if links is None or links.caller is None:
-        return
-    found = links.home(row["id"])
-    if found is None:
-        return
-    here = links.caller.project
+    caller's project alone (`_response_objections.holding_here`), and from
+    what disagrees with it what another project says of itself
+    (`_response_objections.objecting_here`): the annotated entries and the
+    whole lists of ids alike."""
+    from .._response_objections import holding_here, objecting_here
 
-    def holds(other: str) -> bool:
-        home = links.home(other)
-        return (
-            home is None
-            or home.project in (here, *found.chain)
-            or here not in home.chain
-        )
-
-    for key in ("superseded_by", "partly_superseded_by"):
-        kept = [entry for entry in row.pop(key, ()) if holds(entry["id"])]
-        if kept:
-            row[key] = kept
-    if "_superseded_by" in row:
-        row["_superseded_by"] = [i for i in row["_superseded_by"] if holds(i)]
+    entries = row.pop("superseded_by", ())
+    here = set(holding_here(links, row["id"], [entry["id"] for entry in entries]))
+    if here:
+        row["superseded_by"] = [entry for entry in entries if entry["id"] in here]
+    row["_superseded_by"] = holding_here(links, row["id"], row["_superseded_by"])
+    against = row["_contradicted_by"], [pair[0] for pair in row["_disputed_by"]]
+    here = set(objecting_here(links, row["id"], [i for ids in against for i in ids]))
+    row["_contradicted_by"] = [i for i in row["_contradicted_by"] if i in here]
+    row["_disputed_by"] = [pair for pair in row["_disputed_by"] if pair[0] in here]
+    if entries := [e for e in row.pop("contradicts", ()) if e["id"] in here]:
+        row["contradicts"] = entries
 
 
 def _expand_unread(
@@ -1133,6 +1257,8 @@ def _expand_top_hit(
             )
             drift = shown.path_drift
             _apply_expanded_drift(deps, out[0], shown)
+            false_now = claims_gone_false([memory], anchoring=anchoring)
+            out[0]["_claims_false"] = false_now.get(memory.id)
             expanded_drift_missing = len(drift.missing)
             commit_drift = shown.commit_drift
             if commit_drift is not None:
@@ -1189,6 +1315,7 @@ def _record_search(
     admission: Admission,
     since_prior_session: bool,
     prior_boundary: datetime | None,
+    whole: list[str],
 ) -> None:
     """Take the served rows and the request; record the `search` event row."""
     from .._response import isoformat_optional
@@ -1209,6 +1336,10 @@ def _record_search(
     search_extra: dict[str, Any] = {}
     if exclude_scopes:
         search_extra["exclude_scopes"] = list(exclude_scopes)
+    if whole:
+        # An edit made from such a hit is made from the whole text
+        # (`recall.changed_since_seen`).
+        search_extra["whole"] = whole
     deps.recorder.record(
         "search",
         query=query,

@@ -38,9 +38,9 @@ import os
 import re
 from collections import Counter
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Iterable
 
+from ._paths import home_folder
 from .models import Memory
 from .verify import _fold_altsep, _home_ignores_case
 
@@ -53,27 +53,40 @@ _MAX_MATCHES = 5
 
 # Project names that double as everyday English/dev nouns. Once a
 # `projects:docs` scope exists, every body that says "inline docs" would
-# bounce — far noisier than the 1-2 char names the length guard below
+# bounce, and a repository folder called `api` turned away every note about
+# calling an API — far noisier than the 1-2 char names the length guard below
 # already rejects. Same static-guard stance: skip the bare-token pass
 # for these names and rely on the project-root pass, which stays
 # precise for such repos (their filesystem root is still distinctive).
 _NOISY_NAME_STOPLIST = frozenset(
     {
+        "api",
+        "app",
+        "apps",
+        "backend",
         "blog",
         "build",
+        "client",
         "config",
         "configs",
         "data",
         "doc",
         "docs",
+        "frontend",
+        "mobile",
         "note",
         "notes",
+        "platform",
         "script",
         "scripts",
+        "server",
+        "service",
         "site",
         "src",
         "test",
         "tests",
+        "web",
+        "website",
     }
 )
 
@@ -128,6 +141,13 @@ class ScopeMismatchReport:
         return bool(self.matches)
 
 
+# What goes on a word a project's name is part of: "fooé" and "straßenfoo" are
+# words of their own. The letters of Latin, Greek and Cyrillic, with their
+# combining marks. Of other scripts none: Japanese and Korean set a particle
+# straight after a name, and there the name stands for itself.
+_NAME_LETTERS = r"A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff"
+
+
 def _project_name_matches(
     body: str,
     declared: set[str],
@@ -139,7 +159,7 @@ def _project_name_matches(
     matches, suggested = found
     # For each `projects:<name>` scope, look for `<name>` as a
     # whole-token match in the body. The boundary semantics mirror the
-    # project-root pass's trailing guard: alphanumerics plus `-`, `_`,
+    # project-root pass's trailing guard: letters and digits plus `-`, `_`,
     # and a segment-continuing `.` extend a token (so `foo` must not
     # match inside `foo-bar` or `payments-api`'s `api` — those are
     # *different* projects that merely share characters), while `/`,
@@ -166,7 +186,7 @@ def _project_name_matches(
             continue
         token = "[-_.]".join(re.escape(seg) for seg in name.split("-"))
         pattern = re.compile(
-            rf"(?<![A-Za-z0-9_.-]){token}(?![A-Za-z0-9_-]|\.(?=\S))",
+            rf"(?<![{_NAME_LETTERS}.-]){token}(?![{_NAME_LETTERS}-]|\.(?=\S))",
             re.IGNORECASE,
         )
         m: re.Match[str] | None = None
@@ -441,11 +461,17 @@ def project_scopes_and_roots(store: Any) -> tuple[set[str], dict[str, str]]:
     return set(found[0]), dict(found[1])
 
 
+def _folded_home() -> str:
+    """The home folder in this platform's separator, empty where none is
+    known: no path is the home then, and none has a ``~`` spelling."""
+    return _fold_altsep(home_folder() or "", os.sep, os.altsep)
+
+
 def _roots_of(by_scope: dict[str, Counter[str]]) -> dict[str, str]:
     """Each scope's most common working directory, less the degenerate
     roots (`collect_project_roots`' docstring)."""
     out: dict[str, str] = {}
-    home = _fold_altsep(str(Path.home()), os.sep, os.altsep)
+    home = _folded_home()
     # Probed lazily: only a case-modulo home spelling ever asks the
     # filesystem, and at most once per call.
     home_folds_case: bool | None = None
@@ -564,7 +590,9 @@ def _home_alias(path: str) -> str | None:
     (`_declared_root_spans`) folds instead: its misses fail toward
     noise, not silence.
     """
-    home = _fold_altsep(str(Path.home()), os.sep, os.altsep)
+    home = _folded_home()
+    if not home:
+        return None
     folded = _fold_altsep(path, os.sep, os.altsep)
     prefix = home + os.sep
     if folded.startswith(prefix):

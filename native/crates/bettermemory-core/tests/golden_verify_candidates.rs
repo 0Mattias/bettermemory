@@ -41,19 +41,12 @@ fn opt(t: Option<&[u32]>) -> Value {
     t.map_or(Value::Null, spell)
 }
 
-fn raised<T>(r: Result<T, validate::IndexError>, ok: impl FnOnce(T) -> Value) -> Value {
-    match r {
-        Ok(v) => ok(v),
-        Err(_) => json!({"raise": "IndexError"}),
-    }
-}
-
 fn call(f: &str, args: &[Value]) -> Value {
     let a = text(&args[0]);
     match f {
-        "normalize_candidate" => raised(validate::normalize_candidate(&a), |v| opt(v.as_deref())),
+        "normalize_candidate" => opt(validate::normalize_candidate(&a).as_deref()),
         "trim_candidate" => spell(&validate::trim_candidate(&a)),
-        "command_shaped" => raised(validate::command_shaped(&a), |v| json!(v)),
+        "command_shaped" => json!(validate::command_shaped(&a)),
         "anchored_candidate" => opt(validate::anchored_candidate(&a)),
         "line_suffix" => opt(validate::line_suffix(&a)),
         "is_placeholder_path" => json!(validate::is_placeholder_path(&a)),

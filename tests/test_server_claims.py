@@ -241,8 +241,7 @@ async def test_verify_claims_fallback_for_legacy_origin_without_worktree(
 ) -> None:
     """A pre-worktree_root record (`origin.repo` only) can still take
     claims at verify time when the caller sits in a matching checkout —
-    the caller's tree speaks for the memory's, under the same
-    `repos_match` rule the commit leg applies. The 3.40.0 backfill
+    the caller's tree speaks for the memory's. The 3.40.0 backfill
     measured the population this unblocks: 8 of 128 repo-matched
     records refused solely for the missing worktree field."""
     repo = _make_repo(tmp_path)
@@ -290,6 +289,31 @@ async def test_verify_claims_fallback_for_legacy_origin_without_worktree(
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("given", [False, True], ids=["stored", "given"])
+async def test_a_refused_check_quotes_no_whole_value_and_no_credential(
+    server_in_repo, given: bool
+) -> None:
+    """As a search says it: the start of a long value, and none that reads as
+    a credential."""
+    server, repo = server_in_repo
+    held = "AKIA" + "Q7ZP4MX2K9LT8RWD"
+    source = 'TABLE = "short"\nAPI_KEY = "unset"\n'
+    (repo / "pkg" / "table.py").write_text(source)
+    claims = ["pkg/table.py::TABLE='short'", "pkg/table.py::API_KEY='unset'"]
+    memory_id = await _write_claimed(server, *claims)
+    (repo / "pkg" / "table.py").write_text(
+        source.replace("short", "row " * 5_000).replace("unset", held)
+    )
+    asked = {"claims": claims} if given else {}
+    with pytest.raises(Exception) as refused:
+        await _call(server, "memory_verify", id=memory_id, **asked)
+    said = str(refused.value)
+    assert "`TABLE` in 'pkg/table.py' is currently `'row row" in said
+    assert "…`, not `'short'` — update the claim" in said
+    assert "`API_KEY` in 'pkg/table.py' has another value, which reads as a" in said
+    assert held not in said and len(said) < 1_500
+
+
 async def test_verify_refuses_when_stored_claim_went_false(
     server_in_repo,
 ) -> None:
@@ -319,7 +343,7 @@ async def test_verify_refuses_when_stored_claim_went_false(
     cleared = await _call(
         server, "memory_verify", id=memory_id, claims=[], verified_paths=["pkg/mod.py"]
     )
-    assert cleared["claims"] == []
+    assert "claims" not in cleared
     assert cleared["verified_paths"] == ["pkg/mod.py"]
 
 
@@ -503,6 +527,88 @@ async def test_a_claim_gone_false_is_named_on_a_record_never_verified(
         repo, "pkg/mod.py", "TIMEOUT = 90", "TIMEOUT = 30", "back", when=_FUTURE
     )
     assert (await _hit(server, memory_id))["staleness_verdict"] == "fresh"
+
+
+@pytest.mark.parametrize("claim", ["pkg/mod.py", "pkg/mod.py::TIMEOUT=30"])
+async def test_a_deleted_claimed_file_the_text_does_not_name_asks_for_a_check(
+    server_in_repo, claim: str
+) -> None:
+    server, repo = server_in_repo
+    written = await _call(
+        server,
+        "memory_write",
+        content="The drift gate waits half a minute.",
+        scopes=["tools"],
+        claims=[claim],
+    )
+    assert (await _hit(server, written["id"]))["staleness_verdict"] == "fresh"
+    (repo / "pkg" / "mod.py").unlink()
+    hit = await _hit(server, written["id"])
+    shown = await _call(server, "memory_show", id=written["id"])
+    for read in (hit, shown):
+        assert read["staleness_verdict"] == "spot_check_recommended"
+        assert f"{claim}: the file is gone" in read["reason"]
+    if "::" not in claim:
+        assert shown["paths"] == {"pkg/mod.py": "missing; claimed present"}
+
+
+async def test_a_deleted_claimed_file_the_text_names_is_told_once(
+    server_in_repo,
+) -> None:
+    server, repo = server_in_repo
+    memory_id = await _write_claimed(server, "pkg/mod.py")
+    (repo / "pkg" / "mod.py").unlink()
+    reason = (await _hit(server, memory_id))["reason"].replace(os.sep, "/")
+    assert reason.count("pkg/mod.py") == 1 and "the file is gone" not in reason
+
+
+async def test_an_annotation_makes_no_claim_false(server_in_repo) -> None:
+    server, repo = server_in_repo
+    memory_id = await _write_claimed(server, "pkg/mod.py::TIMEOUT=30")
+    source = repo / "pkg" / "mod.py"
+    before = source.read_text()
+    source.write_text(before.replace("TIMEOUT = 30", "TIMEOUT: int = 30"))
+    assert (await _hit(server, memory_id))["staleness_verdict"] == "fresh"
+    source.write_text(before.replace("TIMEOUT = 30", "TIMEOUT: int = 60"))
+    assert "`60`, not `30`" in (await _hit(server, memory_id))["reason"]
+
+
+async def test_an_annotation_makes_no_claim_of_a_verified_memory_false(
+    server_in_repo,
+) -> None:
+    server, repo = server_in_repo
+    memory_id = await _write_claimed(server, "pkg/mod.py::TIMEOUT=30")
+    await _call(server, "memory_verify", id=memory_id)
+    _edit_and_commit(
+        repo, "pkg/mod.py", "TIMEOUT = 30", "TIMEOUT: int = 30", "type", when=_FUTURE
+    )
+    assert (await _hit(server, memory_id))["staleness_verdict"] == "fresh"
+    # A check says the same as the read, and still refuses another value.
+    await _call(server, "memory_verify", id=memory_id)
+    _edit_and_commit(
+        repo, "pkg/mod.py", "int = 30", "int = 60", "raise it", when=_FUTURE
+    )
+    with pytest.raises(Exception, match="`60`, not `30`"):
+        await _call(server, "memory_verify", id=memory_id)
+
+
+async def test_the_reason_quotes_little_of_a_long_value_and_no_credential(
+    server_in_repo,
+) -> None:
+    server, repo = server_in_repo
+    memory_id = await _write_claimed(server, "pkg/mod.py::TIMEOUT=30")
+    source = repo / "pkg" / "mod.py"
+    before = source.read_text()
+    table = {f"key{i}": i for i in range(5000)}
+    source.write_text(before.replace("TIMEOUT = 30", f"TIMEOUT = {table}"))
+    reason = (await _hit(server, memory_id))["reason"]
+    assert "currently `{'key0': 0" in reason and len(reason) < 400
+
+    key = "sk_live_" + "4eC39HqLyjWDarjtT1zdp7dc"
+    source.write_text(before.replace("TIMEOUT = 30", f"TIMEOUT = '{key}'"))
+    hit = await _hit(server, memory_id)
+    assert hit["staleness_verdict"] == "spot_check_recommended"
+    assert "TIMEOUT" in hit["reason"] and key not in hit["reason"]
 
 
 async def test_a_file_that_does_not_parse_says_nothing_of_a_claim(

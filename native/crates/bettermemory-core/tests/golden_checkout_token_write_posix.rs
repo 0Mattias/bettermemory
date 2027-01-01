@@ -103,6 +103,11 @@ fn layout(root: &Path, case: &str) -> std::path::PathBuf {
             std::fs::create_dir(g.join("info/bettermemory")).expect("folder");
             g
         }
+        "token name a link to nothing" => {
+            let g = git(root, "dangling", true);
+            std::os::unix::fs::symlink("nowhere", g.join("info/bettermemory")).expect("link");
+            g
+        }
         "stale temps" => {
             let g = git(root, "stale", true);
             aged(&g.join("info/bettermemory.tmp-OLD"), 7200);

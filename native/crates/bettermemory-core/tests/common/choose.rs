@@ -93,10 +93,16 @@ impl LinkReader for Store {
 }
 
 impl ChooseStore for Store {
-    fn events_of_kinds(&mut self, _kinds: &[&str], since: &DateTime) -> Vec<PyValue> {
+    fn events_of_kinds(
+        &mut self,
+        _kinds: &[&str],
+        since: &DateTime,
+        naming: &[PyStr],
+    ) -> Vec<PyValue> {
+        let naming = PyValue::List(naming.iter().cloned().map(PyValue::Str).collect());
         push(
             &self.log,
-            vec![PyValue::str("eok"), PyValue::DateTime(*since)],
+            vec![PyValue::str("eok"), PyValue::DateTime(*since), naming],
         );
         self.case["ev"]
             .as_array()
@@ -499,7 +505,6 @@ pub fn run_report(case: &Value, rep: &MissReport) -> (PyValue, Value) {
             let mut out = json!({
                 "chosen": chosen,
                 "held": held_json(&choice.suppressed),
-                "rc3": choice.rc3_candidates.iter().map(|m| text(&m.id)).collect::<Vec<_>>(),
             });
             if case["deliver"].as_bool() == Some(true) {
                 let mut claims = Claims {

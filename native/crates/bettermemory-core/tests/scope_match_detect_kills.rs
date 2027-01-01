@@ -111,7 +111,7 @@ fn an_empty_body_reads_no_home() {
     );
     assert_eq!(got, Ok(ScopeMismatchReport::default()));
     assert!(log.is_empty());
-    // A non-empty body that needs the home raises; one that does not answers.
+    // A body whose declared root has no `~` spelling answers as any other.
     let (got, _) = detect(
         "x",
         &["projects:a"],
@@ -120,7 +120,7 @@ fn an_empty_body_reads_no_home() {
         None,
         &[],
     );
-    assert!(matches!(got, Err(ScopeError::Home(_))), "{got:?}");
+    assert_eq!(got, Ok(ScopeMismatchReport::default()));
     let (got, _) = detect("see foo", &[], &["projects:foo"], &[], None, &[]);
     assert_eq!(got.unwrap().matches.len(), 1);
 }
@@ -371,8 +371,8 @@ fn the_name_walk_answers_as_the_engine() {
     let mut body_cps = cps(BODY_CPS);
     body_cps.extend(LONE);
     let (mut spans, mut long) = (0usize, 0usize);
-    for draw in 0..6_000 {
-        let n = if draw % 600 == 599 {
+    for draw in 0..9_600 {
+        let n = if draw % 960 == 959 {
             long += 1;
             if long == 1 {
                 4_084
@@ -635,6 +635,8 @@ fn record(scopes: &[&str], cwd: Option<&str>) -> Memory {
             verified_absent_path_targets: None,
             claims: Vec::new(),
             verified_head: None,
+            verified_blobs: None,
+            valid_until: None,
         },
         links: Vec::new(),
         corroborations: "0".to_owned(),

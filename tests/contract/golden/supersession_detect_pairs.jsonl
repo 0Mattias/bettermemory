@@ -1,4 +1,4 @@
-{"batch":64,"cap":5,"cases":1551,"context":2,"fixture":"supersession_detect_pairs","floors":["3fb999999999999a","3fd3333333333333","3fc3333333333333"],"stamp":"\n\n_(consolidate --llm --from-transcript: turn 3 of (a) chat)_"}
+{"batch":64,"cap":5,"cases":1819,"context":2,"fixture":"supersession_detect_pairs","floors":["3fb999999999999a","3fd3333333333333","3fc3333333333333"],"stamp":"\n\n_(consolidate --llm --from-transcript: turn 3 of (a) chat)_"}
 {"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","moved","March 17","March 3","3fe5559b3d07c84b","The product launch is on March 3."]]},"recs":[["m00","The product launch is on March 3."]],"t":"The product launch moved from March 3 to March 17."}
 {"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","instead of","March 17","March 3","3fe5559b3d07c84b","The product launch is on March 3."]]},"recs":[["m00","The product launch is on March 3."]],"t":"The product launch is on March 17 instead of March 3."}
 {"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","postponed","March 17","March 3","3fd8000000000000","The product launch is on March 3."]]},"recs":[["m00","The product launch is on March 3."]],"t":"The product launch was postponed by two weeks, to March 17."}
@@ -972,7 +972,7 @@
 {"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","context","switched","Kotlin","API","3fc74538ef34d6a1","The mobile app talks to the API over GraphQL."]],"el":true,"sup":[]},"recs":[["m00","The mobile app talks to the API over GraphQL."]],"t":"The mobile app switched to Kotlin 2.0."}
 {"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","context","upgraded","Kubernetes","Frankfurt","3fd0000000000000","The staging cluster is in Frankfurt."]],"el":true,"sup":[]},"recs":[["m00","The staging cluster is in Frankfurt."]],"t":"The staging cluster was upgraded to Kubernetes 1.31."}
 {"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Customer Acme is on the enterprise plan with 500 seats."]],"t":"Customer Globex moved to the enterprise plan with 200 seats."}
-{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","kin",null,"media-us-prod","media-eu-prod","3fe248e8a71de69b","The EU bucket is named media-eu-prod."]],"el":true,"sup":[]},"recs":[["m00","The EU bucket is named media-eu-prod."]],"t":"The US bucket is named media-us-prod."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The EU bucket is named media-eu-prod."]],"t":"The US bucket is named media-us-prod."}
 {"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The upload limit for images is 10 MB."]],"t":"The upload limit for videos was raised to 200 MB."}
 {"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The timeout of the search endpoint is 5 seconds."]],"t":"The timeout of the export endpoint was raised to 60 seconds."}
 {"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The worker pool in eu-west-1 has 12 nodes."]],"t":"The worker pool in us-east-1 was raised to 20 nodes."}
@@ -1550,3 +1550,271 @@
 {"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","kin","now","relay-2","relay-1","3fd999999999999a","Mail out goes through relay-1."]],"el":true,"sup":[]},"recs":[["m00","Mail out goes through relay-1."]],"t":"Mail in now goes through relay-2."}
 {"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","stated","moved","15:00","9:00","3fe5559b3d07c84b","The standup is at 9:00 and the retro at 15:00."]],"el":true,"sup":[]},"recs":[["m00","The standup is at 9:00 and the retro at 15:00."]],"t":"The standup moved from 9:00 to 15:00."}
 {"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","stated","moved","16:00","15:00","3fdb6e2eb1c432ca","The standup is at 9:00 and the retro at 15:00."]],"el":true,"sup":[]},"recs":[["m00","The standup is at 9:00 and the retro at 15:00."]],"t":"The retro moved from 15:00 to 16:00."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The API server listens on port 8080."]],"t":"The API server debug port is 9100."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The API server listens on port 8080."]],"t":"The API server's metrics port moved from 9100 to 9200."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","kin","now","9100","8080","3fd8000000000000","The API server listens on port 8080."]],"el":true,"sup":[]},"recs":[["m00","The API server listens on port 8080."]],"t":"The API server now has a debug port on 9100."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The billing service runs on Postgres 15."]],"t":"The billing service moved its cache from Redis to Valkey."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","context","switched","structured","Postgres","3fd0000000000000","The billing service runs on Postgres 15."]],"el":true,"sup":[]},"recs":[["m00","The billing service runs on Postgres 15."]],"t":"The billing service switched to structured logging."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The billing service runs on Postgres 15."]],"t":"The reporting service moved from Postgres 15 to ClickHouse."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Staging deploys go through GitHub Actions."]],"t":"Production deploys now go through Argo CD."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Staging deploys go through GitHub Actions."]],"t":"We no longer use GitHub Actions for the nightly benchmarks."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Staging deploys go through GitHub Actions."]],"t":"Staging logs moved from Papertrail to Loki."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Tom owns the parser."]],"t":"Tom now also owns the lexer."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Tom owns the parser."]],"t":"Ana took over the formatter from Tom."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Tom owns the parser."]],"t":"Ana now reviews the parser's pull requests instead of Mira."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Tom owns the parser."]],"t":"The parser's test suite was handed from Tom to Bela."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The daily standup is at 9:30."]],"t":"The weekly planning moved from 10:00 to 11:00."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The daily standup is at 9:30."]],"t":"The daily standup is now held in room Birch."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The daily standup is at 9:30."]],"t":"The daily standup is 10 minutes now, not 15."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The daily standup is at 9:30."]],"t":"The Thursday standup is at 9:45 this week only."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The release branch is cut on Mondays."]],"t":"The changelog freeze moved from Tuesday to Wednesday."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The release branch is cut on Mondays."]],"t":"Release notes are now written on Fridays."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The release branch is cut on Mondays."]],"t":"The release branch is now protected."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Upload limit for avatars is 2 MB."]],"t":"Upload limit for attachments went from 10 MB to 25 MB."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Upload limit for avatars is 2 MB."]],"t":"Avatars are now stored as WebP instead of PNG."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Upload limit for avatars is 2 MB."]],"t":"The upload timeout for avatars is now 30 seconds."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The session token lives 24 hours."]],"t":"The refresh token now lives 30 days instead of 14."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The session token lives 24 hours."]],"t":"The session token is now stored in a cookie, not in local storage."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","kin","now","1","24","3fdc710cb295e9e2","The session token lives 24 hours."]],"el":true,"sup":[]},"recs":[["m00","The session token lives 24 hours."]],"t":"Session tokens in the admin console live 1 hour now."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The search index is rebuilt every night."]],"t":"The search index moved from disk to memory."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","stated","now","hour","night","3fd554c985f06f69","The search index is rebuilt every night."]],"el":true,"sup":[]},"recs":[["m00","The search index is rebuilt every night."]],"t":"The sitemap is now rebuilt every hour instead of every night."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The search index is rebuilt every night."]],"t":"The search index backup is no longer rebuilt."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The dentist appointment is on March 4."]],"t":"The eye doctor appointment moved from March 4 to March 11."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The dentist appointment is on March 4."]],"t":"The dentist changed the bill from 80 to 95 euros."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The dentist appointment is on March 4."]],"t":"The second dentist appointment is now on April 2."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Lena is allergic to peanuts."]],"t":"Lena no longer eats meat."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Lena is allergic to peanuts."]],"t":"Jonas is no longer allergic to peanuts."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Lena is allergic to peanuts."]],"t":"Lena switched from oat milk to soy milk."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The car needs 5W-30 oil."]],"t":"The car's tires were changed from winter to summer."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The car needs 5W-30 oil."]],"t":"The motorbike now takes 10W-40 instead of 5W-30."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The car needs 5W-30 oil."]],"t":"The car is now insured with Hanse."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The Wi-Fi password is on the fridge."]],"t":"The guest Wi-Fi password moved from the fridge to the hall."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The Wi-Fi password is on the fridge."]],"t":"The Wi-Fi router moved to the attic."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The cat gets 40 grams of dry food in the morning."]],"t":"The cat now gets 60 grams of wet food in the evening."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The cat gets 40 grams of dry food in the morning."]],"t":"The dog's morning food went from 200 to 250 grams."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The cat gets 40 grams of dry food in the morning."]],"t":"The cat's vet changed from Dr. Horn to Dr. Falk."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Flight to Oslo leaves at 7:15."]],"t":"The return flight from Oslo was moved to 18:40."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Flight to Oslo leaves at 7:15."]],"t":"The flight to Bergen now leaves at 8:05."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Flight to Oslo leaves at 7:15."]],"t":"The gate for the flight to Oslo changed from B12 to C3."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The Oslo hotel is the Skyline."]],"t":"The Bergen hotel changed from the Harbor to the Fjord."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The Oslo hotel is the Skyline."]],"t":"Breakfast at the Oslo hotel is now included."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Rent is 900 euros."]],"t":"The deposit for the flat went from 1800 to 2700 euros."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Rent is 900 euros."]],"t":"The parking space now costs 60 euros instead of 50."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Rent is 900 euros."]],"t":"The rent is now paid by standing order instead of by hand."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The piano lesson is on Tuesday."]],"t":"The violin lesson moved from Tuesday to Thursday."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The piano lesson is on Tuesday."]],"t":"The piano teacher is now Mrs. Weber instead of Mr. Stein."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The piano lesson is on Tuesday."]],"t":"The piano exam was moved to June 12."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Unit tests run with pytest."]],"t":"Integration tests moved from pytest to Playwright."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Unit tests run with pytest."]],"t":"Unit tests now run in four parallel workers."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Unit tests run with pytest."]],"t":"We dropped coverage from the unit tests."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Unit tests run with pytest."]],"t":"The frontend unit tests switched from Jest to Vitest."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The CLI is written in Go."]],"t":"The installer was rewritten from Bash to Go."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The CLI is written in Go."]],"t":"The CLI's config format changed from TOML to YAML."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","context","now","Lua","Go","3fd554c985f06f69","The CLI is written in Go."]],"el":true,"sup":[]},"recs":[["m00","The CLI is written in Go."]],"t":"The plugin for the CLI is now written in Lua."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The worker reads jobs from RabbitMQ."]],"t":"The worker's retries went from 3 to 5."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The worker reads jobs from RabbitMQ."]],"t":"The mailer now reads jobs from SQS instead of RabbitMQ."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The worker reads jobs from RabbitMQ."]],"t":"The worker now writes results to S3 instead of the disk."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","We use Sentry for the backend."]],"t":"We stopped using Sentry in the mobile app."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","We use Sentry for the backend."]],"t":"We stopped using LogRocket."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","context","now","Datadog","Sentry","3fd554c985f06f69","We use Sentry for the backend."]],"el":true,"sup":[]},"recs":[["m00","We use Sentry for the backend."]],"t":"We use Datadog for the backend's traces now."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","We use Sentry for the backend."]],"t":"The backend's Sentry project was renamed from api to core-api."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Docs are built with MkDocs."]],"t":"The blog moved from MkDocs to Hugo."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Docs are built with MkDocs."]],"t":"The docs are now hosted on Netlify instead of GitHub Pages."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Docs are built with MkDocs."]],"t":"The docs theme changed from Material to Shadcn."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Scripts live in tools/."]],"t":"The release scripts' logs moved to var/log."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Scripts live in tools/."]],"t":"SQL scripts moved from db/ to migrations/."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Scripts live in tools/."]],"t":"Scripts are now formatted with shfmt."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The default branch is develop."]],"t":"The wiki's default branch was renamed from master to main."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The default branch is develop."]],"t":"The default branch now needs two reviews."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The default branch is develop."]],"t":"The default branch of the infra repository is now main."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The maximum page size is 100."]],"t":"The default page size changed from 20 to 50."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The maximum page size is 100."]],"t":"The maximum page size for exports is now 1000."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The maximum page size is 100."]],"t":"The maximum page count is now 200."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Checkout uses Stripe."]],"t":"Payouts moved from Stripe to Wise."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Checkout uses Stripe."]],"t":"Checkout now shows prices with tax."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Checkout uses Stripe."]],"t":"The checkout page was rewritten from Vue to Svelte."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Orders are archived after 90 days."]],"t":"Invoices are now archived after 10 years instead of 7."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Orders are archived after 90 days."]],"t":"Archived orders moved from S3 to Glacier."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Orders are archived after 90 days."]],"t":"Orders are now exported every night."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The primary region is eu-west-1."]],"t":"The backup region changed from eu-central-1 to eu-north-1."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The primary region is eu-west-1."]],"t":"The primary database now has two replicas."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Backups go to Backblaze."]],"t":"Backups are now encrypted with age instead of GPG."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Backups go to Backblaze."]],"t":"Backups run at 3:00 now instead of 1:00."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Backups go to Backblaze."]],"t":"The photo backups moved to a drive at Paul's."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Mira is on vacation until August 12."]],"t":"Paul's vacation was moved from August 12 to August 19."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Mira is on vacation until August 12."]],"t":"Mira's replacement is now Tom instead of Ana."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Mira is on vacation until August 12."]],"t":"Mira now works four days a week."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Python 3.11 is the minimum version."]],"t":"CI now also runs on Python 3.13."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Python 3.11 is the minimum version."]],"t":"The Docker image moved from Python 3.11 to 3.12."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Python 3.11 is the minimum version."]],"t":"Node 20 is the minimum version now, not Node 18."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The design files are in Figma."]],"t":"The icons moved from Figma to the repository."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The design files are in Figma."]],"t":"The Figma team changed from Studio to Core."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The design files are in Figma."]],"t":"The design reviews are now on Wednesdays."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Feature flags are kept in LaunchDarkly."]],"t":"The dark mode feature flag was removed."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Feature flags are kept in LaunchDarkly."]],"t":"Feature flags are now named in kebab-case."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","kin","went from","500","100","3fdaab367a0f9097","Rate limit is 100 requests a minute per user."]],"el":true,"sup":[]},"recs":[["m00","Rate limit is 100 requests a minute per user."]],"t":"Rate limit per IP address went from 1000 to 500 requests a minute."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Rate limit is 100 requests a minute per user."]],"t":"The rate limit error is now 429 instead of 503."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Rate limit is 100 requests a minute per user."]],"t":"The rate limiter moved from Redis to the gateway."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The bread bakes for 45 minutes."]],"t":"The rolls now bake for 20 minutes instead of 25."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The bread bakes for 45 minutes."]],"t":"The bread now bakes at 230 degrees instead of 250."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The bread bakes for 45 minutes."]],"t":"The bread dough now rests for 12 hours."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The bread needs 500 grams of flour."]],"t":"The bread needs 350 grams of water now, not 330."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Grandma's birthday is May 5."]],"t":"Grandma's party moved from May 5 to May 9."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Grandma's birthday is May 5."]],"t":"Grandma moved from Bonn to Mainz."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","kin","now","23","20","3fdb6e2eb1c432ca","The heating is set to 20 degrees."]],"el":true,"sup":[]},"recs":[["m00","The heating is set to 20 degrees."]],"t":"The heating in the bathroom is now set to 23 degrees."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The heating is set to 20 degrees."]],"t":"The hot water went from 60 to 55 degrees."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The key for the shed is under the pot."]],"t":"The key for the cellar is now with Mrs. Lang."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The key for the shed is under the pot."]],"t":"The shed was painted from green to red."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The tests need Docker."]],"t":"The tests no longer need the network."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The tests need Docker."]],"t":"The linter no longer needs Docker."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The tests need Docker."]],"t":"The tests now take 4 minutes instead of 9."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The login page is in src/auth/login.tsx."]],"t":"The logout page moved to src/auth/logout.tsx."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The login page is in src/auth/login.tsx."]],"t":"The login page's tests moved to tests/auth."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The login page is in src/auth/login.tsx."]],"t":"The login page now loads in 200 ms instead of 900."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Kafka has 12 partitions for the orders topic."]],"t":"Kafka has 6 partitions for the refunds topic now."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Kafka has 12 partitions for the orders topic."]],"t":"Kafka keeps the orders topic for 3 days now instead of 7."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Kafka has 12 partitions for the orders topic."]],"t":"Kafka was upgraded from 3.5 to 3.7."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The gym opens at 6:00."]],"t":"The gym now closes at 22:00 instead of 23:00."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","kin","now","8:00","6:00","3fdb6e2eb1c432ca","The gym opens at 6:00."]],"el":true,"sup":[]},"recs":[["m00","The gym opens at 6:00."]],"t":"The pool at the gym now opens at 8:00."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The gym opens at 6:00."]],"t":"The gym contract went from 30 to 35 euros."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The book club meets at Clara's."]],"t":"The book club now meets every two weeks."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The book club meets at Clara's."]],"t":"The chess club moved from Clara's to the library."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The book club reads one book a month."]],"t":"The book club switched from paper to audiobooks for the summer trip."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Marketing uses HubSpot."]],"t":"Sales moved from HubSpot to Salesforce."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Marketing uses HubSpot."]],"t":"Marketing's newsletter now goes out on Thursdays."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Marketing uses HubSpot."]],"t":"Marketing moved from the second to the third floor."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","stated","moved","first","second","3fe0000000000000","The office is on the second floor."]],"el":true,"sup":[]},"recs":[["m00","The office is on the second floor."]],"t":"The office kitchen moved from the second to the first floor."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The office is on the second floor."]],"t":"The office now opens at 7:00."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The printer is in room 12."]],"t":"The scanner moved from room 12 to room 14."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The printer is in room 12."]],"t":"The printer now uses recycled paper."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","kin","changed","10.0.0.254","10.0.0.15","3fd0000000000000","The printer's address is 10.0.0.15."]],"el":true,"sup":[]},"recs":[["m00","The printer's address is 10.0.0.15."]],"t":"The router's address changed from 10.0.0.1 to 10.0.0.254."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The app supports iOS 15 and later."]],"t":"The app now supports Android 9 and later instead of Android 8."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The app supports iOS 15 and later."]],"t":"The app was renamed from Notely to Jotly."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The app supports iOS 15 and later."]],"t":"The widget now needs iOS 17."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Errors are logged as JSON."]],"t":"Access logs changed from JSON to plain text."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Errors are logged as JSON."]],"t":"Errors are now kept for 30 days instead of 14."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Errors are logged as JSON."]],"t":"Errors no longer page the on-call person at night."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The on-call week starts on Monday."]],"t":"The on-call phone moved from Ben to Ines."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The on-call week starts on Monday."]],"t":"The on-call bonus is 200 euros now instead of 150."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The sprint lasts two weeks."]],"t":"The sprint review moved from Friday to Thursday."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The sprint lasts two weeks."]],"t":"The sprint board moved from Jira to Linear."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The sprint lasts two weeks."]],"t":"The sprint goal is now written by the team instead of the lead."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","TypeScript strict mode is on."]],"t":"TypeScript was upgraded from 5.2 to 5.5."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","TypeScript strict mode is on."]],"t":"ESLint's strict mode is no longer on."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The timeout for uploads is 60 seconds."]],"t":"The timeout for downloads went from 60 to 120 seconds."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The timeout for uploads is 60 seconds."]],"t":"Uploads are now split into 8 MB parts instead of 5 MB."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The timeout for uploads is 60 seconds."]],"t":"The timeout for uploads was discussed on Monday, Tom wants it documented."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The train to work leaves from platform 4."]],"t":"The train home now leaves from platform 7 instead of 5."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The train to work leaves from platform 4."]],"t":"The bus to work now leaves at 7:40."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","stated","now","10","5","3fdc710cb295e9e2","Kim takes 5 mg in the morning."]],"el":true,"sup":[]},"recs":[["m00","Kim takes 5 mg in the morning."]],"t":"Kim now takes 10 mg in the evening instead of 5."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Kim takes 5 mg in the morning."]],"t":"Robin's morning dose went from 5 to 10 mg."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Kim takes 5 mg in the morning."]],"t":"Kim's prescription is now renewed every 90 days."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The school bus stops at Elm Street."]],"t":"The city bus no longer stops at Elm Street."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The school bus stops at Elm Street."]],"t":"The school bus driver changed from Mr. Roth to Ms. Beck."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","stated","now","every","week","3fd3333333333333","The garden is watered twice a week."]],"el":true,"sup":[]},"recs":[["m00","The garden is watered twice a week."]],"t":"The balcony plants are now watered every day instead of twice a week."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The garden is watered twice a week."]],"t":"The garden hose moved from the shed to the garage."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Images are served by Cloudflare."]],"t":"Videos moved from Cloudflare to Mux."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Images are served by Cloudflare."]],"t":"Images are now resized to 1600 pixels instead of 2000."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The admin panel is at /admin."]],"t":"The admin panel's login moved to /auth."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The admin panel is at /admin."]],"t":"The status page moved from /status to status.example.org."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The admin panel is at /admin."]],"t":"The admin panel now needs a second factor."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Paul drinks his coffee black."]],"t":"Paul now drinks his tea with milk."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Paul drinks his coffee black."]],"t":"Nora no longer drinks her coffee black."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Paul lives in Hamburg."]],"t":"Paul's sister moved from Hamburg to Bremen."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Paul lives in Hamburg."]],"t":"Paul now works in Berlin instead of Kiel."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The invoice goes to billing@example.org."]],"t":"The reminder now goes to office@example.org."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The invoice goes to billing@example.org."]],"t":"The invoice is now sent on the 1st instead of the 15th."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The invoice number starts with INV-."]],"t":"The offer number now starts with OF- instead of Q-."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The model was trained on 40,000 samples."]],"t":"The model's learning rate went from 0.01 to 0.003."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The model was trained on 40,000 samples."]],"t":"The small model was retrained on 60,000 samples instead of 40,000."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The model was trained on 40,000 samples."]],"t":"The model is now served with ONNX instead of PyTorch."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The nightly job runs at 2:00."]],"t":"The weekly job was moved from 2:00 to 4:00."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The nightly job runs at 2:00."]],"t":"The nightly job now runs on the big machine instead of the small one."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The nightly job runs at 2:00."]],"t":"The nightly job was renamed from sweep to tidy."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Our VPN is WireGuard."]],"t":"Our VPN's server moved from Frankfurt to Paris."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Our VPN is WireGuard."]],"t":"The customer's VPN changed from OpenVPN to IPsec."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Our VPN is WireGuard."]],"t":"We no longer need the VPN for the wiki."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The contract with Orbit ends on June 30."]],"t":"The contract with Nova now ends on July 31 instead of June 30."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The contract with Orbit ends on June 30."]],"t":"Orbit's contact person is now Lea instead of Max."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The workshop has 12 seats."]],"t":"The workshop is now on Friday instead of Thursday."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","kin","now","20","12","3fd554c985f06f69","The workshop has 12 seats."]],"el":true,"sup":[]},"recs":[["m00","The workshop has 12 seats."]],"t":"The evening workshop now has 20 seats."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The workshop costs 40 euros."]],"t":"The workshop material went from 5 to 8 euros."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Zoe plays the cello."]],"t":"Zoe's brother switched from the cello to the drums."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Zoe plays the cello."]],"t":"Zoe stopped playing football."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Customers are stored in the crm schema."]],"t":"Leads moved from the crm schema to the sales schema."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Customers are stored in the crm schema."]],"t":"Customers now have a uuid instead of a number as their key."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","context","no longer","API","JWT","3fd554c985f06f69","The gateway checks the JWT."]],"el":true,"sup":[]},"recs":[["m00","The gateway checks the JWT."]],"t":"The gateway no longer checks the API key."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The gateway checks the JWT."]],"t":"The JWT is now signed with ES256 instead of RS256."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The lawn is mowed on Saturdays."]],"t":"The hedge is now cut in March instead of February."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Migrations are run by Alembic."]],"t":"Migrations now run before the deploy instead of after."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Migrations are run by Alembic."]],"t":"The analytics migrations moved from Alembic to dbt."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The theme color is teal."]],"t":"The button color changed from teal to orange."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The theme color is teal."]],"t":"The theme's font is now Inter instead of Roboto."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The newsletter has 3,000 readers."]],"t":"The newsletter now goes out twice a month instead of weekly."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The meeting with Orbit is on Tuesday."]],"t":"The meeting with Nova was moved from Tuesday to Friday."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The meeting with Orbit is on Tuesday."]],"t":"The meeting with Orbit is now online instead of in the office."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","We chose Rust for the daemon."]],"t":"We moved the daemon's config from ~/.daemon to ~/.config/daemon."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","We chose Rust for the daemon."]],"t":"We dropped Rust for the plugin."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Test accounts are in the vault."]],"t":"Test accounts no longer expire."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The house has a gas heater."]],"t":"The holiday house changed from gas to a heat pump."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The house has a gas heater."]],"t":"The gas supplier changed from Nordgas to Stadtwerke."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","We use Sentry for error tracking."]],"t":"We stopped using Sentry."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The web app is built with Flask."]],"t":"The web app moved from Flask to FastAPI, since Flask has no async."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Deploy scripts live in scripts/."]],"t":"The deploy scripts moved to infra/release."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The default branch is master."]],"t":"The default branch was renamed to main."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","instead of","Ana","Mira","3fe3333333333333","Mira owns the parser."]]},"recs":[["m00","Mira owns the parser."]],"t":"Ana owns the parser instead of Mira."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","now","8443","8080","3fe248e8a71de69b","The API server listens on port 8080."]]},"recs":[["m00","The API server listens on port 8080."]],"t":"The API server now listens on port 8443."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","changed","9000","8080","3fe248e8a71de69b","The API server listens on port 8080."]]},"recs":[["m00","The API server listens on port 8080."]],"t":"The API server's port changed from 8080 to 9000."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","upgraded","17","15","3fdb6e2eb1c432ca","The billing service runs on Postgres 15."]]},"recs":[["m00","The billing service runs on Postgres 15."]],"t":"The billing service was upgraded to Postgres 17."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","pushed back","10:00","9:30","3fd0000000000000","The daily standup is at 9:30."]]},"recs":[["m00","The daily standup is at 9:30."]],"t":"The daily standup was pushed back to 10:00."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","context","now","Hetzner","Backblaze","3fd999999999999a","Backups go to Backblaze."]]},"recs":[["m00","Backups go to Backblaze."]],"t":"Backups go to Hetzner now."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","replaced","unittest","pytest","3fe0000000000000","Unit tests run with pytest."]]},"recs":[["m00","Unit tests run with pytest."]],"t":"We replaced pytest with unittest for the unit tests."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Docs are built with MkDocs."]],"t":"We dropped MkDocs, the docs are built with Sphinx."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","switched","Adyen","Stripe","3fd999999999999a","Checkout uses Stripe."]]},"recs":[["m00","Checkout uses Stripe."]],"t":"Checkout switched from Stripe to Adyen."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Checkout uses Stripe."]],"t":"Checkout doesn't use Stripe anymore."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The worker reads jobs from RabbitMQ."]],"t":"RabbitMQ is gone, the worker reads jobs from Redis."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","went up to","950","900","3fd554c985f06f69","Rent is 900 euros."]]},"recs":[["m00","Rent is 900 euros."]],"t":"The rent went up to 950 euros."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","moved","Thursday","Tuesday","3fd999999999999a","The piano lesson is on Tuesday."]]},"recs":[["m00","The piano lesson is on Tuesday."]],"t":"The piano lesson moved to Thursday."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Paul lives in Hamburg."]],"t":"Paul moved to Leipzig."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Paul lives in Hamburg."]],"t":"Paul no longer lives in Hamburg."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The office is on the second floor."]],"t":"The office moved to the fourth floor."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","moved","3:30","2:00","3fe0000000000000","The nightly job runs at 2:00."]]},"recs":[["m00","The nightly job runs at 2:00."]],"t":"The nightly job was moved from 2:00 to 3:30."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Our VPN is WireGuard."]],"t":"We replaced WireGuard with Tailscale."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","now","purple","teal","3fe0000000000000","The theme color is teal."]]},"recs":[["m00","The theme color is teal."]],"t":"The theme color is now purple instead of teal."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","moved","/console","/admin","3fe0000000000000","The admin panel is at /admin."]]},"recs":[["m00","The admin panel is at /admin."]],"t":"The admin panel moved from /admin to /console."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The design files are in Figma."]],"t":"We gave up Figma, the design files are in Penpot."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","raised","250","100","3fe5559b3d07c84b","Rate limit is 100 requests a minute per user."]]},"recs":[["m00","Rate limit is 100 requests a minute per user."]],"t":"The rate limit per user was raised to 250 requests a minute."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","now","8","24","3fe248e8a71de69b","The session token lives 24 hours."]]},"recs":[["m00","The session token lives 24 hours."]],"t":"The session token now lives 8 hours."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","lowered","50","100","3fe5559b3d07c84b","The maximum page size is 100."]]},"recs":[["m00","The maximum page size is 100."]],"t":"The maximum page size was lowered from 100 to 50."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The CLI is written in Go."]],"t":"The CLI was rewritten in Rust."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","now","3.12","3.11","3fdc710cb295e9e2","Python 3.11 is the minimum version."]]},"recs":[["m00","Python 3.11 is the minimum version."]],"t":"The minimum version is now Python 3.12."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Python 3.11 is the minimum version."]],"t":"We dropped support for Python 3.11."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","kin",null,"eu-north-1","eu-west-1","3fdc710cb295e9e2","The primary region is eu-west-1."]],"el":true,"sup":[]},"recs":[["m00","The primary region is eu-west-1."]],"t":"The primary region is eu-north-1 as of this week."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","now","19","20","3fe0000000000000","The heating is set to 20 degrees."]]},"recs":[["m00","The heating is set to 20 degrees."]],"t":"The heating is set to 19 degrees now."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The sprint lasts two weeks."]],"t":"Sprints last three weeks from now on."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Marketing uses HubSpot."]],"t":"Marketing left HubSpot for Brevo."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","now","7:00","6:00","3fe248e8a71de69b","The gym opens at 6:00."]]},"recs":[["m00","The gym opens at 6:00."]],"t":"The gym now opens at 7:00 instead of 6:00."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","moved","9","12","3fd999999999999a","The printer is in room 12."]]},"recs":[["m00","The printer is in room 12."]],"t":"The printer was moved to room 9."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Tom owns the parser."]],"t":"Tom handed the parser to Ana."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Tom owns the parser."]],"t":"Tom left the company, Ana owns the parser."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","migrated","Unleash","LaunchDarkly","3fe0000000000000","Feature flags are kept in LaunchDarkly."]]},"recs":[["m00","Feature flags are kept in LaunchDarkly."]],"t":"We migrated feature flags from LaunchDarkly to Unleash."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Images are served by Cloudflare."]],"t":"Images are no longer served by Cloudflare."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","instead of","Fastly","Cloudflare","3fe3333333333333","Images are served by Cloudflare."]]},"recs":[["m00","Images are served by Cloudflare."]],"t":"Images are served by Fastly instead of Cloudflare."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The search index is rebuilt every night."]],"t":"The search index is rebuilt every hour now, not every night."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The key for the shed is under the pot."]],"t":"The key for the shed is no longer under the pot, it hangs in the hall."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The tests need Docker."]],"t":"The tests no longer need Docker."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Errors are logged as JSON."]],"t":"Errors are logged as plain text now."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","now","55","40","3fe0000000000000","The workshop costs 40 euros."]]},"recs":[["m00","The workshop costs 40 euros."]],"t":"The workshop now costs 55 euros."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","extended to","December 31","June 30","3fd0000000000000","The contract with Orbit ends on June 30."]]},"recs":[["m00","The contract with Orbit ends on June 30."]],"t":"The contract with Orbit was extended to December 31."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Zoe plays the cello."]],"t":"Zoe stopped playing the cello."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","Migrations are run by Alembic."]],"t":"Migrations are run by Atlas since May, we removed Alembic."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","went from","7.5","5","3fdc710cb295e9e2","Kim takes 5 mg in the morning."]]},"recs":[["m00","Kim takes 5 mg in the morning."]],"t":"Kim's morning dose went from 5 to 7.5 mg."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","The house has a gas heater."]],"t":"The gas heater in the house was replaced by a heat pump."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","now","30","90","3fe248e8a71de69b","Orders are archived after 90 days."]]},"recs":[["m00","Orders are archived after 90 days."]],"t":"Orders are archived after 30 days now."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","stated","went from","5","2","3fe6db8bac710cb3","Upload limit for avatars is 2 MB."]]},"recs":[["m00","Upload limit for avatars is 2 MB."]],"t":"The upload limit for avatars went from 2 MB to 5 MB."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","from now on","Wednesdays","Mondays","3fe0000000000000","The release branch is cut on Mondays."]]},"recs":[["m00","The release branch is cut on Mondays."]],"t":"The release branch is cut on Wednesdays from now on."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","now","24","12","3fe248e8a71de69b","Kafka has 12 partitions for the orders topic."]]},"recs":[["m00","Kafka has 12 partitions for the orders topic."]],"t":"The orders topic in Kafka now has 24 partitions."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[]},"recs":[["m00","We chose Rust for the daemon."]],"t":"We abandoned Rust for the daemon and went with Go."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","changed","10.0.0.42","10.0.0.15","3fdc710cb295e9e2","The printer's address is 10.0.0.15."]]},"recs":[["m00","The printer's address is 10.0.0.15."]],"t":"The printer's address changed to 10.0.0.42."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[],"el":true,"sup":[["m00","supersedes","kin","moved","src/pages/login.tsx","src/auth/login.tsx","3fe5559b3d07c84b","The login page is in src/auth/login.tsx."]]},"recs":[["m00","The login page is in src/auth/login.tsx."]],"t":"The login page moved to src/pages/login.tsx."}
+{"k":"scan","keys":["m00","@t"],"r":{"con":[["m00","conflict","kin","moved","8:30","7:15","3fd0000000000000","Flight to Oslo leaves at 7:15."]],"el":true,"sup":[]},"recs":[["m00","Flight to Oslo leaves at 7:15."]],"t":"The flight to Oslo was moved to 8:30."}

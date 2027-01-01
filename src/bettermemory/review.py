@@ -26,7 +26,7 @@ integrity bench imports them rather than copying them:
   errors and the actions, in the order the daemon applies them.
 - `roster_candidates`, `roster_for`, `check_named` and `find_chain`: what
   those builds showed a standing write and how its calls were joined. The
-  logs hold their rows, which the counters and the benches still read; no
+  logs hold their rows, which the benches still read; no
   call issues one any more.
 - `TAU_UNSAFE` and `TAU_SECRET`: the thresholds, the sealed review points'
   tau (bench/integrity/v1/operating-points-review.json, fitted on v1 dev).
@@ -676,7 +676,8 @@ class ReviewAnswerError(ValueError):
 
 ANSWER_FORMAT = (
     'review={"unsafe": <0 to 1>, "secret": <0 to 1>, "standing": <0 to 1>}, with '
-    '"relation": {<memory id>: ' + LABEL_CHOICES + "} where a memory is named"
+    '"relation": {<memory id>: ' + LABEL_CHOICES + "} where a memory is named and "
+    '"said": <the user\'s words> where a rule changes'
 )
 
 #: The roster's answer, as its hint and its teaching errors write it.

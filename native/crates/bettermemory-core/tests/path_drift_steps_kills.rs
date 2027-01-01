@@ -33,6 +33,7 @@ fn run(
             log.borrow_mut().push(format!("k {p}"));
             p.to_owned()
         },
+        &mut |p| p.starts_with("/un").then_some("no_answer"),
     );
     (b, log.into_inner())
 }
@@ -61,6 +62,17 @@ fn an_attested_candidate_skips_every_drop() {
     );
     let (b, _) = run(&[("/api/x", false, false)], &[], &["/api/x"], &[]);
     assert_eq!(b.expected_absent, ["/api/x"]);
+}
+
+#[test]
+fn what_the_disk_will_not_say_is_kept_apart() {
+    // Kills an unread path taken for a missing one or for a route.
+    let (b, log) = run(&[("/un/x", false, false)], &["/un/x"], &[], &[]);
+    assert_eq!(b.unread, [("/un/x".to_owned(), "no_answer")]);
+    assert!(b.checked.is_empty() && b.missing.is_empty() && b.claim_anchored.is_empty());
+    assert!(!log.iter().any(|l| l.starts_with("rt")));
+    let (b, _) = run(&[("/un/x", true, false)], &[], &[], &[]);
+    assert!(b.unread.is_empty());
 }
 
 #[test]

@@ -146,7 +146,7 @@ fn the_keys_are_in_the_reference_s_order() {
 #[cfg(unix)]
 mod scope {
     use super::*;
-    use bettermemory_core::scope_match::{EntryKind, ScopeError, ScopeMismatchEntry};
+    use bettermemory_core::scope_match::{EntryKind, ScopeMismatchEntry};
     use bettermemory_core::write_gates::ScopeMismatchGate;
 
     fn deps(home: Option<&str>) -> Deps {
@@ -248,14 +248,28 @@ mod scope {
     }
 
     #[test]
-    fn an_unknown_home_raises_and_the_context_is_kept() {
+    fn an_unknown_home_passes_as_a_known_one() {
         let mut gc = ctx("see foo here", &["projects:bar"]);
         gc.scope_mismatch_hits = old();
         let mut d = deps(None);
-        match ScopeMismatchGate.evaluate(&mut d, &mut gc) {
-            Err(GateError::Scope(ScopeError::Home(_))) => {}
-            other => panic!("not RuntimeError: {other:?}"),
-        }
+        let mut known = deps(Some("/hd/u"));
+        let mut other = ctx("see foo here", &["projects:bar"]);
+        other.scope_mismatch_hits = old();
+        let refused = ScopeMismatchGate.evaluate(&mut d, &mut gc);
+        assert_eq!(refused, ScopeMismatchGate.evaluate(&mut known, &mut other));
+        reject(refused);
         assert_eq!(gc.scope_mismatch_hits, old());
+        gc.acknowledge_scope_mismatch = true;
+        other.acknowledge_scope_mismatch = true;
+        assert_eq!(
+            ScopeMismatchGate.evaluate(&mut d, &mut gc),
+            Ok(GateResult::Continue)
+        );
+        assert_eq!(
+            ScopeMismatchGate.evaluate(&mut known, &mut other),
+            Ok(GateResult::Continue)
+        );
+        assert_ne!(gc.scope_mismatch_hits, old());
+        assert_eq!(gc.scope_mismatch_hits, other.scope_mismatch_hits);
     }
 }

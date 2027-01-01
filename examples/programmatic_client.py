@@ -9,8 +9,8 @@ server directly from your own code, for use cases like:
 - a custom agent that wants memory tools but isn't using a third-party
   MCP host
 - bulk-loading a fresh store from a script
-- one-off curation passes too elaborate for the `bettermemory health`
-  CLI
+- one-off curation passes too elaborate for the `bettermemory`
+  command line
 
 The protocol is the same MCP JSON-RPC 2.0 surface every client speaks;
 we use the official `mcp` Python SDK (already a runtime dependency of
@@ -201,15 +201,12 @@ async def _walk_through_one_session(storage_dir: Path) -> None:
 
             # ---- Step 4: search ------------------------------------
             # Each hit carries a `staleness_verdict` field (fresh,
-            # spot_check_recommended or spot_check_required) derived
-            # from calendar age, drift against `verified_paths`, and
-            # git commits since `last_verified_at`. Brand-new writes
-            # surface as `spot_check_required` because the body has
-            # never been spot-checked yet (`last_verified_at` is
-            # null); a subsequent `memory_update(id, verified=True)`
-            # call drops the verdict to `fresh`. This is the
-            # signal the model uses to decide whether to spot-check
-            # before relying on the hit.
+            # spot_check_recommended or spot_check_required). A new
+            # write reads `fresh`: nothing failed and nothing objects.
+            # Another verdict asks for a check, for example because a
+            # path the memory cites is gone or commits touched it, and
+            # the hit's `reason` says why. Once you checked it and it
+            # still holds, `memory_update(id, verified=True)` says so.
             print("# 4. memory_search: hits carry staleness_verdict")
             search_result = await session.call_tool(
                 "memory_search",

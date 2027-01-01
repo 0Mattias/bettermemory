@@ -213,26 +213,20 @@ pub fn rekey_payload(old_key: &[u8], new_key: &[u8]) -> PyValue {
 }
 
 /// `log._rekey_fingerprints`: the old and new names a rekey row's payload
-/// gives, or None. Err(RecursionError) for a payload nested past
-/// [`json::MAX_DEPTH`], which the reference does not catch either.
-pub fn rekey_fingerprints(row: &LogRow) -> Result<Option<(PyStr, PyStr)>, PyError> {
-    let payload = match json::loads(&unicode::cps(&row.payload)) {
-        Ok(payload) => payload,
-        Err(PyError::RecursionError) => return Err(PyError::RecursionError),
-        Err(_) => return Ok(None),
-    };
+/// gives, or None where it gives none, a payload nested past
+/// [`json::MAX_DEPTH`] among them.
+pub fn rekey_fingerprints(row: &LogRow) -> Option<(PyStr, PyStr)> {
+    let payload = json::loads(&unicode::cps(&row.payload)).ok()?;
     if !matches!(payload, PyValue::Dict(_)) {
-        return Ok(None);
+        return None;
     }
-    Ok(
-        match (
-            payload.get("old_fingerprint"),
-            payload.get("new_fingerprint"),
-        ) {
-            (Some(PyValue::Str(old)), Some(PyValue::Str(new))) => Some((old.clone(), new.clone())),
-            _ => None,
-        },
-    )
+    match (
+        payload.get("old_fingerprint"),
+        payload.get("new_fingerprint"),
+    ) {
+        (Some(PyValue::Str(old)), Some(PyValue::Str(new))) => Some((old.clone(), new.clone())),
+        _ => None,
+    }
 }
 
 /// `log.is_fingerprint`: 64 lowercase hex digits, the only names a key
@@ -330,6 +324,8 @@ pub struct KeyRing {
     pub current: Option<Key>,
     /// `<store_id>.<prefix>.key`, by the prefix in its name.
     pub retired: BTreeMap<String, Key>,
+    /// `<store_id>.key.pending`, a key change's new key before its rename.
+    pub pending: Option<Key>,
     /// `<store_id>.head`, its bytes.
     pub head_file: Option<Vec<u8>>,
     /// `<store_id>.origin`, its bytes.
@@ -362,6 +358,17 @@ impl KeyRing {
             .cloned()
     }
 
+    /// `KeyRing.key_named_by_log`: [`Self::key_for_fingerprint`] for a check
+    /// of rows the log says this key signed, which a committed key change
+    /// may still have in its pending file.
+    pub fn key_named_by_log(&self, name: &str) -> Option<Key> {
+        self.key_for_fingerprint(name).or_else(|| {
+            self.pending
+                .clone()
+                .filter(|key| is_fingerprint(name) && fingerprint(key.bytes()) == name)
+        })
+    }
+
     /// `KeyRing.held_keys`: the current key, then the retired keys in
     /// file-name order, without repeats.
     pub fn held_keys(&self) -> Vec<Key> {
@@ -385,56 +392,24 @@ impl KeyRing {
     }
 
     /// `KeyRing.read_head`: `int(raw["seq"])` and `str(raw["mac"])`, None
-    /// when the file is absent or reads as no head. A `seq` that `int()`
-    /// refuses with OverflowError (an infinite float) is not caught by the
-    /// reference; it raises out of `verify_chain`, returned here as Err.
-    pub fn read_head(&self) -> Result<Option<Head>, PyError> {
-        let raw = match Self::read_json(&self.head_file) {
-            None => return Ok(None),
-            Some(Err(PyError::RecursionError)) => return Err(PyError::RecursionError),
-            Some(Err(_)) => return Ok(None),
-            Some(Ok(raw)) => raw,
-        };
-        let PyValue::Dict(_) = raw else {
-            return Ok(None);
-        };
-        let Some(seq) = raw.get("seq") else {
-            return Ok(None);
-        };
-        let seq = match py_int(seq) {
-            Ok(v) => v,
-            Err(PyError::OverflowError) => return Err(PyError::OverflowError),
-            Err(_) => return Ok(None),
-        };
-        let Some(mac) = raw.get("mac") else {
-            return Ok(None);
-        };
-        let mac = match py_str(mac) {
-            Ok(mac) => mac,
-            Err(PyError::RecursionError) => return Err(PyError::RecursionError),
-            Err(_) => return Ok(None),
-        };
-        if let Some(ts) = raw.get("ts") {
-            if let Err(error) = py_str(ts) {
-                return if error == PyError::RecursionError {
-                    Err(error)
-                } else {
-                    Ok(None)
-                };
-            }
+    /// when the file is absent or reads as no head.
+    pub fn read_head(&self) -> Option<Head> {
+        let raw = Self::read_json(&self.head_file)?.ok()?;
+        if !matches!(raw, PyValue::Dict(_)) {
+            return None;
         }
-        Ok(Some(Head { seq, mac }))
+        let seq = py_int(raw.get("seq")?).ok()?;
+        let mac = py_str(raw.get("mac")?).ok()?;
+        if let Some(ts) = raw.get("ts") {
+            py_str(ts).ok()?;
+        }
+        Some(Head { seq, mac })
     }
 
-    /// `KeyRing.read_origin`: Err(RecursionError) for a file nested past
-    /// [`json::MAX_DEPTH`], which the reference does not catch.
-    pub fn read_origin(&self) -> Result<Option<HistoryOrigin>, PyError> {
-        match Self::read_json(&self.origin_file) {
-            None => Ok(None),
-            Some(Ok(raw)) => Ok(parse_origin(&raw)),
-            Some(Err(PyError::RecursionError)) => Err(PyError::RecursionError),
-            Some(Err(_)) => Ok(None),
-        }
+    /// `KeyRing.read_origin`: None when the file is absent or reads as no
+    /// anchor.
+    pub fn read_origin(&self) -> Option<HistoryOrigin> {
+        parse_origin(&Self::read_json(&self.origin_file)?.ok()?)
     }
 }
 
@@ -478,6 +453,8 @@ pub struct ChainReport {
     /// ([`erased`]). The reference's dict has the key, after `rows`, only
     /// when there are any.
     pub erased: usize,
+    /// How many stand by an `emptied` row, there on the same terms.
+    pub emptied: usize,
     pub segments: Vec<ReportDict>,
     pub problems: Vec<ReportDict>,
     pub head: ReportDict,
@@ -612,18 +589,18 @@ fn segments_from(
     ring: &KeyRing,
     current_fingerprint: &str,
     origin_seq: Option<i64>,
-) -> Result<BTreeMap<i64, segments::Segment>, PyError> {
-    Ok(segments::segments_from(
+) -> BTreeMap<i64, segments::Segment> {
+    segments::segments_from(
         first_row,
         rekeys,
         ring,
         &unicode::cps(current_fingerprint),
         ring.current.as_ref(),
         origin_seq,
-    )?
+    )
     .into_iter()
     .map(|segment| (segment.first_seq, segment))
-    .collect())
+    .collect()
 }
 
 fn row_problem(row: &LogRow, name: &str) -> ReportDict {
@@ -671,8 +648,19 @@ pub trait LogSource {
     fn first(&self) -> Result<Option<LogRow>, Self::Error>;
     /// The `rekey` rows, in seq order.
     fn rekeys(&self) -> Result<Vec<LogRow>, Self::Error>;
-    /// The `erased` rows, in seq order.
+    /// The `erased` and `emptied` rows, in seq order.
     fn erased(&self) -> Result<Vec<LogRow>, Self::Error>;
+    /// The rows from the seq `first` to `last`, in seq order.
+    fn between(&self, first: i64, last: i64) -> Result<Vec<LogRow>, Self::Error> {
+        let mut out = Vec::new();
+        let _ = self.each(&mut |row| {
+            if (first..=last).contains(&row.seq) {
+                out.push(row.clone());
+            }
+            Ok(())
+        })?;
+        Ok(out)
+    }
     /// The first row in seq order whose seq is `seq`.
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, Self::Error>;
     /// Visit every row in seq order; `visit`'s error stops the walk.
@@ -693,7 +681,7 @@ impl LogSource for [LogRow] {
     fn erased(&self) -> Result<Vec<LogRow>, Self::Error> {
         Ok(self
             .iter()
-            .filter(|r| r.kind == erased::ERASED)
+            .filter(|r| r.kind == erased::ERASED || r.kind == erased::EMPTIED)
             .cloned()
             .collect())
     }
@@ -728,9 +716,7 @@ impl<E> From<PyError> for VerifyError<E> {
 }
 
 /// `log.verify_chain` over the rows the log holds from seq 1 on, in seq
-/// order. Err only where the reference raises: OverflowError for a head
-/// file whose `seq` is an infinite float, RecursionError for an origin
-/// file, rekey payload or head file nested past [`json::MAX_DEPTH`].
+/// order. Err only where the reference raises.
 pub fn verify_chain(
     rows: &[LogRow],
     ring: &KeyRing,
@@ -751,7 +737,7 @@ pub fn verify_chain_from<S: LogSource + ?Sized>(
     current_fingerprint: &str,
 ) -> Result<ChainReport, VerifyError<S::Error>> {
     let mut problems: Vec<ReportDict> = Vec::new();
-    let anchor = ring.read_origin()?;
+    let anchor = ring.read_origin();
     let anchored_row = match &anchor {
         Some(a) => source.at_seq(a.seq).map_err(VerifyError::Source)?,
         None => None,
@@ -792,13 +778,14 @@ pub fn verify_chain_from<S: LogSource + ?Sized>(
         ring,
         current_fingerprint,
         origin_seq,
-    )?;
+    );
     drop(rekeys);
     let erasures = if first_row.is_some() {
-        erased::erasures_from(&source.erased().map_err(VerifyError::Source)?, |row| {
+        erased::erasures_from(source, |row| {
             let (_, segment) = segment_map.range(..=row.seq).next_back()?;
             segment.key.clone()
         })
+        .map_err(VerifyError::Source)?
     } else {
         erased::Erasures::new()
     };
@@ -819,9 +806,10 @@ pub fn verify_chain_from<S: LogSource + ?Sized>(
     let mut last: Option<LogRow> = None;
     let mut count: usize = 0;
     let mut erased_count: usize = 0;
+    let mut emptied_count: usize = 0;
     let mut visit = |row: &LogRow| -> Result<(), PyError> {
         count += 1;
-        if row.kind == REKEY && rekey_fingerprints(row)?.is_none() {
+        if row.kind == REKEY && rekey_fingerprints(row).is_none() {
             problems.push(row_problem(row, "payload_invalid"));
         }
         if let Some(named) = segment_map.get(&row.seq) {
@@ -858,8 +846,12 @@ pub fn verify_chain_from<S: LogSource + ?Sized>(
             if !erased::row_stands(k.bytes(), row, &erasures) {
                 problems.push(row_problem(row, "mac_mismatch"));
                 segment.status = "tampered";
-            } else if erasures.contains_key(&row.seq) {
-                erased_count += 1;
+            } else {
+                match erasures.replaced_by(row) {
+                    Some(erased::EMPTIED) => emptied_count += 1,
+                    Some(_) => erased_count += 1,
+                    None => {}
+                }
             }
         }
         previous_mac = Some(row.mac.clone());
@@ -892,7 +884,7 @@ pub fn verify_chain_from<S: LogSource + ?Sized>(
         }
     }
 
-    let head = ring.read_head()?;
+    let head = ring.read_head();
     let last = last.as_ref();
     let head_dict: ReportDict = match (&head, last) {
         (None, _) => vec![("status", s("absent"))],
@@ -957,6 +949,7 @@ pub fn verify_chain_from<S: LogSource + ?Sized>(
         status,
         rows: count,
         erased: erased_count,
+        emptied: emptied_count,
         segments: segments
             .iter()
             .map(|s| {
@@ -1009,7 +1002,7 @@ pub fn chain_trust<S: LogSource + ?Sized>(
     ring: &KeyRing,
     current_fingerprint: &str,
 ) -> Result<ChainTrust, VerifyError<S::Error>> {
-    let anchor = ring.read_origin()?;
+    let anchor = ring.read_origin();
     let anchored_row = match &anchor {
         Some(a) => source.at_seq(a.seq).map_err(VerifyError::Source)?,
         None => None,
@@ -1032,7 +1025,7 @@ pub fn chain_trust<S: LogSource + ?Sized>(
         ring,
         current_fingerprint,
         origin_seq,
-    )?;
+    );
     Ok(ChainTrust {
         segments: map
             .into_iter()

@@ -105,6 +105,7 @@ __all__ = [
     "backlog_line",
     "batch_hint",
     "bring_back",
+    "bring_back_free",
     "bring_back_undone",
     "brought_back",
     "check_probability",
@@ -519,7 +520,19 @@ def bring_back_undone(store: Store, removed: Sequence[str]) -> None:
     removed one is older than the value now in force, so it stays out."""
     back = store.returned_rows(brought_back(store, removed))
     later = {i for i in {row["via"] for row in back.values()} if replaced_by(store, i)}
-    bring_back(store, [i for i, row in back.items() if row["via"] not in later])
+    bring_back_free(store, [i for i, row in back.items() if row["via"] not in later])
+
+
+def bring_back_free(store: Store, ids: Sequence[str]) -> None:
+    """`bring_back` for those of `ids` whose ``key:`` slot no other memory
+    holds by now (`handlers.slots.free`), read under the write lock. The
+    others stay out of force, as a value that was replaced since."""
+    # Imported here: `handlers.slots` imports this module.
+    from .handlers.slots import free
+
+    if ids:
+        with store.batch():
+            bring_back(store, free(store, ids))
 
 
 def made_rules(store: Store, ids: Sequence[str]) -> set[str]:
@@ -547,7 +560,8 @@ def standing_ids(
     left out unless `held`, which only the guard passes. With no `ids`
     the rows read are those that can be standing
     (`Store.standing_candidate_ids`), each decided here as before; every
-    record's row where the digest does not answer."""
+    record's row where the digest does not answer. One whose last day is
+    over (`store_ends`) directs nothing any more."""
     if ids is not None and not ids:
         return []
     if ids is None:
@@ -567,10 +581,13 @@ def standing_ids(
     if not candidates:
         return []
     resolved = in_force(store, candidates, admission)
+    ended = store.ended_ids(candidates)
     return [
         rid
         for rid in candidates
-        if not resolved[rid].history and (held or not resolved[rid].held)
+        if rid not in ended
+        and not resolved[rid].history
+        and (held or not resolved[rid].held)
     ]
 
 

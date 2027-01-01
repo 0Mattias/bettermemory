@@ -194,6 +194,8 @@ pub fn memory(id: PyStr, body: PyStr, updated: &str) -> Memory {
             verified_absent_path_targets: None,
             claims: Vec::new(),
             verified_head: None,
+            verified_blobs: None,
+            valid_until: None,
         },
         links: Vec::new(),
         corroborations: "0".to_owned(),
@@ -225,7 +227,7 @@ pub fn cell(v: &SqlValue) -> Value {
         SqlValue::Integer(n) => json!({ "i": n.to_string() }),
         SqlValue::Real(f) => json!({ "f": bits(*f) }),
         SqlValue::Text(t) => json!(t),
-        SqlValue::Blob(b) => json!({ "b": hex(b) }),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => json!({ "b": hex(b) }),
     }
 }
 

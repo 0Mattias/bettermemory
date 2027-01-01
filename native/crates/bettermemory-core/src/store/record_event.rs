@@ -19,11 +19,13 @@ use rusqlite::Connection;
 use super::create::Provider;
 use super::event_reads::CAPTURE_KINDS;
 use super::exception::{ExceptionFamily, StoreException};
+use super::forget::{forgets_any, was_forgotten};
 use super::open::WritableStore;
 use super::reads::{failure_of, set_busy_timeout, ReadError};
 use super::rows::{event_import_payload, not_telemetry};
 use super::tx::Transaction;
 use super::write::WriteError;
+use crate::erasure::without_told_text;
 use crate::event_hook::{is_busy, primary_code, BusyTimeout};
 use crate::event_redact::{name_fields, redact_event_fields, Spans};
 use crate::json::{canonical_payload, loads};
@@ -331,16 +333,36 @@ pub(super) struct BoundCall<'a> {
     pub deadline: PyValue,
 }
 
+/// The payload as a forget would have left it when it names a memory
+/// forgotten since its writer read it, None when it stands. One the log
+/// cannot spell is left for the append to refuse.
+fn told(
+    tx: &Transaction<'_>,
+    kind: &[u32],
+    payload: &PyValue,
+) -> Result<Option<PyValue>, WriteError> {
+    let conn = tx.connection();
+    if !forgets_any(conn)? || canonical_payload(payload).is_err() {
+        return Ok(None);
+    }
+    without_told_text(kind, payload, |id| {
+        let id = unicode::to_string(id).expect("a ULID is ASCII");
+        Ok(was_forgotten(conn, &id)?)
+    })
+}
+
 impl BoundCall<'_> {
     fn append(
         &self,
         tx: &mut Transaction<'_>,
         payload: &PreparedPayload,
     ) -> Result<LogRow, WriteError> {
+        let left = told(tx, self.kind, &payload.value)?;
+        let value = left.as_ref().unwrap_or(&payload.value);
         match self.session {
-            Session::Text(value) => tx.append_at(self.kind, &payload.value, value, None),
-            Session::Value(value) => {
-                tx.append_event(self.kind, &payload.value, value, &payload.actor_keys)
+            Session::Text(session) => tx.append_at(self.kind, value, session, None),
+            Session::Value(session) => {
+                tx.append_event(self.kind, value, session, &payload.actor_keys)
             }
         }
     }

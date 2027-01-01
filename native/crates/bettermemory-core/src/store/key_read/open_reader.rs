@@ -17,7 +17,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::log::segments::chain_segments;
-use crate::log::{fingerprint, Key, KeyRing, LogRow, LogSource, VerifyError};
+use crate::log::{fingerprint, Key, KeyRing, LogRow, LogSource};
 use crate::store::key_state::{KeyState, KeyStatus};
 use crate::store::rotation::{signs_a_segment, SegmentStart};
 use crate::unicode;
@@ -101,14 +101,13 @@ impl fmt::Debug for ReaderKeys {
 /// ring's current key as the open loaded it, and `ring` the ring as read
 /// after it, which names the log's segments; the origin anchor is read from
 /// its file under `state.keyring`, whatever its size, and `ring`'s copy of
-/// it is not asked. An origin file or a rekey payload nested past the JSON
-/// depth limit is `VerifyError::Py(RecursionError)` and a failed read of
-/// the log is `VerifyError::Source`: `_open_reader` catches neither.
+/// it is not asked. A failed read of the log passes on, as from
+/// `_open_reader`.
 pub fn reader_keys<S: LogSource + ?Sized>(
     source: &S,
     ring: &KeyRing,
     state: &KeyState,
-) -> Result<ReaderKeys, VerifyError<S::Error>> {
+) -> Result<ReaderKeys, S::Error> {
     if state.state == KeyStatus::Present {
         return Ok(ReaderKeys {
             key: state.key.clone(),
@@ -133,7 +132,7 @@ fn keeps<S: LogSource + ?Sized>(
     ring: &KeyRing,
     state: &KeyState,
     key: &Key,
-) -> Result<bool, VerifyError<S::Error>> {
+) -> Result<bool, S::Error> {
     // `matches`: `fingerprint(key) == expected`, the text meta records.
     if unicode::cps(&fingerprint(key.bytes())) == state.expected {
         return Ok(true);
@@ -141,7 +140,7 @@ fn keeps<S: LogSource + ?Sized>(
     // `keyring.read_origin()`: the file read whole, as the reference reads
     // it, through the ring on disk (`KeyFiles`), not the ring in memory,
     // whose loader leaves out a file over 1 MiB (`store::keys`).
-    if state.keyring.read_origin()?.is_some() {
+    if state.keyring.read_origin().is_some() {
         return Ok(true);
     }
     let segments = chain_segments(source, ring, &state.expected, Some(key))?;

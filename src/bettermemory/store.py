@@ -82,14 +82,16 @@ is a function of `self: Store` that `Store` binds by name
   to one store file.
 - `store_records`: the methods that write and read records, standing
   answers and tombstones, and the corroboration check.
-- `store_journal`: the episode journal's methods, its TTL prune and the
-  health report's gauge.
+- `store_journal`: the episode journal's methods, its TTL prune and its
+  gauge.
 - `store_tables`: verifications, conflicts, imports and quarantine: a put,
   a list and a delete each.
 - `store_membership`: the rows of the membership tables, their control
   rows and id counters, and the store id reissue.
 - `store_events`: the telemetry rows, the event reads with their window
-  memo, and the log's reads, refold and verification.
+  memo, and the log's rows.
+- `store_fold`: `log verify`: the log's chain and the tables against a
+  replay of it, in one pass and one snapshot.
 - `store_provenance`: each record's provenance label and the trust reads
   built on it.
 - `store_index`: the reads behind search (the FTS candidates, the links,
@@ -167,7 +169,6 @@ from .store_schema import (
     PAGE_SIZE as PAGE_SIZE,
     PROPOSALS_INDEX_SCHEMA,
     SESSION_INDEX_SCHEMA,
-    PROVENANCE_LABELS,
     SCHEMA,
     SCHEMA_VERSION,
     SYNCED,
@@ -187,6 +188,7 @@ from .store_schema import (
     TombstoneRow,
     TombstonedError,
     TrustRow,
+    UnaccountedError,
     UnmigratedV8DirectoryError as UnmigratedV8DirectoryError,
     _add_membership_tables as _add_membership_tables,
     holds_v8_files as holds_v8_files,
@@ -209,10 +211,13 @@ from .store_rows import (
     _apply_mutation as _apply_mutation,
     _event_from_columns,
     _iso as _iso,
-    _load_json,
+    _load_scopes,
     _record_columns as _record_columns,
     _scopes_text as _scopes_text,
     _table_rows as _table_rows,
+    readable,
+    text_of,
+    text_or_bytes,
     body_sha256 as body_sha256,
     event_import_payload,
 )
@@ -235,12 +240,14 @@ from . import store_journal as _journal
 from . import store_tables as _tables
 from . import store_membership as _membership
 from . import store_events as _events
+from . import store_fold as _fold
 from . import outside_input as _outside
 from . import store_provenance as _provenance
 from . import store_index as _index
 from . import store_returned as _returned
 from . import store_digest as _digest
 from . import store_forget as _forget
+from . import store_ends as _ends
 from .store_index import (
     _ADMISSION_INPUTS,
     _DOC_FREQS as _DOC_FREQS,
@@ -339,6 +346,8 @@ _RETRYABLE_CODES: dict[int, str] = {
 #: store (`Store.open_or_create`), and how often it looks again.
 CREATE_WAIT_SECONDS = 10.0
 _CREATE_POLL_SECONDS = 0.05
+#: How often a switch to WAL another writer keeps out is tried (`_switch_to_wal`).
+_WAL_POLL_SECONDS = 0.05
 
 _T = TypeVar("_T")
 
@@ -392,11 +401,27 @@ def retryable_code(exc: BaseException) -> str | None:
     return _RETRYABLE_CODES.get(code & 0xFF)
 
 
+def _switch_to_wal(conn: sqlite3.Connection) -> str:
+    """Put the file in WAL mode and return the mode it is in. A file still in
+    another mode (one copied in by hand) is switched here, and SQLite refuses
+    that at once, its busy timeout not used, while another connection writes:
+    the switch is tried again for as long as any other statement waits."""
+    deadline = time.monotonic() + CLI_BUSY_TIMEOUT_SECONDS
+    while True:
+        try:
+            return str(conn.execute("PRAGMA journal_mode = WAL").fetchone()[0])
+        except sqlite3.OperationalError as exc:
+            if retryable_code(exc) != STORE_BUSY or time.monotonic() >= deadline:
+                raise
+        time.sleep(_WAL_POLL_SECONDS)
+
+
 def _connect(path: Path) -> sqlite3.Connection:
     """The one way a store file is opened for writing: admitted first
     (`store_schema.admit_store`, which refuses a file whose schema this
     build did not write before anything is written to it), then the page
-    size for a new file, WAL, synchronous FULL, the CLI's busy timeout (a
+    size for a new file, WAL, synchronous FULL (EXTRA where the file cannot
+    be in WAL mode), the CLI's busy timeout (a
     connection opened for another role sets its own,
     `Store.set_busy_timeout`), foreign keys on, autocommit off so every
     write is an explicit transaction, and owner-only modes on the file and
@@ -414,12 +439,17 @@ def _connect(path: Path) -> sqlite3.Connection:
             # file holds a table, and WAL mode fixes it for good.
             conn.execute(f"PRAGMA page_size = {PAGE_SIZE}")
             conn.execute("PRAGMA foreign_keys = ON")
-            conn.executescript("PRAGMA journal_mode = WAL; PRAGMA schema_version")
+            mode = _switch_to_wal(conn)
+            conn.execute("PRAGMA schema_version").fetchone()
             # FULL, not NORMAL: in WAL mode NORMAL does not sync the WAL at
             # a COMMIT, while the head checkpoint written after each commit
             # is synced; a power loss could then leave the head naming a
-            # row the log lost, read as a deleted tail (ENG-328).
-            conn.execute("PRAGMA synchronous = FULL")
+            # row the log lost, read as a deleted tail (ENG-328). Where the
+            # file system has no WAL the store stays on a rollback journal,
+            # which needs EXTRA for the same: FULL does not sync the
+            # directory the journal is deleted from, so a power loss could
+            # bring the journal, and with it the state before, back.
+            conn.execute(f"PRAGMA synchronous = {'FULL' if mode == 'wal' else 'EXTRA'}")
             # What a delete or a shorter update frees is overwritten, so a
             # forgotten memory's words do not wait in a free page for the
             # next write to need it (`store_forget`).
@@ -505,6 +535,13 @@ class Store:
     # (`_handlers._kept_or_retryable`): a store error after the count moved
     # is one the call met after its write was kept.
     commits: int
+    # How many write transactions, and nested parts of one, this connection
+    # has taken back. A reader that keeps rows it read inside one compares it
+    # (`membership.Membership._all_projects`).
+    taken_back: int
+    # The seq up to which `store_ends` read the log on this connection, and
+    # the ids it found.
+    _dated: tuple[int, set[str]]
     # The busy timeout this connection was opened or last set with, in
     # seconds (`set_busy_timeout`): kept beside the connection so `reopen`,
     # which runs on another thread, reads it without touching a connection
@@ -514,6 +551,9 @@ class Store:
     # (id, log_mac) pairs whose pointer into the log verified; a row gets
     # a new MAC on every mutation, so a stale entry never matches.
     _pointer_cache: dict[tuple[str, str], bool]
+    # The hash of the record row each such log row puts, None for one this
+    # build can't tell (`store_provenance._row_stands`).
+    _logged_rows: dict[tuple[str, str], int | None]
     # The chain's segments (`log.chain_segments`), each with its key when
     # this machine holds it and whether it is foreign: read off the rekey
     # rows once per connection, on the first pointer that needs it.
@@ -565,6 +605,7 @@ class Store:
     ) -> None:
         self._path = path
         self._conn = conn
+        conn.text_factory = text_or_bytes
         self._keyring = keyring
         self._key = key
         self._read_key = None
@@ -580,10 +621,13 @@ class Store:
         self._tx_records = False
         self._tx_returns = {}
         self.commits = 0
+        self.taken_back = 0
+        self._dated = (0, set())
         # What `_connect` opened every connection with.
         self._busy_timeout = CLI_BUSY_TIMEOUT_SECONDS
         self._unaccounted_memory_ids = set()
         self._pointer_cache = {}
+        self._logged_rows = {}
         self._segments = None
         self._segments_end = 0
         self._forgotten_ids = ForgottenIds()
@@ -966,7 +1010,17 @@ class Store:
         close; the write lock only when there is."""
         assert self._key is not None
         own = fingerprint(self._key)
-        named = last_rekey_name(self._conn)
+        try:
+            named = last_rekey_name(self._conn)
+        except (sqlite3.Error, TypeError, ValueError) as exc:
+            # A row a text of which is not UTF-8, or whose seq is no number.
+            log.warning(
+                "store %s: the log's last rekey row could not be read (%s); the "
+                "store opens, and `bettermemory log verify` reports the row",
+                self._path,
+                exc,
+            )
+            return
         if named is None or named == own:
             return
         row: LogRow | None = None
@@ -1385,6 +1439,7 @@ class Store:
             self._flush_returns(conn)
             conn.execute("COMMIT")
         except BaseException:
+            self.taken_back += 1
             self._roll_back(conn)
             raise
         finally:
@@ -1420,6 +1475,7 @@ class Store:
             yield conn
             conn.execute(f"RELEASE {name}")
         except BaseException:
+            self.taken_back += 1
             self._last_appended, self._tx_first_seq = appended, first
             self._tx_records = records
             self._tx_returns = returns
@@ -1541,6 +1597,9 @@ class Store:
             return append_row(
                 conn, key=b"", kind=kind, payload=payload, session=session, ts=ts
             )
+        if self._tx_depth:
+            # A caller may have caught the error that ended the transaction.
+            self._require_open(conn)
         # Meta read again under the write lock: a rekey another connection
         # committed since this one opened names the key to sign with.
         key = _signing_key(conn, self._keyring, self._path, self._key)
@@ -1579,6 +1638,8 @@ class Store:
         _apply_mutation(conn, kind, payload, log_mac=row.mac)
         if kind in RECORD_MUTATION_KINDS:
             self._tx_records = True
+        if kind == "memory_put":
+            _ends.note_end(conn, payload, row.seq)
         if state is not None:
             for record_id in _returned.candidates(conn, kind, state):
                 self._tx_returns.setdefault(record_id, (state.record_id, session))
@@ -1713,6 +1774,7 @@ class Store:
     iter_tombstones = _records.iter_tombstones
     iter_tombstone_rows = _records.iter_tombstone_rows
     count_tombstones = _records.count_tombstones
+    removed_among = _records.removed_among
     restore = _records.restore
     delete_tombstone = _records.delete_tombstone
     _require_row = staticmethod(_records._require_row)
@@ -1733,7 +1795,6 @@ class Store:
     standing_candidate_ids = _records.standing_candidate_ids
     load_all = _records.load_all
     iter_active = _records.iter_active
-    list_summaries = _records.list_summaries
     load_tombstones = _records.load_tombstones
     list_tombstones = _records.list_tombstones
     load_tombstone = _records.load_tombstone
@@ -1770,7 +1831,6 @@ class Store:
     write_episode = _journal.write_episode
     write_floor = _journal.write_floor
     episodes_by_session = _journal.episodes_by_session
-    episodes_by_swarm = _journal.episodes_by_swarm
     episode_session_ids = _journal.episode_session_ids
     prunable_episode_sessions = _journal.prunable_episode_sessions
     prune_episode_sessions = _journal.prune_episode_sessions
@@ -1839,6 +1899,9 @@ class Store:
     # The outside-input label's read (outside_input.py): the records of
     # `ids` whose ``outside_input`` row has no confirmation after it.
     outside_withheld = _outside.withheld
+    # The last day a memory holds (store_ends.py).
+    ends_of = _ends.ends_of
+    ended_ids = _ends.ended_ids
     session_events_of_kinds = _events.session_events_of_kinds
     events_known_to = _events.events_known_to
     events_after = _events.events_after
@@ -1846,9 +1909,11 @@ class Store:
     events_since = _events.events_since
     _window_floor = _events._window_floor
     iter_events_backward = _events.iter_events_backward
+    iter_events_by_stamp_backward = _events.iter_events_by_stamp_backward
     log_rows = _events.log_rows
-    refold = _events.refold
-    log_verify = _events.log_verify
+    # The check of the log and of the tables against it (store_fold.py).
+    refold = _fold.refold
+    log_verify = _fold.log_verify
 
     # The search seams and the document frequency memo (store_index.py).
     query_candidates = _index.query_candidates
@@ -1869,7 +1934,6 @@ class Store:
     open_conflict_pairs = _index.open_conflict_pairs
     contradicted_at = _index.contradicted_at
     renewed_at = _index.renewed_at
-    negative_uses = _index.negative_uses
 
     # Provenance and trust (store_provenance.py).
     provenance_for = _provenance.provenance_for
@@ -1878,6 +1942,8 @@ class Store:
     _pointer_verified = _provenance._pointer_verified
     trust_rows = _provenance.trust_rows
     unaccounted_ids = _provenance.unaccounted_ids
+    logged_instead = _provenance.logged_instead
+    is_planted = _provenance.is_planted
     provenance_counts = _provenance.provenance_counts
     links_with_status = _provenance.links_with_status
     episode_provenance = _provenance.episode_provenance
@@ -1909,15 +1975,15 @@ class Store:
             return None if found is None else found[:3]
         admitted: set[str] = set()
         for row in self._conn.execute(_ADMISSION_INPUTS):
-            client = row["actor_client"]
-            model = row["actor_model"]
+            client = readable(row["actor_client"])
+            model = readable(row["actor_model"])
             actor = (
                 Actor(client=client, model=model)
                 if (client is not None or model is not None)
                 else None
             )
-            scopes = _load_json(row["scopes_json"], None)
-            if not isinstance(scopes, list):
+            scopes = _load_scopes(row["scopes_json"])
+            if scopes is None:
                 continue
             if admit(list(scopes), row["home_project"], actor):
                 admitted.add(str(row["id"]))
@@ -1984,24 +2050,24 @@ class Store:
         group_of = array("i")
         length_of = array("q")
         digest = self.digest_admission_rows()
-        rows: Iterable[tuple[int, str, str | None, str | None, str | None, int]]
+        rows: Iterable[tuple[int, str | None, str | None, str | None, str | None, int]]
         if digest is not None:
             rows = digest
         else:
             rows = (
                 (
                     int(row["rid"]),
-                    str(row["scopes_json"]),
-                    row["home_project"],
-                    row["actor_client"],
-                    row["actor_model"],
+                    text_of(row["scopes_json"]),
+                    readable(row["home_project"]),
+                    readable(row["actor_client"]),
+                    readable(row["actor_model"]),
                     0,
                 )
                 for row in self._conn.execute(_ADMISSION_INPUTS)
             )
         for rid, scopes_text, home_project, client, model, length in rows:
-            scopes = _load_json(scopes_text, None)
-            if not isinstance(scopes, list):
+            scopes = _load_scopes(scopes_text)
+            if scopes is None:
                 continue
             position = len(index)
             index[rid] = position
@@ -2069,8 +2135,8 @@ class Store:
             "SELECT m.scopes_json AS scopes_json, h.project AS home_project "
             "FROM memories m LEFT JOIN homes h ON h.record_id = m.id"
         ):
-            scopes = _load_json(row["scopes_json"], None)
-            if not isinstance(scopes, list):
+            scopes = _load_scopes(row["scopes_json"])
+            if scopes is None:
                 continue
             if not admit(list(scopes), row["home_project"]):
                 continue
@@ -2092,10 +2158,8 @@ class Store:
                 f"SELECT id, scopes_json FROM memories WHERE id IN ({marks})",
                 chunk,
             ):
-                scopes = _load_json(row["scopes_json"], None)
-                out[str(row["id"])] = (
-                    [str(s) for s in scopes] if isinstance(scopes, list) else []
-                )
+                scopes = _load_scopes(row["scopes_json"])
+                out[str(row["id"])] = [str(s) for s in scopes or ()]
         return out
 
     def category_rows(
@@ -2114,8 +2178,8 @@ class Store:
             "WHERE m.category = ? ORDER BY m.id",
             (category,),
         ):
-            scopes = _load_json(row["scopes_json"], None)
-            if not isinstance(scopes, list):
+            scopes = _load_scopes(row["scopes_json"])
+            if scopes is None:
                 continue
             if admit(list(scopes), row["home_project"]):
                 out.append(str(row["id"]))
@@ -2159,7 +2223,7 @@ class Store:
             "ORDER BY m.updated DESC, m.id DESC",
             params,
         ):
-            scopes = _load_json(row["scopes_json"], None)
+            scopes = _load_scopes(row["scopes_json"])
             if admit(
                 list(scopes) if isinstance(scopes, list) else [], row["home_project"]
             ):
@@ -2272,11 +2336,6 @@ class DefaultStoreSource:
     def for_request(self, ctx: Any | None) -> Store:
         return self._store
 
-    def principal_of(self, ctx: Any | None) -> str | None:
-        from . import identity
-
-        return identity.bind(ctx).actor.principal
-
 
 __all__ = [
     "Store",
@@ -2295,7 +2354,6 @@ __all__ = [
     "MUTATION_KINDS",
     "RecordHome",
     "StandingAnswer",
-    "PROVENANCE_LABELS",
     "SCHEMA",
     "SCHEMA_VERSION",
     "STORE_FILENAME",
@@ -2312,5 +2370,6 @@ __all__ = [
     "store_path",
     "TombstoneRow",
     "TombstonedError",
+    "UnaccountedError",
     "event_import_payload",
 ]

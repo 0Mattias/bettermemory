@@ -234,22 +234,22 @@ fn the_fixture_covers_every_ending() {
     };
     assert!(has(0, "bettermemory log verify: ok\n", "out"));
     assert!(has(1, "bettermemory log verify: tampered\n", "out"));
-    assert!(has(1, "bettermemory log verify: unverifiable\n", "out"));
+    assert!(has(3, "bettermemory log verify: unverifiable\n", "out"));
     assert!(has(0, "\"status\": \"ok\"", "out"));
     assert!(has(1, "\"status\": \"tampered\"", "out"));
     assert!(has(1, "anchor_mismatch", "out"));
     assert!(has(0, "other_store", "out"));
-    assert!(has(1, "cannot read the store at", "err"));
-    assert!(has(1, "the config does not load", "err"));
+    assert!(has(3, "cannot read the store at", "err"));
+    assert!(has(3, "the config does not load", "err"));
     assert!(has(2, "no bettermemory 9 store at", "err"));
     assert!(has(2, "holds no anchor", "err"));
-    assert!(has(1, "opens without its key", "err"));
+    assert!(has(3, "opens without its key", "err"));
     assert!(has(0, "is open for reading only", "err"));
     assert!(has(2, "usage: bettermemory log [-h]", "out"));
     assert!(has(75, "a restore is running", "err"));
     assert!(has(2, "which is under a system directory", "err"));
     assert!(has(1, "payload_invalid", "out"));
-    assert!(has(1, "Could not decode to UTF-8 column", "err"));
+    assert!(has(3, "Could not decode to UTF-8 column", "err"));
 }
 
 /// The ending the reference leaves to a traceback: one line that names

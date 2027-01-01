@@ -402,13 +402,12 @@ async def test_project_memories_survive_a_checkout_move(
     auto-scoped search for the project, with an empty result set as the
     only symptom.
     """
-    from bettermemory.origin import _primary_root_of, capture
+    from bettermemory.origin import capture
 
     old = tmp_path / "projects" / "myapp"
     new = tmp_path / "Documents" / "projects" / "myapp"
     checkout(old, remote=_REMOTE)
 
-    _primary_root_of.cache_clear()
     server, captured = server_factory(capture(cwd=old))
     assert captured["value"].worktree_root == str(old.resolve())
 
@@ -424,7 +423,6 @@ async def test_project_memories_survive_a_checkout_move(
     new.parent.mkdir(parents=True)
     shutil.move(str(old), str(new))
     assert not old.exists()
-    _primary_root_of.cache_clear()
     captured["value"] = capture(cwd=new)
     # Same repository, different absolute root: the exact shape a
     # path-keyed check would have excluded.
@@ -448,7 +446,7 @@ async def test_synced_memory_from_another_machine_surfaces_locally(
     Distinct from the move case in that the path was never local to
     begin with, and the home names a checkout of another machine.
     """
-    from bettermemory.origin import _primary_root_of, capture
+    from bettermemory.origin import capture
 
     foreign = "/home/ci-user/projects/myapp"
     laptop = checkout(tmp_path / "laptop" / "myapp", remote=_REMOTE)
@@ -480,7 +478,6 @@ async def test_synced_memory_from_another_machine_surfaces_locally(
         check=True,
         capture_output=True,
     )
-    _primary_root_of.cache_clear()
     server, captured = server_factory(capture(cwd=local))
     assert captured["value"].worktree_root == str(local.resolve())
 
@@ -504,7 +501,7 @@ async def test_second_live_checkout_of_one_repo_shares_and_a_stranger_does_not(
     there (design 3.2). So sharing is keyed on the checkout being the
     project's, never on "the remote URL matches".
     """
-    from bettermemory.origin import _primary_root_of, capture
+    from bettermemory.origin import capture
 
     first = tmp_path / "clones" / "myapp"
     second = tmp_path / "clones" / "myapp-review"
@@ -523,7 +520,6 @@ async def test_second_live_checkout_of_one_repo_shares_and_a_stranger_does_not(
     )
     checkout(stranger, remote=_REMOTE)
 
-    _primary_root_of.cache_clear()
     server, captured = server_factory(capture(cwd=first))
     written = await _call(
         server,
@@ -532,14 +528,12 @@ async def test_second_live_checkout_of_one_repo_shares_and_a_stranger_does_not(
         scopes=["projects:myapp"],
     )
 
-    _primary_root_of.cache_clear()
     captured["value"] = capture(cwd=second)
     assert captured["value"].repo == _REMOTE
     assert first.exists()
     shared = _unwrap(await _call(server, "memory_search", query="bcrypt"))
     assert [h["id"] for h in shared] == [written["id"]]
 
-    _primary_root_of.cache_clear()
     captured["value"] = capture(cwd=stranger)
     assert captured["value"].repo == _REMOTE
     assert _unwrap(await _call(server, "memory_search", query="bcrypt")) == []

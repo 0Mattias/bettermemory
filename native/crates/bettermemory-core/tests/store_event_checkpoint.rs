@@ -384,24 +384,16 @@ fn filesystem_warnings_keep_the_failing_syscall_filenames_and_durable_row() {
     }
 }
 
+/// A head file that reads as none (a number that is no integer, a document
+/// nested too deep) is written over like one that is not there, and nothing
+/// is logged.
 #[test]
-fn malformed_head_raises_after_commit_and_bypasses_the_os_warning() {
-    for (raw, class, message) in [
-        (
-            r#"{"seq":1e999,"mac":"x"}"#.to_owned(),
-            "OverflowError",
-            "cannot convert float infinity to integer",
-        ),
-        (
-            "[".repeat(15000),
-            "RecursionError",
-            "maximum recursion depth exceeded while decoding a JSON array from a unicode string",
-        ),
-        (
-            r#"{"x":"#.repeat(15000),
-            "RecursionError",
-            "maximum recursion depth exceeded while decoding a JSON object from a unicode string",
-        ),
+fn a_malformed_head_is_replaced_by_the_rows_own() {
+    for raw in [
+        r#"{"seq":1e999,"mac":"x"}"#.to_owned(),
+        "[".repeat(15000),
+        r#"{"x":"#.repeat(15000),
+        format!("{}{}", "[".repeat(15000), "]".repeat(15000)),
     ] {
         let dir = scratch("checkpoint-invalid");
         let mut store = fresh(&dir.0);
@@ -415,11 +407,8 @@ fn malformed_head_raises_after_commit_and_bypasses_the_os_warning() {
             false,
             1.0,
         );
-        assert!(
-            matches!(*result.unwrap_err(), EventError::Write(WriteError::Refused { class: actual, text: Some(ref text) }) if actual == class && text == message)
-        );
-        assert_eq!(std::fs::read_to_string(head).unwrap(), raw);
-        assert_eq!(store.head().unwrap().0, 2);
+        assert_eq!(result.unwrap(), Some(2));
+        assert_eq!(snapshot(store.path()), (2, 2));
         assert!(store.connection().is_autocommit());
         assert!(logs.entries.is_empty());
     }

@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from bettermemory import restore_lock
 from bettermemory.backup import (
     BackupError,
     create_backup,
@@ -231,6 +232,37 @@ def test_create_admits_the_store_before_it_copies_it(
         _in_time(lambda: create_backup(store_file, out_dir=out))
     assert str(refused.value).startswith(f"{store_file} is not opened: ")
     assert not out.exists() or list(out.iterdir()) == []
+
+
+def test_a_store_a_restore_left_half_done_is_backed_up_with_a_warning(
+    store_file: Path, tmp_path: Path
+) -> None:
+    held = restore_lock.acquire(store_file)
+    assert held is not None
+    held.mark(bundle="an-older-bundle", stage="moving the store aside")
+    held.release(clear=False)
+    made = create_backup(store_file, out_dir=tmp_path / "bundles")
+    [warning] = made["warnings"]
+    assert "a restore of this store did not finish" in warning
+    assert "from an-older-bundle, stopped at moving the store aside" in warning
+    restore_lock.unlock(store_file, apply=True)
+    assert create_backup(store_file, out_dir=tmp_path / "bundles")["warnings"] == []
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs a directory mode"
+)
+def test_a_store_in_a_folder_that_takes_no_writes_is_backed_up(
+    store_file: Path, tmp_path: Path
+) -> None:
+    """A failing disk is mounted again read-only, when a backup counts most."""
+    store_file.parent.chmod(0o500)
+    try:
+        made = create_backup(store_file, out_dir=tmp_path / "bundles")
+    finally:
+        store_file.parent.chmod(0o700)
+    assert made["warnings"] == []
+    assert verify_bundle(Path(made["bundle"]))["status"] == "ok"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")

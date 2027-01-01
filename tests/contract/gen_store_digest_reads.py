@@ -66,6 +66,7 @@ import sqlite3
 from typing import Any, Callable
 
 from bettermemory import store_digest as sd
+from bettermemory.store_rows import text_or_bytes
 
 from ._common import captured_by, jsonl
 
@@ -310,6 +311,7 @@ class _Caught(logging.Handler):
 def _connect(statements: list[list[Any]]) -> sqlite3.Connection:
     conn = sqlite3.connect(":memory:", isolation_level=None)
     conn.row_factory = sqlite3.Row
+    conn.text_factory = text_or_bytes
     _run_sql(conn, [_sql(s) for s in _SCHEMA] + statements)
     return conn
 

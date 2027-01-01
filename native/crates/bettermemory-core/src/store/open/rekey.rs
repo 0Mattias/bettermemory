@@ -22,12 +22,12 @@ use std::path::Path;
 use rusqlite::types::ValueRef;
 use rusqlite::Connection;
 
-use super::upkeep::{self, Cause, NameError, TailFailure, Warning};
+use super::upkeep::{self, Cause, TailFailure, Warning};
 use super::{binding_failure, not_ported, Boundary, NotPorted, OpenError, WritableStore};
 use crate::log::ring::binding_path::{BindingError, BindingPath};
 use crate::log::ring::{is_cut_short, KeyFiles, KeyUnreadable, RingError};
 use crate::log::segments::{chain_segments, Segment};
-use crate::log::{fingerprint, Key, KeyRing, LogRow, VerifyError, REKEY};
+use crate::log::{fingerprint, Key, KeyRing, LogRow, REKEY};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::store::admission;
 use crate::store::create::Provider;
@@ -105,13 +105,8 @@ fn segments(
     key: Option<&Key>,
 ) -> Result<Vec<Segment>, OpenError> {
     chain_segments(&ConnSource(conn), ring, &unicode::cps(expected), key).map_err(|e| match e {
-        // `check_origin` reads the anchor first, then the log's rows.
-        VerifyError::Py(_) => match files.read_origin() {
-            Err(_) => upkeep::anchor_recursion(files.keys_dir(), files.store_id()),
-            Ok(_) => upkeep::segments_recursion(conn),
-        },
-        VerifyError::Source(StoreError::Sqlite(e)) => e.into(),
-        VerifyError::Source(_) => undecodable(conn, files),
+        StoreError::Sqlite(e) => e.into(),
+        _ => undecodable(conn, files),
     })
 }
 
@@ -141,7 +136,7 @@ fn signs(segments: &[Segment], key: &Key) -> bool {
 /// column in order.
 fn undecodable(conn: &Connection, files: &KeyFiles) -> OpenError {
     const COLUMNS: [&str; 7] = ["seq", "ts", "session", "kind", "payload", "prev_mac", "mac"];
-    let anchored = files.read_origin().ok().flatten().map(|o| o.seq);
+    let anchored = files.read_origin().map(|o| o.seq);
     let reads = [
         (format!("{LOG_SELECT} WHERE seq = ?1"), anchored),
         (
@@ -218,10 +213,7 @@ pub(super) fn reclaim(
         match upkeep::last_rekey_name(tx.connection()) {
             Ok(Some(named)) => tail = named,
             Ok(None) => {}
-            Err(NameError::Store(e)) => return Err(TailFailure::Logged(Cause::store(&e))),
-            Err(NameError::Recursion(text)) => {
-                return Err(TailFailure::Raised(upkeep::recursion(text)))
-            }
+            Err(e) => return Err(TailFailure::Logged(Cause::store(&e))),
         }
         if tail != own_points {
             let row = tx.append_at(&unicode::cps(REKEY), &names(&tail, &own), None, None)?;
@@ -328,10 +320,10 @@ fn drop_unborn_origin(
     expected: &str,
     log: &mut Vec<Warning>,
 ) -> Result<(), OpenError> {
-    let origin = files
+    let Some((seq, named)) = files
         .read_origin()
-        .map_err(|_| upkeep::anchor_recursion(files.keys_dir(), files.store_id()))?;
-    let Some((seq, named)) = origin.and_then(|o| Some((o.seq, o.key_fingerprint?))) else {
+        .and_then(|o| Some((o.seq, o.key_fingerprint?)))
+    else {
         return Ok(());
     };
     let Ok(held) = fs::read(rotation::pending_key_path(files)).map(Key::new) else {
@@ -344,19 +336,20 @@ fn drop_unborn_origin(
     if last.is_some_and(|last| seq <= last) {
         return Ok(());
     }
-    files
-        .replace_origin(None)
-        .map_err(|e| ring_failure(files, e))?;
+    files.replace_origin(None).map_err(ring_failure)?;
     log.push(Warning::OriginUnborn { seq });
     Ok(())
 }
 
 /// What an anchor's removal raises: nothing there catches it.
-fn ring_failure(files: &KeyFiles, error: RingError) -> OpenError {
+fn ring_failure(error: RingError) -> OpenError {
     match error {
         RingError::Os(error) => io("remove the origin anchor")(error),
         RingError::KeyUnreadable(k) => key_unreadable(k),
-        RingError::Py(_) => upkeep::anchor_recursion(files.keys_dir(), files.store_id()),
+        RingError::Py(e) => OpenError::Raised {
+            class: e.name(),
+            message: Vec::new(),
+        },
     }
 }
 
@@ -463,17 +456,11 @@ pub(super) fn rekeyed(
             )
             .map_err(WriteError::from)?;
         let row = tx.append_at(&unicode::cps(REKEY), &names(&previous, &new), None, None)?;
-        let anchor = files
-            .read_origin()
-            .map_err(|_| upkeep::anchor_recursion(files.keys_dir(), files.store_id()))?;
-        if anchor.is_none() {
+        if files.read_origin().is_none() {
             match files.write_origin(row.seq, &row.mac, Some(&new)) {
                 Ok(written) => anchored = written,
                 // `_take_over_origin` tries again after the commit.
-                Err(e) => log.push(Warning::OriginNotWritten(upkeep::ring_cause(
-                    tx.store_mut(),
-                    e,
-                )?)),
+                Err(e) => log.push(Warning::OriginNotWritten(upkeep::ring_cause(&e))),
             }
         }
         hook(Boundary::RowAnchored);
@@ -485,9 +472,7 @@ pub(super) fn rekeyed(
         Err(Stop::Moved) => return Ok(Outcome::Moved),
         Err(Stop::Raised(error)) => {
             if anchored {
-                files
-                    .replace_origin(None)
-                    .map_err(|e| ring_failure(&files, e))?;
+                files.replace_origin(None).map_err(ring_failure)?;
             }
             return Err(error);
         }
@@ -516,8 +501,10 @@ fn take_over_origin(
 ) -> Result<(), OpenError> {
     let files = upkeep::files(store)?;
     match files.read_origin() {
-        Err(_) => Err(upkeep::anchor_recursion(store.keys_dir(), store.store_id())),
-        Ok(None) => upkeep::record_origin(store, &files, row, &store.key, log),
-        Ok(Some(_)) => upkeep::settle_origin(store, log),
+        Some(_) => upkeep::settle_origin(store, log),
+        None => {
+            upkeep::record_origin(&files, row, &store.key, log);
+            Ok(())
+        }
     }
 }

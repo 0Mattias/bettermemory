@@ -161,10 +161,11 @@ async def test_a_word_is_known_in_another_spelling(h: Harness) -> None:
     """Rows without such a word are passed over by the first letters of their
     words, so each fold of the tokenizer is one that could be missed."""
     prompts = ["Policies?", "a FLY", "c++", "docker_compose", "Über uns", "the CVEs"]
+    prompts.append("2.4KB")
     h.recorder.record("search", returned=[], query="nothing of it")
     for prompt in prompts:
         h.recorder.record("search", returned=[], query=prompt)
-    memory = h.seed("Policy: flies, cpp, docker-compose, uber and one CVE.")
+    memory = h.seed("Policy: 1.6KB, flies, cpp, docker-compose, uber and one CVE.")
     await _remove(h, memory)
     assert _preview_rows(h) == ["nothing of it", *[None] * len(prompts)]
 
@@ -553,7 +554,7 @@ async def test_memory_remove_walks_the_log_before_it_takes_the_lock(
     walks = [
         int(walk[1])
         for sql in said[begin:]
-        if "instr(payload" in sql
+        if sql.startswith("SELECT seq, kind, payload")
         and (walk := re.search(r"FROM log WHERE seq > (\d+)", sql))
     ]
     assert walks and all(seq >= last for seq in walks)

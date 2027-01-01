@@ -1,12 +1,12 @@
 //! Cases a plausible wrong `response_rows` fails: the verdict read from the
 //! full missing count, the `path_drift` gate widened to the route bucket or
 //! to the claim-anchored bucket, the additive keys emitted when empty or in
-//! another order, an empty `actor` dict, and `+00:00` kept in a stamp.
+//! another order, and `+00:00` kept in a stamp.
 
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::PyValue;
-use bettermemory_core::records::summaries::{MemoryHit, MemorySummary};
-use bettermemory_core::records::{Actor, Confidence};
+use bettermemory_core::records::summaries::MemoryHit;
+use bettermemory_core::records::Confidence;
 use bettermemory_core::response_rows::{ResponseBuilder, SIMILAR_HITS_SHOWN};
 use bettermemory_core::unicode;
 
@@ -143,39 +143,4 @@ fn stamps_spell_z_and_keep_other_offsets() {
         out.get("updated"),
         Some(&PyValue::str("2026-03-01T12:00:00Z"))
     );
-}
-
-fn summary(actor: Option<Actor>) -> MemorySummary {
-    MemorySummary {
-        id: unicode::cps("i"),
-        scopes: vec![],
-        confidence: Confidence::Low,
-        summary: unicode::cps("x"),
-        created: now(),
-        updated: now(),
-        last_verified_at: None,
-        category: None,
-        actor,
-    }
-}
-
-#[test]
-fn actor_omitted_when_nothing_declared() {
-    let b = ResponseBuilder::new(30);
-    let out = b.summary_to_dict(&summary(None), now()).expect("ok");
-    assert!(out.get("actor").is_none());
-    let blank = Actor {
-        principal: Some(unicode::cps("p")),
-        ..Actor::default()
-    };
-    let out = b.summary_to_dict(&summary(Some(blank)), now()).expect("ok");
-    assert!(out.get("actor").is_none());
-    let model_only = Actor {
-        model: Some(unicode::cps("")),
-        ..Actor::default()
-    };
-    let out = b
-        .summary_to_dict(&summary(Some(model_only)), now())
-        .expect("ok");
-    assert_eq!(keys(out.get("actor").expect("actor")), ["model"]);
 }

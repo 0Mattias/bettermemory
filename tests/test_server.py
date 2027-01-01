@@ -9,15 +9,16 @@ served, are exercised here too, through `tests/_unserved.py`.
 
 from __future__ import annotations
 from ._mcp import call_tool as _mcp_call
-from ._mcp import crash_text as _crash_text
 
 import json
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from bettermemory.config import Config, StorageConfig
+from bettermemory.models import utcnow
 from bettermemory.search import fts_index_text
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
@@ -179,6 +180,20 @@ async def test_write_and_update_schemas_include_acknowledge_credential(
 # ---------------------------------------------------------------------------
 
 
+async def _stored(server: Any, record_id: str) -> dict[str, Any]:
+    """The record as `memory_show` gives it, its left-out defaults filled
+    in: a committed reply repeats nothing the call sent."""
+    shown = await _call(server, "memory_show", id=record_id)
+    return {
+        "confidence": "medium",
+        "source": "explicit-statement",
+        "category": "fact",
+        "last_verified_at": None,
+        "updated": shown["created"],
+        **shown,
+    }
+
+
 async def test_write_then_show_roundtrip(server: Any) -> None:
     written = await _call(
         server,
@@ -186,7 +201,7 @@ async def test_write_then_show_roundtrip(server: Any) -> None:
         content="Prefer hands-on code tutorials.",
         scopes=["learning-style"],
     )
-    assert written["scopes"] == ["learning-style"]
+    assert set(written) <= {"status", "id", "hint"}
 
     shown = await _call(server, "memory_show", id=written["id"])
     assert shown["id"] == written["id"]
@@ -409,7 +424,7 @@ async def test_user_inference_commits_and_is_searchable_immediately(
     )
     assert res["status"] == "committed"
     assert "pending_id" not in res
-    assert res["category"] == "user-inference"
+    assert (await _stored(server, res["id"]))["category"] == "user-inference"
     hits = _unwrap(await _call(server, "memory_search", query="tutorials"))
     assert [h["id"] for h in hits] == [res["id"]]
     shown = await _call(server, "memory_show", id=res["id"])
@@ -658,7 +673,7 @@ async def test_search_since_prior_session_excludes_boundary_memory(
     `find_prior_session_boundary`) and must not surface in the current
     session's delta. A naive inclusive `>=` would count the boundary
     memory in both sessions' deltas."""
-    from bettermemory.health import find_prior_session_boundary
+    from bettermemory.sessions import find_prior_session_boundary
     from bettermemory.store import _iso
 
     cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
@@ -725,6 +740,27 @@ async def test_search_since_prior_session_excludes_boundary_memory(
         "memory whose `updated` equals `prior_boundary` belongs to the prior "
         "session and must not appear in the since_prior_session delta"
     )
+
+
+@pytest.mark.parametrize("ahead", [timedelta(hours=8), timedelta(days=40)])
+async def test_search_since_prior_session_reads_past_a_wrong_clock(
+    memory_dir: Path, monkeypatch: pytest.MonkeyPatch, ahead: timedelta
+) -> None:
+    """The session before ran with the clock ahead: its rows' dates are to
+    come, and the memory just saved is still this session's change."""
+    from bettermemory import log as log_module
+
+    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
+    with monkeypatch.context() as wrong:
+        wrong.setattr(log_module, "_utcnow_iso", lambda: (utcnow() + ahead).isoformat())
+        before = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
+        await _call(before, "memory_search", query="anything")
+    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
+    saved = await _call(
+        server, "memory_write", content="saved with the clock right", scopes=["tools"]
+    )
+    hits = await _call(server, "memory_search", query="", since_prior_session=True)
+    assert [hit["id"] for hit in _unwrap(hits)] == [saved["id"]]
 
 
 async def test_search_since_prior_session_records_boundary_on_event(
@@ -1318,211 +1354,6 @@ async def test_search_depends_on_resolved_targeted_load_skips_deleted_target(
 # ---------------------------------------------------------------------------
 
 
-async def test_episode_write_commits_with_minimum_payload(server: Any) -> None:
-    """A body alone is enough — scopes/takeaway default to empty/None."""
-    res = await _call(
-        server,
-        "episode",
-        action="write",
-        body="iteration 1 tried strategy A, broke at step 3",
-    )
-    assert res["status"] == "committed"
-    assert res["takeaway"] is None
-    assert res["scopes"] == []
-    assert res["pruned_sessions"] == []  # fresh store, nothing to prune
-    # Returned session_id matches the recorder's process-wide id.
-    assert res["session_id"].startswith("sess_")
-
-
-async def test_episode_write_persists_takeaway_and_scopes(server: Any) -> None:
-    res = await _call(
-        server,
-        "episode",
-        action="write",
-        body="ran the fix, all green",
-        takeaway="fix landed, regression suite clean",
-        scopes=["projects:loops"],
-    )
-    assert res["status"] == "committed"
-    assert res["takeaway"] == "fix landed, regression suite clean"
-    assert res["scopes"] == ["projects:loops"]
-
-
-async def test_episode_write_rejects_empty_body(server: Any) -> None:
-    """Empty/whitespace-only body raises a clear error — the
-    write surface enforces the same non-empty invariant `memory_write`
-    does, just without the durability gate. The SDK wraps the
-    underlying ValueError as a ToolError; both pass through `Exception`."""
-    with pytest.raises(Exception, match="non-empty"):
-        await _call(server, "episode", action="write", body="")
-    with pytest.raises(Exception, match="non-empty"):
-        await _call(server, "episode", action="write", body="   \n\t  ")
-
-
-async def test_episode_write_rejects_oversized_body(memory_dir: Path) -> None:
-    """An episode_write body exceeding [behavior] max_content_bytes is
-    rejected at the handler — same cap as memory_write / memory_update.
-    Episodes share the same fsynced-file storage path as memories; without
-    this check a multi-MB body would land on disk uncapped, exposing the
-    same DoS/disk-fill surface the memory write path closes. The error
-    message mirrors the memory_write path so the MCP error surface stays
-    uniform across both write tiers."""
-    from bettermemory.config import BehaviorConfig
-
-    cap = 200
-    cfg = Config(
-        storage=StorageConfig(directory=str(memory_dir)),
-        behavior=BehaviorConfig(max_content_bytes=cap),
-    )
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    # Body one byte past the configured cap — derive from the config
-    # field rather than hardcoding so the test stays correct if the
-    # default ever shifts.
-    big_body = "x" * (cap + 1)
-    with pytest.raises(Exception, match="is too long"):
-        await _call(server, "episode", action="write", body=big_body)
-
-
-async def test_episode_write_under_cap_still_commits(memory_dir: Path) -> None:
-    """Small body still commits even with a tight cap in place — the
-    new size check must not regress the happy path. Pairs with the
-    oversize-reject test above to pin both sides of the boundary."""
-    from bettermemory.config import BehaviorConfig
-
-    cfg = Config(
-        storage=StorageConfig(directory=str(memory_dir)),
-        behavior=BehaviorConfig(max_content_bytes=1_000),
-    )
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(server, "episode", action="write", body="under the cap")
-    assert res["status"] == "committed"
-    assert res["session_id"].startswith("sess_")
-
-
-async def test_episode_write_rejects_oversized_takeaway(memory_dir: Path) -> None:
-    """An episode_write takeaway exceeding [behavior] max_takeaway_bytes
-    is rejected at the handler — same ValueError shape as the body cap,
-    but the message names the takeaway cap so the operator knows which
-    knob to turn. The cap predates the store: in the file layout a
-    takeaway over 64 KB corrupted the record's frontmatter and the
-    episode vanished from every read surface despite a committed write.
-    The handler-boundary cap bounds the row before it is written."""
-    from bettermemory.config import BehaviorConfig
-
-    cap = 200
-    cfg = Config(
-        storage=StorageConfig(directory=str(memory_dir)),
-        behavior=BehaviorConfig(max_takeaway_bytes=cap),
-    )
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    # Takeaway one byte past the configured cap; body stays small so
-    # only the takeaway check is exercised. Derive the takeaway size
-    # from the config field rather than hardcoding so the test stays
-    # correct if the default ever shifts.
-    big_takeaway = "x" * (cap + 1)
-    with pytest.raises(Exception, match="takeaway is too long"):
-        await _call(
-            server,
-            "episode",
-            action="write",
-            body="small body",
-            takeaway=big_takeaway,
-        )
-
-
-async def test_episode_write_under_takeaway_cap_still_commits(memory_dir: Path) -> None:
-    """A small takeaway under the cap commits unchanged — the new
-    takeaway validator must not regress the happy path. Pairs with the
-    oversize-reject test above to pin both sides of the boundary."""
-    from bettermemory.config import BehaviorConfig
-
-    cfg = Config(
-        storage=StorageConfig(directory=str(memory_dir)),
-        behavior=BehaviorConfig(max_takeaway_bytes=1_000),
-    )
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(
-        server,
-        "episode",
-        action="write",
-        body="under both caps",
-        takeaway="short summary",
-    )
-    assert res["status"] == "committed"
-    assert res["takeaway"] == "short summary"
-
-
-async def test_episode_write_no_takeaway_still_commits(memory_dir: Path) -> None:
-    """`takeaway=None` (the common path — handoff falls back to body
-    line 1) must NOT trip the takeaway cap. Pins the `if takeaway is
-    not None` guard in the handler so a future refactor that drops the
-    guard (and validates `None` as a zero-byte string) still passes
-    this test, while still rejecting a hostile-large takeaway via the
-    sibling test above."""
-    from bettermemory.config import BehaviorConfig
-
-    # Tight cap to make sure the guard, not the cap value, is what
-    # lets None through.
-    cfg = Config(
-        storage=StorageConfig(directory=str(memory_dir)),
-        behavior=BehaviorConfig(max_takeaway_bytes=10),
-    )
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(server, "episode", action="write", body="no takeaway here")
-    assert res["status"] == "committed"
-    assert res["takeaway"] is None
-
-
-async def test_episode_write_rejects_oversized_scope_list(memory_dir: Path) -> None:
-    """A scopes list exceeding [behavior] max_scopes_per_write is rejected
-    at the handler. Same silent-data-loss class as the takeaway cap (t16):
-    in the file layout roughly 2200 short scope names pushed the record's
-    frontmatter past its ceiling and the episode vanished from every read
-    surface despite the write returning `status="committed"`. The
-    handler-boundary cap bounds the row before it is written."""
-    from bettermemory.config import BehaviorConfig
-
-    cap = 5
-    cfg = Config(
-        storage=StorageConfig(directory=str(memory_dir)),
-        behavior=BehaviorConfig(max_scopes_per_write=cap),
-    )
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    # cap + 1 short scope names — derive from the config field rather than
-    # hardcoding so the test stays correct if the default ever shifts.
-    big_scopes = [f"scope-{i}" for i in range(cap + 1)]
-    with pytest.raises(Exception, match="too many scopes"):
-        await _call(
-            server,
-            "episode",
-            action="write",
-            body="small body",
-            scopes=big_scopes,
-        )
-
-
-async def test_episode_write_under_scope_cap_still_commits(memory_dir: Path) -> None:
-    """A small scope list under the cap commits unchanged — the new
-    scope-count validator must not regress the happy path. Pairs with the
-    oversize-reject test above to pin both sides of the boundary."""
-    from bettermemory.config import BehaviorConfig
-
-    cfg = Config(
-        storage=StorageConfig(directory=str(memory_dir)),
-        behavior=BehaviorConfig(max_scopes_per_write=64),
-    )
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(
-        server,
-        "episode",
-        action="write",
-        body="under all caps",
-        scopes=["tools", "infrastructure"],
-    )
-    assert res["status"] == "committed"
-    assert res["scopes"] == ["tools", "infrastructure"]
-
-
 async def test_memory_write_rejects_oversized_scope_list(memory_dir: Path) -> None:
     """memory_write applies the same scope-list cap as episode_write.
     Defense-in-depth: the same silent-data-loss class existed on the
@@ -1739,861 +1570,6 @@ async def test_memory_verify_absent_paths_exempt_from_existence_check(
     assert ok["verified"] == res["id"]
 
 
-async def test_episode_write_is_invisible_to_memory_iterators(
-    server: Any, memory_dir: Path
-) -> None:
-    """Episodes live in a sibling table — memory_search and the memory
-    iterators must not surface them."""
-    await _call(
-        server,
-        "episode",
-        action="write",
-        body="this is an episode, not a memory",
-    )
-    assert Store(memory_dir).load_all() == []
-    hits = _unwrap(await _call(server, "memory_search", query="episode memory not"))
-    assert hits == []
-
-
-async def test_episode_write_event_recorded_with_kind_episode_write(
-    server: Any, memory_dir: Path
-) -> None:
-    """The recorder fires a dedicated `episode_write` event so the
-    tool-usage rollup counts it independently from memory_write."""
-    await _call(server, "episode", action="write", body="some takeaway")
-
-    ep_events = [
-        e for e in Store(memory_dir).iter_events() if e["kind"] == "episode_write"
-    ]
-    assert ep_events
-    assert ep_events[-1]["session"].startswith("sess_")
-
-
-async def test_episode_write_returns_swarm_id(server: Any) -> None:
-    """episode(action="write") echoes swarm_id in its committed payload; a
-    non-swarm write returns None."""
-    res = await _call(
-        server, "episode", action="write", body="x", swarm_id="sess_coord"
-    )
-    assert res["swarm_id"] == "sess_coord"
-    res2 = await _call(server, "episode", action="write", body="y")
-    assert res2["swarm_id"] is None
-
-
-async def test_episode_write_swarm_id_is_readable_by_cohort(
-    server: Any, memory_dir: Path
-) -> None:
-    """The cohort label lands on the row: the store's swarm read gathers
-    every episode stamped with the coordinator's id and nothing else."""
-    coord = "sess_coordinator1"
-    a1 = await _call(
-        server, "episode", action="write", body="a1", takeaway="one", swarm_id=coord
-    )
-    a2 = await _call(
-        server, "episode", action="write", body="a2", takeaway="two", swarm_id=coord
-    )
-    await _call(server, "episode", action="write", body="unrelated")
-    rows = Store(memory_dir).episodes_by_swarm(coord)
-    assert [e.id for e in rows] == [a1["id"], a2["id"]]
-    assert all(e.swarm_id == coord for e in rows)
-
-
-# ---------------------------------------------------------------------------
-# episode_handoff — first call at loop-iteration entry
-# ---------------------------------------------------------------------------
-
-
-async def test_episode_handoff_empty_when_no_prior_session(server: Any) -> None:
-    """Fresh store, current session has the only events. Handoff
-    returns prior_session_id=None + episodes=[] so the caller can
-    branch on 'no baseline' vs. 'baseline exists but is empty'."""
-    res = await _call(server, "episode", action="handoff")
-    assert res["prior_session_id"] is None
-    assert res["episodes"] == []
-
-
-@pytest.mark.usefixtures("in_checkout")
-async def test_episode_handoff_surfaces_prior_session_takeaways(
-    memory_dir: Path,
-) -> None:
-    """Two sessions: A writes episodes, B asks for a handoff. B sees
-    A's takeaways and ids."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(
-        server_a,
-        "episode",
-        action="write",
-        body="iter 1 — tried A, broke at step 3",
-        takeaway="A blocks on auth header",
-    )
-    await _call(
-        server_a,
-        "episode",
-        action="write",
-        body="iter 2 — tried B, partial success",
-        takeaway="B partial; needs retry",
-    )
-
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(server_b, "episode", action="handoff")
-    assert res["prior_session_id"] is not None
-    assert res["prior_session_id"].startswith("sess_")
-    takeaways = [e["takeaway"] for e in res["episodes"]]
-    assert takeaways == ["A blocks on auth header", "B partial; needs retry"]
-    # Takeaways by default (7.0.0): the body stays on disk unless asked
-    # for, and every row names how the episode entered the store.
-    assert all("body" not in e for e in res["episodes"])
-    assert [e["provenance"] for e in res["episodes"]] == ["local", "local"]
-    res = await _call(server_b, "episode", action="handoff", include_bodies=True)
-    assert "iter 1" in res["episodes"][0]["body"]
-
-
-@pytest.mark.usefixtures("in_checkout")
-async def test_episode_handoff_respects_max_episodes_cap(memory_dir: Path) -> None:
-    """`max_episodes` defaults to 5 and caps at 50. When the prior
-    session has more episodes than requested, surface the most recent
-    slice (chronological within the surfaced window)."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    for i in range(7):
-        await _call(
-            server_a,
-            "episode",
-            action="write",
-            body=f"iter {i}",
-            takeaway=f"takeaway {i}",
-        )
-
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(server_b, "episode", action="handoff", max_episodes=3)
-    assert len(res["episodes"]) == 3
-    # Most recent 3 episodes: iter 4, 5, 6 (oldest first within the slice).
-    takeaways = [e["takeaway"] for e in res["episodes"]]
-    assert takeaways == ["takeaway 4", "takeaway 5", "takeaway 6"]
-
-
-@pytest.mark.usefixtures("in_checkout")
-async def test_episode_handoff_walks_past_session_with_only_suppressed_scopes(
-    memory_dir: Path,
-) -> None:
-    """When `disabled_scopes` hides every episode of the most-recent
-    prior session, the auto-resolve walk treats that session as
-    'wrote nothing' and adopts the next-older session instead. Mirrors
-    the user mental model of `memory_admin(action="disable_scope")`:
-    'rewind past the last X-session and surface what came before'."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    # Older session: tools episode (visible).
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(
-        server_a,
-        "episode",
-        action="write",
-        body="A's tools work",
-        takeaway="A on tools",
-        scopes=["tools"],
-    )
-
-    # Most-recent session before the reader: all episodes in
-    # projects:alpha (about to be suppressed).
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(
-        server_b,
-        "episode",
-        action="write",
-        body="B's alpha work A",
-        takeaway="B on alpha A",
-        scopes=["projects:alpha"],
-    )
-    await _call(
-        server_b,
-        "episode",
-        action="write",
-        body="B's alpha work B",
-        takeaway="B on alpha B",
-        scopes=["projects:alpha"],
-    )
-
-    # Reader session disables projects:alpha. The auto-resolve walk
-    # should hop over server_b and adopt server_a's session.
-    server_c = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(
-        server_c, "memory_admin", action="disable_scope", scope="projects:alpha"
-    )
-
-    res = await _call(server_c, "episode", action="handoff")
-    assert res["prior_session_id"] is not None
-    assert len(res["episodes"]) == 1
-    assert res["episodes"][0]["takeaway"] == "A on tools"
-
-
-async def test_episode_handoff_filters_emit_under_explicit_prior_session_id(
-    memory_dir: Path,
-) -> None:
-    """Explicit `prior_session_id` bypasses the candidate-walk, but the
-    emit step must still gate episode bodies through `disabled_scopes`.
-    A caller naming a session does NOT consent to override the
-    per-session hide rule — that's the user's explicit declaration of
-    what they want suppressed regardless of which session it lives in."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(
-        server_a,
-        "episode",
-        action="write",
-        body="alpha-tagged",
-        takeaway="alpha takeaway",
-        scopes=["projects:alpha"],
-    )
-    await _call(
-        server_a,
-        "episode",
-        action="write",
-        body="tools-tagged",
-        takeaway="tools takeaway",
-        scopes=["tools"],
-    )
-
-    # Resolve A's session id from the store so we can pass it explicitly.
-    ep_store = Store(memory_dir)
-    a_session_id: str
-    for sid in ep_store.episode_session_ids():
-        eps = ep_store.episodes_by_session(sid)
-        if any("alpha-tagged" in e.body for e in eps):
-            a_session_id = sid
-            break
-    else:
-        raise AssertionError("could not locate session A's id")
-
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(
-        server_b, "memory_admin", action="disable_scope", scope="projects:alpha"
-    )
-
-    res = await _call(
-        server_b,
-        "episode",
-        action="handoff",
-        prior_session_id=a_session_id,
-    )
-    # Explicit prior_session_id honored, but the alpha-tagged episode
-    # is filtered out — only the tools-tagged one surfaces.
-    assert res["prior_session_id"] == a_session_id
-    takeaways = [e["takeaway"] for e in res["episodes"]]
-    assert takeaways == ["tools takeaway"]
-
-
-@pytest.mark.usefixtures("in_checkout")
-async def test_episode_handoff_no_filter_when_disabled_scopes_empty(
-    memory_dir: Path,
-) -> None:
-    """Regression pin: with no disabled scopes (default state), the
-    auto-resolved session surfaces every episode, exactly as before
-    the filter shipped."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(
-        server_a,
-        "episode",
-        action="write",
-        body="alpha",
-        takeaway="alpha take",
-        scopes=["projects:alpha"],
-    )
-    await _call(
-        server_a,
-        "episode",
-        action="write",
-        body="tools",
-        takeaway="tools take",
-        scopes=["tools"],
-    )
-
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(server_b, "episode", action="handoff")
-    takeaways = [e["takeaway"] for e in res["episodes"]]
-    assert takeaways == ["alpha take", "tools take"]
-
-
-async def test_episode_handoff_respects_explicit_prior_session_id(
-    memory_dir: Path,
-) -> None:
-    """When the caller passes `prior_session_id`, the handler skips the
-    event-log walk and reads directly from that session's episodes.
-    Useful for subagent handoff where the parent's session_id is
-    already known."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    # Sessions A and B both write episodes.
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(server_a, "episode", action="write", body="A's note", takeaway="from A")
-
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(server_b, "episode", action="write", body="B's note", takeaway="from B")
-
-    # Session C explicitly asks for A's session id (not the most recent).
-    server_c = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    # Resolve A's id from its episode row. The row persists session_id;
-    # iterating the store's sessions and matching on the body is a
-    # known-good way to identify it without poking into the server's
-    # private session attributes.
-    ep_store = Store(memory_dir)
-    a_session_id: str
-    for sid in ep_store.episode_session_ids():
-        eps = ep_store.episodes_by_session(sid)
-        if any("A's note" in e.body for e in eps):
-            a_session_id = sid
-            break
-    else:
-        raise AssertionError("could not locate session A's id")
-
-    res = await _call(
-        server_c, "episode", action="handoff", prior_session_id=a_session_id
-    )
-    assert res["prior_session_id"] == a_session_id
-    assert len(res["episodes"]) == 1
-    assert res["episodes"][0]["takeaway"] == "from A"
-
-
-async def test_episode_handoff_filters_prior_session_by_caller_worktree(
-    memory_dir: Path,
-    tmp_path_factory: pytest.TempPathFactory,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Two worktrees of one repo sharing a memory root must not see each
-    other's iteration takeaways through the auto-resolve path. The
-    repository's primary checkout A writes an episode; a fresh server in
-    a linked worktree B of the same repository asks for a handoff with no
-    explicit `prior_session_id` and gets the empty result. The two
-    checkouts share the project's memories (D1) but never each other's
-    run-state: the handoff keys on the checkout (design 3.6,
-    `Membership.handoff`), and nothing takes a live sibling's run-state.
-
-    The caller's explicit-override semantic is preserved by
-    `test_episode_handoff_respects_explicit_prior_session_id` above —
-    this case only pins the auto-resolve filter."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    # Worktree A: the repository's primary checkout.
-    repo = _stand_in(tmp_path_factory, monkeypatch, "repo")
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(
-        server_a,
-        "episode",
-        action="write",
-        body="iter 1 — A's worktree-local state",
-        takeaway="feature-x branch: blocked on auth refactor",
-    )
-
-    # Now move to worktree B and ask for the handoff. server_b shares
-    # the memory root and the event log (which carries A's session_id),
-    # but its caller stands in another checkout of the same repository.
-    # B must surface NO prior session; otherwise A's takeaway would leak
-    # in as "what the prior session concluded" for B.
-    worktree_b = _linked_worktree(
-        repo, tmp_path_factory.mktemp("linked") / "repo-bug-fix", "bug-fix"
-    )
-    monkeypatch.chdir(worktree_b)
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(server_b, "episode", action="handoff")
-    # The cross-worktree case must look like "no prior session in this
-    # worktree" from B's perspective — same shape as a fresh store.
-    assert res["prior_session_id"] is None
-    assert res["episodes"] == []
-
-
-async def test_episode_handoff_skips_zero_episode_candidate_from_other_worktree(
-    memory_dir: Path,
-    tmp_path_factory: pytest.TempPathFactory,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A session of another worktree that records events (memory_write /
-    memory_search) but never calls `episode_write` has its session_id in
-    the event log and no episode on disk. A fresh server in the
-    repository's primary checkout asks for a handoff; it must NOT adopt
-    that session_id as "the prior session" of its checkout.
-
-    Which sessions are a checkout's is read from the homes of their
-    episodes (design 3.6, `Membership.handoff`): the zero-episode session
-    has none, so nothing keys it to any checkout, and the linked worktree
-    it ran in is a live sibling whose run-state is never taken anyway."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    repo = _stand_in(tmp_path_factory, monkeypatch, "repo")
-    worktree_a = _linked_worktree(
-        repo, tmp_path_factory.mktemp("linked") / "repo-feature-x", "feature-x"
-    )
-
-    # Worktree A: write a memory + run a search. Both record events
-    # under A's session_id but neither creates an episode on disk. A
-    # is therefore a "zero-episode session".
-    monkeypatch.chdir(worktree_a)
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(
-        server_a,
-        "memory_write",
-        content="A wrote this fact",
-        scopes=["tools"],
-    )
-    await _call(server_a, "memory_search", query="A's search")
-
-    # Move to the primary checkout and ask for the handoff: A's session
-    # is not adopted, and since there's no older session, the result is
-    # the empty-store shape.
-    monkeypatch.chdir(repo)
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(server_b, "episode", action="handoff")
-    assert res["prior_session_id"] is None
-    assert res["episodes"] == []
-
-
-async def test_episode_handoff_skips_zero_episode_legacy_candidate_no_worktree(
-    memory_dir: Path,
-    tmp_path_factory: pytest.TempPathFactory,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A zero-episode session that ran outside any checkout (its events
-    carry no `worktree_root`) must NOT be adopted by a caller standing in
-    a checkout. The session has no episode homed in that checkout, so
-    `Membership.handoff` never names it (design 3.6)."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    # A runs where the test starts: a plain directory outside any
-    # repository, so its events carry no worktree field.
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(server_a, "memory_write", content="A wrote this fact", scopes=["tools"])
-    await _call(server_a, "memory_search", query="A's search")
-    assert not any(
-        "worktree_root" in event for event in Store(memory_dir).iter_events()
-    )
-
-    # Caller B stands in a checkout and must see the empty-store shape.
-    _stand_in(tmp_path_factory, monkeypatch, "repo")
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(server_b, "episode", action="handoff")
-    assert res["prior_session_id"] is None
-    assert res["episodes"] == []
-
-
-async def test_episode_handoff_outside_any_checkout_has_no_prior_session(
-    memory_dir: Path,
-) -> None:
-    """A caller outside any checkout has no checkout to key run-state on
-    (design 3.6, `Membership.handoff` rule ``no_checkout``): the auto
-    path returns the first-ever shape even though a session that ran
-    outside any checkout, with events and a takeaway, precedes it. The
-    explicit `prior_session_id` still reads that session's takeaways:
-    naming a session is the caller's own consent."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    # Session A: records events and a takeaway outside any checkout.
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(
-        server_a,
-        "memory_write",
-        content="A's no-worktree fact",
-        scopes=["tools"],
-    )
-    ep_a = await _call(
-        server_a, "episode", action="write", body="A's body", takeaway="from A"
-    )
-
-    # A fresh server, still outside any checkout, asks for the handoff.
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(server_b, "episode", action="handoff")
-    assert res["prior_session_id"] is None
-    assert res["episodes"] == []
-    assert "note" not in res
-
-    named = await _call(
-        server_b, "episode", action="handoff", prior_session_id=ep_a["session_id"]
-    )
-    assert named["prior_session_id"] == ep_a["session_id"]
-    assert [e["takeaway"] for e in named["episodes"]] == ["from A"]
-
-
-@pytest.mark.usefixtures("in_checkout")
-async def test_loop_iteration_end_to_end_pattern(memory_dir: Path) -> None:
-    """End-to-end exercise of the loop-iteration pattern documented in
-    SKILL.md and the server-level instructions block.
-
-    Iteration A:
-    1. Writes durable memory + a journal entry with a takeaway.
-
-    Iteration B (a fresh server = fresh recorder session_id, simulating
-    a /loop subprocess):
-    2. Calls episode(action="handoff") — sees A's takeaway.
-    3. Writes its own memory; memory_search(since_prior_session=True)
-       returns only B's writes (not A's), pinning the filter's
-       "what THIS session has changed since the last other-session
-       activity" semantic.
-    4. A second handoff still resolves A as the prior session and still
-       surfaces A's takeaway: the journal is append-only, so reading it
-       twice in one iteration returns the same rows.
-
-    Pins the contract the docs / SKILL.md describe so a future refactor
-    of either episode action surfaces immediately.
-
-    Both sessions stand in the same checkout (`in_checkout`): the
-    handoff keys run-state on it (design 3.6), so the adoption below is
-    the own-checkout match, never a match by absence."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    # Iteration A: durable memory + journal entry.
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(
-        server_a,
-        "memory_write",
-        content="alpha gophers run at 60fps when GC is tuned",
-        scopes=["projects:alpha"],
-    )
-    ep_a = await _call(
-        server_a,
-        "episode",
-        action="write",
-        body="iter 1 — tuned GC, gophers cleared",
-        takeaway="GC tuning fixed gopher frame drops",
-    )
-
-    # Iteration B: new session, picks up the handoff.
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-
-    handoff = await _call(server_b, "episode", action="handoff")
-    assert handoff["prior_session_id"] == ep_a["session_id"]
-    a_session_id = handoff["prior_session_id"]
-    assert len(handoff["episodes"]) == 1
-    assert handoff["episodes"][0]["id"] == ep_a["id"]
-    assert handoff["episodes"][0]["takeaway"] == "GC tuning fixed gopher frame drops"
-
-    # B writes its own memory. since_prior_session restricts to
-    # memories updated AFTER the latest other-session event — A's
-    # memory falls before that cut, this new write falls after.
-    await _call(
-        server_b,
-        "memory_write",
-        content="beta benchmark hits the same 60fps target post-tune",
-        scopes=["projects:alpha"],
-    )
-    own_session_hits = _unwrap(
-        await _call(
-            server_b,
-            "memory_search",
-            query="alpha 60fps",
-            since_prior_session=True,
-        )
-    )
-    own_bodies = [h.get("snippet", "") for h in own_session_hits]
-    # B's write is present.
-    assert any("beta benchmark" in body for body in own_bodies)
-    # A's pre-boundary memory is NOT — it sits before the boundary.
-    assert not any("alpha gophers" in body for body in own_bodies)
-
-    # Second handoff: A is still the prior session in this checkout and
-    # its takeaway is still there to read.
-    handoff_2 = await _call(server_b, "episode", action="handoff")
-    assert handoff_2["prior_session_id"] == a_session_id
-    assert [e["id"] for e in handoff_2["episodes"]] == [ep_a["id"]]
-
-
-# ---------------------------------------------------------------------------
-# E2 — session-tag floor episodes at episode_handoff entry
-# ---------------------------------------------------------------------------
-
-
-async def test_handoff_writes_floor_for_current_session(
-    memory_dir: Path,
-) -> None:
-    """E2 regression: a fresh `episode_handoff` call writes a session-tag
-    floor episode for the CURRENT session in the store. The floor anchors
-    the worktree so a tick that crashes before `episode_write` is still
-    discoverable by the next tick's handoff via the worktree filter."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(server, "episode", action="handoff")
-
-    ep_store = Store(memory_dir)
-    # The current session's id is exposed via the recorder; resolve it
-    # by walking the sessions with episodes. Exactly one floor should exist.
-    session_ids = ep_store.episode_session_ids()
-    assert len(session_ids) == 1, (
-        f"expected exactly one session from a fresh handoff, got {session_ids}"
-    )
-    sid = session_ids[0]
-    eps = ep_store.episodes_by_session(sid)
-    assert len(eps) == 1, f"expected one floor episode, got {len(eps)}"
-    assert eps[0].is_floor is True
-    assert eps[0].takeaway is None
-    assert eps[0].scopes == []
-
-
-async def test_handoff_floor_write_is_idempotent_in_same_process(
-    memory_dir: Path,
-) -> None:
-    """E2 idempotency: calling `episode_handoff` twice in the same
-    process (same session_id) must NOT produce two floors. The second
-    call sees the stored floor and skips the write."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(server, "episode", action="handoff")
-    await _call(server, "episode", action="handoff")
-
-    ep_store = Store(memory_dir)
-    session_ids = ep_store.episode_session_ids()
-    assert len(session_ids) == 1
-    eps = ep_store.episodes_by_session(session_ids[0])
-    assert len(eps) == 1, (
-        f"two handoffs in the same process should leave exactly one "
-        f"floor; got {len(eps)} episodes"
-    )
-    assert eps[0].is_floor is True
-
-
-async def test_handoff_skips_floor_when_real_takeaway_already_exists(
-    memory_dir: Path,
-) -> None:
-    """E2 idempotency: a session that wrote a real takeaway via
-    `episode_write` before calling `episode_handoff` should NOT get
-    a floor — the real takeaway already anchors the session, and a
-    floor would be redundant noise."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    # Write a real takeaway FIRST (unusual ordering — the protocol
-    # documents handoff-first, but it's valid to write a takeaway
-    # before issuing the handoff in a custom caller).
-    await _call(
-        server, "episode", action="write", body="real body", takeaway="real takeaway"
-    )
-    await _call(server, "episode", action="handoff")
-
-    ep_store = Store(memory_dir)
-    session_ids = ep_store.episode_session_ids()
-    assert len(session_ids) == 1
-    eps = ep_store.episodes_by_session(session_ids[0])
-    # Just the real episode, no floor.
-    assert len(eps) == 1
-    assert eps[0].is_floor is False
-    assert eps[0].takeaway == "real takeaway"
-
-
-@pytest.mark.usefixtures("in_checkout")
-async def test_handoff_followed_by_episode_write_yields_floor_plus_real(
-    memory_dir: Path,
-) -> None:
-    """E2 main flow: handoff writes a floor at entry; episode_write
-    later appends a real takeaway. `episodes_by_session` returns both;
-    the next tick's handoff filters the floor from its takeaway
-    summary AND uses the floor's worktree to match."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    # Tick T: handoff (writes floor) → episode_write (real takeaway).
-    server_t = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(server_t, "episode", action="handoff")
-    await _call(
-        server_t,
-        "episode",
-        action="write",
-        body="real iteration body",
-        takeaway="real iteration takeaway",
-    )
-
-    ep_store = Store(memory_dir)
-    session_ids = ep_store.episode_session_ids()
-    assert len(session_ids) == 1
-    eps = ep_store.episodes_by_session(session_ids[0])
-    # Floor + real — two episodes.
-    assert len(eps) == 2
-    assert eps[0].is_floor is True  # Floor written first
-    assert eps[1].is_floor is False  # Real takeaway written second
-    assert eps[1].takeaway == "real iteration takeaway"
-
-    # Tick T+1: a fresh server in the same process. Handoff should
-    # surface T's real takeaway and NOT the floor.
-    server_t1 = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(server_t1, "episode", action="handoff")
-    assert res["prior_session_id"] is not None
-    takeaways = [e["takeaway"] for e in res["episodes"]]
-    # Exactly the real takeaway — no floor leaked into the summary.
-    assert takeaways == ["real iteration takeaway"]
-    # No crash signal — the real takeaway is present.
-    assert "note" not in res
-
-
-@pytest.mark.usefixtures("in_checkout")
-async def test_handoff_crash_recovery_floor_only_session_adopted_as_prior(
-    memory_dir: Path,
-) -> None:
-    """Rewind contract (episode-handoff-chain), no-older-real branch:
-    tick T calls `episode_handoff` then crashes BEFORE `episode_write`,
-    and there is NO older real session behind it. T+1 builds a fresh
-    server (new recorder/session_id) and calls `episode_handoff`. T is
-    the immediately-prior worktree session and it is floor-only, so the
-    walk rewinds looking for an older takeaway — finds none — and falls
-    back to surfacing T itself as `prior_session_id` with an EMPTY
-    episodes list plus the honest soft note.
-
-    Pre-E2 (historical): T had ZERO episodes on disk; T+1's handoff hit
-    the zero-episode branch and (in a real worktree) walked past T,
-    dropping it. The unconditional entry floor fixed that: T+1's
-    `list_by_session(T)` now returns the floor and the worktree filter
-    matches. The episode-handoff-chain rewind then keeps this test
-    honest — when no older real takeaway exists, the floor-only session
-    IS still adopted as the prior id with `episodes: []` and the note.
-
-    (The complementary rewind branch — a floor-only tick sitting on TOP
-    of an older real session, where the walk surfaces that older
-    takeaway — is pinned in
-    tests/test_episode_handoff_guard.py::test_episode_handoff_rewinds_past_floor_only_to_older_real_takeaway.)
-    """
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    # Tick T: handoff runs (writes the entry floor), then we simulate a
-    # crash — no episode_write. There is no older session behind it.
-    server_t = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(server_t, "episode", action="handoff")
-    # Simulated crash: tick T ends here, never calls episode_write.
-
-    # Tick T+1: a fresh server in the same worktree resolves the prior
-    # session. T is floor-only; with no older real session to rewind to,
-    # T itself is surfaced as the prior id.
-    server_t_plus_1 = build_server(
-        config=cfg, store=Store(memory_dir), state=SessionState()
-    )
-    res = await _call(server_t_plus_1, "episode", action="handoff")
-
-    # The floor-only session T is adopted as the prior id (it anchored
-    # its worktree on disk via the floor).
-    assert res["prior_session_id"] is not None
-    # No older real session exists, so the episodes list is empty — the
-    # floor is filtered out of the takeaway summary and there is nothing
-    # to rewind to.
-    assert res["episodes"] == []
-    # The honest soft note IS surfaced — distinguishes "immediately-prior
-    # session left no takeaway" from "no prior session existed at all".
-    assert "note" in res, (
-        f"floor-only prior session should surface a soft note; got: {res!r}"
-    )
-    assert "crashed" in res["note"].lower()
-
-
-async def test_handoff_floor_distinguishes_crash_vs_normal_empty(
-    memory_dir: Path,
-) -> None:
-    """Companion to the crash-recovery test: a fresh handoff with no
-    prior session at all returns `{prior_session_id: None, episodes: []}`
-    and NO crash note. The `note` key only fires for floor-only prior
-    sessions — empty results from "no prior session ever existed"
-    don't trip it."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res = await _call(server, "episode", action="handoff")
-    assert res["prior_session_id"] is None
-    assert res["episodes"] == []
-    assert "note" not in res, (
-        f"first-ever handoff should not surface crash-signal note; got: {res!r}"
-    )
-
-
-async def test_handoff_floor_carries_caller_worktree_for_filter_match(
-    memory_dir: Path,
-    tmp_path_factory: pytest.TempPathFactory,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """E2 checkout-filter test: a floor-only session in checkout A is
-    adopted by a caller in checkout A, NOT by a caller in a linked
-    worktree B of the same repository. The floor is homed in the
-    checkout its session stood in, and that home is what the handoff
-    keys on (design 3.6, `Membership.handoff`)."""
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-
-    # Tick T in checkout A: handoff → crash (no episode_write). The
-    # handoff writes a floor homed in A.
-    repo = _stand_in(tmp_path_factory, monkeypatch, "repo")
-    server_a = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    await _call(server_a, "episode", action="handoff")
-    # No episode_write — simulated crash before takeaway.
-
-    # T+1 in worktree B: handoff should NOT see A's floor: it is homed
-    # in checkout A, and B is another checkout.
-    worktree_b = _linked_worktree(
-        repo, tmp_path_factory.mktemp("linked") / "repo-bug-fix", "bug-fix"
-    )
-    monkeypatch.chdir(worktree_b)
-    server_b = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-    res_b = await _call(server_b, "episode", action="handoff")
-    # B doesn't adopt A's session: different checkout.
-    assert res_b["prior_session_id"] is None
-    assert res_b["episodes"] == []
-    assert "note" not in res_b
-
-    # Now a peer in checkout A asks for handoff. It DOES adopt T's
-    # floor-only session, surfacing the crash-signal note.
-    monkeypatch.chdir(repo)
-    server_a_peer = build_server(
-        config=cfg, store=Store(memory_dir), state=SessionState()
-    )
-    res_a = await _call(server_a_peer, "episode", action="handoff")
-    assert res_a["prior_session_id"] is not None
-    assert res_a["episodes"] == []
-    # Crash-signal note fires for the floor-only adoption.
-    assert "note" in res_a
-    assert "crashed" in res_a["note"].lower()
-
-
-async def test_handoff_floor_written_before_handoff_event_recorded(
-    memory_dir: Path,
-    monkeypatch: Any,
-) -> None:
-    """E2 ordering invariant: the floor write MUST happen BEFORE the
-    `episode_handoff` event is recorded. Crash-safety analysis: if we
-    crash after the event but before the floor, T+1's handoff sees
-    T's event in the log, calls `list_by_session(T)` → empty, hits
-    the zero-episode branch — exactly the bug E2 closes.
-
-    Pin by stubbing `Recorder.record` to raise when called with
-    `kind='episode_handoff'`; verify the floor exists in the store
-    afterwards (proving it landed BEFORE the record call)."""
-    from bettermemory.events import Recorder
-
-    cfg = Config(storage=StorageConfig(directory=str(memory_dir)))
-    server = build_server(config=cfg, store=Store(memory_dir), state=SessionState())
-
-    real_record = Recorder.record
-    crash_msg = "simulated crash between floor write and event record"
-
-    def crashing_record(self: Recorder, kind: str, **fields: Any) -> None:
-        if kind == "episode_handoff":
-            raise RuntimeError(crash_msg)
-        real_record(self, kind, **fields)
-
-    monkeypatch.setattr(Recorder, "record", crashing_record)
-
-    # The handoff call raises (mimicking a crash after the floor
-    # write succeeded but during/before the event-record stage). The
-    # SDK wraps the RuntimeError; `crash_text` reads the words off the
-    # wrapper's cause chain, which every supported SDK version keeps.
-    with pytest.raises(Exception) as excinfo:
-        await _call(server, "episode", action="handoff")
-    assert crash_msg in _crash_text(excinfo.value)
-
-    # CRITICAL: the floor exists in the store. If it doesn't, the ordering
-    # invariant is violated and the fix doesn't help under the most
-    # important crash window.
-    ep_store = Store(memory_dir)
-    session_ids = ep_store.episode_session_ids()
-    assert len(session_ids) == 1, (
-        "ordering invariant broken: floor must be stored even when "
-        "the handoff event-record stage raises"
-    )
-    eps = ep_store.episodes_by_session(session_ids[0])
-    assert len(eps) == 1
-    assert eps[0].is_floor is True
-
-
 # ---------------------------------------------------------------------------
 # memory_update
 # ---------------------------------------------------------------------------
@@ -2610,6 +1586,7 @@ async def test_update_changes_content_and_bumps_updated(server: Any) -> None:
     # Sleep a hair so the `updated` timestamp can move forward measurably.
     import asyncio
 
+    before = await _stored(server, written["id"])
     await asyncio.sleep(0.01)
 
     res = await _call(
@@ -2620,8 +1597,9 @@ async def test_update_changes_content_and_bumps_updated(server: Any) -> None:
     )
     assert res["status"] == "committed"
     assert res["id"] == written["id"]
-    assert res["created"] == written["created"]  # preserved
-    assert res["updated"] > written["updated"]  # bumped
+    after = await _stored(server, written["id"])
+    assert after["created"] == before["created"]  # preserved
+    assert after["updated"] > before["updated"]  # bumped
 
     # Disk reflects the change.
     shown = await _call(server, "memory_show", id=written["id"])
@@ -2641,7 +1619,10 @@ async def test_update_replaces_scopes_when_given(server: Any) -> None:
         id=written["id"],
         scopes=["tools", "learning-style"],
     )
-    assert set(res["scopes"]) == {"tools", "learning-style"}
+    assert set((await _stored(server, res["id"]))["scopes"]) == {
+        "tools",
+        "learning-style",
+    }
 
 
 async def test_update_checks_allowed_scopes_against_the_delta_only(
@@ -2688,7 +1669,11 @@ async def test_update_checks_allowed_scopes_against_the_delta_only(
         scopes=[*stamped, "projects:demo", "tools"],
     )
     assert res["status"] == "committed"
-    assert set(res["scopes"]) == {*stamped, "projects:demo", "tools"}
+    assert set((await _stored(server, res["id"]))["scopes"]) == {
+        *stamped,
+        "projects:demo",
+        "tools",
+    }
 
     # A genuinely new scope outside the list is still refused, and the
     # refusal names only it — the preserved stamps are not in the message.
@@ -2729,7 +1714,7 @@ async def test_update_changes_confidence(server: Any) -> None:
         id=written["id"],
         confidence="high",
     )
-    assert res["confidence"] == "high"
+    assert (await _stored(server, res["id"]))["confidence"] == "high"
 
 
 async def test_update_preserves_source(server: Any) -> None:
@@ -2748,7 +1733,7 @@ async def test_update_preserves_source(server: Any) -> None:
     )
     # source is durable — it describes how the memory came to exist, not
     # how it was last edited.
-    assert res["source"] == "user-correction"
+    assert (await _stored(server, res["id"]))["source"] == "user-correction"
 
 
 async def test_update_combines_multiple_fields(server: Any) -> None:
@@ -2767,8 +1752,11 @@ async def test_update_combines_multiple_fields(server: Any) -> None:
         scopes=["tools", "infrastructure"],
         confidence="high",
     )
-    assert res["confidence"] == "high"
-    assert set(res["scopes"]) == {"tools", "infrastructure"}
+    assert (await _stored(server, res["id"]))["confidence"] == "high"
+    assert set((await _stored(server, res["id"]))["scopes"]) == {
+        "tools",
+        "infrastructure",
+    }
     shown = await _call(server, "memory_show", id=written["id"])
     assert "combined edit" in shown["body"]
 
@@ -2952,7 +1940,7 @@ async def test_verify_stale_snapshot_returns_structured_stale_response(
     # Normalized to the canonical `Z` suffix (the same serializer every other
     # handler timestamp uses), not the raw `+00:00` offset form.
     assert res["current_updated"] == current.isoformat().replace("+00:00", "Z")
-    assert "Re-fetch with memory_show" in res["hint"]
+    assert "Read it with memory_show" in res["hint"]
 
 
 # ---------------------------------------------------------------------------
@@ -2963,10 +1951,8 @@ async def test_verify_stale_snapshot_returns_structured_stale_response(
 # with edits. The new `category` parameter on memory_update lets callers
 # retag a `fact` memory as `ambient` (or back) without that round trip,
 # which matters for legacy memories written before the `ambient` tier
-# existed in 1.2.0. `user-inference` is deliberately rejected here: a
-# claim about the user is filed through memory_write, not relabelled in
-# place (`models._PROPOSABLE_CATEGORIES` records why the rule outlived
-# the pending gate it was first written for).
+# existed in 1.2.0. `user-inference` is taken too, and `hunch` is not
+# (`models._PROPOSABLE_CATEGORIES`).
 # ---------------------------------------------------------------------------
 
 
@@ -2988,7 +1974,7 @@ async def test_update_can_retag_to_ambient(server: Any) -> None:
         category="ambient",
     )
     assert res["status"] == "committed"
-    assert res["category"] == "ambient"
+    assert (await _stored(server, res["id"]))["category"] == "ambient"
 
     # Persists across reload.
     shown_after = await _call(server, "memory_show", id=written["id"])
@@ -3009,7 +1995,7 @@ async def test_update_can_retag_back_to_fact(server: Any) -> None:
         id=written["id"],
         category="fact",
     )
-    assert res["category"] == "fact"
+    assert (await _stored(server, res["id"]))["category"] == "fact"
 
 
 async def test_update_category_change_preserves_last_verified_at(
@@ -3057,17 +2043,17 @@ async def test_update_omitting_category_preserves_existing(server: Any) -> None:
         id=written["id"],
         confidence="high",
     )
-    assert res["category"] == "ambient"
+    assert (await _stored(server, res["id"]))["category"] == "ambient"
 
 
-async def test_update_rejects_user_inference_category(server: Any) -> None:
+async def test_update_rejects_the_hunch_category(server: Any) -> None:
     written = await _call(server, "memory_write", content="x", scopes=["tools"])
     with pytest.raises(Exception, match="category must be one of"):
         await _call(
             server,
             "memory_update",
             id=written["id"],
-            category="user-inference",
+            category="hunch",
         )
 
 
@@ -3099,48 +2085,27 @@ async def test_update_category_only_satisfies_at_least_one_field(
 
 
 # ---------------------------------------------------------------------------
-# Pin {"fact", "ambient"} membership of the update-handler category gate
+# Pin the membership of the update-handler category gate
 # ---------------------------------------------------------------------------
 #
-# `handlers.update.memory_update` rejects any `category` retag whose
-# value is outside `models._PROPOSABLE_CATEGORIES` — the same closed-
-# protocol whitelist that gates the LLM-consolidation validators
-# (`_validate_demote` / `_validate_propose_new` in `llm.py`, pinned
-# in `tests/test_llm.py`). `user-inference` is deliberately excluded;
-# the constant's comment in `models.py` says why. Existing coverage hits both members
-# tangentially (`test_update_can_retag_to_ambient` exercises
-# `ambient`, `test_update_can_retag_back_to_fact` exercises `fact`)
-# but the tests below pin the contract explicitly — a deletion from
-# the source set fails the corresponding parametrise case loudly
-# instead of looking like an unrelated regression on a retag test.
-#
-# Negative-control: temporarily replacing `_PROPOSABLE_CATEGORIES`
-# in `models.py` with `frozenset({"ambient"})` fails the membership
-# guard plus this file's `[fact]` parametrise case AND both of
-# `tests/test_llm.py`'s `[fact]` validator parametrise cases (the
-# constant is shared); replacing with `frozenset({"fact"})` mirrors
-# the failure across the `[ambient]` cases. Reverted to
-# `frozenset({Category.FACT.value, Category.AMBIENT.value})`.
+# `handlers.update.memory_update` rejects any `category` retag whose value is
+# outside `models._PROPOSABLE_CATEGORIES`; the constant's comment says what
+# it leaves out and why.
 
-# Hardcoded so a deletion from `_PROPOSABLE_CATEGORIES` causes the
-# corresponding parametrise case to fail (parametrising off the
-# frozenset itself would just drop the case, silently). The
-# membership guard ensures additions still require touching this
-# list. Mirrors the same constant in `tests/test_llm.py`; the two
-# guards live independently because the two pinning surfaces
-# (test_server's MCP-server fixture vs. test_llm's parse_and_validate
-# unit) shouldn't share imports beyond the production module.
-_EXPECTED_UPDATE_PROPOSABLE_CATEGORIES: tuple[str, ...] = ("fact", "ambient")
+# Hardcoded, so that a deletion from the set fails its case here rather than
+# dropping it (the parametrise reads this tuple, not the frozenset).
+_EXPECTED_UPDATE_PROPOSABLE_CATEGORIES: tuple[str, ...] = (
+    "fact",
+    "ambient",
+    "user-inference",
+)
 
 
 def test_update_proposable_categories_match_frozenset() -> None:
     """Guard so additions to ``_PROPOSABLE_CATEGORIES`` are mirrored
     in the parametrise list below — otherwise a new tier joining the
     proposable set could ship without regression coverage on the
-    `memory_update` retag gate. Paired with the same-named guard in
-    `tests/test_llm.py` so additions to the shared constant must
-    land regression cases on every production site that consumes
-    it."""
+    `memory_update` retag gate."""
     from bettermemory.models import _PROPOSABLE_CATEGORIES
 
     assert set(_EXPECTED_UPDATE_PROPOSABLE_CATEGORIES) == set(_PROPOSABLE_CATEGORIES)
@@ -3181,7 +2146,7 @@ async def test_update_accepts_every_proposable_category(
         f"the handler's category gate has drifted from "
         f"_PROPOSABLE_CATEGORIES"
     )
-    assert res["category"] == category
+    assert (await _stored(server, res["id"]))["category"] == category
     # Persisted to disk.
     shown = await _call(server, "memory_show", id=written["id"])
     assert shown.get("category", "fact") == category
@@ -3209,7 +2174,8 @@ async def test_dedup_blocks_identical_second_write(server: Any) -> None:
     assert len(second["matches"]) == 1
     assert second["matches"][0]["id"] == first["id"]
     assert second["matches"][0]["relevance"] == "high"
-    assert "force=True" in second["hint"]
+    # Nothing to force and nothing to update: it is there.
+    assert "nothing left to do" in second["hint"]
 
 
 async def test_dedup_blocks_near_duplicate(server: Any) -> None:
@@ -3399,7 +2365,7 @@ async def test_dedup_match_carries_metadata(server: Any) -> None:
 #
 # Contrast with the basic-shape membership guards landed in bde7602
 # (`_REDACTED_TEXT_FIELDS`, `_PLACEHOLDER_PREFIXES`, `_INDEX_FILENAMES`)
-# and the prior tick's pins (`_USE_OUTCOMES`, `_VALID_TRIGGERED_FROM`,
+# and the prior tick's pins (`_VALID_TRIGGERED_FROM`,
 # `_RETRIEVAL_EVENT_KINDS`): those use `set(...) == set(...)` because
 # order isn't load-bearing for `in`-membership lookups. This guard
 # uses *tuple* equality on the per-instance type sequence because
@@ -3648,7 +2614,7 @@ async def test_memory_verify_bumps_last_verified_at(server: Any) -> None:
     written = await _call(
         server, "memory_write", content="durable claim", scopes=["tools"]
     )
-    assert written["last_verified_at"] is None
+    assert (await _stored(server, written["id"]))["last_verified_at"] is None
 
     verified = await _call(server, "memory_verify", id=written["id"])
     assert verified["verified"] == written["id"]
@@ -3665,7 +2631,7 @@ async def test_memory_verify_does_not_bump_updated(server: Any) -> None:
         server, "memory_write", content="durable claim", scopes=["tools"]
     )
     verified = await _call(server, "memory_verify", id=written["id"])
-    assert verified["updated"] == written["updated"]
+    assert verified["updated"] == (await _stored(server, written["id"]))["created"]
 
 
 async def test_memory_verify_unknown_id_errors(server: Any) -> None:

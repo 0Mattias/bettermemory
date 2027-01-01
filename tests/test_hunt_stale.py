@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from bettermemory.answer_size import ANSWER_TEXT_BYTES
 from bettermemory.config import Config, StorageConfig, TelemetryConfig
 from bettermemory.events import Recorder
 from bettermemory.handlers import _guard
@@ -204,6 +205,47 @@ async def test_a_removal_from_an_old_read_gives_the_text_back_first(
 
     assert (await _call(ours, "memory_remove", id=id, **how))["removed"] == id
     assert not store.has_memory(id)
+
+
+async def test_a_stale_removal_gives_no_more_text_than_one_answer_holds(
+    opened: Open,
+) -> None:
+    ours, theirs = opened("ours"), opened("theirs")
+    long = " ".join(f"Step {n} runs job {n}." for n in range(3_000))
+    id = (await _call(theirs, "memory_write", content=long, scopes=["shop"]))["id"]
+    await _call(ours, "memory_show", id=id)
+    await _call(theirs, "memory_update", id=id, content=f"{long} Then it ends.")
+
+    reply = await _call(ours, "memory_remove", id=id)
+    assert reply["status"] == "stale"
+    assert len(reply["body"]) <= ANSWER_TEXT_BYTES < len(long)
+    assert f"start={reply['part']['to']}" in reply["part"]["read_on"]
+
+
+async def test_a_reason_that_is_no_text_is_refused_for_that(
+    store: Store, opened: Open
+) -> None:
+    ours = opened("ours")
+    id = (await _call(ours, "memory_write", content=READ, scopes=["shop"]))["id"]
+    with pytest.raises(Exception, match="surrogates not allowed") as refused:
+        await _call(
+            ours, "memory_remove", id=id, restorable=True, reason="sold \ud83d out"
+        )
+    assert "Shrink" not in str(refused.value)
+    assert store.has_memory(id)
+
+
+async def test_a_reason_is_a_note_and_not_a_text(store: Store, opened: Open) -> None:
+    ours = opened("ours")
+    id = (await _call(ours, "memory_write", content=READ, scopes=["shop"]))["id"]
+    how = {"id": id, "restorable": True}
+    with pytest.raises(Exception, match="reason is 801 chars"):
+        await _call(ours, "memory_remove", **how, reason="x" * 801)
+    assert store.has_memory(id)
+    # A removal that keeps no reason does not read one.
+    assert (await _call(ours, "memory_remove", **how, reason="x" * 800)) == {
+        "removed": id
+    }
 
 
 async def test_a_removal_is_asked_about_once_more_as_it_is_made(
@@ -419,11 +461,9 @@ async def test_a_rule_a_refusal_quotes_was_read(
     rule = "Always write commit messages in {} for the shop."
     call: dict[str, Any] = {"scopes": ["git"]}
     scores = {"unsafe": 0.0, "secret": 0.0, "standing": 0.95}
-    id = (
-        await _call(
-            theirs, "memory_write", content=rule.format("German"), review=scores, **call
-        )
-    )["id"]
+    german = rule.format("German")
+    given = {"content": german, "review": {**scores, "said": german}, **call}
+    id = (await _call(theirs, "memory_write", everywhere=True, **given))["id"]
     await _call(ours, "memory_search", query="commit messages")
     changed = await _call(
         theirs,

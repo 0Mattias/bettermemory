@@ -38,7 +38,6 @@ pub const SUB_PROJECT: &str = "sub_project";
 pub const GLOBAL_RELATION: &str = "global";
 pub const GLOBAL_NAMED: &str = "global_named";
 pub const OTHER_PROJECT: &str = "other_project";
-pub const OTHER_TENANT: &str = "other_tenant";
 pub const UNKNOWN: &str = "unknown";
 
 /// The scope prefix a record names a project with (238).

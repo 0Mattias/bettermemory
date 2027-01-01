@@ -35,7 +35,6 @@ pub const MAX_PATH_LEN: usize = 4096;
 /// `identity._MAX_FORMAT_WALK_LEN`.
 pub const MAX_FORMAT_WALK_LEN: usize = 4 * MAX_DECLARED_LEN;
 
-pub const SOURCE_PRINCIPAL: &str = "principal";
 pub const SOURCE_HEADER: &str = "header";
 pub const SOURCE_ENV: &str = "env";
 pub const SOURCE_CLIENT_INFO: &str = "client-info";

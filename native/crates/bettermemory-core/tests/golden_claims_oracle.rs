@@ -9,7 +9,7 @@ mod common;
 
 use bettermemory_core::fsdata::Flavour;
 use bettermemory_core::symbols::Declined;
-use common::claims_oracle::{run, Replay};
+use common::claims_oracle::{run, Replay, READS};
 use common::jsonl;
 use common::parity::Ledger;
 use common::symbols::mem_tree;
@@ -29,16 +29,18 @@ fn claims_oracle_every_case() {
     for (i, case) in cases.iter().enumerate() {
         let fs = mem_tree(case, HERE);
         let modules = Replay::of(case);
-        let got = run(case, &fs, Flavour::Posix, HERE, &modules);
-        let want = case["r"].as_array().expect("the answers");
-        assert_eq!(got.len(), want.len());
-        for (j, (got, want)) in got.iter().zip(want).enumerate() {
-            total += 1;
-            if got.as_ref() != Ok(want) {
-                failures.push(format!(
-                    "#{i} {}: native {got:?} reference {want}",
-                    case["q"][j]
-                ));
+        for (key, annotated) in READS {
+            let got = run(case, &fs, Flavour::Posix, HERE, &modules, annotated);
+            let want = case[key].as_array().expect("the answers");
+            assert_eq!(got.len(), want.len());
+            for (j, (got, want)) in got.iter().zip(want).enumerate() {
+                total += 1;
+                if got.as_ref() != Ok(want) {
+                    failures.push(format!(
+                        "#{i} {key} {}: native {got:?} reference {want}",
+                        case["q"][j]
+                    ));
+                }
             }
         }
         assert_eq!(*modules.misses.borrow(), 0, "#{i}: a text no file holds");
@@ -53,13 +55,13 @@ fn claims_oracle_windows_flavour_declines_past_the_path_rules() {
     for case in &lines[1..] {
         let fs = mem_tree(case, HERE);
         let modules = Replay::of(case);
-        let got = run(case, &fs, Flavour::Windows, HERE, &modules);
+        let got = run(case, &fs, Flavour::Windows, HERE, &modules, false);
         for (got, want) in got.iter().zip(case["r"].as_array().unwrap()) {
             match got {
                 Err(Declined::NotPorted) => declined += 1,
                 Ok(reason) => {
                     let said = reason.as_str().expect("a refusal");
-                    assert!(said.contains("does not resolve inside the worktree"));
+                    assert!(said.contains("is outside the memory's worktree"));
                     assert_eq!(reason, want);
                     refused += 1;
                 }

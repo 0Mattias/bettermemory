@@ -237,6 +237,20 @@ def test_the_window_buckets_records_by_day(store: Store) -> None:
     assert recent["activity"]["sessions"] == 2
 
 
+def test_a_memory_forgotten_for_good_is_counted(store: Store) -> None:
+    """A forget leaves no tombstone, and it is what a removal does unless it
+    is asked to be restorable: "0 removed" was the usual answer."""
+    gone = [_put(store, "tools", days_ago=0).id for _ in range(2)]
+    kept = _put(store, "tools", days_ago=0).id
+    store.forget(gone)
+    now = datetime.now(timezone.utc)
+    report = collect(store, days=2, now=now)
+    totals = report["activity"]["totals"]
+    assert (totals["forgotten"], totals["removed"]) == (2, 0)
+    assert "2 forgotten for good" in render(report)
+    assert store.load_one(kept)
+
+
 def test_an_empty_store_reports_zeros(store: Store) -> None:
     report = collect(store, days=30, now=_NOW)
     assert report["memories"]["total"] == 0
@@ -270,7 +284,7 @@ def test_text_names_every_section(store: Store) -> None:
         "  by category",
         "    (none) 1",
         "  last 7 days, 2026-10-21 to 2026-10-27:",
-        "    2026-10-26        2        1",
+        "    2026-10-26        2        1          0",
     ):
         assert line in text, line
     # A table and its count never wrap apart.

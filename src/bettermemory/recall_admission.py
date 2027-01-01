@@ -6,8 +6,7 @@
 `standing_line` are the lines a session's first output carries. Both
 surfaces' rows and pointers read the helpers here: `summarize`,
 `disputed_marks`, the open-contradiction gate, the row's membership
-keys, the rc3_admitted shadow column (`_rc3_*`, a prefix the membership
-guard exempts) and `_open_store` for the in-process path. `recall`
+keys and `_open_store` for the in-process path. `recall`
 re-exports every name here a caller imports from it. This module lives
 apart from `recall.py` to keep each module under the package's
 2,000-line bound (ENG-96); from the family it imports `recall_state`
@@ -26,21 +25,16 @@ from typing import Any
 
 from . import identity
 from . import standing as _standing
-from .admission import NO_RESOLUTION, Admission
+from .admission import EVERY_RECORD, NO_RESOLUTION, Admission, RecordView
 from .config import Config
 from .events import disk_refused
 from .location import Exchange
 from .membership import SEARCH_AUTO_SCOPE, Membership, Resolution
 from .models import Memory
-from .origin import (
-    Origin,
-    repos_match,
-    should_include_for_caller,
-    worktrees_match,
-)
+from .origin import Origin
 from .recall_state import SUMMARY_CHARS
 from .store import STORE_FILENAME, Store
-from .time_utils import ensure_utc
+from .time_utils import ensure_utc, isoformat_utc
 
 log = logging.getLogger("bettermemory.recall")
 
@@ -48,63 +42,6 @@ log = logging.getLogger("bettermemory.recall")
 # ---------------------------------------------------------------------------
 # Shared pieces
 # ---------------------------------------------------------------------------
-
-
-def _rc3_in_project(memory_origin: Origin | None, caller: Origin) -> bool:
-    """rc3's rule for whether a memory was written in the caller's
-    project, read from the origin columns (rc3's `in_project`). It exists
-    only for the rc3_admitted column (`_rc3_admitted`, design 8.11): the
-    answer recorded beside membership's, never a delivery. A memory with
-    a remote matches a caller with one by `repos_match`, narrowed by
-    `worktrees_match`; a caller with no remote matches by worktree root
-    alone, and only memories that carry no remote either."""
-    if memory_origin is None:
-        return False
-    if caller.repo is not None:
-        if memory_origin.repo is None:
-            return False
-        if not repos_match(memory_origin.repo, caller.repo):
-            return False
-        return worktrees_match(memory_origin.worktree_root, caller.worktree_root)
-    if caller.worktree_root is None:
-        return False
-    return (
-        memory_origin.repo is None
-        and memory_origin.worktree_root == caller.worktree_root
-    )
-
-
-def _rc3_admitted(
-    memories: Iterable[Memory], caller: Origin, *, project_only: bool
-) -> list[str]:
-    """The ids of `memories`, in their order, that rc3's rule would have
-    delivered to `caller`, read from the origin columns: the rc3_admitted
-    column of the `session_brief` and `prompt_recall` rows (design 8.11).
-    It exists only for that column; no surface delivers by it.
-
-    rc3 delivered nothing to a caller git could not read. Under
-    `project_only` (the brief, and the recall under ``prompt_recall =
-    "project"``) it delivered only inside a repository and only what
-    `_rc3_in_project` admits; under ``"everywhere"`` what the search's
-    auto-scope admitted (`origin.should_include_for_caller` against the
-    caller's remote, every record for a caller with none)."""
-    if caller.git_indeterminate:
-        return []
-    if project_only and caller.repo is None and caller.worktree_root is None:
-        return []
-    admitted: list[str] = []
-    for memory in memories:
-        if project_only:
-            ok = _rc3_in_project(memory.origin, caller)
-        else:
-            ok = caller.repo is None or should_include_for_caller(
-                memory.origin,
-                caller.repo,
-                caller_worktree_root=caller.worktree_root,
-            )
-        if ok:
-            admitted.append(memory.id)
-    return admitted
 
 
 def _delivery_membership(
@@ -139,8 +76,9 @@ def disputed_marks(pairs: Iterable[tuple[str, str, str]]) -> dict[str, str]:
     """``{memory id: mark}`` for every member of an open conflict pair.
 
     A memory is disputed when it is either side of any conflicts row
-    whose status is ``pending``, whatever the detector, while both sides are
-    active and neither replaces the other (`Store.open_conflict_pairs`). The mark names one
+    that is pending, or ruled a contradiction and not dealt with, whatever
+    the detector, while both sides are active and neither replaces the other
+    (`Store.open_conflict_pairs`). The mark names one
     pair (the lowest id, so the mark is stable) and, when the memory sits
     in several, how many more: ``[disputed: cf-0123456789ab]`` or
     ``[disputed: cf-0123456789ab +2]``, never more than 31 characters.
@@ -164,7 +102,7 @@ def disputed_marks(pairs: Iterable[tuple[str, str, str]]) -> dict[str, str]:
 
 
 def _unless_standing(
-    store: Store, admission: Admission, contradicted: dict[str, datetime]
+    store: Store, admission: RecordView, contradicted: dict[str, datetime]
 ) -> dict[str, datetime]:
     """`contradicted` less the standing records': a ``contradicted`` use
     is the agent's word, and it does not take the user's rule out of
@@ -179,8 +117,7 @@ def _contradiction_open(memory: Memory, contradicted: Mapping[str, datetime]) ->
     """Whether a `use` event with outcome ``contradicted`` names `memory`
     and no update or verify of it came later. An update bumps `updated`
     and a verify stamps `last_verified_at`, so the later of the two is
-    when the record was last answered for (the rule `health` reads for
-    its contradicted bucket)."""
+    when the record was last answered for."""
     stamp = contradicted.get(memory.id)
     if stamp is None:
         return False
@@ -189,6 +126,20 @@ def _contradiction_open(memory: Memory, contradicted: Mapping[str, datetime]) ->
     if verified is not None and (answered is None or verified > answered):
         answered = verified
     return answered is None or stamp > answered
+
+
+def marked_wrong(store: Store, memories: Iterable[Memory]) -> dict[str, str]:
+    """Those of `memories` that a use marked ``contradicted`` and that nothing
+    has answered for since, each with that use's time: what the session brief
+    and the prompt recall leave out, so a search and a show say so. Only a log
+    from version 8 or an early 9 holds such a use."""
+    held = {memory.id: memory for memory in memories}
+    marks = _unless_standing(store, EVERY_RECORD, store.contradicted_at(list(held)))
+    return {
+        memory_id: isoformat_utc(at)
+        for memory_id, at in marks.items()
+        if _contradiction_open(held[memory_id], marks)
+    }
 
 
 def _resolve_caller(
@@ -255,8 +206,7 @@ def _resolve_caller(
 def membership_model(store: Store) -> Membership:
     """A membership model over `store` for this process's machine, which
     reads the homes and projects a hook's resolution is judged against
-    (`location.resolve_hook` keeps its own model), and the recall review's
-    silent stratum reads."""
+    (`location.resolve_hook` keeps its own model)."""
     from .location import NO_MACHINE, process_machine
 
     try:

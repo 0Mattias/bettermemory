@@ -52,6 +52,13 @@ from .gen_membership_rows import _CHECKOUT, _PROJECT, _PROPOSAL, enc
 _SC = "subproject_contradiction"
 _FS = "first_sight"
 _FC = "file_contradiction"
+_IM = "import"
+_LG = "legacy"
+
+
+def _left(project: str) -> dict[str, Any]:
+    """The evidence of a question about records that name no folder."""
+    return {"unresolved_project": project, "unresolved_checkout": None}
 
 
 def _q(qid: str, kind: str, evidence: Any, checkout: str = "K1", **kw: Any) -> Any:
@@ -71,12 +78,12 @@ _PROJECTS = [
     _p("P1", name="app"),
     _p("P2", name="lib", parent="P1"),
     _p("P3", name="other"),
-    _p("P5", name="org", boundary=1, tenant="P5"),
-    _p("P4", name="svc", parent="P5", tenant="P5"),
+    _p("P5", name="org"),
+    _p("P4", name="svc", parent="P5"),
     _p("P6", name="prov", provisional="indeterminate"),
     _p("P8", name="old", merged_into="P1"),
     _p("P9", name="was", merged_into="P3"),
-    _p("PB", name="walled", parent="P1", boundary=1, tenant="PB"),
+    _p("PB", name="inner part", parent="P1"),
 ]
 
 _CHECKOUTS = [
@@ -120,10 +127,13 @@ _POOL = [
     _q("QS5", _SC, {"dir": 5}, candidates_json=[]),
     # A second part question of QS1's folder, spelled with a final slash.
     _q("QS7", _SC, {"dir": "/w/r/sub/"}, candidates_json=[]),
-    # Checkout questions offering their project through imported_project.
-    _q("QM1", _FS, {"imported_project": "P9"}, candidates_json=[]),
-    _q("QM2", _FS, {"imported_project": 5}, candidates_json=[]),
-    _q("QM3", _FS, {"imported_project": "P5"}, candidates_json=["P8"]),
+    # Questions about another project: imported, merged since, not a text;
+    # a gone folder's, one of no folder.
+    _q("QM1", _IM, {"imported_project": "P9"}, candidates_json=[]),
+    _q("QM2", _IM, {"imported_project": 5}, candidates_json=[]),
+    _q("QM3", _IM, {"imported_project": "P5"}, candidates_json=["P8"]),
+    _q("QL1", _LG, _left("P5"), candidates_json=["P1"]),
+    _q("QL2", _LG, _left("P9"), candidates_json=["P1"]),
     # An answered question, and one of another checkout.
     _q("QX", _FS, {}, state="answered", answer="new", answered_by="declaration:x"),
     _q("QO", _FS, {}, checkout="K2", candidates_json=["P1"]),
@@ -236,7 +246,7 @@ def _join_cases() -> list[dict[str, Any]]:
         # Merged candidates and targets.
         _c(["QA1"], action=j, target="P9"),
         _c(["QM3"], action=j, target="P1"),
-        # imported_project as a str and as a number.
+        # The project a question is about: as a str, as a number, merged since.
         _c(["QS3", "QM1"], action=j, target="P3"),
         _c(["QM2", "QA1"], action=j, target="5"),
         _c(["QM2"], action=j, target="5"),
@@ -245,7 +255,17 @@ def _join_cases() -> list[dict[str, Any]]:
         # number, and a part question offering a merged target.
         _c(["QM2", "QM1"], action=j, target="P3"),
         _c(["QS1", "QA1"], action=j, target="P9"),
-        # No question offers the target: the first not a part's, or none.
+        # A gone folder's records: named by their project, by the
+        # checkout's, and not at all, which moves the checkout and the offer.
+        _c(["QL1"], action=j, target="P5"),
+        _c(["QL1"], action=j, target="P1", said="yes"),
+        _c(["QL1"], action=j, target="P3"),
+        _c(["QL1", "QA1"], action=j, target="P2"),
+        _c(["QL2"], action=j, target="P3"),
+        _c(["QM3"], action=j, target="P3"),
+        # The checkout's own project answers nothing that does not offer it.
+        _c(["QA1"], action=j, target="P1"),
+        # No question offers the target: the first about the checkout, or none.
         _c(["QS1", "QA1"], action=j, target="P5"),
         _c(["QS1", "QS2"], action=j, target="P5"),
         _c(["QS4", "QA1"], action=j, target="P4"),
@@ -270,6 +290,9 @@ def _new_cases() -> list[dict[str, Any]]:
     return [
         _c(["QS1", "QA1"], action=n),
         _c(["QS1"], action=n),
+        _c(["QL1", "QM3"], action=n),
+        _c(["QL1", "QA1"], action=n),
+        _c(["QL1"], action=n, proposal="QL1"),
         _c([], action=n),
         _c([], action=n, name="mine"),
         # No token written: the checkout left to re-mint after the reply.
@@ -293,7 +316,7 @@ def _init_cases() -> list[dict[str, Any]]:
     return [
         _c([], action=i, file_id=fn, directory="/w/r"),
         _c([], action=i, file_id=fn),
-        _c([], action=i, file_id=fn, directory="/w/r", boundary=True),
+        _c([], action=i, file_id=fn, directory="/w/r"),
         _c([], action=i, file_id=fn, directory="/x/link", vp="/w/r/"),
         _c([], action=i, directory="/w/r"),
         _c([], action=i, file_id=fn, directory="/w/r/a/b"),
@@ -307,6 +330,7 @@ def _init_cases() -> list[dict[str, Any]]:
         # init --new at the root: part questions passed over.
         _c(["QS1", "QA1"], action=inew, file_id=fn, directory="/w/r"),
         _c(["QS1"], action=inew, file_id=fn, directory="/w/r"),
+        _c(["QL1"], action=inew, file_id=fn, directory="/w/r"),
         _c(["QS1"], action=inew, file_id=fn, directory="/w/r", name="named"),
         _c([], action=inew, file_id=fn, directory="/w/r", checkout="K3"),
         # init --new below the root: only its own folder's part question.
@@ -328,15 +352,10 @@ def _init_cases() -> list[dict[str, Any]]:
         _c([], action=inew, file_id=fn),
         _c([], action=inew),
         _c(["QS1", "QA1"], action=inew, file_id=fn, proposal="QS1"),
-        # init --rebind: the boundary lifted unless kept, file
-        # contradictions closed.
+        # init --rebind: file contradictions closed.
         _c(["QF1", "QA6", "QF2"], action=rb, file_id=fn, checkout="K6"),
         _c(["QF1"], action=rb, file_id=fn, checkout="K6", directory="/w/s"),
         _c([], action=rb, file_id=fn, checkout="K8"),
-        _c([], action=rb, file_id=fn, checkout="K8", outer_tenant="T9"),
-        _c([], action=rb, file_id=fn, checkout="K8", boundary=True),
-        # A boundary at the top of its chain: the outer tenant is written.
-        _c([], action=rb, file_id=fn, checkout="K9", outer_tenant="T9"),
         _c([], action=rb, file_id=fn, checkout="K9"),
         _c([], action=rb, file_id=fn, directory="/w/r/sub", replaced="F1"),
         _c([], action=rb, file_id=fn, directory="/w/r/sub"),

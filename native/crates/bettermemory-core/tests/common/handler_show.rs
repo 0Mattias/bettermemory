@@ -2,8 +2,7 @@
 //! (`gen_handler_show._run`): the scripted store, objections, caller
 //! (its anchoring, admission and origin), passes, path-drift read, clock
 //! and recorder, each logging its reads as the generator's do, and one
-//! case's answers. The clock is one iterator over a case's shows, as the
-//! generator's is.
+//! case's answers. The clock stands still, as the generator's does.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -127,8 +126,8 @@ impl ShowStore for Store {
             trust,
         })
     }
-    fn has_key(&mut self) -> bool {
-        self.note(json!(["has_key"]));
+    fn can_verify(&mut self) -> bool {
+        self.note(json!(["can_verify"]));
         self.case
             .get("key")
             .and_then(Value::as_bool)
@@ -369,18 +368,50 @@ impl ShowObjections<Admission> for Objections {
         let ids = self.case.get("contra").and_then(Value::as_array);
         Ok(ids.into_iter().flatten().map(py).collect())
     }
-    fn recent_rejections(
+    fn superseding_ids(
         &mut self,
         id: &str,
-        settled: &DateTime,
-        now: &DateTime,
-    ) -> Result<Option<PyValue>, &'static str> {
-        self.log.borrow_mut().push(json!([
-            "rejections",
-            [[id, settled.isoformat()]],
-            now.isoformat()
-        ]));
-        Ok(self.case.get("rej").filter(|r| !r.is_null()).map(py))
+        admission: &mut Admission,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, &'static str> {
+        assert!(Rc::ptr_eq(&admission.handle, &self.legs_handle));
+        let excluded: Vec<String> = excluded.iter().map(|s| text(s)).collect();
+        self.log
+            .borrow_mut()
+            .push(json!(["superseding", [id], excluded]));
+        let ids = self.case.get("by").and_then(Value::as_array);
+        Ok(ids.into_iter().flatten().map(py).collect())
+    }
+    fn disputing(
+        &mut self,
+        id: &str,
+        admission: &mut Admission,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, &'static str> {
+        assert!(Rc::ptr_eq(&admission.handle, &self.legs_handle));
+        let excluded: Vec<String> = excluded.iter().map(|s| text(s)).collect();
+        self.log
+            .borrow_mut()
+            .push(json!(["disputing", [id], excluded]));
+        let pairs = self.case.get("pairs").and_then(Value::as_array);
+        Ok(pairs.into_iter().flatten().map(py).collect())
+    }
+    fn partly_superseding(
+        &mut self,
+        id: &str,
+        admission: &mut Admission,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, &'static str> {
+        assert!(Rc::ptr_eq(&admission.handle, &self.legs_handle));
+        let excluded: Vec<String> = excluded.iter().map(|s| text(s)).collect();
+        self.log.borrow_mut().push(json!(["partly", id, excluded]));
+        let ids = self.case.get("partly").and_then(Value::as_array);
+        Ok(ids.into_iter().flatten().map(py).collect())
+    }
+    fn contradicted_at(&mut self, id: &str) -> Result<Option<DateTime>, &'static str> {
+        self.log.borrow_mut().push(json!(["contradicted_at", [id]]));
+        let marked = self.case.get("marked").and_then(Value::as_str);
+        Ok(marked.map(|t| DateTime::from_isoformat(&cps(t)).expect("a mark")))
     }
 }
 
@@ -405,6 +436,8 @@ pub fn report(d: &Value) -> PathDriftReport {
         unconfirmed_reasons: s("unconfirmed_reasons"),
         present_but_attested_absent: s("present_but_attested_absent"),
         anchor: d.get("anchor").and_then(Value::as_str).map(str::to_owned),
+        failed: d["failed"].as_str().map(str::to_owned),
+        root: None,
     }
 }
 
@@ -435,8 +468,7 @@ pub fn raised(e: &ShowError<&'static str, &'static str, &'static str>) -> Value 
             bettermemory_core::verdict::VerdictError::NaiveAwareMix => "TypeError",
         }
         .to_owned(),
-        ShowError::Drift(_) => "ValueError".to_owned(),
-        ShowError::Origin(_) => "UnicodeEncodeError".to_owned(),
+        ShowError::Start(_) | ShowError::Drift(_) => "ValueError".to_owned(),
         ShowError::Render(f) => format!("{f:?}"),
         ShowError::Recorder(e) => e.exception.class.clone(),
         other => format!("{other:?}"),
@@ -444,14 +476,9 @@ pub fn raised(e: &ShowError<&'static str, &'static str, &'static str>) -> Value 
     json!({ "raise": class })
 }
 
-/// The clock's two reads.
-pub fn clock(header: &Value) -> Vec<DateTime> {
-    header["clock"]
-        .as_array()
-        .expect("the clock")
-        .iter()
-        .map(|t| DateTime::from_isoformat(&cps(t.as_str().unwrap())).expect("a time"))
-        .collect()
+/// The clock, which stands still.
+pub fn clock(header: &Value) -> DateTime {
+    DateTime::from_isoformat(&cps(header["clock"].as_str().expect("the clock"))).expect("a time")
 }
 
 /// Every show of one case: each answer, the recorder's rows and the log.
@@ -510,8 +537,6 @@ pub fn run(header: &Value, case: &Value, flavour: Flavour) -> (Vec<Value>, Vec<V
         state.lock().disable(cps(scope.as_str().expect("a scope")));
     }
     let shows = case["shows"].as_array().expect("shows");
-    // `iter([T1, T2] * len(shows))`: one clock for every show of the case.
-    let mut times = clock(header).repeat(shows.len()).into_iter();
     let drift = report(case.get("drift").unwrap_or(&json!({})));
     let stale = header["stale_days"].as_i64().expect("days");
     let tau_set = case.get("tau").and_then(Value::as_bool).unwrap_or(false);
@@ -537,7 +562,7 @@ pub fn run(header: &Value, case: &Value, flavour: Flavour) -> (Vec<Value>, Vec<V
             ]));
             drift.clone()
         };
-        let mut now = || times.next().expect("two reads of the clock a show");
+        let mut now = || clock(header);
         let expected = admission.handle.clone();
         let scripted = &mut passes;
         let call = Show {
@@ -560,6 +585,7 @@ pub fn run(header: &Value, case: &Value, flavour: Flavour) -> (Vec<Value>, Vec<V
             now: &mut now,
             stale_after_days: stale,
             tau_set,
+            start: case.get("start").and_then(Value::as_i64).unwrap_or(0),
         };
         let budget = Budget {
             scope: &mut scope,

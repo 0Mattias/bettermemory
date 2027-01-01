@@ -210,6 +210,18 @@ fn json_edges_every_case() {
             depths += 1;
             continue;
         }
+        if let Some(depth) = record.get("no_limit_up_to") {
+            // A text nested past reading is one that names nothing: the
+            // answer is a report at any depth.
+            let d = depth.as_u64().expect("a depth") as usize;
+            let got = outcome(&call(&keys, site, shape, d));
+            if got != json!({ "ok": true }) {
+                failures.push(format!("{what} at {d}: expected a report, got {got}"));
+            }
+            cells += 1;
+            depths += 1;
+            continue;
+        }
         let max_ok = record["max_ok"].as_u64().expect("max_ok") as usize;
         assert_eq!(record["first_failing"].as_u64(), Some(max_ok as u64 + 1));
         match call(&keys, site, shape, max_ok) {

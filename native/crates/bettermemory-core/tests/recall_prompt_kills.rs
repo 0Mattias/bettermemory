@@ -83,7 +83,7 @@ fn settle_failure_of_the_audit_stamp_is_a_warning_and_skips_the_settlement() {
     let (_, log) = run("settle", &json!({"now": "0001-01-01T02:00:00+00:00"}));
     assert_eq!(kinds(&log), ["on", "warn"]);
     let (_, log) = run("settle", &json!({}));
-    assert_eq!(kinds(&log), ["on", "eok", "settle"]);
+    assert_eq!(kinds(&log), ["on", "seok", "settle"]);
 }
 
 #[test]
@@ -128,39 +128,13 @@ fn delivery_overwrites_the_event_id_in_place_and_counts_code_points() {
 }
 
 #[test]
-fn delivery_drops_only_chosen_pointers_not_shown() {
-    let (a, _) = run(
-        "deliv",
-        &json!({"chosen": ["a", "b"], "shown": ["a"], "rc3": ["a", "b", "c", "c"]}),
-    );
-    let ids = field(&a, "rc3_admitted").unwrap().1.clone();
-    assert_eq!(
-        ids,
-        PyValue::List(vec![
-            PyValue::str("a"),
-            PyValue::str("c"),
-            PyValue::str("c")
-        ])
-    );
-}
-
-#[test]
 fn delivery_forgets_the_claim_when_the_row_fails() {
     let (a, log) = run("deliv", &json!({"rraise": "locked"}));
     assert_eq!(
         a,
         PyValue::Dict(vec![(PyValue::str("err"), PyValue::str("OSError"))])
     );
-    assert_eq!(kinds(&log), ["recorder", "dm", "rc3", "rec", "forget"]);
+    assert_eq!(kinds(&log), ["recorder", "dm", "rec", "forget"]);
     let (_, log) = run("hold", &json!({"rraise": "locked"}));
     assert!(!kinds(&log).contains(&"forget".to_string()));
-}
-
-#[test]
-fn delivery_project_only_follows_the_surface() {
-    let (_, log) = run("deliv", &json!({"surface": "search_unscoped"}));
-    let PyValue::List(rc3) = &log[2] else {
-        panic!()
-    };
-    assert_eq!(rc3[3], PyValue::Bool(false));
 }

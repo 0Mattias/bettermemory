@@ -86,7 +86,9 @@ mod told;
 pub mod tombstone_reads;
 pub mod tracked;
 pub mod tx;
+mod unused;
 pub mod upgrade;
+mod usage;
 pub mod versions;
 pub use versions::{
     check_versions, check_versions_points, DiagnosticError, StoreVersionError, Verdict,
@@ -105,7 +107,6 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::datetime::{self, DateTime};
 use crate::json;
-use crate::lexicon;
 use crate::log::{KeyRing, LogRow, LogSource, VerifyError};
 use crate::pyvalue::{repr_str, PyError, PyStr, PyValue};
 use crate::search::Record;
@@ -114,7 +115,7 @@ use versions::shown;
 
 /// `store_schema.SCHEMA_VERSION`, `SCHEMA_REVISION`.
 pub const SCHEMA_VERSION: i64 = 1;
-pub const SCHEMA_REVISION: i64 = 8;
+pub const SCHEMA_REVISION: i64 = 9;
 const SNAPSHOT_TRIES: usize = 3;
 
 /// Why a store could not be opened or read.
@@ -212,6 +213,11 @@ pub enum SqlValue {
     Real(f64),
     Text(String),
     Blob(Vec<u8>),
+    /// What a text column holds that is not UTF-8, which only damage to the
+    /// file leaves (`store_rows.NotText`): given by [`damaged_value`] alone.
+    /// A reader of one record refuses it like any other value its column
+    /// cannot hold.
+    NotText(Vec<u8>),
 }
 
 impl SqlValue {
@@ -220,7 +226,7 @@ impl SqlValue {
             SqlValue::Null => "NULL",
             SqlValue::Integer(_) => "INTEGER",
             SqlValue::Real(_) => "REAL",
-            SqlValue::Text(_) => "TEXT",
+            SqlValue::Text(_) | SqlValue::NotText(_) => "TEXT",
             SqlValue::Blob(_) => "BLOB",
         }
     }
@@ -232,7 +238,15 @@ impl SqlValue {
             SqlValue::Integer(i) => i.to_string(),
             SqlValue::Real(f) => float_repr::repr(*f),
             SqlValue::Text(t) => t.clone(),
-            SqlValue::Blob(b) => bytes_repr(b),
+            SqlValue::Blob(b) | SqlValue::NotText(b) => bytes_repr(b),
+        }
+    }
+
+    /// `store_rows.readable`: the value, none for one that is no text.
+    pub(crate) fn readable(self) -> SqlValue {
+        match self {
+            SqlValue::NotText(_) => SqlValue::Null,
+            value => value,
         }
     }
 }
@@ -285,6 +299,17 @@ pub(crate) fn value_of(
 /// A value of any column, for a generic dump.
 pub fn sql_value(v: ValueRef<'_>) -> Result<SqlValue, StoreError> {
     value_of(v, "?", "?")
+}
+
+/// [`sql_value`] for a reader of one record: text that is not UTF-8 as
+/// [`SqlValue::NotText`].
+pub(crate) fn damaged_value(v: ValueRef<'_>) -> Result<SqlValue, StoreError> {
+    match v {
+        ValueRef::Text(raw) if std::str::from_utf8(raw).is_err() => {
+            Ok(SqlValue::NotText(raw.to_vec()))
+        }
+        v => sql_value(v),
+    }
 }
 
 static SCRATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -1324,6 +1349,32 @@ pub(crate) const LOG_SELECT: &str =
     "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log";
 
 pub(crate) fn log_row(row: &rusqlite::Row<'_>) -> Result<LogRow, StoreError> {
+    log_row_by(row, value_of)
+}
+
+/// [`log_row`] for a check of the log (`log.read_snapshot`): text that is
+/// not UTF-8, which only an editor of the file writes, reads with a
+/// stand-in for what is none, and a NUL after it, which no signed field
+/// holds. So the row fails its MAC and is reported, where the read of every
+/// row would end at it.
+pub(crate) fn log_row_any(row: &rusqlite::Row<'_>) -> Result<LogRow, StoreError> {
+    log_row_by(row, |value, table, column| match value {
+        ValueRef::Text(raw) => Ok(SqlValue::Text(any_text(raw))),
+        value => value_of(value, table, column),
+    })
+}
+
+pub(crate) fn any_text(raw: &[u8]) -> String {
+    match std::str::from_utf8(raw) {
+        Ok(text) => text.to_owned(),
+        Err(_) => format!("{}\0", String::from_utf8_lossy(raw)),
+    }
+}
+
+fn log_row_by(
+    row: &rusqlite::Row<'_>,
+    value_of: impl Fn(ValueRef<'_>, &'static str, &'static str) -> Result<SqlValue, StoreError>,
+) -> Result<LogRow, StoreError> {
     let text = |i: usize, column: &'static str| -> Result<String, StoreError> {
         Ok(value_of(row.get_ref(i)?, "log", column)?.py_str())
     };
@@ -1366,7 +1417,7 @@ impl StoreFile {
         let mut statement = self.conn().prepare(&format!("{LOG_SELECT} {tail}"))?;
         let mut rows = statement.query(params)?;
         while let Some(row) = rows.next()? {
-            match visit(log_row(row)?) {
+            match visit(log_row_any(row)?) {
                 Ok(true) => {}
                 Ok(false) => break,
                 Err(e) => return Ok(Err(e)),
@@ -1385,11 +1436,12 @@ impl StoreFile {
         })
     }
 
-    /// The `erased` rows through seq `cap`, in seq order (`log.erased_rows`).
+    /// The `erased` and `emptied` rows through seq `cap`, in seq order
+    /// (`log.replaced_rows`).
     pub(crate) fn erased_rows(&self, cap: i64) -> Result<Vec<LogRow>, StoreError> {
         let mut out = Vec::new();
         self.log_query(
-            "WHERE seq > ? AND seq <= ? AND kind = 'erased' ORDER BY seq",
+            "WHERE seq > ? AND seq <= ? AND kind IN ('erased', 'emptied') ORDER BY seq",
             &[&0i64, &cap],
             &mut |row| {
                 out.push(row);
@@ -1404,9 +1456,11 @@ impl StoreFile {
 /// Is `row` one a batched pass cannot read past: a control row after the
 /// seq its first read ended at (`cap`) that changes what the rows before
 /// it mean? A `rekey` row starts a segment the pass has no key for, and an
-/// `erased` row says the payloads of rows behind it were replaced.
+/// `erased` or `emptied` row says the payloads of rows behind it were
+/// replaced.
 pub(crate) fn outdates_pass(row: &LogRow, cap: i64) -> bool {
-    row.seq > cap && (row.kind == crate::log::REKEY || row.kind == crate::log::erased::ERASED)
+    use crate::log::erased::{EMPTIED, ERASED};
+    row.seq > cap && [crate::log::REKEY, ERASED, EMPTIED].contains(&row.kind.as_str())
 }
 
 impl LogSource for StoreFile {
@@ -1440,6 +1494,20 @@ impl LogSource for StoreFile {
 
     fn erased(&self) -> Result<Vec<LogRow>, StoreError> {
         self.erased_rows(i64::MAX)
+    }
+
+    fn between(&self, first: i64, last: i64) -> Result<Vec<LogRow>, StoreError> {
+        let mut out = Vec::new();
+        self.log_query(
+            "WHERE seq BETWEEN ? AND ? ORDER BY seq",
+            &[&first, &last],
+            &mut |row| {
+                out.push(row);
+                Ok(true)
+            },
+        )?
+        .map_err(StoreError::Py)?;
+        Ok(out)
     }
 
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {
@@ -1618,7 +1686,7 @@ impl StoreFile {
         if !Self::only_the_head_is_ahead(report) {
             return Ok(false);
         }
-        let Some(head) = ring.read_head()? else {
+        let Some(head) = ring.read_head() else {
             return Ok(false);
         };
         let PyValue::Int(text) = &head.seq else {
@@ -1818,6 +1886,10 @@ impl LogSource for Batched<'_> {
             self.snapshot()?;
         }
         Ok(self.erased.borrow_mut().take().unwrap_or_default())
+    }
+
+    fn between(&self, first: i64, last: i64) -> Result<Vec<LogRow>, StoreError> {
+        self.timed(|| self.store.between(first, last))
     }
 
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {
@@ -2119,7 +2191,7 @@ impl StoreFile {
                 SqlValue::Real(f) => f != 0.0,
                 SqlValue::Null => false,
                 SqlValue::Text(t) => !t.is_empty(),
-                SqlValue::Blob(b) => !b.is_empty(),
+                SqlValue::Blob(b) | SqlValue::NotText(b) => !b.is_empty(),
             };
             visit(EpisodeRow {
                 id: c.text("id")?,
@@ -2152,7 +2224,7 @@ impl StoreFile {
         if text.chars().all(|c| unicode::is_space(c as u32)) {
             return Ok(Vec::new());
         }
-        let match_query = lexicon::fts_match_query(&unicode::cps(text));
+        let match_query = index_reads::match_query(self.conn(), &unicode::cps(text))?;
         if match_query.is_empty() {
             return Ok(Vec::new());
         }
@@ -2232,7 +2304,7 @@ impl StoreFile {
         if text.chars().all(|c| unicode::is_space(c as u32)) {
             return Ok(Vec::new());
         }
-        let match_query = lexicon::fts_match_query(&unicode::cps(text));
+        let match_query = index_reads::match_query(self.conn(), &unicode::cps(text))?;
         if match_query.is_empty() {
             return Ok(Vec::new());
         }

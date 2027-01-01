@@ -17,7 +17,7 @@ fn large_remote_set_and_exclusion_collection_are_read_once() {
     let mut loc = location(&PyValue::None);
     loc.remote_keys = (0..20_000).map(|k| cps(&format!("remote-{k}"))).collect();
     let excluded: Vec<_> = (0..20_000).map(|k| cps(&format!("project-{k}"))).collect();
-    let result = tally(&mut model, &loc, None, None, &excluded).unwrap();
+    let result = tally(&mut model, &loc, None, &excluded).unwrap();
     assert!(result.cands.is_empty());
     let state = model.store().inner.0.borrow();
     // The projects with one of the remotes, and what 8.x left at them: its

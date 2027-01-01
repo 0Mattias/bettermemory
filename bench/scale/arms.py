@@ -793,9 +793,8 @@ def members(
     repositories seen here and `unresolved` provisional projects of writes
     made where nothing could be read, a record each (the ENG-159 test's
     `_store_of`); then a commit-less first sight's content candidates,
-    liveness held as in a resolution, and health, each timed with its
-    store reads (`Store.membership_rows` calls) counted, a fresh model
-    per sample. Also the whole first sight of a commit-less repository
+    liveness held as in a resolution, timed with its store reads
+    (`Store.membership_rows` calls) counted, a fresh model per sample. Also the whole first sight of a commit-less repository
     there (`resolve_caller`). Runs against whichever tree is on sys.path
     (`BENCH_SCALE_SRC`). The quiet gate is waited on after the store is
     built, before the first timed call."""
@@ -861,8 +860,6 @@ def _members_timed(
 
     candidates_s: list[float] = []
     candidates_reads: list[int] = []
-    health_s: list[float] = []
-    health_reads: list[int] = []
     Store.membership_rows = counted  # type: ignore[method-assign]
     try:
         for i in range(n + WARM_UPS):
@@ -882,15 +879,6 @@ def _members_timed(
             if i >= WARM_UPS:
                 candidates_s.append(elapsed)
                 candidates_reads.append(count[0])
-        for i in range(max(5, n // 3) + 1):
-            m = Membership(store, machine)
-            count[0] = 0
-            t0 = time.perf_counter()
-            m.health()
-            elapsed = time.perf_counter() - t0
-            if i:
-                health_s.append(elapsed)
-                health_reads.append(count[0])
     finally:
         Store.membership_rows = real  # type: ignore[method-assign]
     first_sight = []
@@ -907,6 +895,5 @@ def _members_timed(
             **world.summary(candidates_s),
             "store_reads": sorted(set(candidates_reads)),
         },
-        "health": {**world.summary(health_s), "store_reads": sorted(set(health_reads))},
         "first_sight_commitless": world.summary(first_sight),
     }

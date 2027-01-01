@@ -339,10 +339,13 @@ pub fn read_history(
         .find(|(k, _)| k == "key_fingerprint")
         .map(|(_, v)| v)
         .ok_or(HistoryError::NoKeyFingerprint)?;
-    let mut verifier = RowVerifier::new(conn, ring, &fingerprint)?;
+    let verifier = RowVerifier::new(conn, ring, &fingerprint)?;
     let named = rows_naming(conn, record_id, &[])?;
-    let (found, linking) = with_linking_versions(conn, record_id, named)?;
-    let found = with_restores(conn, found)?;
+    let first = named.first().map(|row| row.seq);
+    let (mut found, linking) = with_linking_versions(conn, record_id, named)?;
+    if let Some(first) = first {
+        found = with_restores(conn, found, first)?;
+    }
 
     let mut rows: Vec<HistoryRow> = Vec::new();
     let mut walk = RecordWalk::default();

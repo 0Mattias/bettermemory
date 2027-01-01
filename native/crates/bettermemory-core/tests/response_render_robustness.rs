@@ -68,7 +68,8 @@ fn paths(n: usize, tag: &str) -> Vec<PyStr> {
 fn values_nested_100_000_deep_pass_through() {
     let deep = nested(100_000);
     let out = render_hit(&hit(vec![("body", deep.clone()), ("held", deep.clone())])).unwrap();
-    assert_eq!(out.len(), 7);
+    // A held row carries the reason of its verdict too.
+    assert_eq!(out.len(), 8);
     let state = dict(vec![
         ("id", deep.clone()),
         ("staleness_verdict", s("fresh")),

@@ -71,11 +71,11 @@ pub struct ServedTool {
 }
 
 /// The output schema of a tool that returns a `dict`.
-const DICT_OUTPUT: &str = r#"{"type":"object","additionalProperties":true}"#;
+const DICT_OUTPUT: &str = r#"{"type":"object"}"#;
 
 /// `memory_search`'s: a `list[dict]`, which the SDK wraps as `result`.
 const LIST_OUTPUT: &str = concat!(
-    r#"{"properties":{"result":{"items":{"additionalProperties":true,"type":"object"},"#,
+    r#"{"properties":{"result":{"items":{"type":"object"},"#,
     r#""type":"array"}},"required":["result"],"type":"object"}"#
 );
 
@@ -91,8 +91,10 @@ const SEARCH_INPUT: &str = concat!(
     r#""model":{"type":["string","null"]}},"required":["query"],"type":"object"}"#
 );
 
-const SHOW_INPUT: &str =
-    r#"{"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"}"#;
+const SHOW_INPUT: &str = concat!(
+    r#"{"properties":{"id":{"items":{"type":"string"},"type":["string","array"]},"#,
+    r#""start":{"default":0,"type":"integer"}},"required":["id"],"type":"object"}"#
+);
 
 const WRITE_INPUT: &str = concat!(
     r#"{"properties":{"content":{"type":"string"},"#,
@@ -107,8 +109,9 @@ const WRITE_INPUT: &str = concat!(
     r#""category":{"default":"fact","type":"string"},"#,
     r#""claims":{"items":{"type":"string"},"type":["array","null"]},"#,
     r#""supersedes":{"items":{"type":"string"},"type":["array","null"]},"#,
-    r#""review":{"additionalProperties":true,"type":"object"},"#,
-    r#""everywhere":{"default":false,"type":"boolean"}},"#,
+    r#""review":{"type":"object"},"#,
+    r#""everywhere":{"default":false,"type":"boolean"},"#,
+    r#""until":{"type":["string","null"]}},"#,
     r#""required":["content","scopes"],"type":"object"}"#
 );
 
@@ -116,7 +119,7 @@ const UPDATE_INPUT: &str = concat!(
     r#"{"properties":{"id":{"type":"string"},"content":{"type":["string","null"]},"#,
     r#""scopes":{"items":{"type":"string"},"type":["array","null"]},"#,
     r#""confidence":{"type":["string","null"]},"category":{"type":["string","null"]},"#,
-    r#""links":{"items":{"additionalProperties":true,"type":"object"},"#,
+    r#""links":{"items":{"type":"object"},"#,
     r#""type":["array","null"]},"#,
     r#""acknowledge_credential":{"default":false,"type":"boolean"},"#,
     r#""acknowledge_transient":{"default":false,"type":"boolean"},"#,
@@ -124,8 +127,9 @@ const UPDATE_INPUT: &str = concat!(
     r#""acknowledge_truncation":{"default":false,"type":"boolean"},"#,
     r#""standing":{"type":["number","null"]},"said":{"type":["string","null"]},"#,
     r#""verified":{"default":false,"type":"boolean"},"#,
-    r#""review":{"additionalProperties":true,"type":"object"},"#,
-    r#""everywhere":{"type":["boolean","null"]}},"#,
+    r#""review":{"type":"object"},"#,
+    r#""everywhere":{"type":["boolean","null"]},"#,
+    r#""until":{"type":["string","null"]}},"#,
     r#""required":["id"],"type":"object"}"#
 );
 

@@ -38,6 +38,7 @@ from .store_rows import (
     _membership_spec,
     _membership_values,
     _sort_rows,
+    whole,
 )
 
 if TYPE_CHECKING:
@@ -197,7 +198,7 @@ def membership_rows(
                     column: (
                         _load_json(raw[column], None)
                         if column.endswith("_json")
-                        else raw[column]
+                        else whole(raw[column])
                     )
                     for column in spec.columns
                 }

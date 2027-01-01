@@ -13,10 +13,29 @@ asks it whether a path lies under a recorded view before the model
 translates the path: the two must agree on what "below the root" means on
 every host (ENG-166). It lives apart from both so that the verify family,
 on the hook path, reads the rule without importing the membership family
-and the store behind it. It imports nothing.
+and the store behind it. `home_folder` is the one read of the home folder
+that answers where there is none, and `app_folder` the one place that
+asks `platformdirs`, imported only then: the module itself imports the
+standard library alone.
 """
 
 from __future__ import annotations
+
+import contextlib
+import os
+from pathlib import Path
+from typing import Literal
+
+
+def home_folder() -> str | None:
+    """The home folder as `Path.home` spells it, or None where none is known:
+    ``HOME`` unset and an account the password file does not name, as in a
+    container started under a bare user id. Whatever only compares a path
+    with the home, or shortens one to ``~``, does without it there."""
+    try:
+        return str(Path.home())
+    except RuntimeError:
+        return None
 
 
 def names_a_variable(path: str) -> bool:
@@ -40,7 +59,12 @@ KEPT_THERE = (
 
 class PathRefusedError(ValueError):
     """A configured path no store is opened on. Its text says what to write
-    instead, so `_entry.main` ends a command with it and no traceback."""
+    instead (`fix`, where it is apart), so `_entry.main` ends a command with
+    it and no traceback."""
+
+    def __init__(self, what: str, fix: str | None = None) -> None:
+        super().__init__(what if fix is None else f"{what}: {fix}")
+        self.what, self.fix = what, fix
 
 
 def refuse_a_variable(source: str, path: str) -> None:
@@ -50,6 +74,54 @@ def refuse_a_variable(source: str, path: str) -> None:
             f"{source} is set to {path}, and nothing expands a variable there: "
             f"write the whole path, or one that begins with ~ ({KEPT_THERE})"
         )
+
+
+def expand_home(path: str) -> str:
+    """`os.path.expanduser` of a path a memory names. ``~$`` opens no home:
+    an office program names its lock files so (``~$report.docx``), and on
+    Windows any name behind the ``~`` reads as an account's."""
+    return path if path.startswith("~$") else os.path.expanduser(path)
+
+
+def below_home(path: Path, source: str) -> Path:
+    """`path`, which the setting `source` names, with a leading ``~`` as the
+    home folder. `PathRefusedError` where there is no such home: this
+    account's own is not known (`home_folder`), or ``~name`` names nobody."""
+    try:
+        return path.expanduser()
+    except RuntimeError as exc:
+        if path.parts[0] == "~":
+            what = f"no home folder is known for this account, and {source} needs one"
+            fix = "set HOME, or set BETTERMEMORY_DIR to a whole path"
+        else:
+            what = f"{source} is {path}, and there is no such home folder"
+            fix = "write the whole path, or ~ alone for your own home folder"
+        raise PathRefusedError(what, fix) from exc
+
+
+def app_folder(kind: Literal["config", "state"]) -> Path:
+    """This account's own folder for bettermemory's settings and keys
+    (``config``) or for what a running daemon keeps (``state``), where
+    `platformdirs` places it. `PathRefusedError` where that is under a home
+    that is not known: it raises there, and its earlier versions gave a
+    folder named ``~`` in the working directory."""
+    import platformdirs
+
+    find = (
+        platformdirs.user_config_dir
+        if kind == "config"
+        else platformdirs.user_state_dir
+    )
+    folder = "~"
+    with contextlib.suppress(RuntimeError):
+        folder = find("bettermemory")
+    if folder.startswith("~"):
+        raise PathRefusedError(
+            "no home folder is known for this account, and bettermemory's own "
+            f"{kind} folder needs one",
+            "set HOME to a folder this account can write",
+        )
+    return Path(folder)
 
 
 def norm(path: str) -> str:

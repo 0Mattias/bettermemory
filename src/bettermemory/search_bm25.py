@@ -19,7 +19,7 @@ package's 2,000-line bound (ENG-96); from the family it imports
 from __future__ import annotations
 
 import math
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from typing import NamedTuple
 
@@ -154,8 +154,10 @@ class _MemoryTokens(NamedTuple):
     consumer builds a set from the per-scope lists, so only the union is
     kept."""
 
-    body_tf: dict[str, int] | None = None
+    body_tf: Mapping[str, float] | None = None
     """`term_counts(body)`: each token of `body` with how often it occurs.
+    Whole numbers but where a query counted a word's other spellings into it
+    (`search_steps._read_candidates`).
     The keyword scorer's counts and the BM25 fallbacks' as they stand, and
     BM25's own for any token that is not a stopword, since `content` is
     `body` without the stopwords. Counted once when the entry is built;
@@ -405,9 +407,36 @@ def idf_terms(query_tokens: Sequence[str]) -> list[str]:
     return list(out)
 
 
+class _QueryWords(NamedTuple):
+    """A query's words as the scorers look them up, made once a leg."""
+
+    place: dict[str, int]
+    """Each distinct token with its place in the query."""
+
+    joined: frozenset[str]
+    """The ones `_kebab_parts` takes apart."""
+
+
+def _query_words(query_tokens: list[str]) -> _QueryWords:
+    place = {tok: at for at, tok in enumerate(dict.fromkeys(query_tokens))}
+    return _QueryWords(place, frozenset(t for t in place if _kebab_parts(t)))
+
+
+def _words_held(
+    words: _QueryWords, body_count: Mapping[str, float], scope_set: set[str]
+) -> list[str]:
+    """The query's words that can match a record, in the query's order: those
+    its body or scopes hold, and the joined ones, whose parts they may hold.
+    Any other adds nothing to a score. A session's start asks with the
+    transcript's words, some 1,500 of them, of which a record holds a few."""
+    place = words.place
+    held = words.joined | (place.keys() & body_count.keys())
+    return sorted(held | (place.keys() & scope_set), key=place.__getitem__)
+
+
 def _bm25_doc_streams(
     memory: Memory, tokens: _MemoryTokens | None, stopword_fallback: bool
-) -> tuple[list[str], dict[str, int], int, set[str]]:
+) -> tuple[list[str], Mapping[str, float], int, set[str]]:
     """Read `memory`'s streams; return its body stream, TF counts, dl and scope set."""
     # Fallback calls count TF against the unstripped stream (stopwords
     # kept) so the fallen-back tokens are matchable at all; `dl` stays
@@ -438,12 +467,12 @@ def _bm25_doc_streams(
 def _bm25_kebab_fallback(
     tok: str,
     body_stream: list[str],
-    comp_count: dict[str, int] | None,
+    comp_count: Mapping[str, float] | None,
     scope_set: set[str],
     body_idf_map: dict[str, float],
     scope_idf_map: dict[str, float],
-    pricing: tuple[int, float, bool, float],
-) -> tuple[int, float, bool, float, dict[str, int] | None]:
+    pricing: tuple[float, float, bool, float],
+) -> tuple[float, float, bool, float, Mapping[str, float] | None]:
     """Price `tok` by its kebab parts; return tf, IDFs, scope hit and the counter."""
     tf, body_idf, scope_hit, scope_idf = pricing
     # Conjunctive fallback for a joined query token with no
@@ -507,6 +536,7 @@ def score_memory_bm25(
     b: float = _BM25_B_DEFAULT,
     tokens: _MemoryTokens | None = None,
     stopword_fallback: bool = False,
+    words: _QueryWords | None = None,
 ) -> tuple[float, list[str]]:
     """BM25 score for one memory against a tokenized query.
 
@@ -548,6 +578,9 @@ def score_memory_bm25(
     could match scopes but never a body — silent zero recall in
     mode="bm25" for exactly the stopword-collision queries the
     `search()` fallback guarantees answerable.
+
+    ``words``: optional `_query_words(query_tokens)`, which `search()` makes
+    once for every candidate. Identical output either way.
     """
     if not query_tokens or avgdl <= 0:
         return 0.0, []
@@ -575,7 +608,7 @@ def score_memory_bm25(
     # zero the min() — silent zero recall in mode='bm25' for the whole
     # X-to-X / X-by-X compound family. Mirrors the keyword scorer, whose
     # `body_count` is unstripped by construction.
-    comp_count: dict[str, int] | None = counted
+    comp_count: Mapping[str, float] | None = counted
 
     score = 0.0
     matched: list[str] = []
@@ -585,7 +618,9 @@ def score_memory_bm25(
     # full saturated-TF contribution (and the scope bonus) per duplicate,
     # so a reduplicated phrase query ("end to end") silently doubled the
     # repeated word's weight. Byte-identical for non-duplicated queries.
-    for tok in dict.fromkeys(query_tokens):
+    if words is None:
+        words = _query_words(query_tokens)
+    for tok in _words_held(words, body_count, scope_set):
         contrib = 0.0
 
         tf = body_count.get(tok, 0)
@@ -642,6 +677,7 @@ def score_memory(
     tokens: _MemoryTokens | None = None,
     scaffold_terms: frozenset[str] | None = None,
     scaffold_weight: float = 0.0,
+    words: _QueryWords | None = None,
 ) -> tuple[float, list[str]]:
     """Score a memory against a query. Return `(score, matched_terms)`.
 
@@ -664,6 +700,8 @@ def score_memory(
     match is scaffold scores `raw == 0` at weight zero and drops from
     the leg. None (the default, and every non-lane caller) is the
     stock scorer, byte-identical to before the parameters existed.
+
+    ``words``: see `score_memory_bm25`.
     """
     if not query_tokens:
         return 0.0, []
@@ -687,13 +725,15 @@ def score_memory(
     raw = 0.0
     matched: list[str] = []
     content_matched = 0
-    query_unique = len(set(query_tokens))
+    if words is None:
+        words = _query_words(query_tokens)
+    query_unique = len(words.place)
     # De-duplicate query tokens (insertion-ordered) before accumulating:
     # coverage and `matched` always used set semantics, but the raw loop
     # re-added the full contribution per duplicate, so a reduplicated
     # phrase query ("end to end") silently doubled the repeated word's
     # weight. Byte-identical for non-duplicated queries.
-    for tok in dict.fromkeys(query_tokens):
+    for tok in _words_held(words, body_count, scope_set):
         body_hits = body_count.get(tok, 0)
         scope_hit = 1 if tok in scope_set else 0
         if body_hits == 0 and scope_hit == 0:
@@ -752,9 +792,7 @@ def score_memory(
     else:
         # L2: content coverage. The caller guarantees at least one
         # content term in the query, so the denominator is never zero.
-        content_unique = sum(
-            1 for t in dict.fromkeys(query_tokens) if t not in scaffold_terms
-        )
+        content_unique = sum(1 for t in words.place if t not in scaffold_terms)
         coverage = content_matched / content_unique
     base = raw * (0.5 + 0.5 * coverage)
 

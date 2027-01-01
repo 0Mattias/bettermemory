@@ -168,8 +168,8 @@ async def test_g1_contrast_a_declaring_client_adds_the_block_and_nothing_else(
         "model": "gpt-x",
         "sources": {"client": SOURCE_HEADER, "model": SOURCE_HEADER},
     }
-    assert committed["actor"]["client"] == "hermes"
-    assert committed["actor"]["principal"] is None
+    # The caller knows who it is: the reply does not name it.
+    assert "actor" not in committed
 
 
 # ---------------------------------------------------------------------------
@@ -216,7 +216,7 @@ async def test_g2_session_state_cannot_cross_header_declared_identities(
     """The first time this code path runs in production shape: two clients
     that differ only in what they declare, against one server."""
     registry = SessionRegistry()
-    server, _store = _server(tmp_path / "store", state=registry)
+    server, store = _server(tmp_path / "store", state=registry)
     hermes = fake_ctx(headers={HEADER_CLIENT: "hermes"})
     claude = fake_ctx(headers={HEADER_CLIENT: "claude-code"})
 
@@ -238,7 +238,8 @@ async def test_g2_session_state_cannot_cross_header_declared_identities(
         ctx=hermes,
     )
     assert committed["status"] == "committed"
-    assert committed["actor"]["client"] == "hermes"
+    actor = store.load_one(committed["id"]).actor
+    assert actor is not None and actor.client == "hermes"
 
 
 # ---------------------------------------------------------------------------

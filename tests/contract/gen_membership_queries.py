@@ -73,9 +73,7 @@ def _parse(path: _FakePath) -> Any:
         raise ValueError("malformed")
     if held == "error":
         return "not a project file"
-    return project_file.ProjectFile(
-        id=held["id"], name="n", boundary=False, path=Path("/scripted")
-    )
+    return project_file.ProjectFile(id=held["id"], name="n", path=Path("/scripted"))
 
 
 @contextlib.contextmanager
@@ -105,7 +103,6 @@ def _home(h: mm.Home | None) -> Any:
         "decided": h.decided,
         "recorded_project": h.recorded_project,
         "chain": list(h.chain),
-        "tenant": h.tenant,
         "unresolved": h.unresolved,
         "named": sorted(h.named),
     }
@@ -197,10 +194,10 @@ def _h(rid: str, project: Any, **kw: Any) -> dict[str, Any]:
 _PROJECTS = [
     _p("P001", "alpha"),
     _p("P002", "beta", merged_into="P001"),
-    _p("P003", "gamma", parent="P001", tenant="T1"),
+    _p("P003", "gamma", parent="P001"),
     _p("P004", "limbo", provisional="indeterminate"),
     _p("P005", "later", provisional="deferred"),
-    _p("P006", "other", tenant="T2"),
+    _p("P006", "other"),
     _p("P007", "plain", provisional="settled"),
 ]
 
@@ -275,11 +272,11 @@ def _caller(project: Any, chain: list[str], **kw: Any) -> dict[str, Any]:
 
 _CALLERS = [
     _caller("P001", ["P001"]),
-    _caller("P003", ["P003", "P001"], tenant="T1"),
+    _caller("P003", ["P003", "P001"]),
     _caller("global", [], checkout=None),
     _caller(None, [], outcome="indeterminate"),
     _caller("P004", ["P004"]),
-    _caller("P006", ["P006"], tenant="T2"),
+    _caller("P006", ["P006"]),
     _caller("P001", []),
 ]
 

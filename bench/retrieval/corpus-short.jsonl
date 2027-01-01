@@ -1,0 +1,143 @@
+{"body": "Deployment of the billing worker goes through Argo Rollouts: 10% for fifteen minutes, then everything. Nobody pushes images by hand.", "day": "2026-02-11", "scopes": ["projects:ledgerly", "deployment"], "slug": "bill-deploy"}
+{"body": "Failed card charges are retried three times over 72 hours. After the third failure the subscription moves to past_due and the customer gets one email.", "day": "2026-03-04", "scopes": ["projects:ledgerly"], "slug": "bill-retry"}
+{"body": "Invoice amounts are stored in minor units as integers; rounding happens once, on the total, never per line. Rounding per line made invoices off by a cent.", "day": "2026-04-19", "scopes": ["projects:ledgerly"], "slug": "bill-rounding"}
+{"body": "Swiss francs are rounded to five rappen on the printed invoice only. The ledger keeps the exact amount.", "day": "2026-05-07", "scopes": ["projects:ledgerly"], "slug": "bill-currency"}
+{"body": "The PaymentService refuses a request without an Idempotency-Key header. Keys are kept for 48 hours in Redis.", "day": "2026-01-22", "scopes": ["projects:ledgerly"], "slug": "bill-idem"}
+{"body": "Refunds above 500 euros need a second person. RefundApprovalPolicy checks it, not the admin page.", "day": "2026-06-15", "scopes": ["projects:ledgerly"], "slug": "bill-refund"}
+{"body": "Reverse charge applies to EU companies with a valid VAT number; we check the number against VIES once and cache the answer for 30 days.", "day": "2026-07-02", "scopes": ["projects:ledgerly"], "slug": "bill-tax"}
+{"body": "Reminder letters go out on day 7, 14 and 30 after the due date. The third one names the collection agency.", "day": "2026-08-20", "scopes": ["projects:ledgerly"], "slug": "bill-dunning"}
+{"body": "Before committing, run make fmt. The hook only checks the files that are staged, so a partial stage can slip through.", "day": "2026-01-09", "scopes": ["projects:ledgerly", "conventions"], "slug": "git-commit"}
+{"body": "Feature branches are rebased onto main, never merged from main. Squash merge is turned off because it loses the co-authors.", "day": "2026-01-12", "scopes": ["conventions"], "slug": "git-rebase"}
+{"body": "Release tags are signed with the YubiKey in the safe. An unsigned tag is rejected by the release workflow.", "day": "2026-02-02", "scopes": ["conventions", "deployment"], "slug": "git-tags"}
+{"body": "Map tiles live in Git LFS. Cloning with GIT_LFS_SKIP_SMUDGE=1 takes a minute instead of twenty.", "day": "2026-03-15", "scopes": ["projects:atlasmap"], "slug": "git-lfs"}
+{"body": "The tile snapshot test fails about once in forty runs because the font cache is cold. Rerun it once; if it fails twice it is real.", "day": "2026-05-21", "scopes": ["projects:atlasmap", "testing"], "slug": "ci-flaky"}
+{"body": "The CI cache key contains the lock file's hash and the runner image. Changing only the image clears it, which is how we force a clean build.", "day": "2026-04-03", "scopes": ["tooling"], "slug": "ci-cache"}
+{"body": "The integration suite is split over six runners by measured time, not by file count. The timings file is refreshed every Sunday.", "day": "2026-06-28", "scopes": ["tooling", "testing"], "slug": "ci-parallel"}
+{"body": "Pull requests from forks get no secrets. The preview job is skipped for them and says so in its summary.", "day": "2026-07-19", "scopes": ["tooling", "security"], "slug": "ci-secrets"}
+{"body": "We run PostgreSQL 16.3 on db-main-01. The upgrade from 14 was done in February with pg_upgrade --link and took nine minutes.", "day": "2026-02-18", "scopes": ["projects:ledgerly", "database"], "slug": "db-pg"}
+{"body": "Indexes on tables over ten million rows are created with CONCURRENTLY and outside a transaction. One plain CREATE INDEX blocked writes for eleven minutes.", "day": "2026-03-22", "scopes": ["database"], "slug": "db-index"}
+{"body": "PgBouncer runs in transaction mode with 40 server connections. Prepared statements are off in the driver for that reason.", "day": "2026-04-27", "scopes": ["projects:ledgerly", "database"], "slug": "db-pool"}
+{"body": "Reports read from the replica db-read-02, which may lag by up to a minute. Anything a user just saved has to be read from the primary.", "day": "2026-05-30", "scopes": ["database"], "slug": "db-replica"}
+{"body": "Rows of audit_events older than 400 days are moved to Parquet files in the archive bucket. The table is partitioned by month so the move is a detach.", "day": "2026-09-08", "scopes": ["projects:ledgerly", "database"], "slug": "db-archive"}
+{"body": "Primary keys are UUIDv7. Random v4 keys made the b-tree of the orders table twice as large as needed.", "day": "2026-01-30", "scopes": ["database", "conventions"], "slug": "db-uuid"}
+{"body": "We gave up soft deletes: a deleted_at column was forgotten in too many queries. Removed rows go to a graveyard table by trigger.", "day": "2026-10-11", "scopes": ["projects:ledgerly", "database"], "slug": "db-softdelete"}
+{"body": "Login sessions end after 12 hours, or 30 minutes without activity on the admin pages. SessionGuard enforces both.", "day": "2026-02-25", "scopes": ["projects:ledgerly", "security"], "slug": "auth-session"}
+{"body": "Access tokens are signed with EdDSA and live for ten minutes. We dropped RS256 because the headers grew past the proxy's limit.", "day": "2026-03-09", "scopes": ["security"], "slug": "auth-jwt"}
+{"body": "Two-factor sign-in is required for everyone who can see customer data. Text messages do not count as a factor.", "day": "2026-04-14", "scopes": ["security"], "slug": "auth-mfa"}
+{"body": "Single sign-on uses Keycloak realm \"ledgerly-staff\". The client secret is rotated by Terraform every 90 days.", "day": "2026-08-05", "scopes": ["projects:ledgerly", "security"], "slug": "auth-sso"}
+{"body": "getUserById must never hit the replica: a user who just signed up would look missing.", "day": "2026-05-12", "scopes": ["projects:ledgerly"], "slug": "auth-userid"}
+{"body": "An account is locked for 15 minutes after ten wrong passwords. Support can lift the lock with unlock_account.py.", "day": "2026-09-17", "scopes": ["security"], "slug": "auth-lockout"}
+{"body": "List endpoints page with an opaque cursor, not with offsets. Offsets skipped rows whenever something was inserted meanwhile.", "day": "2026-03-27", "scopes": ["projects:ledgerly", "api"], "slug": "api-paging"}
+{"body": "The public API allows 600 requests a minute per key and answers 429 with a Retry-After header above that.", "day": "2026-04-08", "scopes": ["api"], "slug": "api-limit"}
+{"body": "The API version is a date in the Ledgerly-Version header. We keep a version for 18 months after its successor.", "day": "2026-06-03", "scopes": ["api", "conventions"], "slug": "api-version"}
+{"body": "Errors follow RFC 9457 (problem details). The field \"code\" is stable and documented, \"detail\" is for people and may change.", "day": "2026-07-24", "scopes": ["api", "conventions"], "slug": "api-errors"}
+{"body": "Webhooks are delivered at least once and may arrive out of order. The WebhookDispatcher signs the raw body with HMAC-SHA256.", "day": "2026-08-29", "scopes": ["projects:ledgerly", "api"], "slug": "api-webhook"}
+{"body": "We decided against GraphQL: two people know it, and the mobile app needs only four screens' worth of data.", "day": "2026-10-02", "scopes": ["api"], "slug": "api-graphql"}
+{"body": "DataTableHeader keeps its own sort state. Lifting it to the page rerendered 4,000 cells on every keystroke.", "day": "2026-03-02", "scopes": ["projects:atlasmap", "frontend"], "slug": "fe-table"}
+{"body": "Dark mode follows the operating system unless the person picked one; the pick is stored in localStorage under theme.", "day": "2026-04-22", "scopes": ["projects:atlasmap", "frontend"], "slug": "fe-dark"}
+{"body": "The entry bundle has to stay under 180 kB gzipped; size-limit fails the build above it. Moment was replaced by date-fns to get there.", "day": "2026-05-18", "scopes": ["frontend"], "slug": "fe-bundle"}
+{"body": "Texts are kept in ICU message files, one per language. German is the longest, so layouts are checked with it.", "day": "2026-06-20", "scopes": ["projects:atlasmap", "frontend"], "slug": "fe-i18n"}
+{"body": "Dialogs trap the focus and give it back to the button that opened them. We test that with the keyboard only.", "day": "2026-07-08", "scopes": ["frontend", "accessibility"], "slug": "fe-focus"}
+{"body": "The map is drawn with MapLibre, not Mapbox: the licence of Mapbox GL 2 costs money per load.", "day": "2026-08-13", "scopes": ["projects:atlasmap", "frontend"], "slug": "fe-map"}
+{"body": "Forms validate on blur, not on each key. Validating while typing shouted at people before they were done.", "day": "2026-09-25", "scopes": ["frontend"], "slug": "fe-forms"}
+{"body": "Whoever is on call is paged by PagerDuty; after ten minutes without an answer it goes to Ines, then to the head of engineering.", "day": "2026-01-16", "scopes": ["oncall"], "slug": "ops-page"}
+{"body": "Logs are kept in Loki for 14 days. Anything older has to be fetched from the cold bucket, which takes about an hour.", "day": "2026-02-07", "scopes": ["oncall", "infrastructure"], "slug": "ops-logs"}
+{"body": "If the disk of a worker fills up, it is almost always the Docker layer cache. docker system prune -af is safe there.", "day": "2026-03-19", "scopes": ["oncall", "infrastructure"], "slug": "ops-disk"}
+{"body": "DNS records are managed with octoDNS from the infra repository. Changes made in the web console are overwritten at the next run.", "day": "2026-04-30", "scopes": ["infrastructure"], "slug": "ops-dns"}
+{"body": "Certificates are renewed by cert-manager 30 days before they run out. The wildcard one for *.atlasmap.example is still renewed by hand each March.", "day": "2026-05-26", "scopes": ["infrastructure", "security"], "slug": "ops-cert"}
+{"body": "Backups run every night at 02:30 UTC and are restored into a scratch database each Monday. A backup nobody restored does not count.", "day": "2026-06-09", "scopes": ["infrastructure", "database"], "slug": "ops-backup"}
+{"body": "Everything runs in eu-central-1. The second region, eu-north-1, only holds copies of the backups.", "day": "2026-07-13", "scopes": ["infrastructure"], "slug": "ops-region"}
+{"body": "The largest item on the cloud bill was traffic between zones. Pinning consumers to their zone cut it from 2,100 to 640 euros a month.", "day": "2026-08-08", "scopes": ["infrastructure"], "slug": "ops-cost"}
+{"body": "The queue consumers scale on the age of the oldest message, not on CPU. CPU stayed low while the queue grew for an hour.", "day": "2026-09-03", "scopes": ["infrastructure"], "slug": "ops-scaling"}
+{"body": "On October 19 the checkout was down for 47 minutes: an expired certificate on the internal proxy. The alert went to a channel nobody reads.", "day": "2026-10-21", "scopes": ["oncall"], "slug": "ops-incident"}
+{"body": "On June 28 orders were charged twice for 20 minutes after a consumer group was renamed and read its topic from the start.", "day": "2026-06-30", "scopes": ["oncall"], "slug": "ops-incident2"}
+{"body": "Kubernetes is at 1.31. We skip every second minor version and upgrade in the first week of a quarter.", "day": "2026-11-04", "scopes": ["infrastructure"], "slug": "ops-k8s"}
+{"body": "Kafka topics keep seven days. The orders topic is compacted instead, because it is replayed to rebuild the search index.", "day": "2026-03-11", "scopes": ["projects:ledgerly", "infrastructure"], "slug": "ops-kafka"}
+{"body": "The staging cluster is turned off from 20:00 to 06:00 to save money. A label keep-alive=true on the namespace prevents it.", "day": "2026-05-04", "scopes": ["infrastructure"], "slug": "ops-staging"}
+{"body": "The tile server listens on port 8087; 8080 is taken by the metrics agent on the same host.", "day": "2026-02-28", "scopes": ["projects:atlasmap", "infrastructure"], "slug": "ops-port"}
+{"body": "The iOS build needs Xcode 16.2. With 16.3 the MapKit bridging header does not compile.", "day": "2026-03-30", "scopes": ["projects:pocketatlas", "mobile"], "slug": "mob-build"}
+{"body": "App releases go out on Tuesdays so that a hotfix can still pass review before the weekend.", "day": "2026-06-11", "scopes": ["projects:pocketatlas", "mobile"], "slug": "mob-release"}
+{"body": "Offline maps are stored as MBTiles, at most 2 GB per region. OfflineRegionManager deletes the one used least recently.", "day": "2026-07-27", "scopes": ["projects:pocketatlas", "mobile"], "slug": "mob-offline"}
+{"body": "Android 9 crashes when the notification channel is created twice. We check NotificationChannelRegistry first.", "day": "2026-09-12", "scopes": ["projects:pocketatlas", "mobile"], "slug": "mob-crash"}
+{"body": "Location updates are batched to one every 30 seconds in the background. Every second drained a phone in four hours.", "day": "2026-10-28", "scopes": ["projects:pocketatlas", "mobile"], "slug": "mob-battery"}
+{"body": "We tried embeddings for place search and dropped them: typo tolerance from trigrams was better and costs nothing.", "day": "2026-08-25", "scopes": ["projects:atlasmap"], "slug": "ml-embed"}
+{"body": "Training the travel time model takes about six hours on one A100. The data has to be older than two weeks, or roadworks spoil it.", "day": "2026-04-11", "scopes": ["projects:routewise"], "slug": "ml-train"}
+{"body": "The travel time model uses hour of day, weekday, rain and school holidays. Temperature was removed, it added nothing.", "day": "2026-05-15", "scopes": ["projects:routewise"], "slug": "ml-feature"}
+{"body": "The estimates drifted by 12% after the new ring road opened. We retrain whenever the weekly error passes 8%.", "day": "2026-11-10", "scopes": ["projects:routewise"], "slug": "ml-drift"}
+{"body": "Code, commits and tickets are in English. Talks with the Bern customers are in German.", "day": "2026-01-05", "scopes": ["team"], "slug": "team-lang"}
+{"body": "A review is answered within one working day. Two approvals are needed for anything that touches money.", "day": "2026-01-19", "scopes": ["team", "conventions"], "slug": "team-review"}
+{"body": "The weekly meeting is on Wednesday at 10:15 and lasts half an hour. Decisions are written down in the team log the same day.", "day": "2026-02-16", "scopes": ["team"], "slug": "team-meeting"}
+{"body": "The Zurich office is on the fourth floor of the old mill building. The door code changes each month and is in the password manager.", "day": "2026-03-25", "scopes": ["team"], "slug": "team-office"}
+{"body": "Holidays are entered in Personio at least three weeks ahead. Between Christmas and New Year the company is closed.", "day": "2026-04-24", "scopes": ["team"], "slug": "team-vacation"}
+{"body": "Applicants get a paid two-hour task instead of a whiteboard interview. Whoever reviews it does not see the name.", "day": "2026-05-29", "scopes": ["team"], "slug": "team-hiring"}
+{"body": "New colleagues get their laptop from Pavel and ship something small in the first week. The checklist is onboarding.md.", "day": "2026-09-01", "scopes": ["team"], "slug": "team-onboard"}
+{"body": "Each person has 1,500 euros a year for courses and books. It does not carry over.", "day": "2026-11-18", "scopes": ["team"], "slug": "team-budget"}
+{"body": "Marguerite took over as head of engineering from Tomasz on October 1.", "day": "2026-10-06", "scopes": ["team"], "slug": "team-ceo"}
+{"body": "I prefer spaces over tabs, two in TypeScript and four in Python.", "day": "2026-01-07", "scopes": ["preferences"], "slug": "pref-tabs"}
+{"body": "I want tests written next to the code they test, not in a separate tree.", "day": "2026-01-08", "scopes": ["preferences", "testing"], "slug": "pref-tests"}
+{"body": "Keep answers short and skip the summary at the end. I read the diff myself.", "day": "2026-02-21", "scopes": ["preferences"], "slug": "pref-explain"}
+{"body": "I use Helix as my editor and fish as my shell, so don't suggest bash one-liners with process substitution.", "day": "2026-03-13", "scopes": ["preferences"], "slug": "pref-editor"}
+{"body": "Boolean variables start with is, has or can. No abbreviations in names except id and url.", "day": "2026-04-02", "scopes": ["preferences", "conventions"], "slug": "pref-names"}
+{"body": "Comments say why, not what. Delete the ones that repeat the line below.", "day": "2026-06-24", "scopes": ["preferences"], "slug": "pref-comments"}
+{"body": "Ask before adding a dependency. I would rather have forty lines of our own than a package for them.", "day": "2026-08-17", "scopes": ["preferences"], "slug": "pref-deps"}
+{"body": "The place index is built with Tantivy. A full rebuild takes 25 minutes and is done on a second index, which is swapped in at the end.", "day": "2026-02-05", "scopes": ["projects:atlasmap", "search"], "slug": "srch-index"}
+{"body": "Synonyms for streets (St., Str., street) are applied while indexing, not while querying.", "day": "2026-06-17", "scopes": ["projects:atlasmap", "search"], "slug": "srch-synonym"}
+{"body": "Ranking weighs population at 0.3. Higher than that and villages could no longer be found next to a big city.", "day": "2026-07-30", "scopes": ["projects:atlasmap", "search"], "slug": "srch-rank"}
+{"body": "ReverseGeocoder falls back to the nearest street within 200 metres, otherwise it returns the municipality.", "day": "2026-09-22", "scopes": ["projects:atlasmap", "search"], "slug": "srch-geocode"}
+{"body": "The OpenStreetMap import runs on the first of the month with osm2pgsql in slim mode and needs 96 GB of memory.", "day": "2026-04-17", "scopes": ["projects:atlasmap"], "slug": "imp-osm"}
+{"body": "Elevation data comes from Copernicus GLO-30. SRTM had holes in the Alps.", "day": "2026-05-09", "scopes": ["projects:atlasmap"], "slug": "imp-elev"}
+{"body": "Each map needs the line \"© OpenStreetMap contributors\". It may be hidden behind an (i) button on phones only.", "day": "2026-08-02", "scopes": ["projects:atlasmap", "legal"], "slug": "imp-license"}
+{"body": "A deletion request has to be carried out within 30 days. delete_customer_data runs through all seven systems and writes a report.", "day": "2026-03-06", "scopes": ["legal", "security"], "slug": "legal-gdpr"}
+{"body": "The contract on data processing with the mail provider runs until March 31, 2027 and renews itself unless cancelled three months ahead.", "day": "2026-07-16", "scopes": ["legal"], "slug": "legal-dpa"}
+{"body": "No AGPL packages in the server. MIT, BSD, Apache 2 and MPL are fine without asking.", "day": "2026-10-15", "scopes": ["legal"], "slug": "legal-license"}
+{"body": "Mail goes out through Postmark. SendGrid was dropped because password mails arrived up to forty minutes late.", "day": "2026-04-05", "scopes": ["projects:ledgerly"], "slug": "mail-provider"}
+{"body": "After two hard bounces an address is suppressed. MailSuppressionList is checked before every send.", "day": "2026-08-11", "scopes": ["projects:ledgerly"], "slug": "mail-bounce"}
+{"body": "The newsletter is sent from news.ledgerly.example, so that a bad campaign can't hurt the invoices' deliverability.", "day": "2026-11-24", "scopes": ["projects:ledgerly"], "slug": "mail-news"}
+{"body": "The routing engine is plain threads, no async. The work is pure computing and tokio only added latency.", "day": "2026-02-13", "scopes": ["projects:routewise"], "slug": "rust-async"}
+{"body": "Routewise builds with Rust 1.83, edition 2021. Edition 2024 waits until the bindings support it.", "day": "2026-03-21", "scopes": ["projects:routewise"], "slug": "rust-edition"}
+{"body": "unsafe is allowed only in the mmap module, and each block has a SAFETY comment. Miri runs on it every night.", "day": "2026-05-23", "scopes": ["projects:routewise"], "slug": "rust-unsafe"}
+{"body": "The road graph uses contraction hierarchies. Preprocessing takes 40 minutes; a query takes under a millisecond.", "day": "2026-07-10", "scopes": ["projects:routewise"], "slug": "rust-graph"}
+{"body": "A panic in a request must not take down the process: catch_unwind sits around the handler, and the worker is replaced.", "day": "2026-09-29", "scopes": ["projects:routewise"], "slug": "rust-panic"}
+{"body": "Python projects are managed with uv; pip-tools and Poetry are gone. uv.lock is committed.", "day": "2026-02-23", "scopes": ["tooling"], "slug": "py-uv"}
+{"body": "mypy runs in strict mode on src and is relaxed on tests. A type: ignore needs the error code.", "day": "2026-04-29", "scopes": ["tooling", "conventions"], "slug": "py-type"}
+{"body": "Celery was replaced by a small queue on Postgres (SKIP LOCKED). We had 200 jobs an hour and two brokers to look after.", "day": "2026-06-06", "scopes": ["projects:ledgerly"], "slug": "py-celery"}
+{"body": "All times are stored in UTC with a zone. The statement date is the only one that is computed in Europe/Zurich.", "day": "2026-08-23", "scopes": ["projects:ledgerly", "conventions"], "slug": "py-date"}
+{"body": "Feature flags live in flags.toml and are removed at the latest 60 days after the launch. A test fails when one is older.", "day": "2026-05-01", "scopes": ["projects:ledgerly", "tooling"], "slug": "cfg-flags"}
+{"body": "Settings are read once at the start from environment variables; nothing reads os.environ later. AppSettings lists them all.", "day": "2026-06-26", "scopes": ["conventions"], "slug": "cfg-env"}
+{"body": "Secrets come from Vault through the sidecar and are written to /run/secrets. They never appear in environment variables.", "day": "2026-09-15", "scopes": ["security", "infrastructure"], "slug": "cfg-secret"}
+{"body": "Die Mehrwertsteuer wird quartalsweise abgerechnet. Die Abrechnung macht das Treuhandbüro Aebi, wir liefern nur den Export.", "day": "2026-03-17", "scopes": ["projects:ledgerly", "team"], "slug": "de-steuer"}
+{"body": "Der Kunde Bergbahnen Lenk bekommt seine Rechnungen auf Papier, weil die Buchhaltung dort keine PDF-Dateien annimmt.", "day": "2026-05-20", "scopes": ["projects:ledgerly"], "slug": "de-kunde"}
+{"body": "Der alte Server im Keller wird nur noch für die Zeiterfassung gebraucht. Er wird im Januar 2027 abgeschaltet.", "day": "2026-06-22", "scopes": ["infrastructure"], "slug": "de-server"}
+{"body": "Lasttests laufen nur nachts, weil sie sonst die Testumgebung für alle blockieren.", "day": "2026-07-21", "scopes": ["testing"], "slug": "de-test"}
+{"body": "Die Schulungen für neue Kunden macht Beate. Sie dauern zwei Stunden und werden aufgezeichnet.", "day": "2026-08-31", "scopes": ["team"], "slug": "de-schulung"}
+{"body": "Der Wartungsvertrag mit den Stadtwerken läuft Ende 2028 aus. Die Kündigungsfrist beträgt sechs Monate.", "day": "2026-10-09", "scopes": ["legal"], "slug": "de-vertrag"}
+{"body": "Wenn die Zahlungsdatei von der Bank abgelehnt wird, liegt es fast immer an Umlauten im Verwendungszweck.", "day": "2026-11-15", "scopes": ["oncall"], "slug": "de-fehler"}
+{"body": "Der Drucker im dritten Stock braucht einen eigenen Treiber, sonst druckt er alles doppelt.", "day": "2026-02-10", "scopes": ["team"], "slug": "de-drucker"}
+{"body": "Svenska kunder faktureras i kronor med 25 procent moms. Fakturorna skickas via Peppol.", "day": "2026-04-16", "scopes": ["projects:ledgerly"], "slug": "sv-moms"}
+{"body": "Kartorna över Sverige uppdateras varje kvartal med data från Lantmäteriet.", "day": "2026-09-05", "scopes": ["projects:atlasmap"], "slug": "sv-karta"}
+{"body": "Le support en français est assuré par Aurélie, du lundi au jeudi. Le vendredi, les demandes attendent le lundi suivant.", "day": "2026-05-06", "scopes": ["team"], "slug": "fr-support"}
+{"body": "Les factures pour la France doivent mentionner le numéro SIRET, sinon le portail Chorus Pro les refuse.", "day": "2026-07-05", "scopes": ["projects:ledgerly"], "slug": "fr-facture"}
+{"body": "El servidor de Madrid se reinicia cada domingo a las cuatro para aplicar las actualizaciones.", "day": "2026-08-14", "scopes": ["infrastructure"], "slug": "es-servidor"}
+{"body": "東京の地図データは毎週月曜日に更新する。提供元はゼンリン。", "day": "2026-06-13", "scopes": ["projects:atlasmap"], "slug": "ja-tokyo"}
+{"body": "大阪オフィスは年末年始に休業する。緊急の連絡は佐藤さんへ。", "day": "2026-09-19", "scopes": ["team"], "slug": "ja-holiday"}
+{"body": "Police stations and hospitals are drawn at every zoom level; other public places appear from level 14.", "day": "2026-03-29", "scopes": ["projects:atlasmap"], "slug": "trap-police"}
+{"body": "The university campus maps come as DXF files and are georeferenced by hand.", "day": "2026-05-31", "scopes": ["projects:atlasmap"], "slug": "trap-uni"}
+{"body": "Organ transport vehicles get their own routing profile, which may use bus lanes.", "day": "2026-07-07", "scopes": ["projects:routewise"], "slug": "trap-organ"}
+{"body": "Printed maps are rendered at 300 dpi in CMYK; the string table for the legend is embedded.", "day": "2026-08-27", "scopes": ["projects:atlasmap"], "slug": "trap-print"}
+{"body": "The ring road closes at night from 22:00 to 05:00 until spring. The router reads closures from the city's DATEX feed.", "day": "2026-10-24", "scopes": ["projects:routewise"], "slug": "trap-ring"}
+{"body": "State borders are dashed, country borders are solid. Station names win over street names when labels collide.", "day": "2026-06-08", "scopes": ["projects:atlasmap", "frontend"], "slug": "trap-state"}
+{"body": "The general assembly of the cooperative is in May. Employees may attend but not vote.", "day": "2026-07-01", "scopes": ["team"], "slug": "trap-general"}
+{"body": "Universal links open the app when it is installed; the apple-app-site-association file has to be served without a redirect.", "day": "2026-11-02", "scopes": ["frontend"], "slug": "trap-univ"}
+{"body": "Switched the traffic feed from TomTom to HERE. The old contract had no data for the canton of Ticino.", "day": "2026-01-27", "scopes": ["projects:routewise"], "slug": "dt-jan"}
+{"body": "Switched the traffic feed to polling every 60 seconds; the push connection dropped whenever the proxy restarted.", "day": "2026-03-31", "scopes": ["projects:routewise"], "slug": "dt-mar"}
+{"body": "Switched the traffic feed parser from XML to protobuf. Parsing went from 900 to 40 milliseconds.", "day": "2026-05-19", "scopes": ["projects:routewise"], "slug": "dt-may"}
+{"body": "Switched the traffic feed off for forest roads, the reports there were wrong more often than right.", "day": "2026-08-18", "scopes": ["projects:routewise"], "slug": "dt-aug"}
+{"body": "Switched the traffic feed's fallback to last week's averages, for when the feed is silent for ten minutes.", "day": "2026-11-27", "scopes": ["projects:routewise"], "slug": "dt-nov"}
+{"body": "Raised the timeout of the traffic feed to eight seconds after a slow evening.", "day": "2026-12-24", "scopes": ["projects:routewise"], "slug": "dt-dec1"}
+{"body": "Lowered the traffic feed's weight on motorways to 0.7; the detours were not worth it.", "day": "2026-12-16", "scopes": ["projects:routewise"], "slug": "dt-dec2"}
+{"body": "Pocketatlas 4.1 is out. It brought the compass and dropped iOS 15.", "day": "2026-04-28", "scopes": ["projects:pocketatlas"], "slug": "rel-41"}
+{"body": "Pocketatlas 4.2 is out. It brought offline search and the new icon.", "day": "2026-07-14", "scopes": ["projects:pocketatlas"], "slug": "rel-42"}
+{"body": "Pocketatlas 4.3 is out. It brought elevation profiles for hikes.", "day": "2026-10-13", "scopes": ["projects:pocketatlas"], "slug": "rel-43"}
+{"body": "Meeting with Bergbahnen Lenk: they want season passes on one yearly invoice, and a price for 12 lifts.", "day": "2026-09-10", "scopes": ["projects:ledgerly"], "slug": "mtg-lenk"}
+{"body": "Meeting with the city of Vienna: they accept the offer if the data stays in the EU. Answer due by January 15.", "day": "2026-11-12", "scopes": ["projects:atlasmap"], "slug": "mtg-wien"}
+{"body": "Meeting with the canton of Bern: hiking trails have to be updated twice a year, before Easter and before autumn.", "day": "2026-12-10", "scopes": ["projects:atlasmap"], "slug": "mtg-bern"}

@@ -30,7 +30,7 @@ Gates: those of ``store_open.jsonl``, for its reasons (Unicode: the
 digest's rows are the tokenizer's; POSIX only: modes, a resolved binding,
 ``flock``). The Python-gated sibling holds the cases whose answer is where
 `json.loads` stops recursing (a rekey payload or an anchor nested 100,000
-deep: RecursionError out of the open, which 3.14 on Linux may not raise)
+deep, which 3.14 on Linux may read)
 and the one whose text is CPython's `sqlite3` module's (an OverflowError).
 """
 
@@ -299,12 +299,11 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
-    """The cases a RecursionError ends: where `json.loads` stops is the
-    release's and the system's. A nested payload or anchor is spelled as
+    """The cases nested past where `json.loads` stops, which is the
+    release's and the system's: each reads as none and the store opens. A
+    nested payload or anchor is spelled as
     an op (``nested_rekey``, ``nested_origin``: `DEEP` arrays, or objects
-    with ``shape``), not as its 200,000 characters. The text is the read
-    that raised: the last rekey row, the anchor, or the first nested rekey
-    row `chain_segments` reads. Also the OverflowError of a tail at the
+    with ``shape``), not as its 200,000 characters. Also the OverflowError of a tail at the
     last seq an SQLite INTEGER holds (CPython's `sqlite3` text)."""
     intact = bases["intact"]
     mac8 = _row_mac(intact, 8)
@@ -315,12 +314,14 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
         f"'{'0' * 64}') WHERE seq = 1;"
     )
 
-    def case(name: str, recipe: list[dict[str, Any]]) -> dict[str, Any]:
+    def case(
+        name: str, recipe: list[dict[str, Any]], native: str = "same"
+    ) -> dict[str, Any]:
         return {
             "case": name,
             "base": "intact",
             "recipe": [*recipe, BIND],
-            "native": "raises",
+            "native": native,
         }
 
     return [
@@ -381,7 +382,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 _sql(_rekey_row(11, _names(own, own), "e" * 64)),
             ],
         ),
-        # The tail closed and logged, then the anchor's step raises.
+        # The tail closed and logged, then an anchor that is none.
         case(
             "tail_closed_then_origin_nested",
             [_sql(_rekey_row(9, _names("f" * 64), mac8)), {"nested_origin": True}],
@@ -394,8 +395,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 _sql(_rekey_row(10, _names("f" * 64), "d" * 64)),
             ],
         ),
-        # An index another tokenizer spelled is refused after the upkeep,
-        # which raises first.
+        # An index another tokenizer spelled is refused after the upkeep.
         case(
             "drift_tail_nested",
             [drift, {"nested_rekey": 9, "prev_mac": mac8, "mac": "c" * 64}],
@@ -404,6 +404,7 @@ def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
         case(
             "tail_at_the_last_seq",
             [_sql(_rekey_row(2**63 - 1, _names("f" * 64), mac8))],
+            native="raises",
         ),
     ]
 

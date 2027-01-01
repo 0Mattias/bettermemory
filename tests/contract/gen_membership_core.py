@@ -77,6 +77,7 @@ class _Stub:
         self.log: list[Any] = []
         self.seq = 0
         self.depth = 0
+        self.taken_back = 0
         self.outer = outer
         self.fail = fail
         self.calls: dict[str, int] = {}
@@ -101,11 +102,17 @@ class _Stub:
         except BaseException:
             self.tables, self.seq = snapshot
             self.log.append(["rollback"])
+            self.taken_back += 1
             raise
         else:
             self.log.append(["commit"])
         finally:
             self.depth -= 1
+
+    def removed_among(self, record_ids: Any) -> set[str]:
+        """Not logged: the store's answer, which writes nothing."""
+        gone = {str(r["id"]) for r in self.tables.get("tombstones", [])}
+        return gone.intersection(record_ids)
 
     def _written(self) -> _W:
         self.seq += 1
@@ -533,13 +540,11 @@ def _writes() -> list[dict[str, Any]]:
         "reason": "new",
         "provisional": None,
         "parent": "P001",
-        "tenant": "T1",
         "folder": True,
-        "boundary": False,
     }
     ops = [
         {"op": "mint_project", "a": mint},
-        {"op": "mint_project", "a": {**mint, "name": "edge", "boundary": True}},
+        {"op": "mint_project", "a": {**mint, "name": "edge", "folder": False}},
         {"op": "project", "a": "P011"},
         {"op": "projects"},
         {"op": "put_checkout", "a": enc(_k("K7", "P011"))},
@@ -726,9 +731,24 @@ def generate() -> dict[str, bytes]:
 _UNICODE_NAMES = ["Straße", "STRASSE", "ǅ", "İ", "i̇", "ﬃ", "FFI", "ΣΑΣ", "σας", "ẞ"]
 
 
+#: Names with marks, which a scope can only write as hyphens.
+_MARKED = [
+    "data_pipeline",
+    "data-pipeline",
+    "My App.io",
+    ".x_",
+    "café_app",
+    "e\u0301t",
+    "_",
+]
+_MARKED_ASKS = ["data-pipeline", "my-app-io", "my-app", "x", "caf-app", "e-t", "", "-"]
+
+
 def generate_unicode() -> dict[str, bytes]:
-    projects = [_p(f"P{i + 1:03d}", n) for i, n in enumerate(_UNICODE_NAMES)]
-    asks = [[f"projects:{n}"] for n in [*_UNICODE_NAMES, "strasse", "ǆ", "ffi", "σασ"]]
+    names = [*_UNICODE_NAMES, *_MARKED]
+    projects = [_p(f"P{i + 1:03d}", n) for i, n in enumerate(names)]
+    asks = [[f"projects:{n}"] for n in [*names, "strasse", "ǆ", "ffi", "σασ"]]
+    asks += [[f"projects:{n}"] for n in _MARKED_ASKS]
     seq = _sequence(
         "unicode", {"projects": projects}, [{"op": "named", "a": a} for a in asks]
     )

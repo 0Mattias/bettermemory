@@ -15,7 +15,7 @@ the native build's handle reads them through a read of its own, again
 after each homes read as the reference's model does.
 
 A case is a caller (its resolution's ``outcome``, ``project``,
-``checkout``, ``rule``, ``chain`` and ``tenant``; ``null`` where the
+``checkout``, ``rule`` and ``chain``; ``null`` where the
 resolution raised), whether a model is given, an injected failure of the
 store (``["scopes", n]``: the n-th scopes read raises; ``["rows", 1]``:
 the first rows read, the homes rows of the first prime, raises) and its
@@ -53,9 +53,9 @@ _PROJECTS = [
     _p("P002", "beta", merged_into="P001"),
     _p("P003", "gamma", parent="P001"),
     _p("P004", "limbo", provisional="indeterminate"),
-    _p("P005", "other", tenant="T2"),
+    _p("P005", "other"),
     _p("P006", "plain", provisional="settled"),
-    _p("P007", "kid", parent="P003", tenant="T1"),
+    _p("P007", "kid", parent="P003"),
 ]
 
 
@@ -121,16 +121,13 @@ _SCOPE_LISTS: list[list[str]] = [
 _SURFACES = list(mm.SURFACES)
 
 
-def _caller(
-    outcome: str, project: str | None, chain: list[str], tenant: str | None = None
-) -> dict[str, Any]:
+def _caller(outcome: str, project: str | None, chain: list[str]) -> dict[str, Any]:
     return {
         "outcome": outcome,
         "project": project,
         "checkout": "K1" if project is not None else None,
         "rule": "file",
         "chain": chain,
-        "tenant": tenant,
     }
 
 
@@ -143,8 +140,8 @@ _CALLERS: list[tuple[str, dict[str, Any] | None, bool]] = [
     ("global", _caller("global", "global", []), True),
     ("alpha", _caller("silent", "P001", ["P001"]), True),
     ("gamma", _caller("silent", "P003", ["P003", "P001"]), True),
-    ("kid", _caller("silent", "P007", ["P007", "P003", "P001"], "T1"), True),
-    ("other", _caller("silent", "P005", ["P005"], "T2"), True),
+    ("kid", _caller("silent", "P007", ["P007", "P003", "P001"]), True),
+    ("other", _caller("silent", "P005", ["P005"]), True),
     ("limbo", _caller("silent", "P004", ["P004"]), True),
     ("unknown", _caller("new", "PX", []), True),
 ]
@@ -166,7 +163,6 @@ def _project_home(h: mm.Home) -> Any:
     return {
         "project": h.project,
         "chain": list(h.chain),
-        "tenant": h.tenant,
         "unresolved": h.unresolved,
         "named": sorted(h.named),
     }

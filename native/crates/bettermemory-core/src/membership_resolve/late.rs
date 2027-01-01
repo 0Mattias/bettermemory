@@ -23,14 +23,13 @@ fn texts<'a>(items: impl IntoIterator<Item = &'a PyStr>) -> Vec<PyValue> {
 }
 
 impl<S: MembershipLog> Membership<S> {
-    /// `_asked_late(k, loc, tenant, p)`: `p`, new when first seen, holds the
+    /// `_asked_late(k, loc, p)`: `p`, new when first seen, holds the
     /// commits and names the remote of another project from this sighting
     /// on, so the checkout is asked about it, once, and never joined unasked.
     pub(super) fn asked_late(
         &mut self,
         k: &Checkout,
         loc: &Location,
-        tenant: Option<&[u32]>,
         p: &Project,
         reads: SightReads<'_, S::Error>,
     ) -> Result2<(), S::Error> {
@@ -43,12 +42,7 @@ impl<S: MembershipLog> Membership<S> {
             return Ok(());
         }
         let truthy = |v: &Option<PyStr>| v.as_ref().is_some_and(|t| !t.is_empty());
-        if truthy(&p.provisional)
-            || p.tenant.as_deref() != tenant
-            || truthy(&p.parent)
-            || p.folder
-            || p.boundary
-        {
+        if truthy(&p.provisional) || truthy(&p.parent) || p.folder {
             return Ok(());
         }
         let mut others: BTreeSet<PyStr> = BTreeSet::new();
@@ -87,7 +81,6 @@ impl<S: MembershipLog> Membership<S> {
             self,
             loc,
             reads.history,
-            tenant,
             std::slice::from_ref(&p.id),
             reads.remote_order,
             reads.order,

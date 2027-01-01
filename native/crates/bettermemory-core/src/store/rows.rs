@@ -451,7 +451,7 @@ fn type_name(v: &SqlValue) -> &'static str {
         SqlValue::Integer(_) => "int",
         SqlValue::Real(_) => "float",
         SqlValue::Text(_) => "str",
-        SqlValue::Blob(_) => "bytes",
+        SqlValue::Blob(_) | SqlValue::NotText(_) => "bytes",
     }
 }
 
@@ -605,7 +605,7 @@ pub fn verification_row(row: &Row) -> Result<Vec<(&'static str, Field)>, RecordE
             Field::Py(load_json(value, PyValue::List(Vec::new()))?),
         ));
     }
-    for (name, value) in path_targets(row)? {
+    for (name, value) in signed_only(row)? {
         out.push((name, Field::Py(value)));
     }
     Ok(out)
@@ -626,22 +626,19 @@ pub(super) fn field_eq(payload: &PyValue, field: &Field) -> bool {
     }
 }
 
-/// `store_rows._path_targets`, whole: the target fields of the record the
+/// `store_rows._signed_only`, whole: the `SIGNED_ONLY_FIELDS` of the record the
 /// row's `attestation_payload` carries, as parsed. The id check is made
 /// only when the row names an `id`. `records::rows`' copy serves the
 /// record readers, whose rows always name one, and keeps only the first
 /// level of each map (all the model reads), so it is not reused here.
-fn path_targets(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> {
+fn signed_only(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> {
     // `in row.keys()` is exact; `row[name]` is sqlite3.Row's lookup.
     let payload = match row.item("attestation_payload") {
         _ if !row.has_key("attestation_payload") => return Ok(Vec::new()),
         None | Some(SqlValue::Null) => return Ok(Vec::new()),
         Some(v) => match load_json(v, PyValue::None) {
             Ok(p) => p,
-            Err(RecordError::Raised(
-                "JSONDecodeError" | "UnicodeDecodeError" | "ValueError" | "RecursionError",
-            )) => return Ok(Vec::new()),
-            Err(e) => return Err(e),
+            Err(_) => return Ok(Vec::new()),
         },
     };
     let field = |v: &PyValue, name: &str| -> Option<PyValue> {
@@ -666,7 +663,7 @@ fn path_targets(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> 
             return Ok(Vec::new());
         }
     }
-    Ok(PATH_TARGET_FIELDS
+    Ok(crate::records::SIGNED_ONLY_FIELDS
         .into_iter()
         .filter_map(|name| field(&record, name).map(|v| (name, v)))
         .collect())
@@ -743,8 +740,8 @@ pub fn is_membership_mutation(kind: &str) -> bool {
         .is_some_and(|table| MUTATION_TABLES[7..].contains(&table))
 }
 
-/// `log.CONTROL_KINDS`, all five of its assignments together.
-pub const CONTROL_KINDS: [&str; 14] = [
+/// `log.CONTROL_KINDS`, all six of its assignments together.
+pub const CONTROL_KINDS: [&str; 15] = [
     "store_created",
     "rekey",
     "migrate_v8",
@@ -759,6 +756,7 @@ pub const CONTROL_KINDS: [&str; 14] = [
     "key_imported",
     "key_adopted",
     "erased",
+    "emptied",
 ];
 
 /// `store_schema.MEMBERSHIP_EVENT_KINDS`.
@@ -806,8 +804,8 @@ pub fn not_telemetry(kind: &str) -> bool {
 /// order), or None for a kind that is not telemetry, for a row a forget
 /// erased and for a payload that is not a JSON object. `json.loads` refusing the payload with a
 /// ValueError (a JSONDecodeError, a UnicodeDecodeError of bytes, too
-/// many digits) is None; TypeError (null, a number) and RecursionError
-/// propagate.
+/// many digits) or a RecursionError is None; TypeError (null, a number)
+/// propagates.
 pub fn event_from_columns(
     ts: &[u32],
     session: Option<&[u32]>,
@@ -825,9 +823,9 @@ pub fn event_from_columns(
     }
     let fields = match load_json(payload, PyValue::None) {
         Ok(v) => v,
-        Err(RecordError::Raised("JSONDecodeError" | "UnicodeDecodeError" | "ValueError")) => {
-            return Ok(None)
-        }
+        Err(RecordError::Raised(
+            "JSONDecodeError" | "UnicodeDecodeError" | "ValueError" | "RecursionError",
+        )) => return Ok(None),
         Err(e) => return Err(e),
     };
     let PyValue::Dict(items) = &fields else {

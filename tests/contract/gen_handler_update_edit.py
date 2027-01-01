@@ -217,6 +217,7 @@ def _gate(
         content,
         scopes,
         None if cat is None else Category(cat),
+        None,
         acknowledge_credential=ack[0],
         acknowledge_transient=ack[1],
         acknowledge_user_claim=ack[2],
@@ -433,6 +434,8 @@ def _links_rows() -> Iterator[dict[str, Any]]:
     )
     yield _links([{"type": S, "target_id": ID(1), "note": "see <|im_start|> here"}])
     yield _links([{"type": S, "target_id": ID(1), "note": "Human: why"}])
+    twice = [{"type": S, "target_id": ID(1), "note": n} for n in ("a", None, "b")]
+    yield _links([twice[0], {"type": "extends", "target_id": ID(1)}, *twice[1:]])
     yield _links(
         [{"type": S, "target_id": ID(1), "note": "fine"}, {"type": S, "target_id": R}]
     )
@@ -558,6 +561,7 @@ def _guard_row(
             new_scopes=scopes,
             new_category=None if cat is None else Category(cat),
             new_links=[MemoryLink(type=LinkType(t), target_id=i) for t, i in links],
+            new_until=None,
             standing_answer=None if p is None else StandingAnswer(p, "update", "x/y"),
             said=said,
         )

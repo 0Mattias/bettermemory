@@ -5,10 +5,10 @@ loop story. Mirrors `bettermemory tombstones` in shape: `list` to
 inspect, `prune` to clear by TTL. Same `cli_context` plumbing.
 
 Episodes are journal-shaped run-state writes (loop-iteration
-takeaways, "what we tried"), excluded from memory_search /
-memory_health / memory_list. Version 9 serves no tool that writes or reads one: an
-import from version 8 brings the old ones over, and this CLI is where they
-are read and pruned. Nothing prunes them by itself.
+takeaways, "what we tried"), excluded from memory_search. Version 9 serves no
+tool that writes or reads one: an import from version 8 brings the old ones
+over, and this CLI is where they are read and pruned. Nothing prunes them by
+itself.
 """
 
 from __future__ import annotations
@@ -19,8 +19,9 @@ import sys
 from typing import Any
 
 from .._response import isoformat
+from ..history import printable
 from ..store import DEFAULT_EPISODE_TTL_DAYS
-from ._common import cli_context
+from ._common import cli_context, read_only_context, whole_days
 
 
 def add_subparser(
@@ -63,7 +64,7 @@ def add_subparser(
     )
     eprune_parser.add_argument(
         "--ttl-days",
-        type=int,
+        type=whole_days,
         default=DEFAULT_EPISODE_TTL_DAYS,
         metavar="DAYS",
         help=(
@@ -96,6 +97,7 @@ def run(
         _cli_episodes_list(
             session_id=args.session_id,
             json_out=args.json,
+            parser=sub_parser,
         )
         return
     if args.episodes_cmd == "prune":
@@ -103,17 +105,20 @@ def run(
             ttl_days=args.ttl_days,
             dry_run=args.dry_run,
             json_out=args.json,
+            parser=sub_parser,
         )
         return
     sub_parser.print_help()
+    raise SystemExit(2)
 
 
-def _cli_episodes_list(*, session_id: str | None, json_out: bool) -> None:
+def _cli_episodes_list(
+    *, session_id: str | None, json_out: bool, parser: argparse.ArgumentParser
+) -> None:
     """`bettermemory episodes list [session_id]` — print episodes."""
     import json as _json
 
-    ctx = cli_context()
-    ep_store = ctx.store
+    ep_store = read_only_context(parser).store
 
     rows: list[dict[str, Any]] = []
     if session_id is not None:
@@ -137,37 +142,37 @@ def _cli_episodes_list(*, session_id: str | None, json_out: bool) -> None:
 
     sys.stdout.write(f"Episodes ({len(rows)}):\n")
     for row in rows:
-        takeaway = row["takeaway"] or "<no takeaway>"
         scopes = ",".join(row["scopes"]) or "<no scopes>"
-        sys.stdout.write(
+        lines = [
             f"  {row['id']} [session={row['session_id']}, "
-            f"created={row['created']}] {scopes}\n"
-            f"    {takeaway}\n"
-        )
+            f"created={row['created']}] {scopes}",
+            *(
+                f"    {line}"
+                for line in (row["takeaway"] or "<no takeaway>").split("\n")
+            ),
+        ]
+        # A session's own words and names, so nothing in them reaches the
+        # terminal as a control sequence.
+        sys.stdout.write("".join(f"{printable(line)}\n" for line in lines))
 
 
-def _cli_episodes_prune(*, ttl_days: int, dry_run: bool, json_out: bool) -> None:
+def _cli_episodes_prune(
+    *, ttl_days: int, dry_run: bool, json_out: bool, parser: argparse.ArgumentParser
+) -> None:
     """`bettermemory episodes prune` — hard-delete old session directories."""
     import json as _json
 
-    ctx = cli_context()
-    ep_store = ctx.store
+    ep_store = (read_only_context(parser) if dry_run else cli_context()).store
 
     if dry_run:
         # `prunable_session_ids` is the shared predicate — read-only (it
         # stats, it never deletes). It is what this block used to
         # transcribe for itself, under a comment asking the next reader
-        # to keep the two aligned. `memory_health`'s
-        # `episode_volume.prunable_sessions` reports the same number but
-        # reaches it inline inside `volume()`'s single directory pass
-        # rather than by calling here — a parity test is what holds those
-        # two together, not a shared call.
+        # to keep the two aligned.
         # The store-side docstring records the two guards that matter
         # here: `ttl_days <= 0` is a no-op (a non-positive TTL never
-        # means "delete everything" — without that guard the dry-run
-        # would list every session while a real prune deletes nothing,
-        # i.e. the dry-run would lie), and a directory holding no regular
-        # file is collectable.
+        # means "delete everything", and `--ttl-days` refuses one), and a
+        # directory holding no regular file is collectable.
         candidates = ep_store.prunable_episode_sessions(ttl_days=ttl_days)
 
         if json_out:

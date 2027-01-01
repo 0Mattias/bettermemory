@@ -9,7 +9,7 @@
 use rusqlite::{Connection, Statement, ToSql};
 
 use super::provenance::BATCH;
-use super::{sql_value, SqlValue, StoreError};
+use super::{damaged_value, SqlValue, StoreError};
 use crate::float_repr;
 use crate::json;
 use crate::pyvalue::{repr_str, PyStr, PyValue};
@@ -163,8 +163,7 @@ pub(super) fn prepared_rows(
 
 /// Each row of `statement` over `params` through `each` as it is fetched,
 /// as a loop over a `sqlite3` cursor sees them: a row is decoded, then
-/// handled, before the next one is decoded, so what `each` raises for a
-/// row comes before a later row's text that is not UTF-8.
+/// handled, before the next one is.
 pub(super) fn each_row<E>(
     statement: &mut Statement<'_>,
     params: &[&dyn ToSql],
@@ -186,7 +185,7 @@ where
         });
         let mut columns = Vec::with_capacity(names.len());
         for (i, name) in names.iter().enumerate() {
-            columns.push((name.clone(), sql_value(row.get_ref(i)?)?));
+            columns.push((name.clone(), damaged_value(row.get_ref(i)?)?));
         }
         each(Row { columns })?;
     }
@@ -204,8 +203,18 @@ pub(crate) fn py_text(value: &SqlValue) -> Result<String, ReadError> {
         SqlValue::Integer(i) => i.to_string(),
         SqlValue::Real(f) => float_repr::repr(*f),
         SqlValue::Text(s) => s.clone(),
+        SqlValue::NotText(_) => return Err(ReadError::Undecodable),
         SqlValue::Blob(_) => return Err(ReadError::NotPorted("a blob read as str()")),
     })
+}
+
+/// `store_rows.text_of`: `str(value)`, None where the column holds none that
+/// is readable.
+fn text_of(value: &SqlValue) -> Result<Option<String>, ReadError> {
+    match text_opt(value) {
+        Err(ReadError::Undecodable) => Ok(None),
+        read => read,
+    }
 }
 
 /// `row[name]` of a row whose statement names the column.
@@ -217,6 +226,12 @@ pub(super) fn to_memory(row: &Row) -> Result<Memory, ReadError> {
     rows::memory(row).map_err(ReadError::Record)
 }
 
+/// `_light_memory`: the memory of a row read without its signed payload,
+/// which only a row that cannot be read needs.
+pub(super) fn light_memory(conn: &Connection, row: &Row) -> Result<Memory, ReadError> {
+    to_memory(row).or_else(|_| get_memory(conn, &py_text(col(row, "id"))?))
+}
+
 pub(super) fn not_found(memory_id: &str) -> ReadError {
     ReadError::raised("NotFoundError", memory_id)
 }
@@ -225,7 +240,7 @@ pub(super) fn not_found(memory_id: &str) -> ReadError {
 pub fn body_of(conn: &Connection, record_id: &str) -> Result<Option<String>, ReadError> {
     match first_row(conn, "SELECT body FROM memories WHERE id = ?", record_id)? {
         None => Ok(None),
-        Some(row) => py_text(&row.columns[0].1).map(Some),
+        Some(row) => text_of(&row.columns[0].1),
     }
 }
 
@@ -319,7 +334,7 @@ pub(super) fn marks(n: usize) -> String {
 /// `rowids`, each once, in the order first asked, without the signed
 /// row's fields; unknown row numbers skipped.
 pub fn light_many(conn: &Connection, rowids: &[i64]) -> Result<Vec<Memory>, ReadError> {
-    light_many_with(conn, rowids, to_memory)
+    light_many_with(conn, rowids, |row| light_memory(conn, row))
 }
 
 /// [`light_many`]'s read, each row through `convert` as it is filed: the
@@ -374,7 +389,7 @@ pub fn light_by_ids(conn: &Connection, ids: &[String]) -> Result<Vec<Memory>, Re
         );
         let params: Vec<&dyn ToSql> = chunk.iter().map(|r| r as &dyn ToSql).collect();
         for row in rows_of(conn, &sql, &params)? {
-            let memory = to_memory(&row)?;
+            let memory = light_memory(conn, &row)?;
             found.insert(memory.fields.id.clone(), memory);
         }
     }
@@ -668,13 +683,11 @@ fn standing_row(columns: &[(String, SqlValue)]) -> Result<StandingRowRead, ReadE
     let at = |i: usize| &columns[i].1;
     Ok(StandingRowRead {
         id: py_text(at(0))?,
-        category: text_opt(at(1))?,
-        updated: py_text(at(2))?,
-        scopes: py_items(
-            rows::load_json(at(3), PyValue::List(Vec::new())).map_err(ReadError::Record)?,
-        )?,
+        category: text_of(at(1))?,
+        updated: text_of(at(2))?.unwrap_or_default(),
+        scopes: rows::load_scopes(at(3)).unwrap_or_default(),
         recorded: text_opt(at(4))?,
-        log_mac: text_opt(at(5))?,
+        log_mac: text_of(at(5))?,
         probability: match at(6) {
             SqlValue::Null => None,
             other => Some(py_float(other)?),
@@ -790,7 +803,7 @@ where
             "SELECT memories.*, NULL AS attestation_payload FROM memories WHERE id IN ({marks})"
         );
         rows_binding(conn, &sql, chunk, |row| {
-            let memory = to_memory(&row)?;
+            let memory = light_memory(conn, &row)?;
             if kept.insert(memory.fields.id.clone()) {
                 found.push(memory);
             }
@@ -880,7 +893,14 @@ pub fn standing_candidate_ids(
         let failed =
             match conn.prepare_cached("SELECT record_id FROM standing WHERE probability >= ?") {
                 Ok(mut statement) => each_row::<StoreError>(&mut statement, &[&tau], |row| {
-                    fetched.push(row.columns[0].1.clone());
+                    let id = &row.columns[0].1;
+                    if matches!(py_text(id), Err(ReadError::Undecodable)) {
+                        return Err(StoreError::NotUtf8 {
+                            table: "standing",
+                            column: "record_id",
+                        });
+                    }
+                    fetched.push(id.clone());
                     Ok(())
                 })
                 .err(),

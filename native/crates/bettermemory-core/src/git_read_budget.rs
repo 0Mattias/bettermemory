@@ -215,20 +215,6 @@ pub fn call<K: Hash + Eq + Clone, R>(
     call_scope(scope, progresses, store, qualified, |s, _| body(s))
 }
 
-/// `health_call`: `limit_none` where `estate_root_limit=None` was passed,
-/// which opens no scope.
-pub fn health_call<K: Hash + Eq + Clone, R>(
-    scope: &mut Scope,
-    progresses: &Progresses<K>,
-    limit_none: bool,
-    body: impl FnOnce(&mut Scope) -> R,
-) -> R {
-    if limit_none {
-        return body(scope);
-    }
-    call_scope(scope, progresses, &Store::Absent, "", |s, _| body(s))
-}
-
 /// Restore only the bindings this reader installed. Changes inside the
 /// shared budget, or to a binding the reader did not set, remain visible.
 struct ReadBindings<'a> {
@@ -290,39 +276,6 @@ pub fn expired(scope: &Scope, clock: &dyn Fn() -> f64) -> bool {
             }
         }
     }
-}
-
-/// The lock `wait_for` waits on (an `RLock`).
-pub trait WaitLock {
-    /// `acquire()` with no timeout, or `acquire(timeout=...)`.
-    fn acquire(&mut self, timeout: Option<f64>) -> bool;
-    fn release(&mut self);
-}
-
-/// `wait_for(lock)` around `body`, which is given whether it holds it.
-pub fn wait_for<L: WaitLock + ?Sized, R>(
-    scope: &Scope,
-    clock: &dyn Fn() -> f64,
-    lock: &mut L,
-    body: impl FnOnce(bool) -> R,
-) -> R {
-    let acquired = match &scope.owner {
-        None => lock.acquire(None),
-        Some(budget) => {
-            let now = clock();
-            let deadline = *budget
-                .borrow_mut()
-                .deadline
-                .get_or_insert(now + READ_SECONDS);
-            let remaining = deadline - now;
-            remaining > 0.0 && lock.acquire(Some(remaining))
-        }
-    };
-    let out = body(acquired);
-    if acquired {
-        lock.release();
-    }
-    out
 }
 
 /// What a read raises: the deadline, or anything else.

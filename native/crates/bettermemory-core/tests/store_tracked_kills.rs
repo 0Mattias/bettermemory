@@ -261,7 +261,8 @@ fn kettle() -> Value {
         "actor": {"client": "c", "model": "o", "session": "secret-session",
             "principal": "secret-person"},
         "last_verified_at": "2001-01-03T00:00:00+00:00", "verified_paths": ["secret-path"],
-        "verified_commits": [], "verified_head": null, "corroborations": 5})
+        "verified_commits": [], "verified_head": null, "corroborations": 5,
+        "valid_until": "2001-02-28"})
 }
 
 /// The one form of what travels. It is signed for, so a change to it is a
@@ -279,7 +280,7 @@ fn what_travels_is_spelled_one_way() {
         "links": [{"note": null, "target_id": m(2), "type": "supersedes"}],
         "outside": {"owner_lines": LINES, "tools": ["WebFetch"]}, "removed": null,
         "scopes": ["global", "home"], "source": "explicit-statement",
-        "updated": "2001-01-02T00:00:00Z"});
+        "updated": "2001-01-02T00:00:00Z", "valid_until": "2001-02-28"});
     assert_eq!(canonical_payload(&sent).expect("json"), want.to_string());
 }
 
@@ -337,6 +338,9 @@ fn a_text_this_build_would_not_write_is_refused() {
         ),
         // A time without a zone.
         set("updated", json!("2001-01-02T00:00:00")),
+        // No day of the calendar, and one spelled another way.
+        set("valid_until", json!("2001-02-29")),
+        set("valid_until", json!("20010228")),
         // Of a line the body does not have.
         set("outside", json!({"tools": [], "owner_lines": ["a"]})),
         set("removed", json!({"at": "2001-01-03T00:00:00Z"})),
@@ -350,12 +354,55 @@ fn a_text_this_build_would_not_write_is_refused() {
     }
     let removed = json!({"at": "2001-01-03T00:00:00Z", "reason": "stale"});
     assert_eq!(read(&set("removed", removed)), Ok(()));
+    assert_eq!(read(&set("valid_until", json!(null))), Ok(()));
+}
+
+/// The day a memory ends goes with it, and both stores say where the first
+/// such row is (`store_ends`). Another day is another version.
+#[test]
+fn the_last_day_of_a_memory_travels() {
+    let mut d = common::owner::owner("tk-day", 2);
+    d[0].write(1, "a memory without one");
+    let since = |d: &Paired| -> Option<String> {
+        let sql = "SELECT (SELECT value FROM meta WHERE key = 'valid_until_since')";
+        d.store
+            .connection()
+            .query_row(sql, [], |row| row.get(0))
+            .expect("read")
+    };
+    assert_eq!(since(&d[0]), None);
+    for day in ["2001-02-28", "2001-03-01"] {
+        let mut record = kettle();
+        record["valid_until"] = json!(day);
+        record["updated"] = json!(format!("{day}T00:00:00+00:00"));
+        d[0].store
+            .put_memory(&mut provider(), &bulk::memory(&record), Put::default())
+            .expect("put");
+        let sent = d[0].gives(&BTreeMap::new());
+        d[1].takes(&sent);
+        let kept = d[1].store.connection().query_row(
+            "SELECT count(*), max(json_extract(l.payload, '$.memory.valid_until')) \
+             FROM memories m JOIN log l ON l.mac = m.log_mac WHERE m.id = ?",
+            [m(1)],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?)),
+        );
+        assert_eq!(kept.expect("read"), (1, Some(day.to_owned())));
+    }
+    for store in &d {
+        let row: i64 = since(store).expect("said").parse().expect("a seq");
+        let first = "SELECT min(seq) FROM log WHERE payload LIKE '%\"valid_until\"%' \
+                     AND kind = 'memory_put'";
+        let first: i64 = (store.store.connection())
+            .query_row(first, [], |row| row.get(0))
+            .expect("read");
+        assert_eq!(row, first);
+    }
 }
 
 /// Whoever can write the file can change a memory in it, and the log then
 /// says another. No version says that it was edited here, on its own or with
-/// one that arrives, and nothing else is held up. An edit makes it this
-/// device's again, and so does the text it had.
+/// one that arrives, and nothing else is held up. Removed and restored it is
+/// this device's again, as the log has it, and so it is with the text it had.
 #[test]
 fn a_memory_changed_in_the_file_gets_no_version() {
     let mut d = common::owner::owner("tk-altered", 2);
@@ -389,8 +436,8 @@ fn a_memory_changed_in_the_file_gets_no_version() {
         tracked.expect("tracked").0
     };
     let done = track(&mut d[0]);
-    let why = "it was changed in the store's file and not by bettermemory; an edit of it here \
-               makes it this device's own again";
+    let why = "it was changed in the store's file and not by bettermemory; removed and restored \
+               here, it is this device's own again";
     let kept = [1, 2, 6].map(|n| (m(n), why.to_owned()));
     assert_eq!(
         (done.versioned, done.kept_here),
@@ -406,11 +453,21 @@ fn a_memory_changed_in_the_file_gets_no_version() {
         "{took:?}"
     );
     assert_eq!(took[&m(5)], Took::Stored);
-    d[0].write(1, "kettle 1, here");
-    d[0].write(6, "never sent");
+    for n in [1, 6] {
+        let store = &mut d[0].store;
+        store
+            .tombstone(&mut provider(), &m(n), "changed in the file", None, None)
+            .expect("removed");
+        store
+            .restore(&mut provider(), &m(n), None, Relink::default())
+            .expect("restored");
+    }
+    let bodies = "SELECT body FROM memories WHERE body LIKE '%kettle 1%' OR body LIKE 'never%'";
+    assert_eq!(d[0].texts(bodies), ["kettle 1", "never sent"]);
     sql(&d[0], &change(2, "confidence = 'high'"));
     let done = track(&mut d[0]);
-    assert_eq!((done.versioned, done.kept_here), (vec![m(1), m(6)], vec![]));
+    assert_eq!(done.kept_here, vec![]);
+    assert!(done.versioned.contains(&m(6)), "{:?}", done.versioned);
 }
 
 /// What a memory said before is in the log with a MAC of its own. Put back in

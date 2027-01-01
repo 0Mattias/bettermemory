@@ -34,8 +34,8 @@ interpreter's own: the refusals are the product's (``TombstonedError``,
 the apply's ``unknown provenance``), pydantic's first line, or
 ``Injected`` (the driver's); a UnicodeDecodeError's (a codec's) text is
 recorded as None, its class compared. A blob in a stored text column is
-read as the reference reads it (``blob_*``); where a blob would go on
-into the payload as bytes the call is marked ``not_ported``. The
+read as the reference reads it (``blob_*``), and the rename passes the
+record over, since it is not what the log has. The
 ``lock_*`` cases have a second connection take a lock at the first pause
 (``lock``, recorded with the case), so a later chunk's BEGIN or COMMIT
 fails busy: sqlite3's OperationalError, its text None.
@@ -443,7 +443,7 @@ def cases() -> list[dict[str, Any]]:
                 "steps": [
                     active((1, ["global", A])),
                     blob("memories", "filename", hexed),
-                    rename(A, B, native="not_ported"),
+                    rename(A, B),
                 ],
             },
             {
@@ -451,7 +451,7 @@ def cases() -> list[dict[str, Any]]:
                 "steps": [
                     dead,
                     blob("tombstones", "filename", hexed),
-                    rename(A, B, native="not_ported"),
+                    rename(A, B),
                 ],
             },
         ]

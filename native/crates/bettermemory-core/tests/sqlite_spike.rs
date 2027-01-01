@@ -1,8 +1,12 @@
 //! The SQLite version spike: `search.jsonl`'s `fts` field was recorded
 //! under the reference's SQLite (3.50.4); the crate bundles its own. Every
 //! query's FTS5 prefilter (`fts_sql` over a `memories_fts` table built as
-//! the generator builds it) must match: the rows, their order, and each
-//! `bm25()` score's bits. A difference is a failure, not a tolerance.
+//! the generator builds it) must match. The rows it finds are held on every
+//! platform and under every SQLite. Their order and each `bm25()` score's
+//! bits are held where the file was made on this platform under the SQLite
+//! the fixtures name: another SQLite, or another build of one, can put the
+//! last bit of a score otherwise (3.55.0 on macOS scores "cache policy" one
+//! unit lower than 3.50.4 and this build do).
 
 mod common;
 
@@ -10,7 +14,14 @@ use bettermemory_core::lexicon::{fts_index_text, fts_match_query};
 use bettermemory_core::store::sqlite_version;
 use bettermemory_core::unicode;
 use common::jsonl;
-use common::parity::Ledger;
+use common::parity::{Gate, Ledger};
+
+/// The rows of an answer, whatever their order.
+fn found(rows: &[(i64, String)]) -> Vec<i64> {
+    let mut ids: Vec<i64> = rows.iter().map(|(id, _)| *id).collect();
+    ids.sort_unstable();
+    ids
+}
 
 #[test]
 fn fts5_prefilter_matches_the_reference_sqlite() {
@@ -44,57 +55,59 @@ fn fts5_prefilter_matches_the_reference_sqlite() {
     let sql = header["fts_sql"].as_str().expect("fts_sql");
     let mut checked = 0;
     let mut rows_compared = 0;
-    // bm25 bits are one platform's (class iii): set aside, named, where the
-    // file was made elsewhere.
-    let mut ledger = Ledger::new(
+    // bm25 bits are one platform's (class iii) and one SQLite's: set aside,
+    // named, where the file was made elsewhere.
+    let mut ledger = Ledger::with_gates(
         "fts5_prefilter_matches_the_reference_sqlite",
         "search.jsonl",
+        &[Gate::Unicode, Gate::Platform, Gate::Sqlite],
     );
     for record in &records[1..] {
         let query = record["query"].as_str().expect("query");
         let match_query = fts_match_query(&unicode::cps(query));
-        let mut case_rows = 0;
-        ledger.case(query, || {
-            assert_eq!(
-                match_query,
-                record["match_query"].as_str().expect("mq"),
-                "{query}"
-            );
-            let got: Vec<(i64, String)> = if match_query.is_empty() {
-                Vec::new()
-            } else {
-                let mut statement = conn.prepare(sql).expect("prepare");
-                statement
-                    .query_map([&match_query], |r| {
-                        Ok((
-                            r.get::<_, i64>(0)?,
-                            format!("{:016x}", r.get::<_, f64>(1)?.to_bits()),
-                        ))
-                    })
-                    .expect("query")
-                    .map(|r| r.expect("row"))
-                    .collect()
-            };
-            let want: Vec<(i64, String)> = record["fts"]
-                .as_array()
-                .expect("fts")
-                .iter()
-                .map(|r| {
-                    (
-                        r["rowid"].as_i64().expect("rowid"),
-                        r["bits"].as_str().expect("bits").to_owned(),
-                    )
+        assert_eq!(
+            match_query,
+            record["match_query"].as_str().expect("mq"),
+            "{query}"
+        );
+        let got: Vec<(i64, String)> = if match_query.is_empty() {
+            Vec::new()
+        } else {
+            let mut statement = conn.prepare(sql).expect("prepare");
+            statement
+                .query_map([&match_query], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        format!("{:016x}", r.get::<_, f64>(1)?.to_bits()),
+                    ))
                 })
-                .collect();
-            assert_eq!(got, want, "{query}: rows, order or score bits differ");
-            case_rows = want.len();
+                .expect("query")
+                .map(|r| r.expect("row"))
+                .collect()
+        };
+        let want: Vec<(i64, String)> = record["fts"]
+            .as_array()
+            .expect("fts")
+            .iter()
+            .map(|r| {
+                (
+                    r["rowid"].as_i64().expect("rowid"),
+                    r["bits"].as_str().expect("bits").to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(found(&got), found(&want), "{query}: rows differ");
+        rows_compared += want.len();
+        ledger.case(query, || {
+            assert_eq!(got, want, "{query}: order or score bits differ");
         });
-        rows_compared += case_rows;
         checked += 1;
     }
     eprintln!(
-        "SQLite {}: {checked} queries, {rows_compared} rows, every rowid, order and bm25 bit equal",
-        sqlite_version()
+        "SQLite {}: {checked} queries, {rows_compared} rows, every rowid equal; order and bm25 \
+         bits of {} queries set aside",
+        sqlite_version(),
+        ledger.set_aside_count()
     );
     assert_eq!(checked, records.len() - 1, "search.jsonl fts");
     ledger.finish(checked);

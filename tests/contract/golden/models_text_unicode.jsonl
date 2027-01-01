@@ -1,6 +1,8 @@
-{"cases":24,"k":"header"}
-{"c":60,"k":"slug","r":"n-c-d-fa-ade-na","t":"\u00dcn\u00efc\u00f6d\u00e9 fa\u00e7ade na\u00efve","w":6}
-{"c":60,"k":"slug","r":"i-stanbul-kelvin-k","t":"\u0130stanbul KELVIN \u212a","w":6}
+{"cases":26,"k":"header"}
+{"c":60,"k":"slug","r":"unicode-facade-naive","t":"\u00dcn\u00efc\u00f6d\u00e9 fa\u00e7ade na\u00efve","w":6}
+{"c":60,"k":"slug","r":"\u0939\u093f\u0928\u094d\u0926\u0940-\u0915\u093e-\u0928\u0915\u093c\u094d\u0936\u093e-\u0e41\u0e1c\u0e19\u0e17\u0e35\u0e48-\u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e","t":"\u0939\u093f\u0928\u094d\u0926\u0940 \u0915\u093e \u0928\u0915\u093c\u094d\u0936\u093e \u0e41\u0e1c\u0e19\u0e17\u0e35\u0e48 \u0e01\u0e23\u0e38\u0e07\u0e40\u0e17\u0e1e","w":6}
+{"c":60,"k":"slug","r":"step-1-done-x-a-y","t":"\u2764\ufe0f step 1\ufe0f\u20e3 done \u0301x a\u0903 _y_","w":6}
+{"c":60,"k":"slug","r":"istanbul-kelvin-k","t":"\u0130stanbul KELVIN \u212a","w":6}
 {"c":60,"k":"slug","r":"arabic-digits","t":"\u0660\u0661\u0662\u0663-01-02 arabic digits","w":6}
 {"c":60,"k":"slug","r":"ideographic-space","t":"2024-01-02\u3000ideographic space","w":6}
 {"c":60,"k":"slug","r":"memory","t":"2024-01-02\u2028line sep","w":6}
@@ -22,4 +24,4 @@
 {"k":"snip","m":200,"r":{"n":203,"sha":"c3fc493411535af148db41dd4926ac6aa8c71dd57da6431a60aa18b5732853b1"},"t":{"rep":[["w",160],["\u00a0",1],["z",60]]}}
 {"k":"snip","m":200,"r":{"n":203,"sha":"06741513e06a644410d7d8913d35961bb89bb4261b7443e495bd3542dde88b63"},"t":{"rep":[["\u00e9",250]]}}
 {"k":"win","m":6,"r":"...\u3000c...","s":2,"t":"ab\u3000cd ef"}
-{"count":1114112,"k":"sweep","rule":"every","sha":"4c5de31857a0d286ced1006adb24ec6de5182f96f89761cc1a0add1e2cfade12"}
+{"count":1114112,"k":"sweep","rule":"every","sha":"aa3aa1d6e3cae7c2ad27e87b22393267427c2724ba1026e72011ed7cad344b03"}

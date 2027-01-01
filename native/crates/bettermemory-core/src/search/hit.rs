@@ -12,7 +12,7 @@ use crate::records::summaries::MemoryHit;
 use crate::records::Memory;
 use crate::unicode::cps;
 use crate::verify_anchoring::anchor::{Anchoring, ClaimAnchor};
-use crate::verify_anchoring::detect::{detect_path_drift, DriftError, Effects};
+use crate::verify_anchoring::detect::{detect_path_drift, or_failed, DriftError, Effects};
 use crate::verify_anchoring::passes::ReadAnchor;
 use crate::verify_anchoring::report::PathDriftReport;
 
@@ -88,13 +88,13 @@ pub fn build_hit(
             (None, Some(origin)) => origin.worktree_root.as_deref(),
             _ => None,
         };
-        drift.detect(
+        or_failed(drift.detect(
             &memory.body,
             &record_paths(&record, false),
             &absent_paths(&record, &memory.claims),
             worktree_root,
             anchor,
-        )?
+        ))?
     } else {
         PathDriftReport::default()
     };
@@ -123,6 +123,7 @@ pub fn build_hit(
         path_drift_present_but_attested_absent: texts(&report.present_but_attested_absent),
         path_drift_dropped_as_route_paths: texts(&report.dropped_as_route),
         path_drift_claim_anchored_missing_paths: texts(&report.claim_anchored_missing),
+        path_check_failed: report.failed.as_deref().map(cps),
     })
 }
 

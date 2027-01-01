@@ -920,18 +920,19 @@ def test_snippet_scan_tokenize_cost_is_bounded(
     hits = search([_memory(body, created=now)], "staging database", now=now)
 
     assert hits[0].snippet.startswith("...")  # the scan really ran
-    # 1 query + 1 body + 1 scope for the ranking (the property
+    # 2 for the query, whose other spellings are read from its words as they
+    # were typed, + 1 body + 1 scope for the ranking (the property
     # `test_search_tokenizes_each_candidate_once` pins), then exactly one
     # call per distinct raw token of the single emitted hit's body.
     assert len(set(raw_tokens)) == 11
-    assert calls["n"] == 3 + len(set(raw_tokens))
+    assert calls["n"] == 4 + len(set(raw_tokens))
 
     # Warm, only the query is tokenized: the ranking reads the token cache
     # and the window reads the memoised scan.
     calls["n"] = 0
     again = search([_memory(body, created=now)], "staging database", now=now)
     assert again[0].snippet == hits[0].snippet
-    assert calls["n"] == 1
+    assert calls["n"] == 2
 
     # The `not matched` half of the early return is a COST guard, not a
     # correctness one: without it a browse hit still falls through to
@@ -1611,7 +1612,7 @@ def test_stem_acronym_plurals_fold_to_singular() -> None:
         "travis",
     ]
     # Both sides of the FTS MATCH speak the folded form.
-    assert fts_match_query("APIs") == '"api"'
+    assert fts_match_query("APIs", held=lambda word: False) == '"api"'
     # End-to-end audit repro: plural query, singular body, every ranker.
     body = _memory("GitHub API rate limits")
     for mode in ("keyword", "bm25", "hybrid"):
@@ -1742,12 +1743,21 @@ def test_swedish_query_hits_english_body() -> None:
 def test_fts_match_query_emits_normalised_tokens_only() -> None:
     """Schema v4 indexes `fts_index_text` output, so the MATCH builder
     emits tokenize()'s normal forms directly — no raw-symbol OR arm
-    ('c++') and no unstemmed spellings."""
+    ('c++') and no unstemmed spellings — and of the other spellings of a
+    word (`word_forms`) those a memory holds."""
     from bettermemory.search import fts_match_query
 
-    assert fts_match_query("C++ modules") == '"cpp" OR "modul"'
-    assert fts_match_query("standups") == '"standup"'
-    assert fts_match_query("claude-code") == '("claud-cod" OR ("claud" AND "cod"))'
+    def match(query: str, *held: str) -> str:
+        return fts_match_query(query, held=held.__contains__)
+
+    assert match("C++ modules") == '"cpp" OR "modul"'
+    assert match("standups") == '"standup"'
+    assert match("claude-code") == '("claud-cod" OR ("claud" AND "cod"))'
+    assert match("commit", "committing") == '("commit" OR "committing")'
+    assert match("pager duty", "pagerduti") == (
+        '("pager" OR "pagerduti") OR ("duti" OR "pagerduti")'
+    )
+    assert match("PaymentService") == '("paymentservic" OR ("payment" AND "servic"))'
 
 
 def test_fts_index_text_carries_stems_bigrams_and_parts() -> None:
@@ -2214,8 +2224,9 @@ def test_search_tokenizes_each_candidate_once(
     search_module.clear_token_cache()
     hits = search(memories, "docker redis caches", mode="hybrid", now=now)
     assert hits  # the counted run must be a real, scoring search
-    # 1 query + per candidate: 1 body + 1 scope (each _memory has one).
-    assert calls["n"] == 1 + 2 * len(memories)
+    # 2 for the query (its tokens, and its words as typed for their other
+    # spellings) + per candidate: 1 body + 1 scope (each _memory has one).
+    assert calls["n"] == 2 + 2 * len(memories)
 
 
 # ---------------------------------------------------------------------------

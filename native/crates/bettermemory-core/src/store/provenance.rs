@@ -16,6 +16,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 use rusqlite::types::ValueRef;
 
@@ -25,6 +26,7 @@ use super::{sql_value, SqlValue, StoreError, StoreFile};
 use crate::json;
 use crate::log::{self, ChainTrust, KeyRing, LogRow, LogSource, VerifyError};
 use crate::pyvalue::{py_str, PyError, PyValue};
+use crate::records::rows::Row;
 use crate::unicode;
 
 /// `store_schema._PROVENANCE_BATCH`.
@@ -161,7 +163,21 @@ impl LogSource for ConnSource<'_> {
             .collect())
     }
     fn erased(&self) -> Result<Vec<LogRow>, StoreError> {
-        self.log_rows("WHERE seq > ? AND kind = 'erased' ORDER BY seq", 0, false)
+        self.log_rows(
+            "WHERE seq > ? AND kind IN ('erased', 'emptied') ORDER BY seq",
+            0,
+            false,
+        )
+    }
+    fn between(&self, first: i64, last: i64) -> Result<Vec<LogRow>, StoreError> {
+        let tail = "WHERE seq BETWEEN ? AND ? ORDER BY seq";
+        let mut statement = self.0.prepare(&format!("{} {tail}", super::LOG_SELECT))?;
+        let mut rows = statement.query([first, last])?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next()? {
+            out.push(super::log_row(row)?);
+        }
+        Ok(out)
     }
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {
         if seq <= 0 {
@@ -223,6 +239,9 @@ pub struct Provenance<'a> {
     strict: bool,
     chain: RefCell<Option<ChainTrust>>,
     cache: RefCell<HashMap<(String, String), bool>>,
+    /// `_logged_rows`: a hash of what the log row a record names says, None
+    /// where this build cannot tell; by the record's id and that row's MAC.
+    logged: RefCell<HashMap<(String, String), Option<u64>>>,
     /// `_unaccounted_memory_ids`: what the caller's last `refold` in this
     /// process found (empty for a fresh open).
     memo: std::collections::HashSet<String>,
@@ -243,6 +262,27 @@ fn dedup(ids: &[&str]) -> Vec<String> {
         .filter(|id| seen.insert(**id))
         .map(|id| (*id).to_owned())
         .collect()
+}
+
+/// `row[name]`; a table without the column reads as NULL there.
+fn cell<'r>(row: &'r Row, name: &str) -> &'r SqlValue {
+    row.get(name).unwrap_or(&SqlValue::Null)
+}
+
+/// `_row_hash`: a row's hash in this process.
+fn hash_of<'r>(values: impl Iterator<Item = &'r SqlValue>) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for value in values {
+        std::mem::discriminant(value).hash(&mut hasher);
+        match value {
+            SqlValue::Null => {}
+            SqlValue::Integer(i) => i.hash(&mut hasher),
+            SqlValue::Real(x) => x.to_bits().hash(&mut hasher),
+            SqlValue::Text(t) => t.hash(&mut hasher),
+            SqlValue::Blob(b) | SqlValue::NotText(b) => b.hash(&mut hasher),
+        }
+    }
+    hasher.finish()
 }
 
 fn marks(n: usize) -> String {
@@ -274,6 +314,7 @@ impl<'a> Provenance<'a> {
             strict,
             chain: RefCell::new(None),
             cache: RefCell::new(HashMap::new()),
+            logged: RefCell::new(HashMap::new()),
             memo: std::collections::HashSet::new(),
         })
     }
@@ -428,7 +469,8 @@ impl<'a> Provenance<'a> {
     }
 
     /// Does `str(json.loads(payload)[kind's first word]["id"])` equal
-    /// `record_id`? False for ValueError, KeyError and TypeError.
+    /// `record_id`? False for ValueError, KeyError, TypeError and
+    /// RecursionError.
     fn names(
         &self,
         payload: &SqlValue,
@@ -440,7 +482,7 @@ impl<'a> Provenance<'a> {
             // `json.loads(bytes)`: decoded in the encoding
             // `json.detect_encoding` names, with `surrogatepass`; a
             // UnicodeDecodeError is a ValueError, read as no id.
-            SqlValue::Blob(b) => match decode_json_bytes(b) {
+            SqlValue::Blob(b) | SqlValue::NotText(b) => match decode_json_bytes(b) {
                 Some(t) => t,
                 None => return Ok(false),
             },
@@ -449,10 +491,8 @@ impl<'a> Provenance<'a> {
         };
         let parsed = json::loads(&text);
         drop(text);
-        let parsed = match parsed {
-            Ok(v) => v,
-            Err(PyError::RecursionError) => return Err(py(PyError::RecursionError)),
-            Err(_) => return Ok(false),
+        let Ok(parsed) = parsed else {
+            return Ok(false);
         };
         let field = kind.split('_').next().unwrap_or(kind);
         let PyValue::Dict(_) = parsed else {
@@ -480,6 +520,103 @@ impl<'a> Provenance<'a> {
         }
     }
 
+    /// `_row_stands`: does the log account for `row`, a memory's
+    /// (`memory_put`) or a tombstone's, as it stands? [`pointer_verified`]'s
+    /// answer for the log row it names, and Some(false) also where that holds
+    /// and the two differ: something was changed in the store's file, around
+    /// bettermemory.
+    ///
+    /// [`pointer_verified`]: Provenance::pointer_verified
+    pub(super) fn row_stands(
+        &self,
+        id: &str,
+        kind: &str,
+        row: &Row,
+    ) -> Result<Option<bool>, ProvenanceError> {
+        let log_mac = cell(row, "log_mac");
+        let verdict = self.pointer_verified(id, kind, log_mac)?;
+        if verdict != Some(true) {
+            return Ok(verdict);
+        }
+        let key = (id.to_owned(), log_mac.py_str());
+        let known = self.logged.borrow().get(&key).copied();
+        let logged = match known {
+            Some(logged) => logged,
+            None => {
+                let logged = self.signed(kind, &key.1)?;
+                let hash = logged.map(|l| hash_of(l.iter().map(|(_, value)| value)));
+                self.logged.borrow_mut().insert(key, hash);
+                hash
+            }
+        };
+        let stands = super::fold::logged_columns(kind).map(|name| cell(row, name));
+        Ok(Some(logged.is_none_or(|logged| logged == hash_of(stands))))
+    }
+
+    /// The columns that the log row `log_mac`, whose pointer was verified,
+    /// put; None where this build cannot tell them.
+    fn signed(
+        &self,
+        kind: &str,
+        log_mac: &str,
+    ) -> Result<Option<Vec<(String, SqlValue)>>, ProvenanceError> {
+        let named = [log_mac.to_owned(), kind.to_owned()];
+        let sql = "SELECT payload FROM log WHERE mac = ? AND kind = ?";
+        let text = match self.select(sql, &named, 1)?.first().map(|row| &row[0]) {
+            Some(SqlValue::Blob(b) | SqlValue::NotText(b)) => decode_json_bytes(b),
+            Some(payload) => Some(unicode::cps(&payload.py_str())),
+            None => None,
+        };
+        Ok(text
+            .and_then(|text| json::loads(&text).ok())
+            .and_then(|payload| super::fold::as_logged(kind, &payload)))
+    }
+
+    /// `logged_instead`: the columns the log has for `row` where the row
+    /// itself was changed around bettermemory; None where they agree, and
+    /// where the log has none that can be trusted.
+    pub(super) fn logged_instead(
+        &self,
+        id: &str,
+        kind: &str,
+        row: &Row,
+    ) -> Result<Option<Vec<(String, SqlValue)>>, ProvenanceError> {
+        let log_mac = cell(row, "log_mac");
+        if self.pointer_verified(id, kind, log_mac)? != Some(true) {
+            return Ok(None);
+        }
+        let logged = self.signed(kind, &log_mac.py_str())?;
+        Ok(logged.filter(|logged| {
+            logged
+                .iter()
+                .any(|(name, value)| row.get(name) != Some(value))
+        }))
+    }
+
+    /// Shows `visit` the rows of `sql`, each with its columns' names. They are
+    /// asked once a row is read: SQLite compiles a kept `SELECT *` again only
+    /// then, where the schema has changed.
+    fn each_row(
+        &self,
+        sql: &str,
+        params: &[String],
+        mut visit: impl FnMut(Row) -> Result<(), ProvenanceError>,
+    ) -> Result<(), ProvenanceError> {
+        let conn = self.file.connection();
+        let mut statement = conn.prepare_cached(sql)?;
+        let mut rows = statement.query(rusqlite::params_from_iter(params))?;
+        while let Some(row) = rows.next()? {
+            let read: &rusqlite::Statement<'_> = row.as_ref();
+            let mut columns = Vec::with_capacity(read.column_count());
+            for (i, name) in read.column_names().enumerate() {
+                let read = super::damaged_value(row.get_ref(i)?).map_err(store)?;
+                columns.push((name.to_owned(), read));
+            }
+            visit(Row { columns })?;
+        }
+        Ok(())
+    }
+
     /// `provenance_for`: `(id, label)` for the active records asked, in
     /// the order SQLite returns them.
     pub fn provenance_for(&self, ids: &[&str]) -> Result<Vec<(String, String)>, ProvenanceError> {
@@ -487,21 +624,21 @@ impl<'a> Provenance<'a> {
         let mut out: Vec<(String, String)> = Vec::new();
         for batch in ids.chunks(BATCH) {
             let sql = format!(
-                "SELECT id, provenance, log_mac FROM memories WHERE id IN ({})",
+                "SELECT * FROM memories WHERE id IN ({})",
                 marks(batch.len())
             );
-            let rows = self.select(&sql, batch, 3)?;
-            for row in rows {
-                let memory_id = text_of(&row[0])?;
-                let mut label = row[1].py_str();
+            self.each_row(&sql, batch, |row| {
+                let memory_id = text_of(cell(&row, "id"))?;
+                let mut label = label_of(cell(&row, "provenance"));
                 if self.memo.contains(&memory_id)
-                    || self.pointer_verified(&memory_id, "memory_put", &row[2])? == Some(false)
+                    || self.row_stands(&memory_id, "memory_put", &row)? == Some(false)
                 {
                     label = UNACCOUNTED.to_owned();
                 }
                 // The ids are unique in the table and across batches.
                 out.push((memory_id, label));
-            }
+                Ok(())
+            })?;
         }
         Ok(out)
     }
@@ -519,7 +656,7 @@ impl<'a> Provenance<'a> {
         while let Some(row) = rows.next()? {
             let mut cells = Vec::with_capacity(width);
             for i in 0..width {
-                cells.push(value(row.get_ref(i)?)?);
+                cells.push(super::damaged_value(row.get_ref(i)?).map_err(store)?);
             }
             out.push(cells);
         }
@@ -568,20 +705,18 @@ impl<'a> Provenance<'a> {
 
     /// `unaccounted_ids`: newest first.
     pub fn unaccounted_ids(&self) -> Result<Vec<String>, ProvenanceError> {
-        let rows = self.select(
-            "SELECT id, created, log_mac FROM memories ORDER BY created DESC, id",
-            &[],
-            3,
-        )?;
         let mut out = Vec::new();
-        for row in rows {
-            let memory_id = text_of(&row[0])?;
+        // One after the other: a store's memories can be large together.
+        let sql = "SELECT * FROM memories ORDER BY created DESC, id";
+        self.each_row(sql, &[], |row| {
+            let memory_id = text_of(cell(&row, "id"))?;
             if self.memo.contains(&memory_id)
-                || self.pointer_verified(&memory_id, "memory_put", &row[2])? == Some(false)
+                || self.row_stands(&memory_id, "memory_put", &row)? == Some(false)
             {
                 out.push(memory_id);
             }
-        }
+            Ok(())
+        })?;
         Ok(out)
     }
 
@@ -595,7 +730,7 @@ impl<'a> Provenance<'a> {
             let label = if unaccounted.contains(&text_of(&row[0])?) {
                 UNACCOUNTED.to_owned()
             } else {
-                row[1].py_str()
+                label_of(&row[1])
             };
             match at.get(&label) {
                 Some(&i) => counts[i].1 += 1,
@@ -680,8 +815,22 @@ fn links_error(e: super::record_reads::ReadError) -> ProvenanceError {
 }
 
 /// `str(row["id"])`.
+/// A row's label; a damaged one accounts for nothing.
+fn label_of(v: &SqlValue) -> String {
+    match v.clone().readable() {
+        SqlValue::Null => UNACCOUNTED.to_owned(),
+        label => label.py_str(),
+    }
+}
+
 fn text_of(v: &SqlValue) -> Result<String, ProvenanceError> {
-    Ok(v.py_str())
+    match v {
+        SqlValue::NotText(_) => Err(store(StoreError::NotUtf8 {
+            table: "memories",
+            column: "id",
+        })),
+        id => Ok(id.py_str()),
+    }
 }
 
 /// `json.detect_encoding(b)` and `b.decode(that, "surrogatepass")`, as

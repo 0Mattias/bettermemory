@@ -36,6 +36,7 @@ from bettermemory.recall import RecallState, session_brief
 from bettermemory.rollback import apply_rollback, plan_rollback
 from bettermemory.store import StandingAnswer
 
+from bettermemory.handlers import uncovered
 from ._mcp import call_tool
 from ._review_rows import FACTS, Harness, fix_origin_and_identity, set_tau
 from .test_membership_security import Lab, checkout
@@ -463,7 +464,6 @@ async def test_a_fact_shown_where_the_removed_one_was_not_stays_in_force(
         ("plain", "root", True),
         ("plain", "plain", True),
         ("root", "plain", False),
-        ("vault", "root", False),
     ],
 )
 def test_who_is_shown_a_replacement(
@@ -510,11 +510,13 @@ async def test_a_fact_an_earlier_candidate_put_back_stays_in_force(
     assert _delivered(h, old)
 
 
-async def test_the_tombstones_answer_lists_every_held_fact(h: Harness) -> None:
-    assert "uncovered" not in await _tool(h, "memory_admin", action="tombstones")
+async def test_every_held_fact_is_listed(h: Harness) -> None:
+    fn: Any = h.server._tool_manager._tools["memory_show"].fn
+    deps = fn.__self__
+    assert uncovered.uncovered_facts(deps) == {}
     old = h.seed(OLD)
     await _remove(h, _replace(h, old, NEW), "forget")
-    res = await _tool(h, "memory_admin", action="tombstones")
+    res = uncovered.uncovered_facts(deps)
     assert res["uncovered_total"] == 1 and res["uncovered"][0]["id"] == old
     assert 'memory_update(id="<id>", content=' in res["uncovered_hint"]
 
@@ -569,3 +571,25 @@ def test_a_full_or_unsigned_memory_takes_no_link(
     )
     assert not store_returned.link_past(h.store, end, [old])
     assert h.store.load_one(end).links == []
+
+
+async def test_a_removal_names_what_still_holds_the_old_value(h: Harness) -> None:
+    """The memory that says other things too was marked by the removed one."""
+    held = await h.write("Harborside takes 60 climbers. The desk opens at nine.")
+    newer = await h.write("Harborside went from 60 to 75 climbers.")
+    assert [row["id"] for row in newer["extends"]] == [held["id"]]
+    reply = await call_tool(h.server, "memory_remove", {"id": newer["id"]})
+    assert held["id"] in reply["hint"] and "memory_update(id=<it>" in reply["hint"]
+    other = await h.write("The archive room is on the third floor.")
+    assert "hint" not in await call_tool(h.server, "memory_remove", {"id": other["id"]})
+
+
+async def test_a_removal_is_silent_on_a_memory_brought_up_to_date(h: Harness) -> None:
+    held = await h.write("Harborside takes 60 climbers. The desk opens at nine.")
+    newer = await h.write("Harborside went from 60 to 75 climbers.")
+    now = "Harborside takes 75 climbers. The desk opens at nine."
+    await call_tool(
+        h.server, "memory_update", {"id": held["id"], "content": now, "standing": 0.0}
+    )
+    reply = await call_tool(h.server, "memory_remove", {"id": newer["id"]})
+    assert "hint" not in reply

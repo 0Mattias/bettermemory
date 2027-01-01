@@ -5,7 +5,7 @@
 //! request that goes on reading after its error, the projects not read
 //! again after a homes read, a global record decided without the projects
 //! its scopes name, the canonical project where the recorded one is asked,
-//! a home decided without its tenant, chain or unresolved mark, the homes
+//! a home decided without its chain or unresolved mark, the homes
 //! source's error text, and the pool table without `global` or without the
 //! scope lists.
 
@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 
 use bettermemory_core::admission_handle::HomesSource;
 use bettermemory_core::pyvalue::PyValue;
-use bettermemory_core::store::caller::{Home, Membership, ModelError, Relation, Surface, Val};
+use bettermemory_core::store::caller::{Home, Membership, ModelError, Relation, Surface};
 use bettermemory_core::unicode::cps;
 use common::admission_table::{
     alpha, caller, handle, ids, project, projects, row, rows, t, Reads, Table,
@@ -429,43 +429,28 @@ fn the_pool_table_decides_each_list_by_its_names() {
 }
 
 #[test]
-fn a_home_is_decided_with_its_tenant_chain_and_mark() {
+fn a_home_is_decided_with_its_chain_and_mark() {
     let (a, _) = handle(Surface::SessionBrief, Some(alpha()), rows());
-    let home = |tenant: Val, chain: &[&str], unresolved: bool, project: &str| Home {
+    let home = |chain: &[&str], unresolved: bool, project: &str| Home {
         project: t(project),
         chain: chain.iter().map(|c| cps(c)).collect(),
-        tenant,
         unresolved,
         named: Vec::new(),
     };
-    let plain = home(Val::Null, &["P001"], false, "P001");
-    assert!(a.admits(Some(&plain)));
-    assert!(!a.admits(Some(&home(t("T2"), &["P001"], false, "P001"))));
+    let plain = home(&["P001"], false, "P001");
     assert!(a.admits(Some(&plain)));
     // gamma below alpha: a sub-project, which links admit; the same
     // project without the chain is another project, which they do not.
     let (g, _) = handle(Surface::Links, Some(alpha()), rows());
-    let sub = home(Val::Null, &["P003", "P001"], false, "P003");
+    let sub = home(&["P003", "P001"], false, "P003");
     assert_eq!(g.relation(Some(&sub)), Relation::SubProject);
     assert!(g.admits(Some(&sub)));
-    assert!(!g.admits(Some(&home(Val::Null, &["P003"], false, "P003"))));
-    assert!(!g.admits(Some(&home(Val::Null, &["P003", "P001"], true, "P003"))));
+    assert!(!g.admits(Some(&home(&["P003"], false, "P003"))));
+    assert!(!g.admits(Some(&home(&["P003", "P001"], true, "P003"))));
     assert!(g.admits(Some(&sub)));
     let (b, _) = handle(Surface::SessionBrief, Some(alpha()), rows());
     assert!(!b.admits(Some(&sub)));
-    assert!(b.admits(Some(&home(Val::Null, &["P001"], true, "P001"))));
-    let tenant = caller(Some("P001"), &["P001"], "silent");
-    let (c, _) = handle(
-        Surface::SessionBrief,
-        Some(bettermemory_core::store::caller::Resolution {
-            tenant: Some(cps("T1")),
-            ..tenant
-        }),
-        rows(),
-    );
-    assert!(!c.admits(Some(&home(Val::Null, &["P001"], false, "P001"))));
-    assert!(c.admits(Some(&home(t("T1"), &["P001"], false, "P001"))));
-    assert!(!c.admits(Some(&home(t("T2"), &["P001"], false, "P001"))));
+    assert!(b.admits(Some(&home(&["P001"], true, "P001"))));
 }
 
 #[test]

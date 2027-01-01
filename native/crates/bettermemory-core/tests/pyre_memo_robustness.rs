@@ -89,10 +89,11 @@ const SCALE: usize = if cfg!(debug_assertions) {
 
 /// Per family, by its note: the most steps per character as shipped
 /// (`c`), and the most choice points held at once, `peak + per * len`.
-/// Measured in a release build at one megabyte (each `c` the next integer above
-/// the measured steps per character, which leaves room for the fixed cost
-/// of a call at the debug build's smaller size) and written here; a constant is never
-/// moved to make a run pass. As shipped the memo starts after
+/// Measured in a release build at one megabyte (each `c` the next integer
+/// above the measured steps per character, which leaves room for the fixed
+/// cost of a call at the debug build's smaller size) and written here; a
+/// constant is never moved to make a run pass, only measured anew for a
+/// pattern that changed. As shipped the memo starts after
 /// `64 * (len + 64)` steps, so a family that wakes it spends about 64 steps
 /// per character before it does. A peak that grows with the text is the
 /// heap stack of choice points of a repeat over a group (one frame per
@@ -113,7 +114,7 @@ const PINS: [(&str, u64, usize, f64); 36] = [
     ("capitalised words, no separator", 12, 8, 0.34),
     ("the same, many starts", 12, 22, 0.0),
     ("dotted run", 4, 4, 0.0),
-    ("folders without a file", 17, 6, 0.0),
+    ("folders without a file", 55, 6, 0.0),
     ("labels without a slash", 9, 8, 0.5),
     ("hyphen run", 7, 1, 0.0),
     ("symbol then spaces", 5, 1, 0.0),
@@ -334,20 +335,22 @@ fn the_steps_with_the_memo_on_are_pinned() {
 }
 
 /// The sums as measured, with the intervals and without.
-const STEPS_ON: [u64; 2] = [1_052_303, 22_886_140];
+const STEPS_ON: [u64; 2] = [1_163_479, 22_997_316];
 
 /// A pattern with no loop over a group runs on a 64 KiB thread: the Rust
-/// call stack does not grow with the text, the memo or the matches.
+/// call stack does not grow with the text, the memo or the matches. Only the
+/// calls: reading a pattern recurses as deep as its groups nest.
 #[test]
 fn a_small_thread_suffices() {
     let rows = rows();
+    let family = rows.into_iter().filter(|r| r["part"] == "memo.family");
+    let calls: Vec<(Value, Regex)> = family.map(|r| (r.clone(), regex(&r))).collect();
     let handle = std::thread::Builder::new()
         .stack_size(64 * 1024)
         .spawn(move || {
-            for row in rows.iter().filter(|r| r["part"] == "memo.family") {
-                let re = regex(row);
+            for (row, re) in &calls {
                 let method = row["method"].as_str().expect("method");
-                call(&re, method, &recipe(row, 20_000));
+                call(re, method, &recipe(row, 20_000));
             }
         })
         .expect("a thread");

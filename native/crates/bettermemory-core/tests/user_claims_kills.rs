@@ -248,6 +248,7 @@ fn the_gate_s_three_ways_out() {
         PyValue::Str(user_claim_hint(Category::Ambient))
     );
     let hint = to_string(&user_claim_hint(Category::Fact)).unwrap();
-    assert!(hint.starts_with("The body reads as a claim ABOUT THE USER but was filed as `fact`, "));
-    assert!(hint.contains("category='user-inference' \u{2014} it commits"));
+    assert!(hint
+        .starts_with("Not written. The body reads as a claim about a person, and `fact` would "));
+    assert!(hint.contains("category='user-inference', which keeps it as an inference"));
 }

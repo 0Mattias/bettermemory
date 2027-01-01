@@ -1,6 +1,6 @@
 //! The writes unit (membership-2) over hostile input: a commit of a
 //! million characters, a project with thousands of witnesses and blobs,
-//! a long parent chain made a boundary. No panic in debug or release,
+//! and no panic in debug or release,
 //! and the witness write linear in the rows it reads. Each blob row names
 //! its own witness: the recording store deletes by a scan of the table,
 //! where the store's index finds the rows, so a released witness with
@@ -129,19 +129,4 @@ fn the_witness_write_grows_linearly() {
         &mut || timing::once(|| add(2_000)),
         &mut || timing::once(|| add(20_000)),
     );
-}
-
-#[test]
-fn a_long_chain_made_a_boundary() {
-    let n = 300;
-    let mut ps = vec![project("P0", None)];
-    for i in 1..n {
-        ps.push(project(&format!("P{i}"), Some(&format!("P{}", i - 1))));
-    }
-    let mut m = over(vec![("projects", ps)]);
-    m.make_boundary(&cps("P0"), Some(&cps("/"))).unwrap();
-    let last = m.project(&cps(&format!("P{}", n - 1))).unwrap();
-    assert_eq!(last.tenant, Some(cps("P0")));
-    m.lift_boundary(&cps("P0"), None).unwrap();
-    assert_eq!(m.project(&cps("P5")).unwrap().tenant, None);
 }

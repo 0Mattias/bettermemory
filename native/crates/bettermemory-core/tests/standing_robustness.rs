@@ -8,8 +8,8 @@ mod timing;
 
 use bettermemory_core::json;
 use bettermemory_core::pyvalue::{PyError, PyValue};
-use bettermemory_core::records::summaries::summaries;
-use bettermemory_core::records::Memory;
+use bettermemory_core::records::summaries::tombstone_summaries;
+use bettermemory_core::records::Tombstone;
 use bettermemory_core::standing::*;
 use bettermemory_core::unicode;
 
@@ -55,28 +55,29 @@ fn texts_grow_linearly() {
     assert!(answer_of(&PyValue::Float(0.5), &src, None).is_err());
 }
 
-fn memory(scopes: usize) -> Memory {
+fn removed(scopes: usize) -> Tombstone {
     let sc: Vec<String> = (0..scopes).map(|i| format!("\"s{i}\"")).collect();
     let text = format!(
         "{{\"id\":\"01J00000000000000000000000\",\"created\":\"2026-01-01T00:00:00Z\",\
 \"updated\":\"2026-01-01T00:00:00Z\",\"scopes\":[{}],\"confidence\":\"high\",\
-\"source\":\"inferred\",\"body\":\"b\"}}",
+\"source\":\"inferred\",\"body\":\"b\",\"removed\":\"2026-01-02T00:00:00Z\",\
+\"removed_reason\":\"r\"}}",
         sc.join(",")
     );
-    Memory::from_payload(&json::loads(&unicode::cps(&text)).unwrap()).unwrap()
+    Tombstone::from_payload(&json::loads(&unicode::cps(&text)).unwrap()).unwrap()
 }
 
 #[test]
 fn the_scope_filter_grows_linearly() {
-    let ms = vec![memory(8); 40];
+    let ms = vec![removed(8); 40];
     let wanted =
         |n: usize| -> Vec<Vec<u32>> { (0..n).map(|i| unicode::cps(&format!("w{i}"))).collect() };
     let (w1, w10) = (wanted(2_000), wanted(20_000));
     timing::grows_within(
         "summaries",
         timing::TENFOLD,
-        &mut || timing::once(|| summaries(&ms, Some(&w1)).len()),
-        &mut || timing::once(|| summaries(&ms, Some(&w10)).len()),
+        &mut || timing::once(|| tombstone_summaries(&ms, Some(&w1)).len()),
+        &mut || timing::once(|| tombstone_summaries(&ms, Some(&w10)).len()),
     );
-    assert!(summaries(&ms, Some(&w10)).is_empty());
+    assert!(tombstone_summaries(&ms, Some(&w10)).is_empty());
 }

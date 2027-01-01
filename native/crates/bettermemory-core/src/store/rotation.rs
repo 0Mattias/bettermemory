@@ -47,9 +47,9 @@ pub struct Finished {
 }
 
 /// Where the port does not answer: the reference raised past every
-/// `except` (RecursionError from a binding nested past the JSON limit),
-/// or the binding must be compared with a resolved path under the
-/// Windows flavour, which `fsdata` does not resolve (ENG-124).
+/// `except` (ValueError from a path that does not resolve), or the
+/// binding must be compared with a resolved path under the Windows
+/// flavour, which `fsdata` does not resolve (ENG-124).
 #[derive(Debug)]
 pub enum Declined {
     Py(PyError),
@@ -327,7 +327,7 @@ fn replace_atomic(
 
 /// `_bound_here_or_nowhere` (908-920): the ring is bound to no file, or to
 /// `store_file` by its resolved spelling or as the same file. A binding
-/// that cannot be read is false; RecursionError propagates.
+/// that cannot be read is false.
 pub fn bound_here_or_nowhere<L: RingLock>(
     ring: &KeyFiles<L>,
     store_file: &Path,
@@ -338,7 +338,6 @@ pub fn bound_here_or_nowhere<L: RingLock>(
         Ok(Some(bound)) => bound,
         Ok(None) => return Ok(true),
         Err(BindingError::Os(_)) => return Ok(false),
-        Err(BindingError::Recursion(_)) => return Err(Declined::Py(PyError::RecursionError)),
         Err(BindingError::Value) => return Err(Declined::Py(PyError::ValueError)),
     };
     #[cfg(unix)]

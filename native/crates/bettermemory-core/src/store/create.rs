@@ -379,9 +379,6 @@ pub enum CreateError {
     /// `restore_lock.RestoreLockedError` (`admit`, `confirm`): its text
     /// (a restore running, one that did not finish, or the file replaced).
     RestoreLocked(String),
-    /// RecursionError out of reading a restore's marker nested past the
-    /// decoder's depth (`restore_lock.admit` lets it through).
-    MarkerRecursion,
     /// A key ring file for the drawn store id is already there (`<id>.key`,
     /// `.head`, `.origin`, `.path`): never written over. The reference's
     /// `create_key` replaces a key file; with a random id this never meets
@@ -417,7 +414,6 @@ impl CreateError {
             },
             CreateError::Sqlite(_) => "OperationalError",
             CreateError::RestoreLocked(_) => "RestoreLockedError",
-            CreateError::MarkerRecursion => "RecursionError",
             CreateError::Provider(_) => "ValueError",
         }
     }
@@ -427,7 +423,6 @@ impl From<restore_lock::AdmitError> for CreateError {
     fn from(e: restore_lock::AdmitError) -> Self {
         match e {
             restore_lock::AdmitError::Locked(l) => CreateError::RestoreLocked(l.to_string()),
-            restore_lock::AdmitError::Recursion => CreateError::MarkerRecursion,
         }
     }
 }
@@ -447,7 +442,6 @@ impl std::fmt::Display for CreateError {
             CreateError::Io { step, error } => write!(f, "{step}: {error}"),
             CreateError::Sqlite(e) => write!(f, "{e}"),
             CreateError::RestoreLocked(m) => write!(f, "{m}"),
-            CreateError::MarkerRecursion => write!(f, "{}", restore_lock::RECURSION_TEXT),
             CreateError::KeyRingExists(p) => write!(
                 f,
                 "{} is already there: a new store's key ring is never written over another's",
@@ -1038,11 +1032,7 @@ fn build(
     // `_connect`'s pragmas, in its order.
     conn.execute_batch(&format!("PRAGMA page_size = {PAGE_SIZE}"))?;
     conn.execute_batch("PRAGMA foreign_keys = ON")?;
-    conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
-    // FULL, not NORMAL: in WAL mode NORMAL does not sync the WAL at a
-    // COMMIT, and the head written after it is synced (ENG-328).
-    conn.execute_batch("PRAGMA synchronous = FULL")?;
+    super::open::synced_wal(&conn)?;
     conn.execute_batch("PRAGMA secure_delete = ON")?;
     hook(Boundary::Connected);
     for text in super::admission::schema_texts() {

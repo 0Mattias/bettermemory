@@ -194,10 +194,11 @@ fn batches_joined_past_the_limit_raise_recursion_error_without_overflowing() {
         .spawn(|| {
             let (at, b, mut m) = setup("robust-nested-limit");
             let before = written::last_seq(&at.file);
-            // The outermost batch and JOINED_LIMIT joined ones commit.
-            nest(&b, &mut m, JOINED_LIMIT + 1).expect("at the limit");
+            // The outermost batch and JOINED_LIMIT joined ones commit, the
+            // write's own among them.
+            nest(&b, &mut m, JOINED_LIMIT).expect("at the limit");
             assert_eq!(written::last_seq(&at.file), before + 1);
-            let past = nest(&b, &mut m, JOINED_LIMIT + 2).map_err(|e| class(&e));
+            let past = nest(&b, &mut m, JOINED_LIMIT + 1).map_err(|e| class(&e));
             assert_eq!(past, Err("RecursionError".to_owned()));
             let far = nest(&b, &mut m, 10 * JOINED_LIMIT).map_err(|e| class(&e));
             assert_eq!(far, Err("RecursionError".to_owned()));
@@ -273,10 +274,7 @@ fn scopes_nested_past_the_decoder_and_long_ids_answer_without_a_panic() {
             .expect("memory");
         }
     });
-    let got = b
-        .declared_scopes(&[cps("D")])
-        .map_err(|e| class(&Error::Store(e)));
-    assert_eq!(got.map(|_| ()), Err("RecursionError".to_owned()));
+    assert!(b.declared_scopes(&[cps("D")]).expect("deep").is_empty());
     let wide = b.declared_scopes(&[cps("W")]).expect("wide");
     assert_eq!(wide[&cps("W")].len(), 100_000);
     let long = b.declared_scopes(&[cps(&long)]).expect("long");
@@ -353,7 +351,7 @@ fn a_hundred_thousand_retired_rows_are_read_in_linear_time() {
 fn a_payload_nested_past_the_decoder_raises_from_every_reader() {
     let (_at, b, mut m) = setup("robust-log-deep");
     m.call(|m| {
-        m.mint_project(&cps("alpha"), &cps("r"), None, None, None, false, false)
+        m.mint_project(&cps("alpha"), &cps("r"), None, None, false)
             .map(|_| ())
     })
     .expect("mint");

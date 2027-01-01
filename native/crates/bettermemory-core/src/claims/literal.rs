@@ -15,7 +15,7 @@ use std::collections::HashSet;
 
 use super::{
     claim_paths, control_character, is_identifier, lone_surrogate, path_key, strip, Claim, Kind,
-    MAX_CLAIMS, MAX_CLAIM_LEN,
+    MAX_CLAIMS, MAX_CLAIM_LEN, MAX_KEPT_LEN,
 };
 use crate::pysyntax::literal::{canonical_repr, literal_eval, Literal, LiteralError};
 use crate::pyvalue::{repr_str, PyStr, PyValue};
@@ -43,6 +43,10 @@ impl Msg {
     }
     fn s(mut self, text: &str) -> Self {
         self.0.extend(text.chars().map(u32::from));
+        self
+    }
+    fn t(mut self, text: &[u32]) -> Self {
+        self.0.extend_from_slice(text);
         self
     }
     fn r(mut self, text: &[u32]) -> Self {
@@ -109,15 +113,20 @@ fn claim(kind: Kind, path: &[u32], name: &[u32], value: PyStr) -> Claim {
 
 /// `parse_claim`: one wire string into a [`Claim`].
 pub fn parse_claim(raw: &[u32]) -> Result<Claim, ClaimError> {
+    parse_within(raw, MAX_CLAIM_LEN)
+}
+
+/// `parse_claim(raw, cap=cap)`.
+fn parse_within(raw: &[u32], cap: usize) -> Result<Claim, ClaimError> {
     let full = strip(raw);
     let mut text = full;
     if text.is_empty() {
         return Msg::new().s("a claim cannot be empty").refuse();
     }
-    if text.len() > MAX_CLAIM_LEN {
+    if text.len() > cap {
         return Msg::new()
             .s(&format!(
-                "claim is {} chars \u{2014} cap is {MAX_CLAIM_LEN}. Claims ",
+                "claim is {} chars \u{2014} cap is {cap}. Claims ",
                 text.len()
             ))
             .s("are short path/symbol addresses, not prose.")
@@ -200,6 +209,15 @@ pub fn parse_claim(raw: &[u32]) -> Result<Claim, ClaimError> {
             .refuse();
     }
     match canon(value) {
+        // `1e999` reads as infinity and `...` as Ellipsis, which no literal
+        // spells: the stored claim could never be read back.
+        Ok(Some(normalized)) if canon(&normalized) == Ok(None) => Msg::new()
+            .s("claim value ")
+            .r(value)
+            .s(" cannot be kept: Python writes it as ")
+            .t(&normalized)
+            .s(", which is no literal \u{2014} claim the path alone")
+            .refuse(),
         Ok(Some(normalized)) => Ok(claim(Kind::Literal, path_part, name, normalized)),
         Ok(None) => Msg::new()
             .s("claim value ")
@@ -248,22 +266,34 @@ pub fn parse_claims(raw: &[Vec<u32>]) -> Result<Vec<Claim>, ClaimError> {
                 .s("claim. Claim the path as its name is spelled.")
                 .refuse();
         }
-        if seen.insert(c.render()) {
+        let kept = c.render();
+        if kept.len() > MAX_CLAIM_LEN {
+            return Msg::new()
+                .s("claim on `")
+                .t(&c.name)
+                .s(&format!("` is {} chars as it is ", kept.len()))
+                .s("kept, each line break and invisible character written out \u{2014} ")
+                .s(&format!("cap is {MAX_CLAIM_LEN}. Claim the path alone (`"))
+                .t(&c.rel_path)
+                .s("`).")
+                .refuse();
+        }
+        if seen.insert(kept) {
             out.push(c);
         }
     }
     Ok(out)
 }
 
-/// `load_claims`: stored entries, skipping a non-`str` entry and one that
-/// does not parse. Only a gap stops it.
+/// `load_claims`: stored entries, up to [`MAX_KEPT_LEN`] long, skipping a
+/// non-`str` entry and one that does not parse. Only a gap stops it.
 pub fn load_claims(raw: &[PyValue]) -> Result<Vec<Claim>, LiteralError> {
     let mut out = Vec::new();
     for entry in raw {
         let PyValue::Str(text) = entry else {
             continue;
         };
-        match parse_claim(text) {
+        match parse_within(text, MAX_KEPT_LEN) {
             Ok(c) => out.push(c),
             Err(ClaimError::Refused(_)) => {}
             Err(ClaimError::Gap(gap)) => return Err(gap),

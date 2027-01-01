@@ -14,6 +14,7 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal
 from pathlib import Path
 
+from ._paths import expand_home
 from .claims import load_claims
 from .verify_candidates import (
     _escapes_root,
@@ -68,7 +69,12 @@ def interpret_path(
                 return literal
         except (OSError, ValueError, RuntimeError):
             pass
-    return reference_path(raw)
+    found = reference_path(raw)
+    if found is None and mode == "auto" and literal is not None:
+        # A caller who names a path means one: `notes/todo list` is no
+        # command line, and is looked for like any other.
+        return reference_path(raw, named=True)
+    return found
 
 
 def _may_be_literal(path: str) -> bool:
@@ -103,7 +109,12 @@ _REFERENCE_ROOT = "/__attested_reference__"
 
 
 def absolute_spelling(path: str) -> bool:
-    """An absolute, home or drive spelling, independent of this host."""
+    """An absolute, home or drive spelling, independent of this host.
+
+    ``~$`` opens no home: no user name starts with ``$``, and an office
+    program names its lock files so (``~$report.docx``)."""
+    if path.startswith("~$"):
+        return False
     return path.startswith(("/", "~", "$HOME/", "${HOME}/")) or (
         len(path) >= 3 and path[0].isalpha() and path[1] == ":" and path[2] in "/\\"
     )
@@ -127,16 +138,17 @@ def literal_path(raw: str) -> str | None:
     return raw
 
 
-def reference_path(raw: str) -> str | None:
-    """The path the legacy reference-style write gate interpreted."""
+def reference_path(raw: str, *, named: bool = False) -> str | None:
+    """The path the legacy reference-style write gate interpreted; `named` as
+    `_normalize_candidate` reads it."""
     spelled = raw.strip()
     if not spelled:
         return None
     if absolute_spelling(spelled):
-        return _normalize_candidate(spelled)
+        return _normalize_candidate(spelled, named=named)
     if _escapes_root(spelled):
         return None
-    joined = _normalize_candidate(f"{_REFERENCE_ROOT}/{spelled}")
+    joined = _normalize_candidate(f"{_REFERENCE_ROOT}/{spelled}", named=named)
     prefix = _REFERENCE_ROOT + "/"
     return (
         joined[len(prefix) :]
@@ -274,7 +286,7 @@ def compile_targets(
             # lexical evidence must survive reference normalization.
             chosen = literal_path(raw)
         if chosen is not None and chosen.startswith("~"):
-            chosen = os.path.normpath(os.path.expanduser(chosen))
+            chosen = os.path.normpath(expand_home(chosen))
         targets[raw] = chosen
         reference = reference_path(raw)
         if chosen is None:

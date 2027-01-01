@@ -300,9 +300,12 @@ def fold(
         kind = row.get("kind")
         if kind == LABEL_KIND:
             standing = out.get(rid)
+            # Text from outside is not washed by a later edit of it.
+            before = standing.tools if standing else ()
+            tools = dict.fromkeys([*before, *_str_list(row.get("tools"))])
             out[rid] = Label(
                 born=standing.born if standing else row.get("door") == "write",
-                tools=tuple(_str_list(row.get("tools"))[:MAX_TOOLS]),
+                tools=tuple(tools)[:MAX_TOOLS],
                 owner_lines=frozenset(_str_list(row.get("owner_lines"))),
             )
         elif kind == CONFIRMED_KIND:

@@ -18,7 +18,7 @@ from its body and substring-match against the reply. When a phrase
 matches, the hook can emit a `memory_record_use` event with
 `outcome="applied"`, `claim_excerpts=[matched_phrase]`,
 `attribution="hook"` — the same shape an explicit model call would
-have produced, plus the attribution flag so downstream eval can
+have produced, plus the attribution flag so a reader of the log can
 distinguish heuristic attribution from model-explicit attribution.
 
 This module is the matcher. Pure function, no I/O, no event recording
@@ -58,6 +58,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+
+from .search_lexicon import _segment_unspaced
 
 
 __all__ = ["AttributionMatch", "attribute_uses"]
@@ -174,12 +176,17 @@ _MIN_CONTAINMENT = 0.60
 # ...and at least this many distinct content tokens must overlap regardless of
 # the ratio. Absolute floor so a short candidate can't clear the fraction on
 # two or three coincidental words — this is the guard that rejects a deeply
-# reworded paraphrase (high ratio over a tiny shared set).
+# reworded paraphrase (high ratio over a tiny shared set). A pair of
+# characters of a script written without spaces counts as half a token: a
+# word there is about two of them, and "made at night" and "made at dawn"
+# share four pairs.
 _MIN_CONTAINMENT_TOKENS = 4
 
-# Tokenizer for the containment tier: alphanumeric/underscore runs, matching
-# the path/identifier shape memory bodies carry (src/foo.py -> src, foo, py).
-_TOKEN_RE = re.compile(r"[a-z0-9_]+")
+# Tokenizer for the containment tier: runs of letters, digits and
+# underscores, matching the path/identifier shape memory bodies carry
+# (src/foo.py -> src, foo, py). A run of a script written without spaces is
+# read in pairs of characters, as the search reads it (`_segment_unspaced`).
+_TOKEN_RE = re.compile(r"\w+")
 # Sentences with >= this fraction stopwords are filtered out. 0.80
 # allows a token-dense technical sentence ("the auth middleware lives
 # in src/auth/middleware.py" — 8 tokens, 2 stopwords = 25% stopword)
@@ -330,16 +337,22 @@ def _content_token_set(text: str) -> frozenset[str]:
     still overlaps it. Stopwords are dropped so common filler doesn't inflate
     the overlap.
 
-    Tokenization runs on the NFC-normalized text (via ``_normalize``), not the
-    raw lowercase. This matters because ``_TOKEN_RE`` only keeps ASCII
-    ``[a-z0-9_]`` runs: a precomposed "café" (U+00E9) drops the accent and
-    yields the truncated token "caf", while a decomposed "café" (base "e" plus
-    a combining mark) yields "cafe". Without normalizing first, the two accent
-    forms produce different token sets and never overlap — so the containment
-    tier would miss the paraphrase even when ``_normalize`` is fixed elsewhere.
+    Tokenization runs on the NFC-normalized text (via ``_normalize``), so
+    the two accent forms of "café" are one token, and without the marks that
+    are left in it. Most vowels of Hindi and Thai are such marks and no word
+    characters: each would end the run, and the single letters between them
+    are in every reply.
     """
+    letters = "".join(
+        char
+        for char in _normalize(text)
+        if not unicodedata.category(char).startswith("M")
+    )
     return frozenset(
-        t for t in _TOKEN_RE.findall(_normalize(text)) if t not in _STOPWORDS
+        token
+        for run in _TOKEN_RE.findall(letters)
+        for token in _segment_unspaced(run)
+        if token not in _STOPWORDS
     )
 
 
@@ -423,6 +436,7 @@ def _contained(sentence: str, reply_tokens: frozenset[str]) -> bool:
     # fewer than `_MIN_CONTAINMENT_TOKENS` content tokens can never clear it.
     sentence_tokens = _content_token_set(sentence)
     matched = sentence_tokens & reply_tokens
-    if len(matched) < _MIN_CONTAINMENT_TOKENS:
+    pairs = sum(ord(token[0]) >= _UNSPACED_FROM for token in matched)
+    if len(matched) - pairs / 2 < _MIN_CONTAINMENT_TOKENS:
         return False
     return len(matched) / len(sentence_tokens) >= _MIN_CONTAINMENT

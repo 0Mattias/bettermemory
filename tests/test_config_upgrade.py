@@ -52,7 +52,7 @@ def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
 def test_the_shipped_config_is_read_without_a_warning(
     path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Before the upgrade edits it too: its sixteen lines hid the message
+    """Before the upgrade edits it too: its twenty lines hid the message
     that names the command to run."""
     before = load_config(path)
     _edited(path)
@@ -65,7 +65,7 @@ def test_only_the_retired_lines_change(path: Path) -> None:
     new = _edited(path).split("\n")
     assert len(old) == len(new)
     changed = [(a, b) for a, b in zip(old, new, strict=True) if a != b]
-    assert len(changed) == 18  # sixteen settings and two emptied sections
+    assert len(changed) == 22  # twenty settings and two emptied sections
     assert all(b == config_upgrade._RETIRED + a for a, b in changed)
     assert plan(path) is None
 
@@ -73,6 +73,7 @@ def test_only_the_retired_lines_change(path: Path) -> None:
 def test_every_setting_named_is_one_the_loader_warns_about() -> None:
     registries = {
         "behavior": config._REMOVED_BEHAVIOR_KEYS,
+        "scopes": config._REMOVED_SCOPES_KEYS,
         "telemetry": config._REMOVED_TELEMETRY_KEYS,
     }
     for section, key in WRITTEN_BY_8X:
@@ -212,13 +213,13 @@ def test_migrate_retires_the_lines_and_names_none_of_them_in_a_warning(
     path, store = machine
     migrate("--dry-run")
     out = capsys.readouterr().out
-    assert f"  config      16 lines 8.x wrote in {path} for settings" in out
+    assert f"  config      20 lines 8.x wrote in {path} for settings" in out
     assert "to be commented out" in out
     assert path.read_bytes() == SHIPPED.read_bytes()
     migrate("--json")
     report = json.loads(capsys.readouterr().out)
     assert report["config"]["written"] is True
-    assert len(report["config"]["settings"]) == 16
+    assert len(report["config"]["settings"]) == 20
     assert plan(path) is None
     assert (store / "memory.sqlite").is_file()
     migrate("--json")

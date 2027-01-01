@@ -162,11 +162,8 @@ pub fn class(e: &DriftError) -> String {
     match e {
         DriftError::Raised(Raised::Value(_)) => "ValueError".into(),
         DriftError::Raised(Raised::Os(_)) => "OSError".into(),
-        DriftError::Raised(Raised::Index) => "IndexError".into(),
         DriftError::Raised(Raised::Other(name)) => name.clone(),
         DriftError::Raised(Raised::NotPorted) => "NotPorted".into(),
-        DriftError::Scan(ScanError::Home(_)) => "RuntimeError".into(),
-        DriftError::Scan(ScanError::Index(_)) => "IndexError".into(),
         DriftError::Scan(ScanError::NotPorted) => "NotPorted".into(),
     }
 }

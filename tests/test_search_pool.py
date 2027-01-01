@@ -30,12 +30,22 @@ import pytest
 import bettermemory.handlers.search as pool_module
 import bettermemory.search as search_module
 import bettermemory.store_index as store_index
+from bettermemory.admission import Admission
 from bettermemory.config import Config, StorageConfig
-from bettermemory.handlers.search import POOL_SIZE, resolve_search_pool
+from bettermemory.handlers.search import (
+    POOL_SIZE,
+    newest_within,
+    resolve_search_pool,
+)
 from bettermemory.hook import run_audit
 from bettermemory.location import Caller, resolve_caller
-from bettermemory.membership import GLOBAL, RecordHome
-from bettermemory.models import Memory, generate_ulid
+from bettermemory.membership import (
+    GLOBAL,
+    SEARCH_UNSCOPED,
+    SESSION_BRIEF,
+    RecordHome,
+)
+from bettermemory.models import Category, Memory, generate_ulid
 from bettermemory.query_words import QUERY_FILLER
 from bettermemory.search import search as run_search
 from bettermemory.search_bm25 import compute_idf
@@ -459,6 +469,51 @@ def test_an_empty_query_pools_the_newest_admitted_records(
     assert [m.id for m in everything.memories] == [m.id for m in newest_first]
 
 
+def test_the_newest_within_is_that_pool_without_reading_the_rest(
+    store: Store,
+    projects: _Projects,
+    monkeypatch: pytest.MonkeyPatch,
+    whole_store_reads: list[str],
+) -> None:
+    """The session brief reads the newest records its own surface admits out
+    of the wider prefilter's pool, some thousands on a large store
+    (`newest_within`): the records and the end of the pool are those of
+    reading it whole, and no other record is built."""
+    monkeypatch.setattr(pool_module, "_FIRST_READ", 4)
+    homes = [projects.a.home(), projects.b.home(), GLOBAL_HOME]
+    dice = random.Random(3)
+    for i in range(40):
+        store.write(
+            content=f"note {i}",
+            scopes=["tools"],
+            home=dice.choice(homes),
+            category=Category.HUNCH if i in (2, 5) else None,
+        )
+    wide = Admission(SEARCH_UNSCOPED, projects.a.resolution, projects.a.model)
+    own = wide.on(SESSION_BRIEF)
+    built: list[int] = []
+    light_many = Store.light_many
+
+    def counted(self: Store, rowids: Any, **kwargs: Any) -> list[Memory]:
+        found = light_many(self, rowids, **kwargs)
+        built.append(len(found))
+        return found
+
+    monkeypatch.setattr(Store, "light_many", counted)
+    dropped = 0
+    for size in (1, 5, 12, 33, 38, 40, 41, 100):
+        whole = resolve_search_pool(store, "", admission=wide, size=size).memories
+        built.clear()
+        newest, more = newest_within(store, admission=wide, within=own, size=size)
+        assert newest == [m for m in whole if own.admits_id(m.id)], size
+        pool = resolve_search_pool(store, "", admission=wide, size=size)
+        assert more == pool.more, size
+        dropped += len(whole) - len(newest)
+        assert built[0] <= len(newest) + 2, size
+    assert dropped > 40
+    assert whole_store_reads == []
+
+
 # ---------------------------------------------------------------------------
 # The statistics are the collection's
 # ---------------------------------------------------------------------------
@@ -842,4 +897,9 @@ async def test_the_stop_hook_and_a_search_draw_one_pool(
     server = build_server(config=cfg, store=Store(tmp_path), state=SessionState())
     await _call(server, "memory_search", query="alpha beta")
 
-    assert drawn == [("alpha beta", POOL_SIZE), ("alpha beta", POOL_SIZE)]
+    # The search found nothing, so a last draw of one looks for the reason.
+    assert drawn == [
+        ("alpha beta", POOL_SIZE),
+        ("alpha beta", POOL_SIZE),
+        ("alpha beta", 1),
+    ]

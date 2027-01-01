@@ -75,13 +75,6 @@ fn one(label: &str) -> Labels {
     Ok(vec![(ID.to_owned(), label.to_owned())])
 }
 
-fn recursion() -> Labels {
-    Err(ProvenanceError::Raised {
-        class: "RecursionError",
-        text: None,
-    })
-}
-
 /// `{"memory": {"id": [[...]]}}` nested `depth` deep in all.
 fn nested(depth: usize) -> String {
     let lists = depth - 2;
@@ -168,8 +161,8 @@ fn a_blob_payload_is_decoded_not_refused() {
 fn deep_payloads_on_a_small_stack() {
     let cases: [(usize, Labels); 3] = [
         (9_998, one("unaccounted")),
-        (9_999, recursion()),
-        (100_000, recursion()),
+        (9_999, one("unaccounted")),
+        (100_000, one("unaccounted")),
     ];
     for (depth, want) in cases {
         let dir = scratch("robust-deep");
@@ -193,9 +186,9 @@ fn an_enormous_payload_is_read_once_and_answers() {
 }
 
 #[test]
-fn rekey_rows_and_origin_files_nested_past_the_limit_raise() {
+fn rekey_rows_and_origin_files_nested_past_the_limit_vouch_for_nothing() {
     let id = store_id();
-    // A rekey row's payload nested 100,000 deep: the segment map raises.
+    // A rekey row's payload nested 100,000 deep.
     let dir = scratch("robust-rekey");
     let rekey = format!(
         "INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac) \
@@ -204,16 +197,16 @@ fn rekey_rows_and_origin_files_nested_past_the_limit_raise() {
     );
     let payload = format!("{{\"memory\":{{\"id\":\"{ID}\"}}}}");
     let (file, keys) = store_with(&dir.0, &format!("{};\n{rekey}", pointer_row(&payload)));
-    assert_eq!(labels(&file, &keys, true), recursion());
+    assert_eq!(labels(&file, &keys, true), one("unaccounted"));
     // The origin file nested past the limit, and one that is junk.
-    for (origin, want) in [
-        ("[".repeat(100_000) + &"]".repeat(100_000), recursion()),
-        ("not json".to_owned(), one("unaccounted")),
+    for origin in [
+        "[".repeat(100_000) + &"]".repeat(100_000),
+        "not json".to_owned(),
     ] {
         let dir = scratch("robust-origin");
         let (file, keys) = store_with(&dir.0, &pointer_row(&payload));
         fs::write(keys.join(format!("{id}.origin")), origin).expect("origin");
-        assert_eq!(labels(&file, &keys, true), want);
+        assert_eq!(labels(&file, &keys, true), one("unaccounted"));
     }
 }
 

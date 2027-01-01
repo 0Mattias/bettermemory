@@ -227,19 +227,20 @@ fn a_raise_is_handed_back_before_any_further_query() {
     }
 }
 
-/// The offset of 2**63 is a raise for every read of that commit, again on
-/// a second ask (`parents` caches nothing it could not read), while
-/// `holds` answers it held.
+/// A commit listed at the offset 2**63 is damage in the pack: nothing is
+/// read of it, at a second ask either, and nothing is raised or asked of
+/// git, while `holds` answers it held and its neighbour reads.
 #[test]
-fn an_offset_of_2_to_the_63_raises_each_time_it_is_read() {
-    let rows = common::jsonl("repository_history_readers_platform.jsonl");
-    let case = &rows[1];
-    assert_eq!(case["name"], "a commit listed at offset 2**63");
+fn a_commit_at_the_offset_2_to_the_63_reads_as_nothing_each_time() {
+    let rows = common::jsonl("repository_history_readers.jsonl");
+    let case = rows
+        .iter()
+        .find(|r| r["name"] == "a commit listed at offset 2**63")
+        .expect("the case");
     let (got, calls) = rr::run(case);
-    let overflow = json!({"raise": "OverflowError", "message": overflow_text(cfg!(windows))});
-    assert_eq!(got[1], overflow);
-    assert_eq!(got[2], overflow);
-    assert_eq!(got[3], overflow);
+    assert_eq!(got[1], Value::Null);
+    assert_eq!(got[2], json!([]));
+    assert_eq!(got[3], json!([]));
     assert_eq!(got[0].as_array().unwrap().len(), 2);
     assert_eq!(got[4].as_array().unwrap().len(), 1);
     assert!(got[5].is_string());

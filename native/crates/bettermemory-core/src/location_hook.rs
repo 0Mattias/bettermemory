@@ -233,7 +233,7 @@ where
     let cap = if probing {
         None
     } else {
-        Capture::from_token(raw)?
+        Capture::from_token(raw)
     };
     let identity = identity_from(req.posted.and_then(|p| p.get("machine")).unwrap_or(&none))?;
     let (Some(cap), Some(identity)) = (cap, identity) else {

@@ -48,26 +48,28 @@ fn hook_words_exact_and_first() {
     assert_eq!(route_hook_word(&argv, |a| a.len() as i32), Some(2));
 }
 
-/// `\d` is Unicode's decimal digits; the shape is exactly ten characters.
+/// A cutoff with no offset is offered as a moment that exists: a date with
+/// a time as that time, a bare date as its midnight, and a day that is none
+/// gets no offer.
 #[test]
-fn bare_date_hint_shape() {
-    let hint = "if you meant midnight UTC";
-    assert!(err_of(
-        "\u{0662}\u{0660}\u{0662}\u{0666}-\u{0660}\u{0665}-\u{0662}\u{0665}",
-        "refuse"
-    )
-    .contains(hint));
-    assert!(err_of("2026-13-01", "refuse").contains(hint));
-    for v in [
-        "2026-13-011",
-        "2026/13/01",
-        "2026-1-001",
-        "\u{00b2}026-13-01",
-        "202x-13-01",
-        "2026-13-0",
+fn a_missing_offset_is_offered_in_utc() {
+    for (typed, offered) in [
+        ("2026-05-25T10:00:00", "2026-05-25T10:00:00Z"),
+        ("2026-05-25 10:00", "2026-05-25T10:00:00Z"),
+        ("2026-05-25", "2026-05-25T00:00:00Z"),
     ] {
-        assert!(!err_of(v, "refuse").contains(hint), "{v}");
+        let told = err_of(typed, "refuse");
+        assert!(
+            told.contains(&format!("(e.g. '{offered}' for UTC")),
+            "{told}"
+        );
+        assert!(at_utc(offered).is_ok());
     }
+    assert!(!err_of("2026-13-01", "refuse").contains("2026-13-01T"));
+}
+
+fn at_utc(value: &str) -> Result<(), CutoffFault> {
+    parse_iso_cutoff(&cps(value), &cps("--since"), "refuse", &now()).map(|_| ())
 }
 
 /// The far-future bound is strict, compares instants, and any word but
@@ -107,8 +109,6 @@ fn z_and_canonical() {
     assert_eq!(text(&c.canonical), "2026-05-24T23:55:35Z");
     assert_eq!(c.parsed.isoformat(), "2026-05-25T05:25:35+05:30");
     assert!(err_of("2026-05-25T05:25:35ZZ", "refuse").contains("invalid ISO"));
-    let naive = err_of("2026-05-25T10:00:00", "refuse");
-    assert!(naive.contains("'2026-05-25T10:00:00T00:00:00Z'"), "{naive}");
 }
 
 #[test]
@@ -130,9 +130,7 @@ fn bundle_and_migration() {
 /// with nothing written; only `ValueError` becomes the exit-1 message.
 #[test]
 fn non_value_error_from_isoformat_propagates() {
-    let value = cps("2026-05-25");
     match isoformat_fault(
-        &value,
         &cps("--since"),
         &cps("'2026-05-25'"),
         DateError::OverflowError,
@@ -143,18 +141,13 @@ fn non_value_error_from_isoformat_propagates() {
         }
         other => panic!("{other:?}"),
     }
-    match isoformat_fault(
-        &value,
-        &cps("--since"),
-        &cps("'2026-05-25'"),
-        DateError::ValueError,
-    ) {
+    match isoformat_fault(&cps("--since"), &cps("'2026-05-25'"), DateError::ValueError) {
         CutoffFault::Exit(e) => {
             assert_eq!(e.code, 1);
             assert_eq!(
                 text(&e.stderr),
                 "--since: invalid ISO timestamp '2026-05-25'. Expected e.g. \
-                 '2026-05-25T05:25:35Z' (or '2026-05-25T00:00:00Z' if you meant midnight UTC).\n"
+                 '2026-05-25T05:25:35Z'.\n"
             );
         }
         other => panic!("{other:?}"),

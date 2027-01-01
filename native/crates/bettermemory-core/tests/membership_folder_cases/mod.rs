@@ -55,7 +55,6 @@ pub fn resolution(r: &Resolution) -> PyValue {
             .map(|(p, c)| l(vec![st(p), strs(c)]))
             .collect()),
         strs(&r.chain),
-        opt(r.tenant.as_deref()),
         strs(&r.lines),
         l(r.rows.iter().map(|x| s(x)).collect()),
         PyValue::Bool(r.remint_token),
@@ -115,10 +114,6 @@ pub fn answer_with(
     match name(field(case, "f")).as_str() {
         "resolve" => {
             let enclosing = texts(case.get("enclosing"));
-            let tenant = match case.get("tenant") {
-                Some(PyValue::Str(t)) => Some(t.clone()),
-                _ => None,
-            };
             let mut by_object = |m: &mut Model, _: &Location| {
                 m.store().note(l(vec![s("by_object")]));
                 Ok(by.clone())
@@ -127,7 +122,7 @@ pub fn answer_with(
                 by_object: &mut by_object,
                 declared: &declared,
             };
-            match m.resolve_folder_in(flavour, rungs, &loc, &enclosing, tenant.as_deref(), reads) {
+            match m.resolve_folder_in(flavour, rungs, &loc, &enclosing, reads) {
                 Ok(r) => resolution(&r),
                 Err(Sight::Model(e)) => raised(&e),
                 Err(Sight::Need(n)) => panic!("no folder needs git's reading: {n:?}"),

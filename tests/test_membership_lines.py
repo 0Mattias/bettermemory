@@ -245,13 +245,8 @@ _WRITERS: dict[str, Callable[[str], str]] = {
     "deferred": lambda h: membership_lines.line_deferred(h, h),
     "import": lambda h: membership_lines.line_import(h, h, [(h, h, [h])], question=h),
     "unresolved": lambda h: membership_lines.line_unresolved(h, 1, 2, h, h, question=h),
-    "folder_project": lambda h: membership_lines.line_folder_project(
-        h, h, boundary=True
-    ),
+    "folder_project": lambda h: membership_lines.line_folder_project(h, h),
     "new_folder": lambda h: membership_lines.line_new_folder(h, h, h),
-    "boundary_added": lambda h: membership_lines.line_boundary_added(h, h, h),
-    "boundary_dropped": lambda h: membership_lines.line_boundary_dropped(h, h, h, h, h),
-    "across_boundary": lambda h: membership_lines.line_across_boundary(h, [h], [h]),
     "content_crowded": lambda h: membership_lines.line_content_crowded(h, 4, 3),
     "restated": lambda h: membership_lines.line_restated(
         h, "subproject_contradiction", h, [(h, h)], folder=h
@@ -266,6 +261,21 @@ def test_every_line_writer_keeps_a_hostile_value_on_its_line(writer: str) -> Non
     assert _one_line(line), line
 
 
+def test_a_folder_made_again_and_again_names_its_last_two_former_selves() -> None:
+    """Each earlier one was named with a command of its own: the fourteenth
+    time the first line of a session was a thousand characters long."""
+    former = [(f"K{i:03}", "app", f"P{i:03}") for i in range(14)]
+    line = membership_lines.line_new("/tmp/app", "app", "P099", previous=former)
+    assert '; 12 earlier and checkout K012 of "app" (P012), checkout K013' in line
+    assert line.endswith(
+        "if it is: bettermemory project join P012 | bettermemory project join P013"
+    )
+    assert len(line) < 400
+    assert "earlier" not in membership_lines.line_new(
+        "/tmp/app", "app", "P099", previous=former[:2]
+    )
+
+
 def _spelled(name: str) -> str:
     """A project as a caller composing an evidence list spells it."""
     return membership_lines._named(name, "P002")
@@ -273,7 +283,7 @@ def _spelled(name: str) -> str:
 
 #: Every line writer, called with `v` in each value it takes as text and
 #: an ordinary id where it takes one the store minted; the text a caller
-#: composes (an evidence list, the projects across a boundary) spells its
+#: composes (an evidence list) spells its
 #: projects through `_named`, as the callers do.
 _VALUED: dict[str, Callable[[str], str]] = {
     "first_sight": lambda v: membership_lines.line_first_sight(
@@ -333,17 +343,8 @@ _VALUED: dict[str, Callable[[str], str]] = {
     "unresolved": lambda v: membership_lines.line_unresolved(
         v, 1, 2, v, "P002", question="Q001"
     ),
-    "folder_project": lambda v: membership_lines.line_folder_project(
-        v, v, boundary=True
-    ),
+    "folder_project": lambda v: membership_lines.line_folder_project(v, v),
     "new_folder": lambda v: membership_lines.line_new_folder(v, v, "P002"),
-    "boundary_added": lambda v: membership_lines.line_boundary_added(v, v, "P002"),
-    "boundary_dropped": lambda v: membership_lines.line_boundary_dropped(
-        v, v, "P002", v, "bmp_0123456789ABCDEFGHJKMNPQRS"
-    ),
-    "across_boundary": lambda v: membership_lines.line_across_boundary(
-        v, [_spelled(v)]
-    ),
     "content_crowded": lambda v: membership_lines.line_content_crowded(v, 4, 3),
     "restated": lambda v: membership_lines.line_restated(
         "Q001",

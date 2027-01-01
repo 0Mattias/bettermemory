@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use rusqlite::types::ValueRef;
 use rusqlite::{CachedStatement, Connection, Rows, ToSql};
 
 use super::provenance::BATCH;
@@ -31,12 +32,20 @@ pub struct RankedQuery<'c> {
     statement: Option<(CachedStatement<'c>, String)>,
 }
 
+/// `_match_query`: `fts_match_query` of `text`, without the spellings no
+/// memory holds.
+pub fn match_query(conn: &Connection, text: &[u32]) -> rusqlite::Result<String> {
+    let mut held =
+        conn.prepare_cached("SELECT 1 FROM memories_fts WHERE memories_fts MATCH ? LIMIT 1")?;
+    lexicon::fts_match_query_held(text, |word| held.exists([format!("\"{word}\"")]))
+}
+
 impl<'c> RankedQuery<'c> {
     pub fn new(conn: &'c Connection, text: &[u32]) -> Result<RankedQuery<'c>, ReadError> {
         if text.iter().all(|&c| unicode::is_space(c)) {
             return Ok(RankedQuery { statement: None });
         }
-        let match_query = lexicon::fts_match_query(text);
+        let match_query = match_query(conn, text)?;
         if match_query.is_empty() {
             return Ok(RankedQuery { statement: None });
         }
@@ -178,7 +187,7 @@ pub fn ranked_rows(
     if text.iter().all(|&c| unicode::is_space(c)) {
         return Ok(Vec::new());
     }
-    let match_query = lexicon::fts_match_query(text);
+    let match_query = match_query(conn, text)?;
     if match_query.is_empty() {
         return Ok(Vec::new());
     }
@@ -289,9 +298,14 @@ pub fn links_for_many(conn: &Connection, memory_ids: &[PyStr]) -> Result<RawLink
         let mut rows = statement.query(params.as_slice())?;
         while let Some(row) = rows.next()? {
             let mut cells = Vec::with_capacity(4);
-            for i in 0..4 {
+            for i in 0..3 {
                 cells.push(sql_value(row.get_ref(i)?)?);
             }
+            // A note that is no UTF-8 is none: the link stands without it.
+            cells.push(match row.get_ref(3)? {
+                ValueRef::Text(raw) if std::str::from_utf8(raw).is_err() => SqlValue::Null,
+                sound => sql_value(sound)?,
+            });
             let mut cells = cells.into_iter();
             let mut next = || cells.next().unwrap_or(SqlValue::Null);
             let (id, kind, other, note) = (next(), next(), next(), next());

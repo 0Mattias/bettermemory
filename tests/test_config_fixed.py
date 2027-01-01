@@ -1,6 +1,6 @@
 """The settings 9.0.0rc20 took off the config file (ST-1).
 
-Eleven `[behavior]` keys are fixed values now (`config.FIXED_SETTINGS`):
+Eight `[behavior]` keys are fixed values now (`config.FIXED_SETTINGS`):
 no user decides them, so the parser, the `config` commands and the shipped
 config no longer offer them. A config.toml or managed file that still
 carries one loads without error and without effect; `bettermemory config
@@ -30,11 +30,8 @@ _CARRIED = (
     "recency_boost_half_life_days = 7\n"
     "conversational = true\n"
     'search_mode = "bm25"\n'
-    "heavily_used_min_applied = 1\n"
-    "cold_endorsement_ratio_threshold = 0.1\n"
     "verification_stale_days = 0\n"
     "max_content_bytes = 0\n"
-    "max_takeaway_bytes = 0\n"
     "max_scopes_per_write = 0\n"
     'min_content_tokens = "six"\n'
 )
@@ -55,7 +52,7 @@ def _run_cli(
 
 def test_every_fixed_value_is_the_default_it_replaces() -> None:
     defaults = Config()
-    assert len(FIXED_SETTINGS) == 11
+    assert len(FIXED_SETTINGS) == 8
     for (section, key), fixed in FIXED_SETTINGS.items():
         default = getattr(getattr(defaults, section), key)
         assert type(default) is type(fixed) and default == fixed, (key, default)
@@ -63,7 +60,7 @@ def test_every_fixed_value_is_the_default_it_replaces() -> None:
 
 def test_no_surface_offers_a_fixed_key() -> None:
     catalogue = config_cmd.settings_catalogue()
-    assert sum(len(keys) for keys in catalogue.values()) == 18
+    assert sum(len(keys) for keys in catalogue.values()) == 17
     for section, key in FIXED_SETTINGS:
         assert key not in catalogue[section]
         assert f"{key} =" not in _config.DEFAULT_CONFIG
@@ -103,12 +100,12 @@ def test_config_check_names_each_fixed_line_once_and_exits_0(
         "[behavior] conversational is no longer a setting: its value is fixed "
         "at true.\n"
     ) in out
-    assert "config check: ok (0 errors, 0 warnings, 11 notes)" in out
+    assert "config check: ok (0 errors, 0 warnings, 8 notes)" in out
 
     report = config_cmd.check_report()
     fixed = [f for f in report["findings"] if f["code"] == "fixed"]
     assert {(f["level"], f["file"]) for f in fixed} == {("note", "user")}
-    assert len(fixed) == 11
+    assert len(fixed) == 8
     assert report["loads"] is True
 
 

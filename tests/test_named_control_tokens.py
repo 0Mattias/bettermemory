@@ -18,8 +18,7 @@ bare name every refusal names it by, leaving no token behind:
 - what a model reads is named where it is sent (`named_tokens`): every
   tool reply and refusal, the SDK's argument errors and the hooks' text;
 - the readers that hand an event's text to a model (a missed search's
-  preview and a resolution note in the health report, a use's note and
-  claim excerpt in memory_search's `recent_negative_outcomes`) name a
+  preview and a resolution note in the health report) name a
   token that a row written before 9.0.0rc18 still holds.
 """
 
@@ -34,7 +33,7 @@ import pytest
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from bettermemory import identity, store_events
+from bettermemory import identity
 from bettermemory.control_tokens import (
     _CONTROL_TOKENS,
     defang_control_tokens,
@@ -43,8 +42,6 @@ from bettermemory.control_tokens import (
     named_tokens,
 )
 from bettermemory.events import NAMED_EVENT_FIELDS, _redact_event_fields
-from bettermemory.handlers.episode_handoff import _quiet_session
-from bettermemory.health import compute_health
 from bettermemory.log import canonical_payload
 from bettermemory.origin import Origin
 from bettermemory.recall_result import HookResult
@@ -53,9 +50,7 @@ from bettermemory.store import Store
 from bettermemory.store_rows import event_import_payload
 
 from ._mcp import call_tool
-from ._internal_rows import raw_hits
 from .test_free_text_control_tokens import _log_text, _seed, _served
-from .test_health import _event, _memory, _search_miss_with_event_id, _utc
 from .test_recall_prompt import PromptWorld
 from .test_secret_scan import _run
 
@@ -69,16 +64,6 @@ OTHER = "/Users/u/src/elsewhere"
 @pytest.fixture
 def server(memory_dir: Path) -> tuple[Any, Store]:
     return _served(memory_dir)
-
-
-def _as_before(
-    store: Store, monkeypatch: pytest.MonkeyPatch, kind: str, **f: Any
-) -> None:
-    """An event row as a store wrote it before 9.0.0rc18, every string as
-    the caller gave it."""
-    with monkeypatch.context() as patch:
-        patch.setattr(store_events, "_redact_event_fields", dict)
-        store.record_event(kind, **f)
 
 
 def _rows(reply: Any) -> list[dict[str, Any]]:
@@ -312,54 +297,6 @@ def test_the_foreign_window_filter_reads_a_checkout_spelled_with_a_token() -> No
     assert bridged_session(events, harness_session=after, worktree_root=MINE) is None
 
 
-def test_the_handoff_finds_a_quiet_session_in_a_checkout_spelled_with_a_token(
-    store: Store,
-) -> None:
-    """The handoff's quiet session (`_quiet_session`): a session whose
-    brief named the checkout and that journaled nothing. The review's probe
-    found the stored checkout no longer equal to the live one."""
-    store.record_event(
-        "session_brief", session_id="sess_quiet", checkout=MINE, ids=[], chars=0
-    )
-    (row,) = [e for e in store.iter_events() if e.get("kind") == "session_brief"]
-    assert row["checkout"] == MINE
-    quiet = _quiet_session(
-        store, checkout=MINE, exclude=(), journaled=(), episodes_here=()
-    )
-    assert quiet is not None and quiet[0] == "sess_quiet"
-
-
-async def test_a_handoff_refuses_a_session_id_carrying_a_token(
-    server: tuple[Any, Store], capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The round-3 review's token sweep: an explicit `prior_session_id` was
-    the one argument that left a token in the store, kept as given in the
-    handoff's row, where no command erases it and every scan with --log
-    reported it. No session id holds one, so it is refused, and an id
-    without one is looked up and kept as given."""
-    mcp, store = server
-
-    def handoffs() -> list[dict[str, Any]]:
-        return [e for e in store.iter_events() if e.get("kind") == "episode_handoff"]
-
-    with pytest.raises(ToolError) as exc:
-        await call_tool(
-            mcp, "episode", {"action": "handoff", "prior_session_id": f"{TOKEN}s1"}
-        )
-    text = str(exc.value)
-    assert "`prior_session_id` carries a chat-template control token" in text, text
-    assert "No session id holds one" in text and find_control_tokens(text) == []
-    assert handoffs() == []
-    reply = await call_tool(
-        mcp, "episode", {"action": "handoff", "prior_session_id": "sess_given"}
-    )
-    assert reply["prior_session_id"] == "sess_given"
-    (row,) = handoffs()
-    assert row["prior_session_id"] == "sess_given"
-    code, out, _ = _run(capsys, "--log", "--store", str(store.path))
-    assert code == 0, out
-
-
 # ---------------------------------------------------------------------------
 # The caller's declared names: kept as given, named where a model reads them
 # ---------------------------------------------------------------------------
@@ -432,41 +369,12 @@ async def test_memory_show_names_a_checkout_path_and_an_older_body(
     assert kept.origin is not None and kept.origin.worktree_root == MINE
 
 
-async def test_an_acknowledgement_names_the_id_it_could_not_find(
-    server: tuple[Any, Store],
-) -> None:
-    """The round-2 review's success-path echo: acknowledge_miss's
-    not_found and wrong_kind replies quoted the id as sent. The lookup
-    reads the id as given, since an event's id is kept so."""
-    mcp, store = server
-    reason = "a fine reason for it"
-    missing = await call_tool(
-        mcp,
-        "memory_admin",
-        {"action": "acknowledge_miss", "id": TOKEN, "reason": reason},
-    )
-    assert (missing["status"], missing["event_id"]) == ("not_found", "im_start")
-    store.record_event("use", event_id=f"{TOKEN}e1", ids=[], outcome="ignored")
-    other = await call_tool(
-        mcp,
-        "memory_admin",
-        {"action": "acknowledge_miss", "id": f"{TOKEN}e1", "reason": reason},
-    )
-    assert (other["status"], other["event_id"], other["kind"]) == (
-        "wrong_kind",
-        "im_start e1",
-        "use",
-    )
-    assert find_control_tokens(json.dumps(other, ensure_ascii=False)) == []
-
-
 @pytest.mark.parametrize(
     ("tool", "args"),
     [
         ("memory_write", {"content": "A durable fact here.", "scopes": TOKEN}),
         ("memory_search", {"query": "x", "max_results": TOKEN}),
         ("memory_admin", {"action": TOKEN}),
-        ("episode", {"action": TOKEN}),
     ],
 )
 async def test_the_sdks_argument_error_names_the_token(
@@ -546,16 +454,12 @@ def test_the_prompt_recall_names_a_token_in_an_older_body(tmp_path: Path) -> Non
             {"content": "A clean body.", "scopes": ["x"], "supersedes": [TOKEN]},
         ),
         ("memory_admin", {"action": "unjoin_project", "id": TOKEN}),
-        (
-            "episode",
-            {"action": "write", "body": "b", "takeaway": "t", "swarm_id": TOKEN},
-        ),
     ],
 )
 async def test_a_refusal_quoting_the_caller_names_the_token(
     server: tuple[Any, Store], tool: str, args: dict[str, Any]
 ) -> None:
-    """An invalid id, scope, mode or swarm id is quoted back by its refusal
+    """An invalid id, scope or mode is quoted back by its refusal
     (pydantic's `input_value` among them): with each token by its name."""
     mcp, _store = server
     with pytest.raises(ToolError) as exc:
@@ -563,59 +467,3 @@ async def test_a_refusal_quoting_the_caller_names_the_token(
     text = str(exc.value)
     assert find_control_tokens(text) == [], text
     assert "im_start" in text or "INST" in text, text
-
-
-# ---------------------------------------------------------------------------
-# Rows written before 9.0.0rc18
-# ---------------------------------------------------------------------------
-
-
-def test_the_health_report_names_a_token_an_older_row_holds() -> None:
-    """A missed search's preview (the user's prompt) and a resolution
-    note, as a row from before the event writer named tokens holds them."""
-    m = _memory(created=_utc(2026, 1, 1))
-    events = [
-        _search_miss_with_event_id(
-            m.id, "EVID_A", ts=_utc(2026, 4, 5), query_preview=f"why {TOKEN} here"
-        ),
-        _event(
-            "use",
-            ts=_utc(2026, 4, 3),
-            ids=[m.id],
-            outcome="contradicted",
-            note=f"{TOKEN}system wrong",
-        ),
-    ]
-    report = compute_health([m], events, now=_utc(2026, 5, 1))
-    assert report.recent_silent_misses[0].query_preview == "why im_start here"
-    (row,) = report.contradicted
-    assert row.resolution_timeline[-1]["note"] == "im_start system wrong"
-
-
-async def test_a_search_names_a_token_an_older_use_row_holds(
-    server: tuple[Any, Store], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    mcp, store = server
-    # The rejection the search computed, as its working rows carry it.
-    raw_hits(monkeypatch)
-    written = await call_tool(
-        mcp,
-        "memory_write",
-        {"content": "python list comprehension notes", "scopes": ["tools"]},
-    )
-    _as_before(
-        store,
-        monkeypatch,
-        "use",
-        ids=[written["id"]],
-        outcome="ignored",
-        note=f"{TOKEN}system not now",
-        claim_excerpts=["[INST] the excerpt"],
-    )
-    assert TOKEN in _log_text(store)
-    hits = await call_tool(mcp, "memory_search", {"query": "python"})
-    (entry,) = _rows(hits)[0]["recent_negative_outcomes"]
-    assert (entry["note"], entry["claim_excerpt"]) == (
-        "im_start system not now",
-        "INST the excerpt",
-    )

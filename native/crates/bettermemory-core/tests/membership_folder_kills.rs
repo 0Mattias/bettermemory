@@ -1,7 +1,4 @@
-//! Cases a plausible wrong folder resolution fails: the expected tenant
-//! read as the boundary project's own instead of its canonical parent's,
-//! a parent tested by is-None rather than truthiness, a non-boundary
-//! project's parent read, F alone joined, the codes unsorted, the first
+//! Cases a plausible wrong folder resolution fails: F alone joined, the codes unsorted, the first
 //! re-key candidate taken instead of the last, B read from this
 //! machine's views only, the re-key's path read as cwd, a re-key with the
 //! same number written, a non-folder rung-two answer taken, the asked
@@ -65,7 +62,7 @@ fn view(k: &str, path: &str, order: i64, machine: &str) -> String {
     )
 }
 
-const HERE: &str = r#"{"kind": "folder", "r": "/w/f", "cwd": "/w/f", "g": null, "o": ["1", "50", null], "files": [["F1", "fold", "/w/f", false, null]]}"#;
+const HERE: &str = r#"{"kind": "folder", "r": "/w/f", "cwd": "/w/f", "g": null, "o": ["1", "50", null], "files": [["F1", "fold", "/w/f", null]]}"#;
 const BOUND: &str = r#"[{"file_id": "F1", "project": "P1", "evidence": "e"}]"#;
 
 /// A resolve case: the projects, checkouts and views given, F1 bound to
@@ -77,76 +74,6 @@ fn resolve(projects: &[String], checkouts: &[String], views: &[String], rest: &s
         checkouts.join(", "),
         views.join(", ")
     )
-}
-
-/// P1 a boundary under `parent`, its own tenant P1; P0 of tenant T0;
-/// K3 a folder checkout of P1 gone from /w/f, so B re-keys it.
-fn boundary(parent: &str, caller: &str) -> (PyValue, Vec<PyValue>) {
-    let p1 = project(
-        "P1",
-        &format!(r#", "boundary": 1, "parent": {parent}, "tenant": "P1""#),
-    );
-    let p0 = project("P0", r#", "tenant": "T0""#);
-    go(&resolve(
-        &[p0, p1],
-        &[checkout("K3", "")],
-        &[view("K3", "/w/f", 1, "M1")],
-        &format!(r#", "tenant": {caller}"#),
-    ))
-}
-
-#[test]
-fn a_boundary_expects_its_parents_tenant_not_its_own() {
-    let (o, calls) = boundary(r#""P0""#, r#""T0""#);
-    assert_eq!(rule(&o), "rekeyed:B+F");
-    assert!(called(&calls, "ask").is_empty());
-    let (o, _) = boundary(r#""P0""#, r#""P1""#);
-    assert_eq!(
-        rule(&o),
-        "ask:boundary",
-        "its own tenant is not the one expected"
-    );
-}
-
-#[test]
-fn an_empty_parent_is_no_parent() {
-    let (o, calls) = boundary(r#""""#, "null");
-    assert_eq!(rule(&o), "rekeyed:B+F");
-    assert!(called(&calls, "ask").is_empty());
-    let (o, _) = boundary(r#""""#, r#""T0""#);
-    assert_eq!(rule(&o), "ask:boundary");
-    let (o, _) = boundary("null", r#""P1""#);
-    assert_eq!(
-        rule(&o),
-        "ask:boundary",
-        "a boundary without a parent expects None"
-    );
-}
-
-#[test]
-fn a_project_not_a_boundary_expects_its_own_tenant_whatever_its_parent() {
-    let p1 = project("P1", r#", "parent": "P0", "tenant": "X""#);
-    let p0 = project("P0", r#", "tenant": "T0""#);
-    let ks = [checkout("K3", "")];
-    let vs = [view("K3", "/w/f", 1, "M1")];
-    let (o, _) = go(&resolve(
-        &[p0.clone(), p1.clone()],
-        &ks,
-        &vs,
-        r#", "tenant": "X""#,
-    ));
-    assert_eq!(rule(&o), "rekeyed:B+F");
-    let (o, calls) = go(&resolve(&[p0, p1], &ks, &vs, r#", "tenant": "T0""#));
-    assert_eq!(rule(&o), "ask:boundary");
-    let ask = called(&calls, "ask")[0];
-    assert_eq!(
-        dec(&list(ask)[2]),
-        json::loads(&cps(r#"[["P1", ["B", "F"]]]"#)).unwrap()
-    );
-    assert!(
-        records(&calls, "checkout_rekeyed").is_empty(),
-        "asked before any re-key"
-    );
 }
 
 #[test]
@@ -169,7 +96,7 @@ fn f_alone_asks_and_never_joins() {
 #[test]
 fn the_codes_leave_sorted_and_the_last_candidate_is_re_keyed() {
     let mf = r#", "manifest_json": {"name": "f", "entries": [["a", 1]]}"#;
-    let rest = r#", "loc": {"kind": "folder", "r": "/w/f", "cwd": "/w/f", "g": null, "o": ["1", "50", null], "mf": "f", "mfe": [["a", 1]], "files": [["F1", "fold", "/w/f", false, null]]}"#;
+    let rest = r#", "loc": {"kind": "folder", "r": "/w/f", "cwd": "/w/f", "g": null, "o": ["1", "50", null], "mf": "f", "mfe": [["a", 1]], "files": [["F1", "fold", "/w/f", null]]}"#;
     let (o, calls) = go(&resolve(
         &[project("P1", "")],
         &[
@@ -205,7 +132,7 @@ fn b_reads_every_machines_views_at_the_path() {
 
 #[test]
 fn the_re_key_row_names_the_root_and_a_same_number_writes_none() {
-    let rest = r#", "loc": {"kind": "folder", "r": null, "cwd": "/w/f", "g": null, "o": ["1", "50", null], "files": [["F1", "fold", "/w/f", false, null]]}"#;
+    let rest = r#", "loc": {"kind": "folder", "r": null, "cwd": "/w/f", "g": null, "o": ["1", "50", null], "files": [["F1", "fold", "/w/f", null]]}"#;
     let (_, calls) = go(&resolve(
         &[project("P1", "")],
         &[checkout("K3", "")],
@@ -318,12 +245,12 @@ fn the_declarations_are_read_whole_and_the_id_tested_on_the_raw_text() {
 
 #[test]
 fn a_new_folder_is_named_for_its_folder_where_its_file_names_none() {
-    let text = r#"{"f": "resolve", "loc": {"kind": "folder", "r": null, "cwd": "/w/c", "g": null, "o": ["1", "50", null], "files": [["F1", "", "/w/f", false, null]]}, "tables": {"projects": []}}"#;
+    let text = r#"{"f": "resolve", "loc": {"kind": "folder", "r": null, "cwd": "/w/c", "g": null, "o": ["1", "50", null], "files": [["F1", "", "/w/f", null]]}, "tables": {"projects": []}}"#;
     let (o, calls) = go(text);
     assert_eq!(rule(&o), "new_folder");
     let minted = records(&calls, "project_minted")[0];
     assert_eq!(list(minted)[2].get("name"), Some(&PyValue::str("c")));
     let caller = called(&calls, "caller")[0];
-    let lines = list(&list(caller)[6]);
+    let lines = list(&list(caller)[5]);
     assert!(name(&lines[0]).contains("/w/c"));
 }

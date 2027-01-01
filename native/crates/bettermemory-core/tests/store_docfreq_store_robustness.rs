@@ -10,8 +10,7 @@ mod timing;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use bettermemory_core::pyvalue::PyError;
-use bettermemory_core::store::docfreq::{DocFreqError, DocFreqMemo};
+use bettermemory_core::store::docfreq::DocFreqMemo;
 use bettermemory_core::store::docfreq_store::{self, StoreDocFreq};
 use rusqlite::Connection;
 
@@ -179,7 +178,7 @@ fn eight_threads_share_one_memo_over_one_file() {
 }
 
 #[test]
-fn a_scope_list_nested_100000_deep_raises_without_overflowing() {
+fn a_scope_list_nested_100000_deep_is_left_out_without_overflowing() {
     let conn = store(3);
     let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
     put(&conn, 50, &deep, "word1 deep");
@@ -187,10 +186,14 @@ fn a_scope_list_nested_100000_deep_raises_without_overflowing() {
     let src = StoreDocFreq::over(&conn, path, "id");
     let memo = DocFreqMemo::new();
     let t = terms(2);
-    let got = docfreq_store::ranking_statistics(&src, &memo, &t, &mut |_, _, _| true);
-    assert_eq!(got, Err(DocFreqError::Py(PyError::RecursionError)));
-    let plain = docfreq_store::document_frequencies(&src, &memo, &t, &mut |_, _, _| true, false);
-    assert!(plain.is_err(), "{plain:?}");
+    let found = docfreq_store::ranking_statistics(&src, &memo, &t, &mut |_, _, _| true)
+        .expect("ranked")
+        .expect("found");
+    assert_eq!(found.0, 3, "the three sound rows");
+    let plain = docfreq_store::document_frequencies(&src, &memo, &t, &mut |_, _, _| true, false)
+        .expect("plain")
+        .expect("found");
+    assert_eq!(plain.0, 3);
 }
 
 #[test]

@@ -7,8 +7,7 @@ store went unread, though the store keeps it and the tools read most of
 it back to a model: memory_remove's `reason` (a later write's
 `previously_removed` matches), acknowledge_miss's `reason`, the `note` of
 memory_verify, memory_record_use and a conflict verdict (the health
-report, memory_search's `recent_negative_outcomes`, the `contradicts`
-link memory_show reads), memory_record_use's `claim_excerpts`, a link's
+report, the `contradicts` link memory_show reads), memory_record_use's `claim_excerpts`, a link's
 `note` on memory_update, and `claims` and the `verified_*` attestations
 on the record (memory_show). Each is now refused with a teaching error
 (`control_tokens.refuse_control_tokens`) that names the argument and the
@@ -134,11 +133,8 @@ def test_a_clean_or_absent_text_passes() -> None:
         refuse_control_tokens("note", text)
 
 
-def test_memory_writes_description_says_which_fields_are_read() -> None:
-    """The served description names the refusal's reach on memory_write:
-    `content` and `claims`. Its `review.said` is the user's words, kept
-    with each token named (tests/test_said_control_tokens.py)."""
-    assert "control tokens (content, claims)" in DESC_MEMORY_WRITE
+def test_memory_writes_description_says_that_control_tokens_are_refused() -> None:
+    assert "Refuses control tokens" in DESC_MEMORY_WRITE
 
 
 def test_offsets_name_each_family_where_it_first_sits_and_how_often() -> None:
@@ -179,36 +175,6 @@ async def test_memory_remove_refuses_a_reason_carrying_a_control_token(
     assert done == {"removed": memory_id}
 
 
-async def test_acknowledge_miss_refuses_a_reason_carrying_a_control_token(
-    server: tuple[Any, Store],
-) -> None:
-    """Both forms: one search_miss by id (refused before the id is looked
-    up), and every miss before a cutoff."""
-    mcp, store = server
-    with pytest.raises(ToolError) as exc:
-        await call_tool(
-            mcp,
-            "memory_admin",
-            {"action": "acknowledge_miss", "id": "ev-1", "reason": TOKENED},
-        )
-    _refused(exc, "reason")
-    with pytest.raises(ToolError) as exc:
-        await call_tool(
-            mcp,
-            "memory_admin",
-            {
-                "action": "acknowledge_miss",
-                "before": "2026-01-01T00:00:00Z",
-                "reason": TOKENED,
-            },
-        )
-    _refused(exc, "reason")
-    assert [
-        e for e in store.iter_events() if e.get("kind") == "silent_miss_cutoff"
-    ] == []
-    assert TOKEN not in _log_text(store)
-
-
 # ---------------------------------------------------------------------------
 # note
 # ---------------------------------------------------------------------------
@@ -223,42 +189,6 @@ async def test_memory_verify_refuses_a_note_carrying_a_control_token(
         await call_tool(mcp, "memory_verify", {"id": memory_id, "note": TOKENED})
     _refused(exc, "note")
     assert store.load_one(memory_id).last_verified_at is None
-    assert TOKEN not in _log_text(store)
-
-
-async def test_memory_record_use_refuses_a_note_carrying_a_control_token(
-    server: tuple[Any, Store],
-) -> None:
-    mcp, store = server
-    memory_id = _seed(store)
-    with pytest.raises(ToolError) as exc:
-        await call_tool(
-            mcp,
-            "memory_record_use",
-            {"memory_ids": [memory_id], "outcome": "contradicted", "note": TOKENED},
-        )
-    _refused(exc, "note")
-    assert [e for e in store.iter_events() if e.get("kind") == "use"] == []
-    assert TOKEN not in _log_text(store)
-
-
-async def test_memory_record_use_refuses_an_excerpt_carrying_a_control_token(
-    server: tuple[Any, Store],
-) -> None:
-    mcp, store = server
-    first, second = _seed(store), _seed(store, "The queue drains every hour.")
-    with pytest.raises(ToolError) as exc:
-        await call_tool(
-            mcp,
-            "memory_record_use",
-            {
-                "memory_ids": [first, second],
-                "outcome": "contradicted",
-                "claim_excerpts": [None, TOKENED],
-            },
-        )
-    _refused(exc, "claim_excerpts[1]")
-    assert [e for e in store.iter_events() if e.get("kind") == "use"] == []
     assert TOKEN not in _log_text(store)
 
 

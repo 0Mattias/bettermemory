@@ -1444,6 +1444,24 @@ def test_unreadable_settings_file_is_a_warning(layout: Layout) -> None:
         "not a JSON object"
         in _by_id(audit(platform="linux"), "claude.settings").summary
     )
+    path.write_text("[" * 200_000, encoding="utf-8")
+    assert "not JSON" in _by_id(audit(platform="linux"), "claude.settings").summary
+
+
+@posix_only
+def test_a_settings_entry_that_names_no_path_covers_nothing(
+    layout: Layout, tmp_path: Path
+) -> None:
+    """A NUL in one stopped the audit with a traceback."""
+    ring = tmp_path / "ring"
+    ring.symlink_to(ring)
+    entries = ["/tmp/a\0b", str(ring), str(ring / "x")]
+    _write_json(
+        layout.home / ".claude" / "settings.json",
+        {"sandbox": {"enabled": True, "filesystem": {"denyRead": entries}}},
+    )
+    finding = _by_id(audit(platform="linux"), "claude.sandbox.deny_read")
+    assert finding.status != "ok"
 
 
 # ---------------------------------------------------------------------------

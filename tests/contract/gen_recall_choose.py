@@ -73,14 +73,18 @@ def _iso(seconds: int) -> str:
 
 
 class _Fakes:
+    #: No membership to read a memory's files by: the mark for a file that is
+    #: gone (`recall_checked`) is not in the native build.
+    model = None
+
     def __init__(self, case: dict[str, Any]) -> None:
         self.case = case
         self.log: list[Any] = []
 
     # the store
-    def events_of_kinds(self, kinds: Any, *, since: datetime) -> list[Any]:
+    def events_of_kinds(self, kinds: Any, *, since: datetime, naming: Any) -> list[Any]:
         assert set(kinds) == {*recall._SEEN_KINDS, *recall._SHOWN_FIELDS}
-        self.log.append(["eok", since])
+        self.log.append(["eok", since, list(naming)])
         return [dict(e) for e in self.case.get("ev", [])]
 
     def inbound_links(self, targets: Any, types: Any) -> dict[str, Any]:
@@ -241,7 +245,7 @@ def _choose(case: dict[str, Any]) -> dict[str, Any]:
         mock.patch.object(recall, "_record_delivery", f.record),
     ):
         try:
-            chosen, suppressed, rc3 = recall._choose_hits(
+            chosen, suppressed = recall._choose_hits(
                 turn,  # type: ignore[arg-type]
                 report,  # type: ignore[arg-type]
                 view,  # type: ignore[arg-type]
@@ -264,7 +268,6 @@ def _choose(case: dict[str, Any]) -> dict[str, Any]:
                     for hit, m, row, e in chosen
                 ],
                 "held": suppressed,
-                "rc3": [_mem(m) for m in rc3],
             }
             if case.get("deliver"):
                 res = recall._deliver_recall(
@@ -273,7 +276,6 @@ def _choose(case: dict[str, Any]) -> dict[str, Any]:
                     f,  # type: ignore[arg-type]
                     chosen,
                     suppressed,
-                    rc3,
                     f.hold,
                 )
                 out["result"] = res.to_response()
@@ -618,7 +620,7 @@ _CHOOSE_CASES: list[dict[str, Any]] = [
         ev=[_e("search", -50, session="H", returned=["a"])],
     ),
     _base("a", ev=[_e("search", 5, session=["x"], returned=["a"])]),
-    # the cap and the rc3 candidates past it
+    # the cap
     _base(
         "a",
         "b",

@@ -18,7 +18,7 @@ use bettermemory_core::builder::surface::{
     resources_list_result, tools_list_result, ServedTool, HANDSHAKE_PROTOCOL_VERSIONS,
     INSTRUCTIONS, LATEST_HANDSHAKE_VERSION, SERVER_NAME, TOOLS,
 };
-use bettermemory_core::builder::{fold_nullable, strip_titles};
+use bettermemory_core::builder::{fold_types, strip_titles};
 use bettermemory_core::json::{dumps, loads, DumpOptions};
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::tool_handlers::forwarders::{
@@ -328,7 +328,7 @@ fn the_scrubs_leave_every_constant_schema_as_it_is() {
             let before = schema(text);
             let mut after = before.clone();
             strip_titles(&mut after);
-            fold_nullable(&mut after);
+            fold_types(&mut after);
             assert_eq!(after, before, "{}", tool.name);
             // The constant is compact JSON text in the order it is served.
             assert_eq!(wire_text(&before), text, "{}", tool.name);

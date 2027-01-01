@@ -17,7 +17,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use crate::capture::{Capture, State};
 use crate::checkout_token::token_path;
-use crate::fsdata::{Fs, OsError, PyErr, StatResult, SF_DATALESS, WINDOWS_RECALL};
+use crate::fsdata::{read_leading, Fs, OsError, PyErr, StatResult, SF_DATALESS, WINDOWS_RECALL};
 use crate::gitconfig::stamped::inside;
 use crate::gitfile_rule::gitdir::{Ctx, Failure};
 use crate::gitfile_rule::headref_content;
@@ -146,23 +146,18 @@ fn os_stat<F: Fs + ?Sized>(
     }
 }
 
-/// `open(path, "rb").read(_HEAD_LIMIT)`; None for an OSError.
+/// The first `_HEAD_LIMIT` bytes of `path` ([`read_leading`]); None for an
+/// OSError.
 fn read_head<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, path: &[u8]) -> Result<Option<Vec<u8>>, Declined> {
     let at = ctx.at(path).map_err(|_| Declined::NotPorted)?;
-    let mut file = match ctx.fs.open_waiting(&at) {
-        Ok(file) => file,
-        Err(PyErr::Value) => return Err(Declined::ValueError),
-        Err(_) => return Ok(None),
-    };
-    let mut out = Vec::new();
-    while out.len() < HEAD_LIMIT {
-        match ctx.fs.read(&mut file, HEAD_LIMIT - out.len()) {
-            Ok(chunk) if chunk.is_empty() => break,
-            Ok(chunk) => out.extend_from_slice(&chunk),
-            Err(_) => return Ok(None),
+    match read_leading(ctx.fs, &at, HEAD_LIMIT) {
+        Ok(mut out) => {
+            out.truncate(HEAD_LIMIT);
+            Ok(Some(out))
         }
+        Err(PyErr::Value) => Err(Declined::ValueError),
+        Err(_) => Ok(None),
     }
-    Ok(Some(out))
 }
 
 /// `str.strip()` over code points.

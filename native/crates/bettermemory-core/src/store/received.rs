@@ -737,6 +737,7 @@ fn with_local(mut new: Record, old: &Record) -> Record {
             .verified_absent_path_targets
             .clone_from(&was.verified_absent_path_targets);
         fields.verified_head.clone_from(&was.verified_head);
+        fields.verified_blobs.clone_from(&was.verified_blobs);
     }
     new
 }

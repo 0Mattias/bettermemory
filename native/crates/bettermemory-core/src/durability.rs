@@ -276,15 +276,13 @@ pub fn is_titlecase_name(text: &[u32], start: usize, end: usize) -> Option<bool>
     })
 }
 
-/// One `_SENTENCE_END_RE` (`[!?\n]|(?<!\d)\.|\.(?!\d)`) test at `i`, with
-/// the text ending at `limit` for the lookahead (`endpos`) and the whole
-/// text before `i` visible to the lookbehind.
-fn sentence_end_at(text: &[u32], i: usize, limit: usize) -> bool {
+/// One `_SENTENCE_END_RE` (`[!?\n]|(?<!\d)\.|\.(?!\d)`) test at `i`.
+fn sentence_end_at(text: &[u32], i: usize) -> bool {
     match text[i] {
         0x21 | 0x3F | NL => true,
         0x2E => {
             let before = i > 0 && unicode::is_re_digit(text[i - 1]);
-            let after = i + 1 < limit && unicode::is_re_digit(text[i + 1]);
+            let after = i + 1 < text.len() && unicode::is_re_digit(text[i + 1]);
             !(before && after)
         }
         _ => false,
@@ -292,18 +290,16 @@ fn sentence_end_at(text: &[u32], i: usize, limit: usize) -> bool {
 }
 
 /// `sentence_around`: from just past the last terminator before `pos` to
-/// the next terminator at or after it. The first scan is
-/// `finditer(text, 0, pos)`, so a `.` just before `pos` cannot see the
-/// digit after it and always ends a sentence there (`"3.13"` at 2 is
-/// `"13"`); the reference does this and so does the port.
+/// the next terminator at or after it. A `.` just before `pos` is read with
+/// the character after it, so `"3.13"` at 2 is `"3.13"`.
 pub fn sentence_around(text: &[u32], pos: usize) -> PyStr {
     let limit = pos.min(text.len());
     let start = (0..limit)
         .rev()
-        .find(|&i| sentence_end_at(text, i, limit))
+        .find(|&i| sentence_end_at(text, i))
         .map_or(0, |i| i + 1);
     let end = (limit..text.len())
-        .find(|&i| sentence_end_at(text, i, text.len()))
+        .find(|&i| sentence_end_at(text, i))
         .unwrap_or(text.len());
     text[start..end].to_vec()
 }

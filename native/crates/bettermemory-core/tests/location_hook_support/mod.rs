@@ -53,7 +53,6 @@ pub fn resolution(spec: &Value) -> Resolution {
         candidates: Vec::new(),
         witnesses: Vec::new(),
         chain: Vec::new(),
-        tenant: None,
         lines: Vec::new(),
         rows: Vec::new(),
         remint_token: false,

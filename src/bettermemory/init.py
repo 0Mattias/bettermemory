@@ -345,8 +345,8 @@ CONTINUE_NEXT_STEP = (
 #: What `init --client claude-code` adds: the patch registers the server and
 #: nothing else, while the README describes the hooks beside it.
 CLAUDE_CODE_HOOKS_NOTE = (
-    "This registers the server alone. The hooks (the session brief, the "
-    "prompt recall, the turn-end settlement and the rule check) and the "
+    "This registers the server alone. The hooks (the session brief, the rules "
+    "for subagents, prompt recall, the turn-end settlement and the rule check) and the "
     "skill come with the plugin: /plugin marketplace add "
     "0Mattias/bettermemory, then /plugin install bettermemory@bettermemory. "
     "The plugin brings its own server entry, so take this one out again then "

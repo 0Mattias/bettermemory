@@ -47,9 +47,9 @@ fn files_nested_or_large_raise_or_read_without_panic() {
     for depth in [9_998usize, 9_999, 1_000_000] {
         let text = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
         fs::write(r.origin_path(), &text).unwrap();
-        let _ = r.read_origin();
+        assert_eq!(r.read_origin(), None);
         fs::write(r.binding_path(), &text).unwrap();
-        let _ = r.read_binding();
+        assert_eq!(r.read_binding().unwrap(), None);
     }
     let anchor = format!(
         "{{\"seq\": {}, \"mac\": \"{}\"}}",
@@ -57,12 +57,12 @@ fn files_nested_or_large_raise_or_read_without_panic() {
         "a".repeat(64)
     );
     fs::write(r.origin_path(), anchor).unwrap();
-    assert_eq!(r.read_origin(), Ok(None));
+    assert_eq!(r.read_origin(), None);
     assert_eq!(
         r.write_origin(i64::MAX, &"a".repeat(64), None).ok(),
         Some(true)
     );
-    assert_eq!(r.read_origin().unwrap().map(|o| o.seq), Some(i64::MAX));
+    assert_eq!(r.read_origin().map(|o| o.seq), Some(i64::MAX));
     let size = |n: usize| {
         let body = format!("{{\"path\": \"/{}\"}}", "x".repeat(n));
         fs::write(r.binding_path(), body).unwrap();

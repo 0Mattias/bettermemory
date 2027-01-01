@@ -4,8 +4,8 @@ bettermemory 9 serves five tools. What `memory_verify` and `memory_admin`
 did beyond them is here: one function per command, each over the handler
 body that did the work, so a command and the native port's comparison read
 one implementation. The commands stay with their parsers:
-`bettermemory memory verify` (`memory_move_cmd`), `review conflicts`,
-`review misses` and `review standing` (`review_cmd`), `project answer`,
+`bettermemory memory verify` (`memory_move_cmd`), `review conflicts` and
+`review standing` (`review_cmd`), `project answer`,
 `project merge` and `project unjoin` (`project_cmd`).
 
 A command prints text for a person, or with ``--json`` the body's own reply.
@@ -15,20 +15,22 @@ standing` records the answers it can and exits 2 when one was left out.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
+import dataclasses
 import json
 import sys
 from collections.abc import Callable, Coroutine, Mapping
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from ..history import printable
-from ._common import CliContext, cli_context, cli_recorder
+from ..store import Store
+from ._common import CliContext, cli_context, cli_recorder, read_only_context
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
 
 __all__ = [
-    "acknowledge",
     "answer_question",
     "conflicts",
     "merge",
@@ -76,15 +78,22 @@ def _deps(ctx: CliContext, attribution: str) -> ToolHandlers:
 def _run(
     attribution: str,
     make: Callable[[ToolHandlers], Coroutine[Any, Any, dict[str, Any]]],
+    *,
+    reads: argparse.ArgumentParser | None = None,
+    here: bool = False,
 ) -> dict[str, Any]:
     """Run one body and return its reply, refusing as the tool boundary
     refuses: the body's own words, or the store's for a record that is not
-    there or a store that is busy or full."""
+    there or a store that is busy or full. A body that only reads gives its
+    command's parser as `reads`, and the store is opened for reading; with
+    `here`, for a body that asks where the caller stands (`_from_here`)."""
     from .._handlers import _ABSENT, RefusedError, _kept_or_retryable
     from ..control_tokens import named_tokens
     from ..store_schema import absent_text
 
-    ctx = cli_context()
+    ctx = cli_context() if reads is None else read_only_context(reads)
+    if here and reads is not None:
+        ctx = _from_here(ctx)
     try:
         reply = asyncio.run(_kept_or_retryable(make, _deps(ctx, attribution)))
     except _ABSENT as exc:
@@ -93,6 +102,15 @@ def _run(
         _refuse(str(exc))
     named: dict[str, Any] = named_tokens(reply)
     return named
+
+
+def _from_here(ctx: CliContext) -> CliContext:
+    """`ctx`, whose open refused what no command reads, over a store that
+    takes the row of the caller's folder, which an open for reading does not.
+    A key that is away is still not made anew."""
+    path = ctx.store.path
+    ctx.store.close()
+    return dataclasses.replace(ctx, store=Store.open(path, allow_rekey=False))
 
 
 def _json(reply: Mapping[str, Any]) -> None:
@@ -169,6 +187,7 @@ def conflicts(
     note: str | None,
     limit: int,
     json_out: bool,
+    parser: argparse.ArgumentParser,
 ) -> None:
     """`bettermemory review conflicts`: list, scan for, or rule on the
     pairs that may contradict each other."""
@@ -188,6 +207,7 @@ def conflicts(
             note=note,
             max_results=limit,
         ),
+        reads=None if scan or resolve is not None else parser,
     )
     if json_out:
         _json(reply)
@@ -209,39 +229,13 @@ def conflicts(
         _say(reply["hint"])
 
 
-def acknowledge(
-    *, event: str | None, before: str | None, reason: str | None, json_out: bool
+def standing(
+    *,
+    answers: Mapping[str, float],
+    said: str | None,
+    json_out: bool,
+    parser: argparse.ArgumentParser,
 ) -> None:
-    """`bettermemory review misses`: mark missed searches as false alarms,
-    one or all before a time."""
-    from ..handlers.acknowledge_miss import (
-        acknowledge_misses_before,
-        memory_acknowledge_miss,
-    )
-
-    if (event is None) == (before is None):
-        _refuse("name one missed search with --acknowledge, or a time with --before")
-    if event is not None and reason is None:
-        _refuse("--acknowledge needs --reason")
-
-    def make(deps: ToolHandlers) -> Coroutine[Any, Any, dict[str, Any]]:
-        if before is not None:
-            return acknowledge_misses_before(deps, before, reason=reason)
-        return memory_acknowledge_miss(deps, event or "", reason or "")
-
-    reply = _run("cli_review_misses", make)
-    if reply["status"] in ("not_found", "wrong_kind"):
-        _refuse(reply["hint"])
-    if json_out:
-        _json(reply)
-        return
-    if before is not None:
-        _say(f"Every missed search before {reply['cutoff_ts']} is acknowledged")
-    else:
-        _say(f"Acknowledged {reply['event_id']}")
-
-
-def standing(*, answers: Mapping[str, float], said: str | None, json_out: bool) -> None:
     """`bettermemory review standing`: the memories nobody has said are, or
     are not, rules, and their answers."""
     from ..handlers.standing import answer_standing
@@ -252,6 +246,8 @@ def standing(*, answers: Mapping[str, float], said: str | None, json_out: bool) 
     reply = _run(
         "cli_review_standing",
         lambda deps: answer_standing(deps, dict(answers) or None, said=said),
+        reads=None if answers else parser,
+        here=True,
     )
     left = reply.get("standing_review", ())
     if json_out:

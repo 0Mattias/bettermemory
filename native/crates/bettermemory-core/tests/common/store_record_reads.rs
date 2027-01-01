@@ -271,18 +271,6 @@ pub fn call(conn: &Connection, path: &str, func: &str, args: &[Value]) -> Value 
                 .map(|r| json!([memory(&r.memory), r.provenance, r.filename]))
                 .collect()
         }),
-        "list_summaries" => tr::list_summaries(conn, scopes(0).as_deref()).map(|rows| {
-            rows.iter()
-                .map(|r| {
-                    json!([
-                        text(&r.id),
-                        r.scopes.iter().map(|s| text(s)).collect::<Vec<_>>(),
-                        text(&r.summary),
-                        r.updated.isoformat()
-                    ])
-                })
-                .collect()
-        }),
         "list_tombstones" => tr::list_tombstones(conn, scopes(0).as_deref()).map(|rows| {
             rows.iter()
                 .map(|r| {

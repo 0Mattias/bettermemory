@@ -128,6 +128,25 @@ impl SettleStore for Fakes<'_> {
         self.events("ev")
     }
 
+    fn session_events_of_kinds(
+        &mut self,
+        session: &[u32],
+        kinds: &[&str],
+        since: &DateTime,
+    ) -> Vec<PyValue> {
+        self.log.push(list(vec![
+            PyValue::str("seok"),
+            PyValue::Str(session.to_vec()),
+            list(kinds.iter().map(|k| PyValue::str(k)).collect()),
+            PyValue::DateTime(*since),
+        ]));
+        let under = |e: &&Value| e["session"].as_str().map(cps).as_deref() == Some(session);
+        self.case["ev"]
+            .as_array()
+            .map(|a| a.iter().filter(under).map(plain).collect())
+            .unwrap_or_default()
+    }
+
     fn events_since(&mut self, since: &DateTime) -> Vec<PyValue> {
         self.log
             .push(list(vec![PyValue::str("es"), PyValue::DateTime(*since)]));
@@ -358,6 +377,16 @@ pub struct Proxy<'r, 'a>(pub &'r std::cell::RefCell<Fakes<'a>>);
 impl SettleStore for Proxy<'_, '_> {
     fn events_of_kinds(&mut self, kinds: &[&str], since: &DateTime) -> Vec<PyValue> {
         self.0.borrow_mut().events_of_kinds(kinds, since)
+    }
+    fn session_events_of_kinds(
+        &mut self,
+        session: &[u32],
+        kinds: &[&str],
+        since: &DateTime,
+    ) -> Vec<PyValue> {
+        self.0
+            .borrow_mut()
+            .session_events_of_kinds(session, kinds, since)
     }
     fn events_since(&mut self, since: &DateTime) -> Vec<PyValue> {
         self.0.borrow_mut().events_since(since)

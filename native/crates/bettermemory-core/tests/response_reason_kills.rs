@@ -4,7 +4,7 @@
 
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::response_reason::{
-    check_reason, claim_at_index, verdict_and_reason, with_objection, CheckReason, Raised,
+    check_reason, verdict_and_reason, with_objection, CheckReason, Raised,
 };
 use bettermemory_core::response_trust::{
     apply_trust, apply_trust_unavailable, attach_provenance, get, AttachError, Row, TrustRows,
@@ -77,24 +77,6 @@ fn a_string_is_named_by_its_characters() {
 }
 
 #[test]
-fn a_float_count_of_one_reads_once() {
-    let entry = PyValue::Dict(vec![
-        (s("count_in_window"), PyValue::Float(1.0)),
-        (s("most_recent_ts"), s("2026-01-02T03:04:05Z")),
-        (s("outcome"), s("ignored")),
-    ]);
-    let got = reason(CheckReason {
-        rejections: PyValue::List(vec![entry]),
-        ..Default::default()
-    });
-    assert_eq!(
-        got,
-        "A use marked it ignored on 2026-01-02. It clears once the memory's \
-         text is corrected, it is verified, or a later use applies it."
-    );
-}
-
-#[test]
 fn a_non_text_leg_note_raises_at_the_join() {
     let got = check_reason(&CheckReason {
         leg_note: PyValue::int(5),
@@ -138,14 +120,6 @@ fn an_objection_raises_only_fresh() {
         s("spot_check_recommended")
     );
     assert_eq!(with_objection(&s("fresh"), false), s("fresh"));
-}
-
-#[test]
-fn a_negative_index_counts_from_the_end() {
-    let ev = dict(vec![("claim_excerpts", list(&["x", "y", "z"]))]);
-    assert_eq!(claim_at_index(&ev, -1), Ok(Some(unicode::cps("z"))));
-    assert_eq!(claim_at_index(&ev, -4), Err(Raised::IndexError));
-    assert_eq!(claim_at_index(&ev, 3), Ok(None));
 }
 
 #[test]

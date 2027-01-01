@@ -141,7 +141,8 @@ def test_a_new_store_carries_this_builds_revision_minimums_and_version(
     # store that holds one and of no other (tests/test_forget.py).
     # Step 8 adds the tables of sync, which stay empty, and the minimums as
     # they are, until a device is paired.
-    assert (OURS, _READER, _WRITER) == (8, 1, 5)
+    # Step 9 numbers the fields a record's signed row alone holds.
+    assert (OURS, _READER, _WRITER) == (9, 1, 5)
     assert meta[ENGINE_VERSION_KEY] == bettermemory.__version__
 
 

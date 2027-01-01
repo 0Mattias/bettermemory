@@ -3,10 +3,9 @@
 A closed WAL store is read through a private copy (`store_schema._snapshot`
 inside `connect_read_only`), and the head file beside the store is read
 later, when the chain is checked (`Store.log_verify`). A writer that
-commits between the two moves the head past the copy's last row. The reference reports that as a
-removed tail: status ``tampered`` on stdout and exit 1. This build ends
-with its one kept-changing line on stderr and exit 1 (stated difference
-D1, Linear ENG-320; `StoreFile::copy_is_behind`).
+commits between the two moves the head past the copy's last row, which a
+removed tail looks like. The store file holds that row, so a fresh copy is
+checked instead (`store_fold.log_verify`, `StoreFile::copy_is_behind`).
 
 Each case rebuilds a case of `store_files.jsonl` under a fresh root, as
 `gen_cli_log_verify_process` does, and runs ``python -m bettermemory log
@@ -24,12 +23,8 @@ history the file does not carry). A case without ``writer`` runs both
 wrappers with nothing in them, so the wrappers are shown to change no
 report.
 
-The row holds this build's answer (``code``, ``out``, ``err``, the root
-spelled ``<root>``). Where the two differ the row also holds the
-reference's own answer, recorded from the child's run, under
-``reference`` and ``"difference": "D1"``; `eng_320` computes the corrected
-answer from the reference's run. Every other row is the reference's answer
-as recorded.
+The row holds the answer (``code``, ``out``, ``err``, the root spelled
+``<root>``).
 
 POSIX only, as its sibling is: the store is selected by the POSIX
 configuration rules.
@@ -48,22 +43,6 @@ from ._common import jsonl
 from .gen_cli_log_verify_process import ROOT, _environment
 
 NAME = "cli_log_verify_kept_posix"
-
-#: The line `cli::log_verify::unread` writes for
-#: `StoreError::KeptChanging` (store/mod.rs).
-KEPT_CHANGING = (
-    "bettermemory: log verify stopped: the store's log could not be read: "
-    "the store kept changing while it was checked; nothing was found wrong; "
-    "run the check again\n"
-)
-
-STATED_DIFFERENCES = {
-    "D1": (
-        "ENG-320: a writer commits between the read-only copy and the head "
-        "read; the reference reports tampered on stdout, this build prints "
-        "the kept-changing line on stderr; both exit 1"
-    ),
-}
 
 #: A head file naming a row past the intact store's last (seq 8), written
 #: before the copy is taken: the head is ahead and nobody wrote the store.
@@ -149,16 +128,6 @@ runpy.run_module("bettermemory", run_name="__main__", alter_sys=True)
 """
 
 
-def eng_320(reference: dict[str, Any]) -> dict[str, Any]:
-    """D1: this build's answer where the reference read a head a writer
-    moved past the copy as a removed tail. The status stays the
-    reference's; nothing is written on stdout; stderr holds the one
-    kept-changing line."""
-    if reference["code"] != 1 or "log verify: tampered\n" not in reference["out"]:
-        raise AssertionError(f"the reference did not report tampered: {reference}")
-    return {"code": reference["code"], "out": "", "err": KEPT_CHANGING}
-
-
 def _run(
     bases: dict[str, Any],
     case: tuple[str, str, list[dict[str, Any]], bool],
@@ -195,12 +164,7 @@ def _run(
     row: dict[str, Any] = {"case": name, "store": store, "writer": writer}
     if ops:
         row["ops"] = ops
-    if writer:
-        row.update(eng_320(answer))
-        row["reference"] = answer
-        row["difference"] = "D1"
-    else:
-        row.update(answer)
+    row.update(answer)
     return row
 
 
@@ -213,6 +177,5 @@ def generate() -> dict[str, bytes]:
         "fixture": NAME,
         "cases": len(rows),
         "argv": ["log", "verify"],
-        "stated_differences": STATED_DIFFERENCES,
     }
     return {f"{NAME}.jsonl": jsonl([header, *rows])}

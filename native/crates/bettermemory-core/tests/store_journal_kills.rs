@@ -57,8 +57,6 @@ fn a_session_sorts_by_instant_and_keeps_ties_in_rowid_order() {
     ]);
     let by_session = journal::episodes_by_session(&conn, "s").unwrap();
     assert_eq!(ids(&by_session), [id(1), id(2), id(3), id(0)]);
-    let by_swarm = journal::episodes_by_swarm(&conn, "w").unwrap();
-    assert_eq!(ids(&by_swarm), [id(3), id(2), id(0), id(1)]);
 }
 
 #[test]

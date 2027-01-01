@@ -430,7 +430,7 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 UNNAMED,
             ],
         ),
-        # ENG-327: a seq past an SQLite INTEGER leaves the method.
+        # A seq past an SQLite INTEGER is no digest: it is built again.
         case(
             "digest_overflow",
             "intact",

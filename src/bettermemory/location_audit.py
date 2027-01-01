@@ -234,7 +234,7 @@ def _gitfile_fix(refused: str, why: str, target: str) -> str:
     says first how that record is freed: the recorded folder's .git read
     again, or its share unmounted. Where `refused` is a git directory
     itself refused for what its own config names (`gitfile_rule.own_refusal`
-    and `inside_refusal`, ENG-211), it says how to make that config name
+    and `inside_reading`, ENG-211), it says how to make that config name
     this folder."""
     if refused == target and why.startswith(f"{target}'s config "):
         return (

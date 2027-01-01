@@ -386,6 +386,9 @@ def write(git_dir: str | os.PathLike[str], *, policy: bool, bare: bool) -> Token
     present = _existing(path)
     if present is not None:
         return present
+    if os.path.islink(path):
+        # It reads as no file, and no link or create can take its name.
+        return TokenWrite("malformed", detail="a link to nothing")
     value = mint()
     body = render(value)
     try:
@@ -544,7 +547,7 @@ def _wait_for(
     claim's name is blocked, or the wait is out."""
     deadline = time.monotonic() + _CLAIM_WAIT_SECONDS
     pause = _REREAD_DELAY_SECONDS
-    first: str | None = None
+    looked, first = False, None
     contended = TokenWrite(CONTENDED, detail="other re-mints held the claim")
     while not _take(claim, nonce, own):
         if _blocked(claim):
@@ -555,7 +558,10 @@ def _wait_for(
             if held is not None and held == first:
                 _break(info, held, _fs_now(temp))
             return nonce if _take(claim, nonce, own) else contended
-        first = held if first is None else first
+        if not looked:
+            # Only the first look tells that a claim was there from the
+            # start: one read later, the first looks refused, may be new.
+            looked, first = True, held
         time.sleep(min(pause, left))
         pause = min(2 * pause, _RACE_PAUSE_MAX_SECONDS)
     return nonce
@@ -792,7 +798,9 @@ def _read_text(path: Path) -> str | TokenRead:
     except OSError as exc:
         return TokenRead("unreadable", detail=f"read: {_os_text(exc)}")
     finally:
-        os.close(fd)
+        # Nothing was written: a close that fails takes nothing back.
+        with contextlib.suppress(OSError):
+            os.close(fd)
     if len(data) > _MAX_BYTES:
         return TokenRead("malformed", detail="larger than a token file")
     try:

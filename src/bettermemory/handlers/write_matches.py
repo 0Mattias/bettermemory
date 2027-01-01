@@ -16,8 +16,8 @@ refuse it, or not the reason the refusal gave:
 - a memory that says the same of another number, date or version. "Run 17"
   and "run 18" are two facts, and neither confirms the other
   (`states_another_value`). One that holds its words in another order, or
-  a number more or less, may be either, so its writer is asked
-  (`rearranges`).
+  differs in a number more or less or in a word the index passes over ("on"
+  and "off"), may be either, so its writer is asked (`rearranges`).
 
 `memory_write` hands the gates a `Matches`, and refuses no write for a
 review answer that only a replaced memory is restated; `memory_update` and
@@ -35,11 +35,13 @@ from typing import TYPE_CHECKING, Any
 from .. import search_lexicon as _lexicon
 from .. import standing as _standing
 from .. import supersession as _supersession
-from ..admission import Admission
+from ..admission import EVERY_RECORD, Admission
 from ..in_force import EveryProject, in_force
-from ..membership import SEARCH_AUTO_SCOPE, SEARCH_UNSCOPED, SUB_PROJECT
+from ..membership import SEARCH_AUTO_SCOPE, SUB_PROJECT
 from ..models import Memory, SimilarHit
+from ..restating import PROTOCOLS
 from ..search import raw_content_tokens
+from ..search_dedup import find_similar_in
 from ..store_returned import replaced_by
 from ._shared import caller_anchoring
 
@@ -63,20 +65,20 @@ __all__ = [
 ]
 
 #: The refusal of a write that reads like a stored memory and states
-#: another value.
+#: another value, or the opposite.
 ANOTHER_VALUE_HINT = (
-    "Not written. The first memory under `matches` says nearly the same with "
-    "another value, so this was not counted as a repeat of it. If this write "
+    "Not written. The first memory under `matches` is close to this one and does "
+    "not say the same, so this was not counted as a repeat of it. If this write "
     "is the newer one, use memory_update on that id. If both hold, re-send "
     "this same call with force=True."
 )
 
 #: The refusal of a write that holds a stored memory's words in another
-#: order, or with a number more or less.
+#: order, or but for one that can turn what it says.
 REARRANGED_HINT = (
-    "Not written. The first memory under `matches` holds the same words in "
-    "another order, or one number more or less, so this was not counted as a "
-    "repeat of it. Compare the two. If they say the same, there is nothing "
+    "Not written. The first memory under `matches` holds the same words but "
+    "for their order, or for one small word, number or sign, so this was not "
+    "counted as a repeat of it. Compare the two. If they say the same, there is nothing "
     "left to do. If this write is right and that memory is not, use "
     "memory_update on that id. If both hold, re-send this same call with "
     "force=True."
@@ -110,10 +112,9 @@ class Sight:
     @classmethod
     def of(cls, caller: Caller) -> RecordView:
         """`caller`'s sight; for one whose place could not be read, which
-        project a record is of rules none out, but a boundary does
-        (`_Unbounded`)."""
+        project a record is of rules none out."""
         admission = Admission.of(SEARCH_AUTO_SCOPE, caller)
-        return _Unbounded(admission) if admission.nothing else cls(admission)
+        return EVERY_RECORD if admission.nothing else cls(admission)
 
     def prime(self, record_ids: Iterable[str]) -> None:
         self.admission.prime(record_ids)
@@ -131,23 +132,6 @@ class Sight:
             and self.admission.relation(self.admission.project_home(recorded))
             != SUB_PROJECT
         )
-
-
-class _Unbounded:
-    """Every record but the ones behind a project's boundary."""
-
-    def __init__(self, admission: Admission) -> None:
-        self.admission = admission
-
-    def prime(self, record_ids: Iterable[str]) -> None:
-        self.admission.prime(record_ids)
-
-    def admits_id(self, record_id: str) -> bool:
-        home = self.admission.home(record_id)
-        return home is None or home.tenant is None
-
-    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
-        return recorded is None or self.admission.project_home(recorded).tenant is None
 
 
 #: Grouped digits, and the ``v`` before a version.
@@ -199,6 +183,36 @@ def _one_spelling(text: str) -> str:
     )
     text = _CLOCK.sub(_clock, text)
     return _UNIT.sub(lambda m: m[1] + _UNITS[(m.lastindex or 2) - 2][0], text)
+
+
+#: The words a unit of `_UNITS` is written out in, by its short form.
+_LONG = {"ms": "milliseconds", "s": "seconds", "min": "minutes", "h": "hours"}
+
+
+def spelled_alike(store: Store, body: str) -> list[SimilarHit]:
+    """The memories that say what `body` says with a value spelled the other
+    way ("30s" for "30 seconds"). In a short sentence that one word in three
+    is another, so overlap alone reads them as two statements: it is asked
+    with each spelling, and a memory counts whose words are then the same."""
+
+    def written(m: re.Match[str]) -> str:
+        short = _UNITS[(m.lastindex or 2) - 2][0]
+        return f"{m[1]} {_LONG[short]}" if short in _LONG else f"{m[1]}{short}"
+
+    found: dict[str, SimilarHit] = {}
+    for form in (_one_spelling(body), _UNIT.sub(written, body)):
+        if form != body:
+            hits = find_similar_in(store, form)
+            found.update({h.id: h for h in hits if h.relevance == "high"})
+    if not found:
+        return []
+    wanted = sorted(_content_words(_one_spelling(body)))
+    alike = {
+        memory.id
+        for memory in store.get_many(list(found))
+        if sorted(_content_words(_one_spelling(memory.body))) == wanted
+    }
+    return [hit for i, hit in found.items() if i in alike]
 
 
 def _digit_tokens(body: str) -> frozenset[str]:
@@ -260,6 +274,61 @@ def replaces_memory(body: str, memory: Memory) -> bool:
     return bool(report.supersedes) or any(m.cue for m in report.conflicts)
 
 
+#: Words the index drops that turn a statement where one of two texts has
+#: them, and those that do where each has the other's.
+_TURNS = frozenset({"off", "only"})
+_EXCHANGED = (
+    (frozenset({"to"}), frozenset({"from"})),
+    (frozenset({"is", "are"}), frozenset({"was", "were"})),
+)
+_WORD = re.compile(r"[a-z]+")
+_WAY = re.compile(r"\b(?:to|from)\b")
+_SECURE = re.compile(rf"\b({'|'.join(sorted(PROTOCOLS))})s\b", re.IGNORECASE)
+_SCHEMES = PROTOCOLS | {f"secure{name}" for name in PROTOCOLS}
+#: A number with what stands at it: a minus, a comparison, a currency.
+_NUMBER = re.compile(
+    r"(?<![\w.,)%])(minus\s|[-\u2212](?=[$\u20ac\u00a3\u00a50-9]))?"
+    r"((?:(?<![-=])[<>\u2264\u2265]=?\s?)?[$\u20ac\u00a3\u00a5]?)"
+    r"([0-9]+(?:\.[0-9]+)?)([$\u20ac\u00a3\u00a5]?)",
+    re.IGNORECASE,
+)
+
+
+def _marked(text: str) -> dict[str, tuple[set[bool], set[str]]]:
+    """Each number of `text`: whether it stands there negative, and the other
+    signs it has."""
+    out: dict[str, tuple[set[bool], set[str]]] = {}
+    for minus, before, number, after in _NUMBER.findall(text):
+        signs, marks = out.setdefault(number, (set(), set()))
+        signs.add(bool(minus))
+        marks.update((before + after).replace(" ", ""))
+    return out
+
+
+def _turned(texts: Sequence[str]) -> bool:
+    """Whether one of the two `texts` can say the opposite of the other by
+    what the index passes over: a small word ("on" and "off", "is" and "was"),
+    a sign of a number both hold, or the "s" of "https". What only one of them
+    has is detail, but for the words of `_TURNS`."""
+    new, old = (set(_WORD.findall(text.lower())) for text in texts)
+    if (new ^ old) & _TURNS:
+        return True
+    ours, theirs = new - old, old - new
+    if any(
+        (ours & a and theirs & b) or (ours & b and theirs & a) for a, b in _EXCHANGED
+    ):
+        return True
+    schemes = [_SCHEMES.intersection(_content_words(text)) for text in texts]
+    if all(schemes) and schemes[0] != schemes[1]:
+        return True
+    numbers, others = (_marked(text) for text in texts)
+    for number in numbers.keys() & others.keys():
+        (signs, marks), (their_signs, their_marks) = numbers[number], others[number]
+        if signs != their_signs or (marks and their_marks and marks != their_marks):
+            return True
+    return False
+
+
 #: The words that part two clauses, and the marks one ends in.
 _JOINERS = frozenset({"and", "but", "or", "while"})
 _CLAUSE_MARKS = ",;.!?"
@@ -267,7 +336,8 @@ _CLAUSE_MARKS = ",;.!?"
 
 def rearranges(body: str, memory: Memory) -> bool:
     """Whether `body`, which reads like `memory`, holds the same words in
-    another order, or differs from it only by a number beside one they share.
+    another order, or differs from it only by a number beside one they share
+    or by what can turn it round (`_turned`).
 
     Overlap counts words and not places, so "staging uses 5432 and
     production uses 5433" is the same to it with the two ports exchanged,
@@ -278,9 +348,13 @@ def rearranges(body: str, memory: Memory) -> bool:
         _one_spelling(text)
         for text in (body, _supersession._strip_provenance(memory.body))
     ]
+    if _turned(texts):
+        return True
     new, old = (_content_words(text) for text in texts)
     if new == old:
-        return False
+        # "From A to B" and "to A from B" leave the index the same words.
+        ways, theirs = (_WAY.findall(text.lower()) for text in texts)
+        return ways != theirs and sorted(ways) == sorted(theirs)
     if sorted(new) == sorted(old):
         clauses = [_clauses(text) for text in texts]
         return clauses[0] != clauses[1]
@@ -314,12 +388,14 @@ def _clauses(text: str) -> list[list[str]]:
 
 
 def _content_words(text: str) -> list[str]:
+    # The index reads "https" as more than one "http".
+    text = _SECURE.sub(r"secure\1", text)
     return _lexicon._strip_stopwords(_lexicon.tokenize(text))
 
 
 class Matches:
     """What the duplicate gate for removed memories asks of the ones it
-    found, and the scope gate of the scopes it would suggest. The caller is read when a match is found, not before."""
+    found. The caller is read when a match is found, not before."""
 
     def __init__(
         self,
@@ -342,16 +418,6 @@ class Matches:
         view = self._sight()
         view.prime([hit.id for hit in hits])
         return [hit for hit in hits if view.admits_id(hit.id)]
-
-    def names(self, scope: str) -> bool:
-        """Whether a memory the caller can search for, in any project,
-        carries `scope`."""
-        ids = self._store.ids_scoped(scope)
-        caller = self._caller()
-        search = Admission.of(SEARCH_UNSCOPED, caller)
-        view = Sight.of(caller) if search.nothing else search
-        view.prime(ids)
-        return not ids or any(search.home(i) is None or view.admits_id(i) for i in ids)
 
     def removed_hint(self, hit: SimilarHit) -> str:
         """What the refusal adds for the removed `hit`, when a memory the

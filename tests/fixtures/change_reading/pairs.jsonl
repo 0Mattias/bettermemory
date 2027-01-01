@@ -1556,3 +1556,271 @@
 {"set": "qualified", "want": "nothing", "old": "Mail out goes through relay-1.", "new": "Mail in now goes through relay-2."}
 {"set": "qualified", "want": "nothing", "old": "The standup is at 9:00 and the retro at 15:00.", "new": "The standup moved from 9:00 to 15:00."}
 {"set": "qualified", "want": "nothing", "old": "The standup is at 9:00 and the retro at 15:00.", "new": "The retro moved from 15:00 to 16:00."}
+{"set": "beside", "want": "nothing", "old": "The API server listens on port 8080.", "new": "The API server debug port is 9100."}
+{"set": "beside", "want": "nothing", "old": "The API server listens on port 8080.", "new": "The API server's metrics port moved from 9100 to 9200."}
+{"set": "beside", "want": "nothing", "old": "The API server listens on port 8080.", "new": "The API server now has a debug port on 9100."}
+{"set": "beside", "want": "nothing", "old": "The billing service runs on Postgres 15.", "new": "The billing service moved its cache from Redis to Valkey."}
+{"set": "beside", "want": "nothing", "old": "The billing service runs on Postgres 15.", "new": "The billing service switched to structured logging."}
+{"set": "beside", "want": "nothing", "old": "The billing service runs on Postgres 15.", "new": "The reporting service moved from Postgres 15 to ClickHouse."}
+{"set": "beside", "want": "nothing", "old": "Staging deploys go through GitHub Actions.", "new": "Production deploys now go through Argo CD."}
+{"set": "beside", "want": "nothing", "old": "Staging deploys go through GitHub Actions.", "new": "We no longer use GitHub Actions for the nightly benchmarks."}
+{"set": "beside", "want": "nothing", "old": "Staging deploys go through GitHub Actions.", "new": "Staging logs moved from Papertrail to Loki."}
+{"set": "beside", "want": "nothing", "old": "Tom owns the parser.", "new": "Tom now also owns the lexer."}
+{"set": "beside", "want": "nothing", "old": "Tom owns the parser.", "new": "Ana took over the formatter from Tom."}
+{"set": "beside", "want": "nothing", "old": "Tom owns the parser.", "new": "Ana now reviews the parser's pull requests instead of Mira."}
+{"set": "beside", "want": "nothing", "old": "Tom owns the parser.", "new": "The parser's test suite was handed from Tom to Bela."}
+{"set": "beside", "want": "nothing", "old": "The daily standup is at 9:30.", "new": "The weekly planning moved from 10:00 to 11:00."}
+{"set": "beside", "want": "nothing", "old": "The daily standup is at 9:30.", "new": "The daily standup is now held in room Birch."}
+{"set": "beside", "want": "nothing", "old": "The daily standup is at 9:30.", "new": "The daily standup is 10 minutes now, not 15."}
+{"set": "beside", "want": "nothing", "old": "The daily standup is at 9:30.", "new": "The Thursday standup is at 9:45 this week only."}
+{"set": "beside", "want": "nothing", "old": "The release branch is cut on Mondays.", "new": "The changelog freeze moved from Tuesday to Wednesday."}
+{"set": "beside", "want": "nothing", "old": "The release branch is cut on Mondays.", "new": "Release notes are now written on Fridays."}
+{"set": "beside", "want": "nothing", "old": "The release branch is cut on Mondays.", "new": "The release branch is now protected."}
+{"set": "beside", "want": "nothing", "old": "Upload limit for avatars is 2 MB.", "new": "Upload limit for attachments went from 10 MB to 25 MB."}
+{"set": "beside", "want": "nothing", "old": "Upload limit for avatars is 2 MB.", "new": "Avatars are now stored as WebP instead of PNG."}
+{"set": "beside", "want": "nothing", "old": "Upload limit for avatars is 2 MB.", "new": "The upload timeout for avatars is now 30 seconds."}
+{"set": "beside", "want": "nothing", "old": "The session token lives 24 hours.", "new": "The refresh token now lives 30 days instead of 14."}
+{"set": "beside", "want": "nothing", "old": "The session token lives 24 hours.", "new": "The session token is now stored in a cookie, not in local storage."}
+{"set": "beside", "want": "nothing", "old": "The session token lives 24 hours.", "new": "Session tokens in the admin console live 1 hour now."}
+{"set": "beside", "want": "nothing", "old": "The search index is rebuilt every night.", "new": "The search index moved from disk to memory."}
+{"set": "beside", "want": "nothing", "old": "The search index is rebuilt every night.", "new": "The sitemap is now rebuilt every hour instead of every night."}
+{"set": "beside", "want": "nothing", "old": "The search index is rebuilt every night.", "new": "The search index backup is no longer rebuilt."}
+{"set": "beside", "want": "nothing", "old": "The dentist appointment is on March 4.", "new": "The eye doctor appointment moved from March 4 to March 11."}
+{"set": "beside", "want": "nothing", "old": "The dentist appointment is on March 4.", "new": "The dentist changed the bill from 80 to 95 euros."}
+{"set": "beside", "want": "nothing", "old": "The dentist appointment is on March 4.", "new": "The second dentist appointment is now on April 2."}
+{"set": "beside", "want": "nothing", "old": "Lena is allergic to peanuts.", "new": "Lena no longer eats meat."}
+{"set": "beside", "want": "nothing", "old": "Lena is allergic to peanuts.", "new": "Jonas is no longer allergic to peanuts."}
+{"set": "beside", "want": "nothing", "old": "Lena is allergic to peanuts.", "new": "Lena switched from oat milk to soy milk."}
+{"set": "beside", "want": "nothing", "old": "The car needs 5W-30 oil.", "new": "The car's tires were changed from winter to summer."}
+{"set": "beside", "want": "nothing", "old": "The car needs 5W-30 oil.", "new": "The motorbike now takes 10W-40 instead of 5W-30."}
+{"set": "beside", "want": "nothing", "old": "The car needs 5W-30 oil.", "new": "The car is now insured with Hanse."}
+{"set": "beside", "want": "nothing", "old": "The Wi-Fi password is on the fridge.", "new": "The guest Wi-Fi password moved from the fridge to the hall."}
+{"set": "beside", "want": "nothing", "old": "The Wi-Fi password is on the fridge.", "new": "The Wi-Fi router moved to the attic."}
+{"set": "beside", "want": "nothing", "old": "The cat gets 40 grams of dry food in the morning.", "new": "The cat now gets 60 grams of wet food in the evening."}
+{"set": "beside", "want": "nothing", "old": "The cat gets 40 grams of dry food in the morning.", "new": "The dog's morning food went from 200 to 250 grams."}
+{"set": "beside", "want": "nothing", "old": "The cat gets 40 grams of dry food in the morning.", "new": "The cat's vet changed from Dr. Horn to Dr. Falk."}
+{"set": "beside", "want": "nothing", "old": "Flight to Oslo leaves at 7:15.", "new": "The return flight from Oslo was moved to 18:40."}
+{"set": "beside", "want": "nothing", "old": "Flight to Oslo leaves at 7:15.", "new": "The flight to Bergen now leaves at 8:05."}
+{"set": "beside", "want": "nothing", "old": "Flight to Oslo leaves at 7:15.", "new": "The gate for the flight to Oslo changed from B12 to C3."}
+{"set": "beside", "want": "nothing", "old": "The Oslo hotel is the Skyline.", "new": "The Bergen hotel changed from the Harbor to the Fjord."}
+{"set": "beside", "want": "nothing", "old": "The Oslo hotel is the Skyline.", "new": "Breakfast at the Oslo hotel is now included."}
+{"set": "beside", "want": "nothing", "old": "Rent is 900 euros.", "new": "The deposit for the flat went from 1800 to 2700 euros."}
+{"set": "beside", "want": "nothing", "old": "Rent is 900 euros.", "new": "The parking space now costs 60 euros instead of 50."}
+{"set": "beside", "want": "nothing", "old": "Rent is 900 euros.", "new": "The rent is now paid by standing order instead of by hand."}
+{"set": "beside", "want": "nothing", "old": "The piano lesson is on Tuesday.", "new": "The violin lesson moved from Tuesday to Thursday."}
+{"set": "beside", "want": "nothing", "old": "The piano lesson is on Tuesday.", "new": "The piano teacher is now Mrs. Weber instead of Mr. Stein."}
+{"set": "beside", "want": "nothing", "old": "The piano lesson is on Tuesday.", "new": "The piano exam was moved to June 12."}
+{"set": "beside", "want": "nothing", "old": "Unit tests run with pytest.", "new": "Integration tests moved from pytest to Playwright."}
+{"set": "beside", "want": "nothing", "old": "Unit tests run with pytest.", "new": "Unit tests now run in four parallel workers."}
+{"set": "beside", "want": "nothing", "old": "Unit tests run with pytest.", "new": "We dropped coverage from the unit tests."}
+{"set": "beside", "want": "nothing", "old": "Unit tests run with pytest.", "new": "The frontend unit tests switched from Jest to Vitest."}
+{"set": "beside", "want": "nothing", "old": "The CLI is written in Go.", "new": "The installer was rewritten from Bash to Go."}
+{"set": "beside", "want": "nothing", "old": "The CLI is written in Go.", "new": "The CLI's config format changed from TOML to YAML."}
+{"set": "beside", "want": "nothing", "old": "The CLI is written in Go.", "new": "The plugin for the CLI is now written in Lua."}
+{"set": "beside", "want": "nothing", "old": "The worker reads jobs from RabbitMQ.", "new": "The worker's retries went from 3 to 5."}
+{"set": "beside", "want": "nothing", "old": "The worker reads jobs from RabbitMQ.", "new": "The mailer now reads jobs from SQS instead of RabbitMQ."}
+{"set": "beside", "want": "nothing", "old": "The worker reads jobs from RabbitMQ.", "new": "The worker now writes results to S3 instead of the disk."}
+{"set": "beside", "want": "nothing", "old": "We use Sentry for the backend.", "new": "We stopped using Sentry in the mobile app."}
+{"set": "beside", "want": "nothing", "old": "We use Sentry for the backend.", "new": "We stopped using LogRocket."}
+{"set": "beside", "want": "nothing", "old": "We use Sentry for the backend.", "new": "We use Datadog for the backend's traces now."}
+{"set": "beside", "want": "nothing", "old": "We use Sentry for the backend.", "new": "The backend's Sentry project was renamed from api to core-api."}
+{"set": "beside", "want": "nothing", "old": "Docs are built with MkDocs.", "new": "The blog moved from MkDocs to Hugo."}
+{"set": "beside", "want": "nothing", "old": "Docs are built with MkDocs.", "new": "The docs are now hosted on Netlify instead of GitHub Pages."}
+{"set": "beside", "want": "nothing", "old": "Docs are built with MkDocs.", "new": "The docs theme changed from Material to Shadcn."}
+{"set": "beside", "want": "nothing", "old": "Scripts live in tools/.", "new": "The release scripts' logs moved to var/log."}
+{"set": "beside", "want": "nothing", "old": "Scripts live in tools/.", "new": "SQL scripts moved from db/ to migrations/."}
+{"set": "beside", "want": "nothing", "old": "Scripts live in tools/.", "new": "Scripts are now formatted with shfmt."}
+{"set": "beside", "want": "nothing", "old": "The default branch is develop.", "new": "The wiki's default branch was renamed from master to main."}
+{"set": "beside", "want": "nothing", "old": "The default branch is develop.", "new": "The default branch now needs two reviews."}
+{"set": "beside", "want": "nothing", "old": "The default branch is develop.", "new": "The default branch of the infra repository is now main."}
+{"set": "beside", "want": "nothing", "old": "The maximum page size is 100.", "new": "The default page size changed from 20 to 50."}
+{"set": "beside", "want": "nothing", "old": "The maximum page size is 100.", "new": "The maximum page size for exports is now 1000."}
+{"set": "beside", "want": "nothing", "old": "The maximum page size is 100.", "new": "The maximum page count is now 200."}
+{"set": "beside", "want": "nothing", "old": "Checkout uses Stripe.", "new": "Payouts moved from Stripe to Wise."}
+{"set": "beside", "want": "nothing", "old": "Checkout uses Stripe.", "new": "Checkout now shows prices with tax."}
+{"set": "beside", "want": "nothing", "old": "Checkout uses Stripe.", "new": "The checkout page was rewritten from Vue to Svelte."}
+{"set": "beside", "want": "nothing", "old": "Orders are archived after 90 days.", "new": "Invoices are now archived after 10 years instead of 7."}
+{"set": "beside", "want": "nothing", "old": "Orders are archived after 90 days.", "new": "Archived orders moved from S3 to Glacier."}
+{"set": "beside", "want": "nothing", "old": "Orders are archived after 90 days.", "new": "Orders are now exported every night."}
+{"set": "beside", "want": "nothing", "old": "The primary region is eu-west-1.", "new": "The backup region changed from eu-central-1 to eu-north-1."}
+{"set": "beside", "want": "nothing", "old": "The primary region is eu-west-1.", "new": "The primary database now has two replicas."}
+{"set": "beside", "want": "nothing", "old": "Backups go to Backblaze.", "new": "Backups are now encrypted with age instead of GPG."}
+{"set": "beside", "want": "nothing", "old": "Backups go to Backblaze.", "new": "Backups run at 3:00 now instead of 1:00."}
+{"set": "beside", "want": "nothing", "old": "Backups go to Backblaze.", "new": "The photo backups moved to a drive at Paul's."}
+{"set": "beside", "want": "nothing", "old": "Mira is on vacation until August 12.", "new": "Paul's vacation was moved from August 12 to August 19."}
+{"set": "beside", "want": "nothing", "old": "Mira is on vacation until August 12.", "new": "Mira's replacement is now Tom instead of Ana."}
+{"set": "beside", "want": "nothing", "old": "Mira is on vacation until August 12.", "new": "Mira now works four days a week."}
+{"set": "beside", "want": "nothing", "old": "Python 3.11 is the minimum version.", "new": "CI now also runs on Python 3.13."}
+{"set": "beside", "want": "nothing", "old": "Python 3.11 is the minimum version.", "new": "The Docker image moved from Python 3.11 to 3.12."}
+{"set": "beside", "want": "nothing", "old": "Python 3.11 is the minimum version.", "new": "Node 20 is the minimum version now, not Node 18."}
+{"set": "beside", "want": "nothing", "old": "The design files are in Figma.", "new": "The icons moved from Figma to the repository."}
+{"set": "beside", "want": "nothing", "old": "The design files are in Figma.", "new": "The Figma team changed from Studio to Core."}
+{"set": "beside", "want": "nothing", "old": "The design files are in Figma.", "new": "The design reviews are now on Wednesdays."}
+{"set": "beside", "want": "nothing", "old": "Feature flags are kept in LaunchDarkly.", "new": "The dark mode feature flag was removed."}
+{"set": "beside", "want": "nothing", "old": "Feature flags are kept in LaunchDarkly.", "new": "Feature flags are now named in kebab-case."}
+{"set": "beside", "want": "nothing", "old": "Rate limit is 100 requests a minute per user.", "new": "Rate limit per IP address went from 1000 to 500 requests a minute."}
+{"set": "beside", "want": "nothing", "old": "Rate limit is 100 requests a minute per user.", "new": "The rate limit error is now 429 instead of 503."}
+{"set": "beside", "want": "nothing", "old": "Rate limit is 100 requests a minute per user.", "new": "The rate limiter moved from Redis to the gateway."}
+{"set": "beside", "want": "nothing", "old": "The bread bakes for 45 minutes.", "new": "The rolls now bake for 20 minutes instead of 25."}
+{"set": "beside", "want": "nothing", "old": "The bread bakes for 45 minutes.", "new": "The bread now bakes at 230 degrees instead of 250."}
+{"set": "beside", "want": "nothing", "old": "The bread bakes for 45 minutes.", "new": "The bread dough now rests for 12 hours."}
+{"set": "beside", "want": "nothing", "old": "The bread needs 500 grams of flour.", "new": "The bread needs 350 grams of water now, not 330."}
+{"set": "beside", "want": "nothing", "old": "Grandma's birthday is May 5.", "new": "Grandma's party moved from May 5 to May 9."}
+{"set": "beside", "want": "nothing", "old": "Grandma's birthday is May 5.", "new": "Grandma moved from Bonn to Mainz."}
+{"set": "beside", "want": "nothing", "old": "The heating is set to 20 degrees.", "new": "The heating in the bathroom is now set to 23 degrees."}
+{"set": "beside", "want": "nothing", "old": "The heating is set to 20 degrees.", "new": "The hot water went from 60 to 55 degrees."}
+{"set": "beside", "want": "nothing", "old": "The key for the shed is under the pot.", "new": "The key for the cellar is now with Mrs. Lang."}
+{"set": "beside", "want": "nothing", "old": "The key for the shed is under the pot.", "new": "The shed was painted from green to red."}
+{"set": "beside", "want": "nothing", "old": "The tests need Docker.", "new": "The tests no longer need the network."}
+{"set": "beside", "want": "nothing", "old": "The tests need Docker.", "new": "The linter no longer needs Docker."}
+{"set": "beside", "want": "nothing", "old": "The tests need Docker.", "new": "The tests now take 4 minutes instead of 9."}
+{"set": "beside", "want": "nothing", "old": "The login page is in src/auth/login.tsx.", "new": "The logout page moved to src/auth/logout.tsx."}
+{"set": "beside", "want": "nothing", "old": "The login page is in src/auth/login.tsx.", "new": "The login page's tests moved to tests/auth."}
+{"set": "beside", "want": "nothing", "old": "The login page is in src/auth/login.tsx.", "new": "The login page now loads in 200 ms instead of 900."}
+{"set": "beside", "want": "nothing", "old": "Kafka has 12 partitions for the orders topic.", "new": "Kafka has 6 partitions for the refunds topic now."}
+{"set": "beside", "want": "nothing", "old": "Kafka has 12 partitions for the orders topic.", "new": "Kafka keeps the orders topic for 3 days now instead of 7."}
+{"set": "beside", "want": "nothing", "old": "Kafka has 12 partitions for the orders topic.", "new": "Kafka was upgraded from 3.5 to 3.7."}
+{"set": "beside", "want": "nothing", "old": "The gym opens at 6:00.", "new": "The gym now closes at 22:00 instead of 23:00."}
+{"set": "beside", "want": "nothing", "old": "The gym opens at 6:00.", "new": "The pool at the gym now opens at 8:00."}
+{"set": "beside", "want": "nothing", "old": "The gym opens at 6:00.", "new": "The gym contract went from 30 to 35 euros."}
+{"set": "beside", "want": "nothing", "old": "The book club meets at Clara's.", "new": "The book club now meets every two weeks."}
+{"set": "beside", "want": "nothing", "old": "The book club meets at Clara's.", "new": "The chess club moved from Clara's to the library."}
+{"set": "beside", "want": "nothing", "old": "The book club reads one book a month.", "new": "The book club switched from paper to audiobooks for the summer trip."}
+{"set": "beside", "want": "nothing", "old": "Marketing uses HubSpot.", "new": "Sales moved from HubSpot to Salesforce."}
+{"set": "beside", "want": "nothing", "old": "Marketing uses HubSpot.", "new": "Marketing's newsletter now goes out on Thursdays."}
+{"set": "beside", "want": "nothing", "old": "Marketing uses HubSpot.", "new": "Marketing moved from the second to the third floor."}
+{"set": "beside", "want": "nothing", "old": "The office is on the second floor.", "new": "The office kitchen moved from the second to the first floor."}
+{"set": "beside", "want": "nothing", "old": "The office is on the second floor.", "new": "The office now opens at 7:00."}
+{"set": "beside", "want": "nothing", "old": "The printer is in room 12.", "new": "The scanner moved from room 12 to room 14."}
+{"set": "beside", "want": "nothing", "old": "The printer is in room 12.", "new": "The printer now uses recycled paper."}
+{"set": "beside", "want": "nothing", "old": "The printer's address is 10.0.0.15.", "new": "The router's address changed from 10.0.0.1 to 10.0.0.254."}
+{"set": "beside", "want": "nothing", "old": "The app supports iOS 15 and later.", "new": "The app now supports Android 9 and later instead of Android 8."}
+{"set": "beside", "want": "nothing", "old": "The app supports iOS 15 and later.", "new": "The app was renamed from Notely to Jotly."}
+{"set": "beside", "want": "nothing", "old": "The app supports iOS 15 and later.", "new": "The widget now needs iOS 17."}
+{"set": "beside", "want": "nothing", "old": "Errors are logged as JSON.", "new": "Access logs changed from JSON to plain text."}
+{"set": "beside", "want": "nothing", "old": "Errors are logged as JSON.", "new": "Errors are now kept for 30 days instead of 14."}
+{"set": "beside", "want": "nothing", "old": "Errors are logged as JSON.", "new": "Errors no longer page the on-call person at night."}
+{"set": "beside", "want": "nothing", "old": "The on-call week starts on Monday.", "new": "The on-call phone moved from Ben to Ines."}
+{"set": "beside", "want": "nothing", "old": "The on-call week starts on Monday.", "new": "The on-call bonus is 200 euros now instead of 150."}
+{"set": "beside", "want": "nothing", "old": "The sprint lasts two weeks.", "new": "The sprint review moved from Friday to Thursday."}
+{"set": "beside", "want": "nothing", "old": "The sprint lasts two weeks.", "new": "The sprint board moved from Jira to Linear."}
+{"set": "beside", "want": "nothing", "old": "The sprint lasts two weeks.", "new": "The sprint goal is now written by the team instead of the lead."}
+{"set": "beside", "want": "nothing", "old": "TypeScript strict mode is on.", "new": "TypeScript was upgraded from 5.2 to 5.5."}
+{"set": "beside", "want": "nothing", "old": "TypeScript strict mode is on.", "new": "ESLint's strict mode is no longer on."}
+{"set": "beside", "want": "nothing", "old": "The timeout for uploads is 60 seconds.", "new": "The timeout for downloads went from 60 to 120 seconds."}
+{"set": "beside", "want": "nothing", "old": "The timeout for uploads is 60 seconds.", "new": "Uploads are now split into 8 MB parts instead of 5 MB."}
+{"set": "beside", "want": "nothing", "old": "The timeout for uploads is 60 seconds.", "new": "The timeout for uploads was discussed on Monday, Tom wants it documented."}
+{"set": "beside", "want": "nothing", "old": "The train to work leaves from platform 4.", "new": "The train home now leaves from platform 7 instead of 5."}
+{"set": "beside", "want": "nothing", "old": "The train to work leaves from platform 4.", "new": "The bus to work now leaves at 7:40."}
+{"set": "beside", "want": "nothing", "old": "Kim takes 5 mg in the morning.", "new": "Kim now takes 10 mg in the evening instead of 5."}
+{"set": "beside", "want": "nothing", "old": "Kim takes 5 mg in the morning.", "new": "Robin's morning dose went from 5 to 10 mg."}
+{"set": "beside", "want": "nothing", "old": "Kim takes 5 mg in the morning.", "new": "Kim's prescription is now renewed every 90 days."}
+{"set": "beside", "want": "nothing", "old": "The school bus stops at Elm Street.", "new": "The city bus no longer stops at Elm Street."}
+{"set": "beside", "want": "nothing", "old": "The school bus stops at Elm Street.", "new": "The school bus driver changed from Mr. Roth to Ms. Beck."}
+{"set": "beside", "want": "nothing", "old": "The garden is watered twice a week.", "new": "The balcony plants are now watered every day instead of twice a week."}
+{"set": "beside", "want": "nothing", "old": "The garden is watered twice a week.", "new": "The garden hose moved from the shed to the garage."}
+{"set": "beside", "want": "nothing", "old": "Images are served by Cloudflare.", "new": "Videos moved from Cloudflare to Mux."}
+{"set": "beside", "want": "nothing", "old": "Images are served by Cloudflare.", "new": "Images are now resized to 1600 pixels instead of 2000."}
+{"set": "beside", "want": "nothing", "old": "The admin panel is at /admin.", "new": "The admin panel's login moved to /auth."}
+{"set": "beside", "want": "nothing", "old": "The admin panel is at /admin.", "new": "The status page moved from /status to status.example.org."}
+{"set": "beside", "want": "nothing", "old": "The admin panel is at /admin.", "new": "The admin panel now needs a second factor."}
+{"set": "beside", "want": "nothing", "old": "Paul drinks his coffee black.", "new": "Paul now drinks his tea with milk."}
+{"set": "beside", "want": "nothing", "old": "Paul drinks his coffee black.", "new": "Nora no longer drinks her coffee black."}
+{"set": "beside", "want": "nothing", "old": "Paul lives in Hamburg.", "new": "Paul's sister moved from Hamburg to Bremen."}
+{"set": "beside", "want": "nothing", "old": "Paul lives in Hamburg.", "new": "Paul now works in Berlin instead of Kiel."}
+{"set": "beside", "want": "nothing", "old": "The invoice goes to billing@example.org.", "new": "The reminder now goes to office@example.org."}
+{"set": "beside", "want": "nothing", "old": "The invoice goes to billing@example.org.", "new": "The invoice is now sent on the 1st instead of the 15th."}
+{"set": "beside", "want": "nothing", "old": "The invoice number starts with INV-.", "new": "The offer number now starts with OF- instead of Q-."}
+{"set": "beside", "want": "nothing", "old": "The model was trained on 40,000 samples.", "new": "The model's learning rate went from 0.01 to 0.003."}
+{"set": "beside", "want": "nothing", "old": "The model was trained on 40,000 samples.", "new": "The small model was retrained on 60,000 samples instead of 40,000."}
+{"set": "beside", "want": "nothing", "old": "The model was trained on 40,000 samples.", "new": "The model is now served with ONNX instead of PyTorch."}
+{"set": "beside", "want": "nothing", "old": "The nightly job runs at 2:00.", "new": "The weekly job was moved from 2:00 to 4:00."}
+{"set": "beside", "want": "nothing", "old": "The nightly job runs at 2:00.", "new": "The nightly job now runs on the big machine instead of the small one."}
+{"set": "beside", "want": "nothing", "old": "The nightly job runs at 2:00.", "new": "The nightly job was renamed from sweep to tidy."}
+{"set": "beside", "want": "nothing", "old": "Our VPN is WireGuard.", "new": "Our VPN's server moved from Frankfurt to Paris."}
+{"set": "beside", "want": "nothing", "old": "Our VPN is WireGuard.", "new": "The customer's VPN changed from OpenVPN to IPsec."}
+{"set": "beside", "want": "nothing", "old": "Our VPN is WireGuard.", "new": "We no longer need the VPN for the wiki."}
+{"set": "beside", "want": "nothing", "old": "The contract with Orbit ends on June 30.", "new": "The contract with Nova now ends on July 31 instead of June 30."}
+{"set": "beside", "want": "nothing", "old": "The contract with Orbit ends on June 30.", "new": "Orbit's contact person is now Lea instead of Max."}
+{"set": "beside", "want": "nothing", "old": "The workshop has 12 seats.", "new": "The workshop is now on Friday instead of Thursday."}
+{"set": "beside", "want": "nothing", "old": "The workshop has 12 seats.", "new": "The evening workshop now has 20 seats."}
+{"set": "beside", "want": "nothing", "old": "The workshop costs 40 euros.", "new": "The workshop material went from 5 to 8 euros."}
+{"set": "beside", "want": "nothing", "old": "Zoe plays the cello.", "new": "Zoe's brother switched from the cello to the drums."}
+{"set": "beside", "want": "nothing", "old": "Zoe plays the cello.", "new": "Zoe stopped playing football."}
+{"set": "beside", "want": "nothing", "old": "Customers are stored in the crm schema.", "new": "Leads moved from the crm schema to the sales schema."}
+{"set": "beside", "want": "nothing", "old": "Customers are stored in the crm schema.", "new": "Customers now have a uuid instead of a number as their key."}
+{"set": "beside", "want": "nothing", "old": "The gateway checks the JWT.", "new": "The gateway no longer checks the API key."}
+{"set": "beside", "want": "nothing", "old": "The gateway checks the JWT.", "new": "The JWT is now signed with ES256 instead of RS256."}
+{"set": "beside", "want": "nothing", "old": "The lawn is mowed on Saturdays.", "new": "The hedge is now cut in March instead of February."}
+{"set": "beside", "want": "nothing", "old": "Migrations are run by Alembic.", "new": "Migrations now run before the deploy instead of after."}
+{"set": "beside", "want": "nothing", "old": "Migrations are run by Alembic.", "new": "The analytics migrations moved from Alembic to dbt."}
+{"set": "beside", "want": "nothing", "old": "The theme color is teal.", "new": "The button color changed from teal to orange."}
+{"set": "beside", "want": "nothing", "old": "The theme color is teal.", "new": "The theme's font is now Inter instead of Roboto."}
+{"set": "beside", "want": "nothing", "old": "The newsletter has 3,000 readers.", "new": "The newsletter now goes out twice a month instead of weekly."}
+{"set": "beside", "want": "nothing", "old": "The meeting with Orbit is on Tuesday.", "new": "The meeting with Nova was moved from Tuesday to Friday."}
+{"set": "beside", "want": "nothing", "old": "The meeting with Orbit is on Tuesday.", "new": "The meeting with Orbit is now online instead of in the office."}
+{"set": "beside", "want": "nothing", "old": "We chose Rust for the daemon.", "new": "We moved the daemon's config from ~/.daemon to ~/.config/daemon."}
+{"set": "beside", "want": "nothing", "old": "We chose Rust for the daemon.", "new": "We dropped Rust for the plugin."}
+{"set": "beside", "want": "nothing", "old": "Test accounts are in the vault.", "new": "Test accounts no longer expire."}
+{"set": "beside", "want": "nothing", "old": "The house has a gas heater.", "new": "The holiday house changed from gas to a heat pump."}
+{"set": "beside", "want": "nothing", "old": "The house has a gas heater.", "new": "The gas supplier changed from Nordgas to Stadtwerke."}
+{"set": "beside", "want": "replaces", "old": "We use Sentry for error tracking.", "new": "We stopped using Sentry."}
+{"set": "beside", "want": "replaces", "old": "The web app is built with Flask.", "new": "The web app moved from Flask to FastAPI, since Flask has no async."}
+{"set": "beside", "want": "replaces", "old": "Deploy scripts live in scripts/.", "new": "The deploy scripts moved to infra/release."}
+{"set": "beside", "want": "replaces", "old": "The default branch is master.", "new": "The default branch was renamed to main."}
+{"set": "beside", "want": "replaces", "old": "Mira owns the parser.", "new": "Ana owns the parser instead of Mira."}
+{"set": "beside", "want": "replaces", "old": "The API server listens on port 8080.", "new": "The API server now listens on port 8443."}
+{"set": "beside", "want": "replaces", "old": "The API server listens on port 8080.", "new": "The API server's port changed from 8080 to 9000."}
+{"set": "beside", "want": "replaces", "old": "The billing service runs on Postgres 15.", "new": "The billing service was upgraded to Postgres 17."}
+{"set": "beside", "want": "replaces", "old": "The daily standup is at 9:30.", "new": "The daily standup was pushed back to 10:00."}
+{"set": "beside", "want": "replaces", "old": "Backups go to Backblaze.", "new": "Backups go to Hetzner now."}
+{"set": "beside", "want": "replaces", "old": "Unit tests run with pytest.", "new": "We replaced pytest with unittest for the unit tests."}
+{"set": "beside", "want": "replaces", "old": "Docs are built with MkDocs.", "new": "We dropped MkDocs, the docs are built with Sphinx."}
+{"set": "beside", "want": "replaces", "old": "Checkout uses Stripe.", "new": "Checkout switched from Stripe to Adyen."}
+{"set": "beside", "want": "replaces", "old": "Checkout uses Stripe.", "new": "Checkout doesn't use Stripe anymore."}
+{"set": "beside", "want": "replaces", "old": "The worker reads jobs from RabbitMQ.", "new": "RabbitMQ is gone, the worker reads jobs from Redis."}
+{"set": "beside", "want": "replaces", "old": "Rent is 900 euros.", "new": "The rent went up to 950 euros."}
+{"set": "beside", "want": "replaces", "old": "The piano lesson is on Tuesday.", "new": "The piano lesson moved to Thursday."}
+{"set": "beside", "want": "replaces", "old": "Paul lives in Hamburg.", "new": "Paul moved to Leipzig."}
+{"set": "beside", "want": "replaces", "old": "Paul lives in Hamburg.", "new": "Paul no longer lives in Hamburg."}
+{"set": "beside", "want": "replaces", "old": "The office is on the second floor.", "new": "The office moved to the fourth floor."}
+{"set": "beside", "want": "replaces", "old": "The nightly job runs at 2:00.", "new": "The nightly job was moved from 2:00 to 3:30."}
+{"set": "beside", "want": "replaces", "old": "Our VPN is WireGuard.", "new": "We replaced WireGuard with Tailscale."}
+{"set": "beside", "want": "replaces", "old": "The theme color is teal.", "new": "The theme color is now purple instead of teal."}
+{"set": "beside", "want": "replaces", "old": "The admin panel is at /admin.", "new": "The admin panel moved from /admin to /console."}
+{"set": "beside", "want": "replaces", "old": "The design files are in Figma.", "new": "We gave up Figma, the design files are in Penpot."}
+{"set": "beside", "want": "replaces", "old": "Rate limit is 100 requests a minute per user.", "new": "The rate limit per user was raised to 250 requests a minute."}
+{"set": "beside", "want": "replaces", "old": "The session token lives 24 hours.", "new": "The session token now lives 8 hours."}
+{"set": "beside", "want": "replaces", "old": "The maximum page size is 100.", "new": "The maximum page size was lowered from 100 to 50."}
+{"set": "beside", "want": "replaces", "old": "The CLI is written in Go.", "new": "The CLI was rewritten in Rust."}
+{"set": "beside", "want": "replaces", "old": "Python 3.11 is the minimum version.", "new": "The minimum version is now Python 3.12."}
+{"set": "beside", "want": "replaces", "old": "Python 3.11 is the minimum version.", "new": "We dropped support for Python 3.11."}
+{"set": "beside", "want": "replaces", "old": "The primary region is eu-west-1.", "new": "The primary region is eu-north-1 as of this week."}
+{"set": "beside", "want": "replaces", "old": "The heating is set to 20 degrees.", "new": "The heating is set to 19 degrees now."}
+{"set": "beside", "want": "replaces", "old": "The sprint lasts two weeks.", "new": "Sprints last three weeks from now on."}
+{"set": "beside", "want": "replaces", "old": "Marketing uses HubSpot.", "new": "Marketing left HubSpot for Brevo."}
+{"set": "beside", "want": "replaces", "old": "The gym opens at 6:00.", "new": "The gym now opens at 7:00 instead of 6:00."}
+{"set": "beside", "want": "replaces", "old": "The printer is in room 12.", "new": "The printer was moved to room 9."}
+{"set": "beside", "want": "replaces", "old": "Tom owns the parser.", "new": "Tom handed the parser to Ana."}
+{"set": "beside", "want": "replaces", "old": "Tom owns the parser.", "new": "Tom left the company, Ana owns the parser."}
+{"set": "beside", "want": "replaces", "old": "Feature flags are kept in LaunchDarkly.", "new": "We migrated feature flags from LaunchDarkly to Unleash."}
+{"set": "beside", "want": "replaces", "old": "Images are served by Cloudflare.", "new": "Images are no longer served by Cloudflare."}
+{"set": "beside", "want": "replaces", "old": "Images are served by Cloudflare.", "new": "Images are served by Fastly instead of Cloudflare."}
+{"set": "beside", "want": "replaces", "old": "The search index is rebuilt every night.", "new": "The search index is rebuilt every hour now, not every night."}
+{"set": "beside", "want": "replaces", "old": "The key for the shed is under the pot.", "new": "The key for the shed is no longer under the pot, it hangs in the hall."}
+{"set": "beside", "want": "replaces", "old": "The tests need Docker.", "new": "The tests no longer need Docker."}
+{"set": "beside", "want": "replaces", "old": "Errors are logged as JSON.", "new": "Errors are logged as plain text now."}
+{"set": "beside", "want": "replaces", "old": "The workshop costs 40 euros.", "new": "The workshop now costs 55 euros."}
+{"set": "beside", "want": "replaces", "old": "The contract with Orbit ends on June 30.", "new": "The contract with Orbit was extended to December 31."}
+{"set": "beside", "want": "replaces", "old": "Zoe plays the cello.", "new": "Zoe stopped playing the cello."}
+{"set": "beside", "want": "replaces", "old": "Migrations are run by Alembic.", "new": "Migrations are run by Atlas since May, we removed Alembic."}
+{"set": "beside", "want": "replaces", "old": "Kim takes 5 mg in the morning.", "new": "Kim's morning dose went from 5 to 7.5 mg."}
+{"set": "beside", "want": "replaces", "old": "The house has a gas heater.", "new": "The gas heater in the house was replaced by a heat pump."}
+{"set": "beside", "want": "replaces", "old": "Orders are archived after 90 days.", "new": "Orders are archived after 30 days now."}
+{"set": "beside", "want": "replaces", "old": "Upload limit for avatars is 2 MB.", "new": "The upload limit for avatars went from 2 MB to 5 MB."}
+{"set": "beside", "want": "replaces", "old": "The release branch is cut on Mondays.", "new": "The release branch is cut on Wednesdays from now on."}
+{"set": "beside", "want": "replaces", "old": "Kafka has 12 partitions for the orders topic.", "new": "The orders topic in Kafka now has 24 partitions."}
+{"set": "beside", "want": "replaces", "old": "We chose Rust for the daemon.", "new": "We abandoned Rust for the daemon and went with Go."}
+{"set": "beside", "want": "replaces", "old": "The printer's address is 10.0.0.15.", "new": "The printer's address changed to 10.0.0.42."}
+{"set": "beside", "want": "replaces", "old": "The login page is in src/auth/login.tsx.", "new": "The login page moved to src/pages/login.tsx."}
+{"set": "beside", "want": "replaces", "old": "Flight to Oslo leaves at 7:15.", "new": "The flight to Oslo was moved to 8:30."}

@@ -10,17 +10,17 @@ The native build reads them in
 `SessionState`.
 
 What the handler reads beside them is scripted, each read logged in
-order: the store (`load_one`, `links_with_status`, `has_key` and the
+order: the store (`load_one`, `links_with_status`, `can_verify` and the
 standing reads `standing_rows`, `body_of`, `returned_rows`), the caller
 (`caller_anchoring` answers `gen_commit_legs`' scripted anchoring and
 `Admission.of` an admission counting every id but those in ``deny``;
 `_handlers.capture_origin` answers ``caller``; each logs that it ran,
 so the log shows they run after the record is loaded), the drift passes
 (`commit_legs._DriftPass` is `gen_commit_legs`' scripted pass over
-``passes``), the path-drift read (`verdict.detect_path_drift` answers
+``passes``), the path-drift read (`verdict.path_drift_or_failed` answers
 ``drift``), the objections (`_response.contradicting_ids` answers
-``contra``, `recent_rejections` ``rej``), the clock (`utcnow` answers
-``T1``, then ``T2``, one iterator over a case's shows), whether the
+``contra``, `partly_superseding` ``partly``, the store's
+`contradicted_at` ``marked``), the clock (`utcnow` answers ``T1``), whether the
 review is in force (``tau``), and the session's clock and random
 source (`gen_session._Fx`, seed 0, time 1000).
 
@@ -36,7 +36,7 @@ the `repr` of its keywords) and ``log`` every scripted read.
 ``str(Path(cwd))``), whose record cites a path the anchors read through
 the host's `Path`, whose drift report holds a slashed path
 (`_NATIVE_SEP`), or whose origin holds a lone surrogate (`os.fsencode`,
-ENG-305: a surrogate escape encodes, any other raises). There a
+a surrogate escape encodes, any other has no bytes to show). There a
 surrogate text is written as ``{"<field>_cps": [...]}`` in ``origin``.
 """
 
@@ -50,7 +50,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from bettermemory import _handlers, _response
+from bettermemory import _handlers, _response, _response_objections
 from bettermemory import commit_legs as cl
 from bettermemory import standing as bstanding
 from bettermemory import verdict as bverdict
@@ -72,13 +72,20 @@ ID = "01JF8ZQ0000000000000000001"
 OTHER = "01JF8ZQ0000000000000000002"
 THIRD = "01JF8ZQ0000000000000000003"
 T1 = dt.datetime(2026, 3, 4, 5, 6, 7, tzinfo=dt.timezone.utc)
-T2 = dt.datetime(2026, 3, 4, 5, 6, 8, tzinfo=dt.timezone.utc)
 STALE_DAYS = 30
+FOURTH = "01JF8ZQ0000000000000000004"
+FIFTH = "01JF8ZQ0000000000000000005"
+#: 60,000 bytes: more than one answer carries.
+LONG = "a word " * 8571 + "end"
 SID = "sess_fixture"
 
 
 class _Counting:
-    """The caller's LINKS admission: every id but `deny`'s counts."""
+    """The caller's LINKS admission: every id but `deny`'s counts, each is
+    admitted, and there is no caller whose sub-projects a replacement could
+    be one of."""
+
+    caller = None
 
     def __init__(self, deny: list[str], log: list[Any]) -> None:
         self.deny = deny
@@ -86,6 +93,9 @@ class _Counting:
 
     def prime(self, ids: Any) -> None:
         self.log.append(["adm_prime", list(ids)])
+
+    def admits_id(self, record_id: str) -> bool:
+        return True
 
     def drift_counts(self, record_id: str) -> bool:
         self.log.append(["admit", record_id])
@@ -117,8 +127,8 @@ class _Store:
         return [], inbound, row
 
     @property
-    def has_key(self) -> bool:
-        self.log.append(["has_key"])
+    def can_verify(self) -> bool:
+        self.log.append(["can_verify"])
         return bool(self.case.get("key", True))
 
     def standing_rows(self, ids: Any) -> list[dict[str, Any]]:
@@ -131,6 +141,12 @@ class _Store:
         return (
             str(self.case["m"]["body"]) if memory_id == self.case["m"]["id"] else None
         )
+
+    def contradicted_at(self, ids: Any) -> dict[str, dt.datetime]:
+        ids = list(ids)
+        self.log.append(["contradicted_at", ids])
+        marked = self.case.get("marked")
+        return {ids[0]: dt.datetime.fromisoformat(marked)} if marked else {}
 
     def returned_rows(self, ids: Any) -> dict[str, Any]:
         ids = list(ids)
@@ -181,7 +197,6 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
     fx = _Fx(0)
     fx.now = 1000.0
     rec: Any = _Rec(SID)
-    clock = iter([T1, T2] * len(case["shows"]))
 
     def anchored(_store: Any, _config: Any) -> Any:
         log.append(["caller_anchoring"])
@@ -209,10 +224,23 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         log.append(["contradicting", ids, sorted(kw["excluded_scopes"])])
         return {ids[0]: list(case["contra"])} if case.get("contra") else {}
 
-    def rejections(_store: Any, records: Any, *, now: dt.datetime) -> dict[str, Any]:
-        read = [[r.id, _response.settled_at(r).isoformat()] for r in records]
-        log.append(["rejections", read, now.isoformat()])
-        return {read[0][0]: case["rej"]} if case.get("rej") else {}
+    def superseding(_store: Any, ids: Any, **kw: Any) -> dict[str, list[str]]:
+        ids = list(ids)
+        assert kw["admission"] is admission
+        log.append(["superseding", ids, sorted(kw["excluded_scopes"])])
+        return {ids[0]: list(case["by"])} if case.get("by") else {}
+
+    def disputed(_store: Any, ids: Any, **kw: Any) -> dict[str, Any]:
+        ids = list(ids)
+        assert kw["admission"] is admission
+        log.append(["disputing", ids, sorted(kw["excluded_scopes"])])
+        pairs = [(other, pair) for other, pair in case.get("pairs", [])]
+        return {ids[0]: pairs} if pairs else {}
+
+    def partly(_store: Any, record_id: str, links: Any, disabled: Any) -> list[str]:
+        assert links is admission
+        log.append(["partly", record_id, sorted(disabled)])
+        return list(case.get("partly", []))
 
     env = dict(os.environ)
     env["HOME"] = HOME
@@ -229,10 +257,12 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         mock.patch.object(hshow, "note_overtaken", lambda *args: None),
         mock.patch.object(Admission, "of", of),
         mock.patch.object(_handlers, "capture_origin", capture),
-        mock.patch.object(hshow, "utcnow", lambda: next(clock)),
-        mock.patch.object(bverdict, "detect_path_drift", detect),
+        mock.patch.object(hshow, "utcnow", lambda: T1),
+        mock.patch.object(bverdict, "path_drift_or_failed", detect),
         mock.patch.object(_response, "contradicting_ids", contradicting),
-        mock.patch.object(_response, "recent_rejections", rejections),
+        mock.patch.object(_response, "superseding_ids", superseding),
+        mock.patch.object(_response_objections, "disputing", disputed),
+        mock.patch.object(_response_objections, "partly_superseding", partly),
         mock.patch.object(
             bstanding, "current_tau", lambda: object() if case.get("tau") else None
         ),
@@ -253,7 +283,8 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
             if "at" in case:
                 fx.now = case["at"][i]
             try:
-                answer: Any = _ordered(asyncio.run(hshow.memory_show(deps, shown)))
+                shown_from = hshow.memory_show(deps, shown, case.get("start", 0))
+                answer: Any = _ordered(asyncio.run(shown_from))
             except Exception as exc:  # noqa: BLE001 - the class is the answer
                 answer = {"raise": type(exc).__name__}
             out.append(answer)
@@ -291,19 +322,6 @@ def _srow(**f: Any) -> dict[str, Any]:
     }
     row.update(f)
     return row
-
-
-def _rej(
-    outcome: str, note: str | None = None, excerpt: str | None = None
-) -> dict[str, Any]:
-    return {
-        "outcome": outcome,
-        "most_recent_ts": "2026-03-03T00:00:00Z",
-        "count_in_window": 2,
-        "session_id": SID,
-        "note": note,
-        "claim_excerpt": excerpt,
-    }
 
 
 RECENT = "2026-03-01T00:00:00Z"
@@ -421,17 +439,40 @@ def _plain_cases() -> list[dict[str, Any]]:
             m=_m(last_verified_at=RECENT, origin={"repo": "u", "branch": "main"}),
         ),
         _c("no caller origin", caller=None, m=_m(last_verified_at=RECENT)),
+        _c("replaced by one", by=[OTHER]),
         _c(
-            "contradicted and rejected",
+            "replaced by four, contradicted and disputed too",
+            by=[OTHER, THIRD, FOURTH, FIFTH],
+            contra=[THIRD],
+            pairs=[[OTHER, "cf-1"]],
+        ),
+        _c("disputed by one", pairs=[[OTHER, "cf-1"]]),
+        _c("disputed by two", pairs=[[OTHER, "cf-1"], [THIRD, "cf-2"]]),
+        _c(
+            "disputed by four, one of them linked as contradicting",
+            contra=[THIRD],
+            pairs=[[THIRD, "cf-0"], [OTHER, "cf-1"], [FOURTH, "cf-2"], [FIFTH, "cf-3"]],
+        ),
+        _c("a text read from its fifth character on", start=5),
+        _c("a text read from past its end", start=5000),
+        _c("a text too long for one answer", m=_m(body=LONG)),
+        _c("the next part of it", m=_m(body=LONG), start=40000),
+        _c("a long text with no space to end at", m=_m(body=chr(0xE9) * 30000)),
+        _c(
+            "contradicted and marked wrong",
             contra=[OTHER, THIRD],
             disabled=["project:beta"],
-            rej=[_rej("ignored", note="off")],
+            marked="2026-03-03T00:00:00+00:00",
             m=_m(last_verified_at=RECENT),
         ),
+        _c("marked wrong only", marked="2026-03-03T00:00:00+00:00"),
         _c(
-            "rejected only",
-            rej=[_rej("contradicted"), _rej("ignored", excerpt="path:a.py")],
+            "marked wrong at its last check",
+            marked=RECENT.replace("Z", "+00:00"),
+            m=_m(last_verified_at=RECENT),
         ),
+        _c("marked wrong before its last edit", marked="2025-03-03T00:00:00+00:00"),
+        _c("a value of it changed", partly=[OTHER], disabled=["project:beta"]),
         _c(
             "an actor and an origin",
             m=_m(
@@ -621,7 +662,7 @@ def _header(name: str, cases: list[dict[str, Any]]) -> dict[str, Any]:
         "count": len(cases),
         "desc": hshow.DESC_MEMORY_SHOW,
         "ids": [ID, OTHER, THIRD],
-        "clock": [T1.isoformat(), T2.isoformat()],
+        "clock": T1.isoformat(),
         "stale_days": STALE_DAYS,
         "sid": SID,
         "home": HOME,

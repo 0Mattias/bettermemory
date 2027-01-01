@@ -752,7 +752,8 @@ impl PackIndex {
     }
 
     /// `offset(position)`: the pack offset of the object at `position`;
-    /// None for a 64-bit index past the table.
+    /// None for a 64-bit index past the table, and for an offset no file
+    /// has (2**63 and past).
     pub fn offset(&self, position: usize) -> Result<Option<u64>, Raised> {
         let at = position
             .checked_mul(4)
@@ -771,6 +772,6 @@ impl PackIndex {
         let at = self.large_at + 8 * index;
         let mut q = [0u8; 8];
         q.copy_from_slice(&self.data[at..at + 8]);
-        Ok(Some(u64::from_be_bytes(q)))
+        Ok(Some(u64::from_be_bytes(q)).filter(|&at| at < 1 << 63))
     }
 }

@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicI64;
 
 use bettermemory_core::float_repr;
 use bettermemory_core::git_calls::{self as gc, RunRaised, Spawn, Tally};
-use bettermemory_core::git_read_budget::{self as grb, Progresses, Raise, Scope, Store, WaitLock};
+use bettermemory_core::git_read_budget::{self as grb, Progresses, Raise, Scope, Store};
 use bettermemory_core::origin_history::HistoryUnread;
 use bettermemory_core::unicode::{cps, to_string};
 use common::parity::Ledger;
@@ -110,18 +110,6 @@ struct Ctx {
     tally: Tally,
 }
 
-struct Lock<'a>(&'a mut Vec<Value>);
-
-impl WaitLock for Lock<'_> {
-    fn acquire(&mut self, timeout: Option<f64>) -> bool {
-        self.0.push(timeout.map_or(json!("-"), f));
-        true
-    }
-    fn release(&mut self) {
-        self.0.push(json!("rel"));
-    }
-}
-
 type Clock<'a> = &'a dyn Fn() -> f64;
 
 fn body(
@@ -160,10 +148,6 @@ fn one(
         "call" | "acall" => grb::call(s, p, &store(&op[1]), "m.f", |s| {
             body(c, p, s, clock, &op[2])
         }),
-        "health" => {
-            let none = op[1].is_null();
-            grb::health_call(s, p, none, |s| body(c, p, s, clock, &op[2]))
-        }
         "read" => grb::reading(
             s,
             &cps(op[1].as_str().unwrap()),
@@ -205,16 +189,6 @@ fn one(
             grb::Exhausted::ReadDeadline => Err::Deadline,
             grb::Exhausted::AssertionError => Err::Assertion,
         }),
-        "wait" => {
-            let mut asked = Vec::new();
-            let scope = s.clone();
-            let (got, r) = grb::wait_for(&scope, clock, &mut Lock(&mut asked), |got| {
-                (got, body(c, p, s, clock, &op[1]))
-            });
-            r?;
-            c.out.push(json!(["wait", got, asked]));
-            Ok(())
-        }
         "raise" => Err(if op[1] == "D" {
             Err::Deadline
         } else {

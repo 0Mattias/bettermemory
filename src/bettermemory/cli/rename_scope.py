@@ -62,16 +62,15 @@ def _cli_rename_scope(
 ) -> None:
     """`bettermemory rename-scope OLD NEW` — bulk scope rename.
 
-    The CLI counterpart of the `memory_rename_scope` MCP tool, mirroring its
-    validation (scope grammar, OLD != NEW, allowed-scopes whitelist) so the two
-    entry points can't drift. Routes validation failures and genuine disk
+    Checks the scope grammar, OLD != NEW and the allowed-scopes list, and
+    routes validation failures and genuine disk
     errors through `parser.error` for a clean `bettermemory: error: …` + exit 2
     instead of an uncaught traceback; the `parser is None` fallback (direct
     callers / tests) re-raises so programmatic callers still see the exception.
     """
     import json as _json
 
-    from ..handlers.slots import check_rename
+    from ..handlers.slots import left_the_slot, rename_scope
     from .project_cmd import read_model
 
     ctx = cli_context()
@@ -88,20 +87,28 @@ def _cli_rename_scope(
                 f"new scope {clean_new!r} is not in the allowed list: "
                 f"{sorted(config.scopes.allowed)}"
             )
-        check_rename(store, read_model(ctx), clean_old, clean_new)
     except ValueError as exc:
         if parser is not None:
             parser.error(str(exc))
         raise
 
     try:
-        result = store.rename_scope(
-            clean_old, clean_new, include_tombstones=include_tombstones
+        result = rename_scope(
+            store,
+            read_model(ctx),
+            clean_old,
+            clean_new,
+            include_tombstones=include_tombstones,
         )
+    except ValueError as exc:
+        # A ``key:`` slot it would give a second holder (`slots.check_rename`).
+        if parser is not None:
+            parser.error(str(exc))
+        raise
     except OSError as exc:
         # Store.rename_scope swallows per-file races/malformed files; a genuine
         # disk-level failure still propagates. Surface it as a clean CLI error,
-        # mirroring the memory_rename_scope MCP tool's OSError arm. The rename
+        # not a traceback. The rename
         # is applied file-by-file and is idempotent, so a re-run safely
         # finishes any remaining files.
         msg = (
@@ -114,9 +121,8 @@ def _cli_rename_scope(
 
     active = result["active"]
     tombstoned = result["tombstoned"]
-    # Mirrors the `memory_rename_scope` MCP tool's event, field for
-    # field, so the audit log reads one shape whichever entry point ran
-    # the rename; the recorder's attribution tells them apart.
+    # Field for field the event the earlier versions' tool recorded, so the
+    # audit log reads one shape; the recorder's attribution tells them apart.
     cli_recorder(ctx, attribution="cli_rename_scope").record(
         "rename_scope",
         old=clean_old,
@@ -131,6 +137,7 @@ def _cli_rename_scope(
     # so a partial run isn't silently reported as a clean one. `Store.rename_scope`
     # omits the key on a clean run, so normalise with `.get`.
     failed = result.get("failed", [])
+    left = left_the_slot(store, clean_old, clean_new, active)
     if json_out:
         sys.stdout.write(
             _json.dumps(
@@ -140,6 +147,7 @@ def _cli_rename_scope(
                     "active": active,
                     "tombstoned": tombstoned,
                     "failed": failed,
+                    **({"hint": left} if left else {}),
                 },
                 indent=2,
             )
@@ -152,6 +160,8 @@ def _cli_rename_scope(
         f"Renamed scope {clean_old!r} -> {clean_new!r}: "
         f"{len(active)} active + {len(tombstoned)} tombstoned {noun} updated.\n"
     )
+    if left:
+        sys.stdout.write(f"{left}\n")
     if failed:
         fnoun = "record" if len(failed) == 1 else "records"
         sys.stdout.write(

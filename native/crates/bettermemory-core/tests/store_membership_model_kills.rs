@@ -59,7 +59,7 @@ fn scripted<T>() -> Result<T, Error<WriteError>> {
 }
 
 fn mint(m: &mut Model, name: &str) -> Result<PyStr, Error<WriteError>> {
-    let p = m.mint_project(&cps(name), &cps("r"), None, None, None, false, false)?;
+    let p = m.mint_project(&cps(name), &cps("r"), None, None, false)?;
     Ok(p.id)
 }
 
@@ -95,8 +95,12 @@ fn a_failed_call_commits_none_of_its_puts() {
     assert!(committed(&at).is_empty());
     assert_eq!(written::last_seq(&at.file), before);
     assert!(!b.in_batch());
-    // The model keeps what the call read (ENG-392), the store nothing.
-    assert_eq!(m.project(&cps("P002")).expect("kept").id, cps("P002"));
+    // The model answers no project the store took back.
+    assert_eq!(
+        class(&m.project(&cps("P002")).expect_err("gone")),
+        "KeyError"
+    );
+    assert!(m.rows().is_empty());
     assert!(m.call(|m| m.projects()).expect("projects").is_empty());
 }
 
@@ -160,20 +164,34 @@ fn a_joined_batch_that_fails_takes_back_only_its_own_writes() {
 }
 
 #[test]
-fn a_call_inside_an_outer_batch_keeps_its_writes_when_it_fails() {
-    // `_call` inside a batch yields with no savepoint of its own, so what
-    // a failed call wrote commits with the batch, as the reference's does.
+fn a_call_that_fails_inside_an_outer_batch_leaves_nothing_in_it() {
     let (at, b, mut m) = setup("kills-call-in-batch");
     b.batch(&mut || {
+        m.call(|m| mint(m, "before"))?;
         let failed = m.call(|m| {
             mint(m, "alpha")?;
             scripted::<()>()
         });
         assert!(failed.is_err());
+        assert!(m.project(&cps("P002")).is_err());
+        assert!(m.project(&cps("P001")).is_ok());
         Ok(())
     })
     .expect("outer");
     assert_eq!(committed(&at), ["P001"]);
+}
+
+#[test]
+fn a_project_of_a_batch_taken_back_later_is_not_answered() {
+    let (at, b, mut m) = setup("kills-outer-fails");
+    let failed = b.batch(&mut || {
+        m.call(|m| mint(m, "alpha"))?;
+        assert!(m.project(&cps("P001")).is_ok());
+        scripted::<()>()
+    });
+    assert!(failed.is_err());
+    assert!(m.project(&cps("P001")).is_err());
+    assert!(committed(&at).is_empty());
 }
 
 #[test]
@@ -570,6 +588,17 @@ fn memories(b: &MembershipBinding, rows: &[(&str, &str)]) {
     });
 }
 
+/// Damage the scopes of `id` past what `sqlite3` fetches.
+fn not_utf8(b: &MembershipBinding, id: &str) {
+    b.with_connection(|c| {
+        c.execute(
+            "UPDATE memories SET scopes_json = CAST(X'ff' AS TEXT) WHERE id = ?",
+            [id],
+        )
+        .expect("damage");
+    });
+}
+
 fn episodes(b: &MembershipBinding, rows: &[(&str, &str)]) {
     b.with_connection(|c| {
         for (id, scopes) in rows {
@@ -626,13 +655,11 @@ fn declared_scopes_keep_lists_only_an_episode_s_over_a_memory_s() {
 }
 
 #[test]
-fn declared_scopes_raise_where_the_reference_raises() {
+fn declared_scopes_leave_out_what_does_not_read_and_raise_as_the_reference() {
     let (_at, b, _m) = setup("kills-scopes-raise");
     memories(&b, &[("A", "not json"), ("B", r#"["b"]"#)]);
-    let got = b
-        .declared_scopes(&ids(&["B", "A"]))
-        .map_err(|e| class(&Error::Store(e)));
-    assert_eq!(got, Err("JSONDecodeError".to_owned()));
+    let got = b.declared_scopes(&ids(&["B", "A"])).expect("A is left out");
+    assert_eq!(got.keys().collect::<Vec<_>>(), [&cps("B")]);
     let surrogate = vec![cps("B"), vec![0x61, 0xDC80]];
     let got = b
         .declared_scopes(&surrogate)
@@ -659,15 +686,11 @@ fn scopes_class(b: &MembershipBinding, asked: &[PyStr]) -> Result<usize, String>
 }
 
 #[test]
-fn the_ids_are_taken_once_before_they_are_batched() {
-    // `dict.fromkeys` first: the distinct ids are one batch, whose binding
-    // refuses the lone surrogate before any row is read. Asked as given,
-    // the first batch of 500 would read a row that is not JSON first.
+fn a_lone_surrogate_is_refused_in_whichever_batch_it_is() {
     let (_at, b, _m) = setup("kills-scopes-dedup");
-    memories(
-        &b,
-        &[("X", "not json"), ("BAD", "not json"), ("OK", r#"["ok"]"#)],
-    );
+    memories(&b, &[("X", "[]"), ("BAD", "[]"), ("OK", r#"["ok"]"#)]);
+    not_utf8(&b, "X");
+    not_utf8(&b, "BAD");
     let unencodable = |prefix: Vec<PyStr>, lone: u32| {
         let mut asked = prefix;
         asked.push(vec![lone]);
@@ -688,26 +711,13 @@ fn the_ids_are_taken_once_before_they_are_batched() {
 }
 
 #[test]
-fn the_ids_are_read_in_batches_of_five_hundred() {
-    // A row that is not JSON first, then distinct absent ids, then a lone
-    // surrogate: 500 ids are one batch, refused at binding; 501 are two,
-    // and the first reads the row first.
-    let (_at, b, _m) = setup("kills-scopes-batch");
-    memories(&b, &[("BAD", "not json")]);
-    let asked = |absent: usize| {
-        let mut asked = vec![cps("BAD")];
-        asked.extend((0..absent).map(|i| cps(&format!("P{i:03}"))));
-        asked.push(vec![0xDC80]);
-        asked
-    };
-    assert_eq!(
-        scopes_class(&b, &asked(498)),
-        Err("UnicodeEncodeError".to_owned())
-    );
-    assert_eq!(
-        scopes_class(&b, &asked(499)),
-        Err("JSONDecodeError".to_owned())
-    );
+fn a_row_that_is_not_utf8_names_no_scope() {
+    let (_at, b, _m) = setup("kills-scopes-damaged");
+    memories(&b, &[("BAD", "[]"), ("OK", r#"["ok"]"#)]);
+    not_utf8(&b, "BAD");
+    let got = b.declared_scopes(&[cps("BAD"), cps("OK")]).expect("scopes");
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[&cps("OK")], vec![cps("ok")]);
 }
 
 const SPOIL_LAST: &str = "UPDATE log SET ts = CAST(CAST(ts AS BLOB) || X'ff' AS TEXT) \
@@ -1029,9 +1039,9 @@ fn firsts() -> [(&'static str, String, &'static str); 2] {
 fn declared_scopes_step_to_the_next_row_before_they_parse_one() {
     // Read under 3.13.13 through `store_index.declared_scopes` over the
     // same files: the cursor steps to B (DatabaseError) before A's
-    // `scopes_json` is parsed; A alone raises its own error.
+    // `scopes_json` is parsed; A alone names no scope.
     let dir = scratch("model-scopes-corrupt");
-    for (label, first, own) in firsts() {
+    for (label, first, _) in firsts() {
         let conn = corrupt_table(
             &dir.0,
             &format!("scopes-{label}"),
@@ -1046,8 +1056,8 @@ fn declared_scopes_step_to_the_next_row_before_they_parse_one() {
             let e = m::declared_scopes(&conn, &ids(asked)).expect_err("a corrupt page");
             assert!(corrupt(&e), "{label} {asked:?}: {e:?}");
         }
-        let e = m::declared_scopes(&conn, &ids(&["A"])).expect_err("A's own error");
-        assert_eq!(class(&Error::Store(e)), own, "{label}");
+        let alone = m::declared_scopes(&conn, &ids(&["A"])).expect("A alone");
+        assert!(alone.is_empty(), "{label}");
     }
 }
 

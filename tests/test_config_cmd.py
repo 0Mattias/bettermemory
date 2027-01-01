@@ -551,9 +551,9 @@ def test_show_labels_a_value_the_loader_could_not_read_as_the_default() -> None:
 
 
 def test_show_does_not_list_a_fixed_or_removed_key(tmp_path: Path) -> None:
-    """A fixed setting (`config.FIXED_SETTINGS`) is no setting: `show`
-    lists neither it nor the removed key renamed to it, and says nothing
-    about either line."""
+    """`show` lists the settings in force: no fixed one
+    (`config.FIXED_SETTINGS`), about whose line it says nothing, and no
+    removed one, whose chosen value is among its notices."""
     _write_user(
         "[behavior]\nendorsement_debt_ratio_threshold = 0.25\n"
         "cold_endorsement_ratio_threshold = 0.5\nsearch_mode = 'bm25'\n"
@@ -563,9 +563,7 @@ def test_show_does_not_list_a_fixed_or_removed_key(tmp_path: Path) -> None:
     assert "cold_endorsement_ratio_threshold" not in behavior
     assert "search_mode" not in behavior
     assert not any("search_mode" in n for n in report["notices"])
-    assert not any(
-        "cold_endorsement" in n.split("renamed")[0] for n in report["notices"]
-    )
+    assert sum("was removed" in n for n in report["notices"]) == 2
 
 
 def test_show_with_no_config_file_shows_the_managed_pins(
@@ -787,10 +785,10 @@ def test_allowed_scopes_outside_the_grammar_are_errors() -> None:
     assert "did you mean" not in second["suggestion"]
 
 
-def test_a_typo_exception_outside_the_grammar_is_a_warning() -> None:
-    finding = _only(_check('[scopes]\ntypo_exceptions = ["Has_Underscore"]\n'))
-    assert (finding["level"], finding["code"]) == ("warning", "invalid_scope")
-    assert "inert" in finding["message"]
+def test_a_removed_scopes_key_is_a_warning() -> None:
+    finding = _only(_check('[scopes]\ntypo_exceptions = ["tool"]\n'))
+    assert (finding["level"], finding["code"]) == ("warning", "removed")
+    assert "[scopes] typo_exceptions was removed in" in finding["message"]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX system directories")

@@ -89,9 +89,8 @@ async def test_acknowledge_transient_commits_and_records_the_override(
     server_with_events: tuple[Any, Store],
 ) -> None:
     """The escape mirrors the write side, and the success event carries
-    `markers_acknowledged` — the same field write.py records and
-    health_stats.py consumes, so one grep covers both surfaces'
-    override rates."""
+    `markers_acknowledged` — the same field write.py records, so one
+    grep covers both surfaces."""
     server, store = server_with_events
     mid = await _seed_fact(server)
     edited = await _call(

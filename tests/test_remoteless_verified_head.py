@@ -12,7 +12,6 @@ from bettermemory.verify_anchoring import Anchoring
 from .test_home_commit_leg import (
     World,
     _agree,
-    _estate,
     _git,
     _since,
     _surfaces,
@@ -20,7 +19,6 @@ from .test_home_commit_leg import (
     this_machine,
     world,
 )
-from .test_moved_commit_anchors import _cli_existing_views
 
 __all__ = ["neutral_git", "this_machine", "world"]
 
@@ -86,7 +84,7 @@ async def _merge_older_feature(world: World, mode: str, legacy: bool) -> str:
 @pytest.mark.parametrize("mode", ["fast-forward", "rebase", "cherry-pick"])
 @pytest.mark.parametrize("where", ["home", "B", "plain"])
 async def test_old_author_dates_do_not_hide_newly_reachable_commits_without_a_remote(
-    world: World, mode: str, where: str, capsys: pytest.CaptureFixture[str]
+    world: World, mode: str, where: str
 ) -> None:
     rid = await _merge_older_feature(world, mode, legacy=False)
     read = await _surfaces(world, rid, where)
@@ -95,7 +93,6 @@ async def test_old_author_dates_do_not_hide_newly_reachable_commits_without_a_re
     assert read.show["commit_drift"]["commits_since_verify"] == 1
     assert read.show["commit_drift"]["basis"] == "reachability"
     assert read.show["staleness_verdict"] == "spot_check_recommended"
-    assert rid in _estate(_cli_existing_views(world, where, capsys))["drifted"]
     direct = _direct_drift(world, rid)
     assert isinstance(direct, verify.CommitDriftStatus)
     assert direct.commits_since_verify == 1 and direct.basis == "reachability"
@@ -104,7 +101,7 @@ async def test_old_author_dates_do_not_hide_newly_reachable_commits_without_a_re
 @pytest.mark.parametrize("mode", ["fast-forward", "rebase", "cherry-pick"])
 @pytest.mark.parametrize("where", ["home", "B", "plain"])
 async def test_a_legacy_stamp_cannot_prove_freshness_from_old_author_dates(
-    world: World, mode: str, where: str, capsys: pytest.CaptureFixture[str]
+    world: World, mode: str, where: str
 ) -> None:
     rid = await _merge_older_feature(world, mode, legacy=True)
     read = await _surfaces(world, rid, where)
@@ -112,13 +109,12 @@ async def test_a_legacy_stamp_cannot_prove_freshness_from_old_author_dates(
     assert read.show["staleness_verdict"] == "spot_check_required"
     assert read.show["commit_drift_unread"] is True
     assert "Author dates cannot rule out" in read.show["reason"]
-    assert rid in _estate(_cli_existing_views(world, where, capsys))["unread"]
     assert _direct_drift(world, rid) is verify.CommitDriftUnread.UNCONFIRMED_CUT
 
 
 @pytest.mark.parametrize("where", ["home", "B", "plain"])
 async def test_positive_legacy_author_dates_remain_drift_evidence(
-    world: World, where: str, capsys: pytest.CaptureFixture[str]
+    world: World, where: str
 ) -> None:
     _git(world.home, "remote", "remove", "origin")
     rid = await world.homed("commit")
@@ -131,12 +127,11 @@ async def test_positive_legacy_author_dates_remain_drift_evidence(
     assert read.show["commit_drift"]["commits_since_verify"] == 1
     assert read.show["commit_drift"]["basis"] == "author-date"
     assert not read.show.get("commit_drift_unread")
-    assert rid in _estate(_cli_existing_views(world, where, capsys))["drifted"]
 
 
 @pytest.mark.parametrize("where", ["home", "B", "plain"])
 async def test_a_quiescent_remoteless_home_has_a_complete_clean_cut(
-    world: World, where: str, capsys: pytest.CaptureFixture[str]
+    world: World, where: str
 ) -> None:
     _git(world.home, "remote", "remove", "origin")
     rid = await world.homed("commit")
@@ -145,4 +140,3 @@ async def test_a_quiescent_remoteless_home_has_a_complete_clean_cut(
     assert read.show["commit_drift"]["commits_since_verify"] == 0
     assert read.show["commit_drift"]["basis"] == "reachability"
     assert read.show["staleness_verdict"] == "fresh"
-    assert rid not in _estate(_cli_existing_views(world, where, capsys))["unread"]

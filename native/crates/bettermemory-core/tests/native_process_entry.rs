@@ -124,7 +124,7 @@ fn reports_unavailable_process_routes() {
         (vec!["session-start"], "hook client"),
         (vec![], "stdio shim"),
         // Listed in the menus; their parsers are not in this build yet.
-        (vec!["health"], "requested command"),
+        (vec!["doctor"], "requested command"),
         (vec!["log", "export"], "requested command"),
         (vec!["log", "anchor", "--help"], "requested command"),
         (vec!["key", "show"], "requested command"),

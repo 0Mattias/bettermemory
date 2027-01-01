@@ -25,7 +25,6 @@ use crate::datetime::{DateError, DateTime};
 use crate::log::ring::{KeyUnreadable, RingError};
 use crate::printable::printable;
 use crate::pyvalue::{repr_str, PyStr};
-use crate::unicode::is_re_digit;
 
 fn s(text: &str) -> PyStr {
     text.chars().map(u32::from).collect()
@@ -161,19 +160,6 @@ pub enum CutoffFault {
     Raised { error: DateError, stderr: PyStr },
 }
 
-/// `re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)`, by hand (decision rule 3:
-/// no choice; `\d` is Unicode's decimal digits on a `str` pattern).
-fn bare_date(value: &[u32]) -> bool {
-    value.len() == 10
-        && value.iter().enumerate().all(|(i, &c)| {
-            if i == 4 || i == 7 {
-                c == u32::from(b'-')
-            } else {
-                is_re_digit(c)
-            }
-        })
-}
-
 /// `dt.isoformat().replace("+00:00", "Z")`.
 fn z_form(dt: &DateTime) -> String {
     dt.isoformat().replace("+00:00", "Z")
@@ -182,7 +168,7 @@ fn z_form(dt: &DateTime) -> String {
 /// What `parse_iso_cutoff` does when `datetime.fromisoformat` raises:
 /// a `ValueError` becomes the exit-1 message, any other exception
 /// propagates with nothing written. `repr` is `repr(value)`.
-pub fn isoformat_fault(value: &[u32], flag: &[u32], repr: &[u32], error: DateError) -> CutoffFault {
+pub fn isoformat_fault(flag: &[u32], repr: &[u32], error: DateError) -> CutoffFault {
     if error != DateError::ValueError {
         return CutoffFault::Raised {
             error,
@@ -192,13 +178,7 @@ pub fn isoformat_fault(value: &[u32], flag: &[u32], repr: &[u32], error: DateErr
     let mut stderr = flag.to_vec();
     push(&mut stderr, ": invalid ISO timestamp ");
     stderr.extend_from_slice(repr);
-    push(&mut stderr, ". Expected e.g. '2026-05-25T05:25:35Z'");
-    if bare_date(value) {
-        push(&mut stderr, " (or '");
-        stderr.extend_from_slice(value);
-        push(&mut stderr, "T00:00:00Z' if you meant midnight UTC)");
-    }
-    push(&mut stderr, ".\n");
+    push(&mut stderr, ". Expected e.g. '2026-05-25T05:25:35Z'.\n");
     CutoffFault::Exit(Exit { code: 1, stderr })
 }
 
@@ -221,7 +201,7 @@ pub fn parse_iso_cutoff(
     let repr = repr_str(value);
     let parsed = match DateTime::from_isoformat(&replaced) {
         Ok(dt) => dt,
-        Err(error) => return Err(isoformat_fault(value, flag, &repr, error)),
+        Err(error) => return Err(isoformat_fault(flag, &repr, error)),
     };
     let Some(instant) = parsed.instant_us() else {
         let mut stderr = flag.to_vec();
@@ -229,13 +209,12 @@ pub fn parse_iso_cutoff(
         stderr.extend_from_slice(&repr);
         push(
             &mut stderr,
-            " is missing a UTC offset. Pass an explicit offset or trailing `Z` (e.g. '",
-        );
-        stderr.extend_from_slice(value);
-        push(
-            &mut stderr,
-            "T00:00:00Z' for midnight UTC, or '2026-05-25T01:25:35-04:00' for an explicit \
-             offset) so the cutoff isn't silently interpreted as your local zone.\n",
+            &format!(
+                " is missing a UTC offset. Pass an explicit offset or trailing `Z` (e.g. \
+                 '{}Z' for UTC, or '2026-05-25T01:25:35-04:00' for an explicit offset) so \
+                 the cutoff isn't silently interpreted as your local zone.\n",
+                parsed.isoformat()
+            ),
         );
         return Err(CutoffFault::Exit(Exit { code: 1, stderr }));
     };

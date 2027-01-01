@@ -94,7 +94,6 @@ fn res(checkout: Option<&str>, lines: &[&str]) -> Resolution {
         candidates: Vec::new(),
         witnesses: Vec::new(),
         chain: Vec::new(),
-        tenant: None,
         lines: lines.iter().map(|l| cps(l)).collect(),
         rows: Vec::new(),
         remint_token: false,

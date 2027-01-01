@@ -164,7 +164,7 @@
 {"k":"hits","o":[],"t":"The tests ran. 5 passed."}
 {"k":"hits","o":[],"t":"testsuite 5 passed"}
 {"k":"hits","o":[{"name":"test_total","rule":1,"s":"suite 5 passing, 2 failing, 1 skipp..."}],"t":"suite 5 passing, 2 failing, 1 skipped"}
-{"k":"hits","o":[],"t":"suite 1.5 passed"}
+{"k":"hits","o":[{"name":"test_total","rule":1,"s":"suite 1.5 passed"}],"t":"suite 1.5 passed"}
 {"k":"hits","o":[{"name":"test_total","rule":1,"s":"suite 1,,5 passed"}],"t":"suite 1,,5 passed"}
 {"k":"hits","o":[{"name":"test_total","rule":1,"s":"...ite \"5 passed\" then 6 passed"}],"t":"suite \"5 passed\" then 6 passed"}
 {"k":"hits","o":[{"name":"drifting_count","rule":1,"s":"suite: 5 passed and 12 stars"},{"name":"test_total","rule":1,"s":"suite: 5 passed and 12 stars"}],"t":"suite: 5 passed and 12 stars"}

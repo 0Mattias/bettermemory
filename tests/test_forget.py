@@ -28,7 +28,6 @@ from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.erasure import erased_payload
 from bettermemory.events import Recorder
 from bettermemory.handlers.remove import FOR_GOOD
-from bettermemory.health import report_for_store
 from bettermemory.history import record_history
 from bettermemory.identity import HEADER_SESSION
 from bettermemory.log import (
@@ -47,7 +46,7 @@ from bettermemory.store import (
     StandingAnswer,
     Store,
 )
-from bettermemory.store_forget import _is_merged
+from bettermemory.store_residue import _is_merged
 from bettermemory.store_schema import PairedStoreError
 from bettermemory.store_versions import StoreVersionError
 from bettermemory.time_utils import isoformat_utc
@@ -255,7 +254,6 @@ def test_every_event_read_skips_the_rows_a_forget_erased(store: Store) -> None:
     old, new = _told_everywhere(store)
     store.record_event("show", id=old.id)
     store.record_event("show", id=new.id)
-    before = report_for_store(store).total_events
     store.forget([old.id])
 
     events = list(store.iter_events())
@@ -266,7 +264,6 @@ def test_every_event_read_skips_the_rows_a_forget_erased(store: Store) -> None:
     erased = [row for row in store.log_rows() if row.payload == ERASED_PAYLOAD]
     assert {"show", "verify"} <= {row.kind for row in erased}
     assert [e["id"] for e in events if e["kind"] == "show"] == [new.id]
-    assert report_for_store(store).total_events == len(events) < before
 
 
 def test_the_history_says_it_was_forgotten(store: Store) -> None:
@@ -351,6 +348,68 @@ def test_a_damaged_memory_stops_no_other_forget(store: Store, raw: str) -> None:
     assert left == [damaged.id]
 
 
+@pytest.mark.parametrize("payload", ["'['", "'7'", "'null'", "CAST(x'ff' AS TEXT)"])
+def test_a_damaged_import_row_stops_no_forget_of_an_imported_memory(
+    store: Store, payload: str
+) -> None:
+    """It brought no memory in that a fold could put back."""
+    old, new = _told_everywhere(store)
+    for source, memory in (("/notes/a.md", new), ("/notes/b.md", new)):
+        store.put_import(
+            source, content_hash="b", imported_at="2026-01-02", memory_id=memory.id
+        )
+    _edit(
+        store,
+        f"UPDATE log SET payload = {payload} WHERE kind = 'import_put' "
+        "AND payload LIKE '%/notes/a.md%'",
+    )
+    assert store.forget([old.id]).ids == (old.id,)
+    assert {row["source"] for row in store.list_imports()} == {
+        "/notes/a.md",
+        "/notes/b.md",
+    }
+
+
+_TORN = "substr(payload, 1, length(payload) - 1)"
+
+
+@pytest.mark.parametrize(
+    ("kind", "damage"),
+    [
+        ("prompt_recall", _TORN),
+        ("prompt_recall", f"substr(payload, 1, instr(payload, '{WORD}') + 11)"),
+        ("prompt_recall", "CAST(CAST(payload AS BLOB) || x'ff' AS TEXT)"),
+        ("memory_put", _TORN),
+        ("memory_put", "CAST(CAST(payload AS BLOB) || x'ff' AS TEXT)"),
+    ],
+)
+def test_no_damaged_row_keeps_a_forgotten_memorys_words(
+    store: Store, memory_dir: Path, kind: str, damage: str
+) -> None:
+    """The start of the prompt that stated it names no memory, and is found
+    by the words of a put that can be damaged itself."""
+    store.record_event("prompt_recall", probe_query=f"the {WORD} key", top_hits=[])
+    old = store.write(content=f"The {WORD} key is under the mat.", scopes=["x"])
+    store.write(content="Deploys go through the vault.", scopes=["x"])
+    changed = f"UPDATE log SET payload = {damage} WHERE kind = ?"
+    _edit(store, f"{changed} AND payload LIKE '%{WORD}%'", kind)
+    assert store.forget([old.id]).cleared
+    assert _bytes_with(memory_dir) == {}
+
+
+def test_a_damaged_row_that_names_two_memories_is_erased_whole(store: Store) -> None:
+    """Nothing of it is kept, or the stand-in for its damage would be signed."""
+    old, new = _told_everywhere(store)
+    _edit(
+        store,
+        "UPDATE log SET payload = CAST(replace(CAST(payload AS BLOB), CAST('vault' "
+        "AS BLOB), x'76ff') AS TEXT) WHERE kind = 'prompt_recall'",
+    )
+    store.forget([old.id])
+    rows = [p for kind, p in _payloads(store).values() if kind == "prompt_recall"]
+    assert rows == [ERASED_PAYLOAD]
+
+
 def test_two_memories_forgotten_one_after_the_other(store: Store) -> None:
     """A row that names both is replaced twice, and stands by the later."""
     a = store.write(content="a", scopes=["x"])
@@ -432,6 +491,31 @@ def test_an_edit_made_before_the_forget_brings_no_link_back(
     store.forget([gone.id])
     done = store.update(read.model_copy(update={"body": "the kettle, moved"}))
     assert [link.target_id for link in done.links] == [stays.id]
+    _settled(store)
+    assert _bytes_with(memory_dir) == {}
+
+
+def test_an_event_under_the_forgotten_memorys_own_id_keeps_nothing(
+    store: Store, memory_dir: Path
+) -> None:
+    """A verify, a write, an update or a restore commits, the memory is
+    forgotten, and the call's row comes after. Its paths and scopes say what
+    the memory held, and a forget leaves none of such a row."""
+    gone = store.write(content="the deploy key", scopes=["ops"])
+    store.record_event("verify", id=gone.id, verified_paths=[f"/srv/{WORD}"])
+    store.forget([gone.id])
+    for kind, fields in (
+        ("verify", {"verified_paths": [f"/srv/{WORD}"], "verified_versions": []}),
+        ("write", {"status": "committed", "scopes": [WORD]}),
+        ("restore", {"claims_dropped": [f"path:/srv/{WORD}"]}),
+    ):
+        store.record_event(kind, session="s1", id=gone.id, **fields)
+    rows = list(_payloads(store).values())
+    assert rows[-3:] == [(k, ERASED_PAYLOAD) for k in ("verify", "write", "restore")]
+    # The forget's own word that the memory went stands.
+    store.record_event("remove", id=gone.id, forgotten=True)
+    assert list(store.iter_events())[-1]["forgotten"] is True
+    assert store.log_verify()["status"] == "ok"
     _settled(store)
     assert _bytes_with(memory_dir) == {}
 

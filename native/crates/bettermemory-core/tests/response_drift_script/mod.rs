@@ -99,7 +99,13 @@ pub fn key_value(k: &DriftKey) -> Value {
         k.anchors.iter().map(|a| text(a)).collect::<Vec<_>>(),
         k.claims.iter().map(|a| text(a)).collect::<Vec<_>>(),
         k.since.isoformat(),
-        k.verified_head.as_deref().map(text),
+        std::iter::once(json!(k.verified_head.as_deref().map(text)))
+            .chain(
+                k.verified_blobs
+                    .iter()
+                    .map(|(path, blob)| json!([text(path), blob.as_deref().map(text)]))
+            )
+            .collect::<Vec<_>>(),
         k.attributes
             .as_ref()
             .map(|(a, c)| json!([token(&a.config), token(&c[0])])),
@@ -483,6 +489,11 @@ pub fn replay_on(case: &Value, memo: &Memo) -> Value {
                 let claims = opts.get("claims").map_or_else(Vec::new, texts);
                 let body = cps(opts.get("body").and_then(Value::as_str).unwrap_or(""));
                 let vh = opts.get("vh").and_then(Value::as_str).map(cps);
+                let blobs = opts.get("blobs").and_then(Value::as_object).map(|kept| {
+                    kept.iter()
+                        .map(|(path, blob)| (cps(path), blob.as_str().map(cps)))
+                        .collect()
+                });
                 let id = opts.get("id").and_then(Value::as_str).unwrap_or("m1");
                 let row = Row {
                     id,
@@ -491,6 +502,7 @@ pub fn replay_on(case: &Value, memo: &Memo) -> Value {
                     paths: &record,
                     claims: &claims,
                     verified_head: vh.as_deref(),
+                    verified_blobs: blobs.as_ref(),
                 };
                 let since = match opts.get("since") {
                     None => Some(SINCE.to_owned()),

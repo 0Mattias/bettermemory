@@ -76,8 +76,6 @@ def test_the_golden_fixture_migrates_and_mirrors_identically(tmp_path: Path) -> 
     assert artifact["events"]["equal"] is True
     assert artifact["events"]["v8_kinds"] == MANIFEST["event_kinds"]
     assert artifact["events"]["v8_kinds"]["migrate"] == 1
-    assert artifact["eval"]["markdown_equal"] is True
-    assert artifact["eval"]["alltime_equal"] is True
     # The index was built in the generator's directory-listing order; the
     # rowid order agrees on a filesystem that lists the same way, and the
     # set of ids agrees everywhere.
@@ -114,7 +112,6 @@ def test_the_committed_artifact_matches_the_tree() -> None:
     assert artifact["migrate"]["events"]["imported"] == MANIFEST["events_total"]
     assert artifact["migrate"]["event_kinds"] == MANIFEST["event_kinds"]
     assert artifact["events"]["equal"] is True
-    assert artifact["eval"]["markdown_equal"] is True
     assert artifact["order"]["equal"] is True
     assert artifact["order"]["same_set"] is True
     assert artifact["second_run"]["log_rows"] == 0

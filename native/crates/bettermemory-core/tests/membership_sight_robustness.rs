@@ -138,7 +138,7 @@ fn a_content_answer_of_100000_projects_is_crowded_out() {
         .iter()
         .find(|c| name(&list(c)[0]) == "new")
         .expect("new");
-    let line = name(&list(&list(new)[3])[0]);
+    let line = name(&list(&list(new)[2])[0]);
     assert!(line.contains(" of 100000 commit-less projects"), "{line}");
 }
 
@@ -188,7 +188,7 @@ fn a_join_over_a_tally_of_10000_projects_sorts_its_candidates() {
         .iter()
         .find(|c| name(&list(c)[0]) == "caller")
         .expect("caller");
-    let candidates: Vec<String> = list(&list(caller)[8]).iter().map(name).collect();
+    let candidates: Vec<String> = list(&list(caller)[7]).iter().map(name).collect();
     assert_eq!(candidates.len(), 10_000);
     assert!(candidates.windows(2).all(|w| w[0] < w[1]));
 }

@@ -88,6 +88,7 @@ fn base() -> DriftKey {
         claims: vec![],
         since: since("2024-01-02T03:04:05+00:00"),
         verified_head: None,
+        verified_blobs: vec![],
         attributes: None,
         walk_files: walk_files(1),
     }
@@ -157,6 +158,13 @@ fn every_key_part_tells_keys_apart() {
             "verified head",
             DriftKey {
                 verified_head: Some(cps("")),
+                ..base()
+            },
+        ),
+        (
+            "verified blobs",
+            DriftKey {
+                verified_blobs: vec![(cps("src/a.py"), None)],
                 ..base()
             },
         ),
@@ -442,6 +450,7 @@ fn hit_resolver_hands_the_walk_the_pass_place_and_heads() {
             paths: &record,
             claims: &[],
             verified_head: Some(&vh),
+            verified_blobs: None,
         };
         let got = pass.lookup(
             &mut reads,
@@ -475,8 +484,8 @@ fn hit_resolver_hands_the_walk_the_pass_place_and_heads() {
 /// compare by their expansion (`_normalize_for_compare`), so each dedups
 /// against the absolute path it expands to. The reference answers
 /// `('~/proj/src/x.py',)` under HOME=/h and `('~u/src/y.py',)` with
-/// `pwd.getpwnam('u').pw_dir == '/hu'` (and raises RuntimeError for an
-/// unknown user).
+/// `pwd.getpwnam('u').pw_dir == '/hu'` (and leaves an unknown user's as it
+/// is spelled).
 #[test]
 #[cfg(unix)]
 fn the_anchors_expand_against_the_home_and_the_user_table() {
@@ -497,9 +506,11 @@ fn the_anchors_expand_against_the_home_and_the_user_table() {
         json!([["open"], ["lookup", absent.clone()]]),
     );
     assert_eq!(resolved_anchors(&calls), Some(json!(["~u/src/y.py"])));
-    let (calls, answers) = run(json!({}), json!([["open"], ["lookup", absent]]));
-    assert_eq!(answers[1], json!("Anchors"), "an unknown user raises");
-    assert_eq!(resolved_anchors(&calls), None);
+    let (calls, _) = run(json!({}), json!([["open"], ["lookup", absent]]));
+    assert_eq!(
+        resolved_anchors(&calls),
+        Some(json!(["~u/src/y.py", "/hu/src/y.py"]))
+    );
 }
 
 /// The tallies are read around the resolution alone: a git call that
@@ -788,6 +799,7 @@ mod unix {
             paths: &record,
             claims: &claims,
             verified_head: None,
+            verified_blobs: None,
         };
         let cwd = cps(dir.to_str().unwrap());
         let mut pass =

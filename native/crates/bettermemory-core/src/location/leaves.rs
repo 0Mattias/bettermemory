@@ -14,7 +14,7 @@ use crate::capture::paths::norm;
 use crate::capture::remote::RemoteKey;
 use crate::capture::{Key, Kind};
 use crate::fsdata::realpath::{realpath, Unresolved};
-use crate::fsdata::{BirthAttr, BirthFacts, Flavour, Fs, PyErr, StatResult};
+use crate::fsdata::{read_leading, BirthAttr, BirthFacts, Flavour, Fs, PyErr, StatResult};
 use crate::gitconfig::legacy::Stamp;
 use crate::gitfile_rule::bounded::Answers;
 use crate::gitfile_rule::follow::{fsencode, recorded_reading, PinPaths};
@@ -212,11 +212,9 @@ pub fn evicted(st: &StatResult) -> bool {
     st.placeholder()
 }
 
-/// `_read_one(path)`: `open(path, "rb")` (a FIFO waits) and one byte read.
+/// `_read_one(path)`: one byte read ([`read_leading`]).
 pub fn read_one<F: Fs + ?Sized>(fs: &F, path: &[u8]) -> Result<(), PyErr> {
-    let mut file = fs.open_waiting(path)?;
-    fs.read(&mut file, 1)?;
-    Ok(())
+    read_leading(fs, path, 0).map(|_| ())
 }
 
 /// `_fetch(path, budget)`: the file read on a worker thread through

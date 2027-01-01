@@ -126,6 +126,11 @@ uv run pytest tests/test_contract_golden.py -k native_process -q
 #     needs no restart ritual: the first call from an upgraded shim or
 #     hook replaces a running daemon of an older version (a newer one
 #     is kept, so an older client never restarts it).
+#     Freeze the schema a new store has now, so every later build is
+#     held to opening it. When the output is the newest file's past the
+#     comment, the schema did not change: delete the new file.
+uv run python tools/freeze_store_schema.py <X.Y.Z> \
+  > tests/fixtures/release_schemas/<X.Y.Z>.sql
 
 # 6. Commit, push the branch (never `main`), then the tag.
 git commit -am "release: <X.Y.Z>"

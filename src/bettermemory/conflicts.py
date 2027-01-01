@@ -96,12 +96,13 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from .models import Category, Memory, snippet_for, utcnow
 from .search import _pairwise_content_jaccard, _raw_content_token_set
+from .store_digest import near_pairs
 from .supersession import _numeric_token_set, _strip_provenance
 from .time_utils import parse_event_ts
 
@@ -651,44 +652,37 @@ def _find_dedup_jaccard(
         )
     out: list[DedupCandidate] = []
     skipped: list[PolaritySkippedPair] = []
-    for i in range(len(token_sets)):
+    for i, j in near_pairs([tokens for _, tokens, _ in token_sets], threshold):
         m_i, t_i, sig_i = token_sets[i]
-        if not t_i:
+        m_j, t_j, sig_j = token_sets[j]
+        sim = _pairwise_content_jaccard(t_i, t_j)
+        if sim < threshold:
             continue
-        for j in range(i + 1, len(token_sets)):
-            m_j, t_j, sig_j = token_sets[j]
-            if not t_j:
-                continue
-            sim = _pairwise_content_jaccard(t_i, t_j)
-            if sim < threshold:
-                continue
-            try:
-                keeper, duplicate = _pick_keeper(
-                    m_i, m_j, signals_a=sig_i, signals_b=sig_j
-                )
-            except ConflictingPair as conflict:
-                # A contradiction signal, not a duplicate — `_pick_keeper`
-                # refuses to crown a keeper, so no candidate exists to
-                # tombstone. Surface the pair rather than dropping it: the
-                # guards also catch genuine duplicates (an incidental
-                # negator, an added-detail number) that a reviewer should
-                # be able to wave through, and a bare `continue` hid those
-                # from the report forever. Threshold filtering above keeps
-                # the list small.
-                skipped.append(
-                    _polarity_skip(m_i, m_j, sim, "jaccard", detector=conflict.detector)
-                )
-                continue
-            out.append(
-                DedupCandidate(
-                    keeper_id=keeper.id,
-                    keeper_summary=snippet_for(keeper.body, max_chars=100),
-                    duplicate_id=duplicate.id,
-                    duplicate_summary=snippet_for(duplicate.body, max_chars=100),
-                    similarity=sim,
-                    method="jaccard",
-                )
+        try:
+            keeper, duplicate = _pick_keeper(m_i, m_j, signals_a=sig_i, signals_b=sig_j)
+        except ConflictingPair as conflict:
+            # A contradiction signal, not a duplicate — `_pick_keeper`
+            # refuses to crown a keeper, so no candidate exists to
+            # tombstone. Surface the pair rather than dropping it: the
+            # guards also catch genuine duplicates (an incidental
+            # negator, an added-detail number) that a reviewer should
+            # be able to wave through, and a bare `continue` hid those
+            # from the report forever. Threshold filtering above keeps
+            # the list small.
+            skipped.append(
+                _polarity_skip(m_i, m_j, sim, "jaccard", detector=conflict.detector)
             )
+            continue
+        out.append(
+            DedupCandidate(
+                keeper_id=keeper.id,
+                keeper_summary=snippet_for(keeper.body, max_chars=100),
+                duplicate_id=duplicate.id,
+                duplicate_summary=snippet_for(duplicate.body, max_chars=100),
+                similarity=sim,
+                method="jaccard",
+            )
+        )
     return out, skipped
 
 
@@ -779,12 +773,14 @@ class ConflictQueue:
         memories_by_id: dict[str, Memory],
         *,
         session: str | None = None,
+        apart: Callable[[str, str], bool] | None = None,
     ) -> dict[str, int]:
         """Fold a fresh scan into the queue: new pairs are added, pending
-        rows refreshed, dismissed rows resurrected when a judged body
+        rows refreshed, judged rows resurrected when a judged body
         changed since the verdict, and rows whose member is no longer
         active collected, provided the caller's snapshot covers the
-        whole active set (`gc_deferred` says when it did not)."""
+        whole active set (`gc_deferred` says when it did not). A pending
+        row whose members do not disagree any more (`apart`) goes too."""
         with self.store.batch():
             current = self.load()
             before = {c.id: c.to_dict() for c in current}
@@ -802,9 +798,14 @@ class ConflictQueue:
                     existing.similarity = cand.similarity
                     existing.detector = existing.detector or cand.detector
                     refreshed += 1
-                elif existing.status == "dismissed" and self._judged_content_changed(
-                    existing, memories_by_id
-                ):
+                elif (
+                    existing.status == "dismissed"
+                    # The link a ruling writes changes `updated`, so only the
+                    # bodies as judged say that one of the two changed.
+                    or existing.status == "confirmed"
+                    and existing.verdict_hash_a is not None
+                    and existing.verdict_hash_b is not None
+                ) and self._judged_content_changed(existing, memories_by_id):
                     existing.status = "pending"
                     existing.verdict_ts = None
                     existing.note = None
@@ -829,6 +830,14 @@ class ConflictQueue:
                 if not collectable
                 or (c.a_id in memories_by_id and c.b_id in memories_by_id)
             ]
+            if apart is not None:
+                kept = [
+                    c
+                    for c in kept
+                    if c.status != "pending"
+                    or not memories_by_id.keys() >= {c.a_id, c.b_id}
+                    or not apart(c.a_id, c.b_id)
+                ]
             dropped = len(by_id) - len(kept)
             self._replace_all(kept, before, session=session)
             return {
@@ -928,16 +937,27 @@ def scan_conflicts(
     *,
     threshold: float | None = None,
     session: str | None = None,
+    apart: Callable[[str, str], bool] | None = None,
+    claims: Collection[str] | None = None,
 ) -> dict[str, int]:
     """Detect the contradiction pairs in `memories` and fold them into
     the store's queue; returns the upsert counters. A hunch is not a claim,
     so it is paired with nothing: a pending pair withholds its records from
-    the hooks. It counts in the snapshot, which has to hold every active
-    memory for the queue to collect its dead rows."""
-    claims = [m for m in memories if m.category != Category.HUNCH]
-    fresh = find_conflict_candidates(claims, threshold=threshold)
-    queue = ConflictQueue(store)
-    return queue.upsert_scan(fresh, {m.id: m for m in memories}, session=session)
+    the hooks. Nor is one that is not of `claims`, when given, and a pair
+    that is `apart` is no disagreement. All count in the snapshot, which has
+    to hold every active memory for the queue to collect its dead rows."""
+    compared = [
+        m
+        for m in memories
+        if m.category != Category.HUNCH and (claims is None or m.id in claims)
+    ]
+    fresh = find_conflict_candidates(compared, threshold=threshold)
+    if apart is not None:
+        fresh = [c for c in fresh if not apart(c.a_id, c.b_id)]
+    snapshot = {m.id: m for m in memories}
+    return ConflictQueue(store).upsert_scan(
+        fresh, snapshot, session=session, apart=apart
+    )
 
 
 def split_judgeable(
@@ -986,7 +1006,7 @@ def split_judgeable(
 def conflicts_pending_count(store: Store) -> int:
     try:
         return len(ConflictQueue(store).pending())
-    except Exception:  # noqa: BLE001 - a corrupt queue must not break health
+    except Exception:  # noqa: BLE001 - a corrupt queue must not break its readers
         log.warning("conflict queue unreadable in %s", store.path, exc_info=True)
         return 0
 

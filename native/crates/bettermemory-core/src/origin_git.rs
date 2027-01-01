@@ -1,7 +1,6 @@
 //! The Git runner and repository identity probes of `origin.py`. Each thread
 //! owns its counts; all runners of the process share the could-not-run counter.
 
-use std::collections::HashSet;
 use std::sync::atomic::AtomicI64;
 
 use crate::claims::strip;
@@ -9,7 +8,6 @@ use crate::fsdata::realpath::{realpath, Unresolved};
 use crate::fsdata::{Flavour, Fs, Kind, PyErr};
 use crate::git_calls::{self, RunRaised, Tally};
 use crate::git_read_budget::Scope;
-pub use crate::git_run::subcommand_of as log_subcommand;
 use crate::git_run::{self, Call, GitProcess, Out};
 use crate::gitfile_rule::bounded::Answers;
 use crate::gitfile_rule::discovery::{self, Reading, Rule};
@@ -62,8 +60,8 @@ pub struct Completed {
 
 /// `(worktree_root, indeterminate, refusal)`.
 pub type Root = (Option<PyStr>, bool, Option<PyStr>);
-/// `(remote_url, alternates, indeterminate)`.
-pub type Remote = (Option<PyStr>, Vec<PyStr>, bool);
+/// `(remote_url, indeterminate)`.
+pub type Remote = (Option<PyStr>, bool);
 
 /// The file reads alongside each Git process. A scripted provider may
 /// supply either platform; [`RepositoryFiles`] uses the ported OS readers.
@@ -401,9 +399,9 @@ impl<'a> OriginRunner<'a> {
         }))
     }
 
-    pub fn remote_url_and_alternates(&mut self, cwd: &[u8]) -> Result<Remote, Error> {
-        let unknown = (None, vec![], true);
-        let absent = (None, vec![], false);
+    pub fn remote_url(&mut self, cwd: &[u8]) -> Result<Remote, Error> {
+        let unknown = (None, true);
+        let absent = (None, false);
         let mut name = cps("origin");
         let mut get = argv(&["remote", "get-url", "origin"]);
         let Some(mut found) = self.identity_result(cwd, &get)? else {
@@ -434,19 +432,7 @@ impl<'a> OriginRunner<'a> {
         if url.is_empty() {
             return Ok(absent);
         }
-        let mut query = argv(&["config", "--null", "--get-all"]);
-        query.push([&cps("remote.")[..], &name, &cps(".url")].concat());
-        let raw = self.identity_result(cwd, &query)?;
-        let mut seen = HashSet::from([url]);
-        let mut alternates = Vec::new();
-        if let Some(raw) = raw.as_ref().filter(|r| r.returncode == 0) {
-            for value in raw.stdout.split(|c| *c == 0) {
-                if !value.is_empty() && seen.insert(value) {
-                    alternates.push(value.to_vec());
-                }
-            }
-        }
-        Ok((Some(url.to_vec()), alternates, false))
+        Ok((Some(url.to_vec()), false))
     }
 
     pub fn follow_unsettled(&mut self, found: &Origin) -> Result<bool, Error> {

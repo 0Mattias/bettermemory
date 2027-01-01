@@ -10,7 +10,6 @@ use crate::capture::{
     Kind,
 };
 use crate::membership::history::ordered_members;
-use crate::membership::ladder::{boundary_files, main_root};
 use crate::membership::{column, shared_heal::token_error, str_of, vocab::*, Query, Result2};
 use crate::membership_records::{
     identity::WALK_LIMIT,
@@ -84,18 +83,9 @@ pub fn tally<M: TallyModel>(
     model: &mut M,
     loc: &Location,
     history: Option<&dyn HistoryReader<M::Error>>,
-    tenant: Option<&[u32]>,
     exclude: &[PyStr],
 ) -> Result2<Tally, M::Error> {
-    tally_in_order(
-        model,
-        loc,
-        history,
-        tenant,
-        exclude,
-        &[],
-        &HistoryOrder::default(),
-    )
+    tally_in_order(model, loc, history, exclude, &[], &HistoryOrder::default())
 }
 
 /// Tally with the source remote set's iteration order. Queries over every remote
@@ -105,7 +95,6 @@ pub fn tally_in_order<M: TallyModel>(
     model: &mut M,
     loc: &Location,
     history: Option<&dyn HistoryReader<M::Error>>,
-    tenant: Option<&[u32]>,
     exclude: &[PyStr],
     remote_order: &[PyStr],
     order: &HistoryOrder,
@@ -113,7 +102,6 @@ pub fn tally_in_order<M: TallyModel>(
     tally_with_reads(
         model,
         loc,
-        tenant,
         exclude,
         &mut TallyReads {
             history,
@@ -128,7 +116,6 @@ pub fn tally_in_order<M: TallyModel>(
 pub fn tally_with_reads<M: TallyModel>(
     model: &mut M,
     loc: &Location,
-    tenant: Option<&[u32]>,
     exclude: &[PyStr],
     reads: &mut TallyReads<'_, M>,
 ) -> Result2<Tally, M::Error> {
@@ -227,25 +214,6 @@ pub fn tally_with_reads<M: TallyModel>(
     }
     if let Some(reader) = history.filter(|_| loc.born()) {
         blob_witnesses(model, reader, &mut candidates)?;
-    }
-    // One the repository's own file is the first to declare has no known
-    // project inside but those with a checkout in its folder.
-    let mut walls = Vec::new();
-    for f in boundary_files(loc) {
-        if model.file_binding(&f.id)?.is_none() {
-            walls.push(f.dir.clone());
-        }
-    }
-    if !walls.is_empty() {
-        walls.extend(main_root(loc).filter(|m| !m.is_empty()));
-    }
-    let projects: Vec<_> = candidates.keys().cloned().collect();
-    for pid in projects {
-        let apart = !walls.is_empty() && !model.seen_in(&pid, &walls)?;
-        if apart || model.project_tenant(&pid)?.as_deref() != tenant {
-            candidates.remove(&pid);
-            tally.dropped.push(Rc::unwrap_or_clone(pid));
-        }
     }
     token_rules(
         model,

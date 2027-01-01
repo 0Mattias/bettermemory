@@ -1,5 +1,5 @@
 //! POSIX home expansion and the platformdirs user configuration directory.
-use crate::config::{self, ConfigError, OsFailure};
+use crate::config::{self, ConfigError, OsFailure, Raised};
 use crate::fsdata::PyErr;
 use crate::gitfile_rule::follow::fsencode;
 use crate::githead::discovery::pure;
@@ -85,6 +85,7 @@ pub(crate) fn expanded(p: &Path) -> Result<PathBuf, ConfigError> {
         )))
     })
 }
+/// `_paths.app_folder("config")`.
 pub(crate) fn user_config_dir() -> Result<PathBuf, ConfigError> {
     let xdg = env::var_os("XDG_CONFIG_HOME").map(|v| {
         let points = surrogateescape(v.as_bytes());
@@ -99,8 +100,10 @@ pub(crate) fn user_config_dir() -> Result<PathBuf, ConfigError> {
                 ".config"
             };
             let home = home(None, true)?.ok_or_else(|| {
-                let reason=format!("could not determine the home directory for '~/{suffix}', set HOME or an absolute XDG variable");
-                error_text("RuntimeError", &reason)
+                Raised::path_refused(
+                    "no home folder is known for this account, and bettermemory's own config \
+                     folder needs one: set HOME to a folder this account can write",
+                )
             })?;
             home.join(suffix)
         }

@@ -45,7 +45,6 @@ pub struct ProjectFile {
     pub name: PyStr,
     pub directory: PyStr,
     pub path: PyStr,
-    pub boundary: bool,
 }
 
 /// `project_file.Walk`, as a capture reads it: the well-formed files and
@@ -197,7 +196,6 @@ pub fn walk_files<P: ProjectFiles + ?Sized>(
             name: f.name.clone(),
             dir: f.directory.clone(),
             path: f.path.clone(),
-            boundary: f.boundary,
             key: key(&f.directory)?,
         });
     }
@@ -350,6 +348,9 @@ pub trait Steps {
     ) -> Result<Option<Key>, Declined>;
     fn hostname(&mut self) -> Option<PyStr>;
     fn discover(&mut self, real: &[u32]) -> Result<Discovery, Declined>;
+    /// `_lost_git_dir(real)`: what became of the git directory the first
+    /// `.git` file from `real` up names, gone or not to be read.
+    fn lost_git_dir(&mut self, real: &[u32]) -> Result<Option<PyStr>, Declined>;
     fn kept_apart(&mut self, git: &GitPaths) -> Result<bool, Declined>;
     fn real_git(&mut self, git: &GitPaths) -> Result<GitPaths, Declined>;
     fn stat_each(&mut self, paths: [Option<&[u32]>; 3]) -> Vec<Option<Self::Stat>>;
@@ -458,6 +459,16 @@ pub fn capture_uncached<S: Steps, P: ProjectFiles>(
     }
     let Some(found) = text else {
         let (walk, seen, errors) = walk_in(steps, files, cache, &real, None)?;
+        if walk.folder.is_none() {
+            if let Some(lost) = steps.lost_git_dir(&real)? {
+                let detail = cat(&[
+                    &cps("its .git names a git directory that "),
+                    &lost,
+                    &cps("; for a worktree whose repository moved, git worktree repair, run in that repository, mends it"),
+                ]);
+                return Ok(indeterminate(real, detail, cwd_key, steps.hostname()));
+            }
+        }
         let mut c = Capture::new(real, State::Outside);
         (c.files, c.file_errors, c.cwd_key, c.hostname) = (seen, errors, cwd_key, host);
         if let Some(folder) = walk.folder {

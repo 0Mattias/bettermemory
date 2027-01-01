@@ -12,7 +12,7 @@
 //!
 //! Every row is written through the built writers (`move_record`,
 //! `unmerge`, `absorb`, `answer_join`, `answer_new`, `join_checkout`,
-//! `split`, `declare_below_root`, `bind_file`, `lift_boundary`, `close`,
+//! `split`, `declare_below_root`, `bind_file`, `close`,
 //! `event`), so the rows are the reference's byte for byte. The
 //! ValueError texts are the reference's, raised at the reference's point.
 
@@ -28,11 +28,17 @@ use crate::membership_records::paths::dir_key;
 use crate::membership_records::records::{
     Checkout, Proposal, FILE_CONTRADICTION, OPEN, SUBPROJECT_CONTRADICTION,
 };
+use crate::membership_shared::{ABOUT_ELSE, SUBJECT};
 use crate::pyvalue::{py_str_limited, repr_str, PyError, PyStr, PyValue};
 use crate::toml::INT_STR_LIMIT_MESSAGE;
 
 fn is(text: &[u32], word: &str) -> bool {
     text.iter().copied().eq(word.chars().map(u32::from))
+}
+
+/// Whether the question is about another thing than the checkout's project.
+fn about_else(question: &Proposal) -> bool {
+    ABOUT_ELSE.iter().any(|kind| is(&question.kind, kind))
 }
 
 fn s(v: &[u32]) -> PyValue {
@@ -180,9 +186,10 @@ impl<S: MembershipLog> Membership<S> {
         Ok(())
     }
 
-    /// `_join_question(opened, target)` (204-221): the first question
-    /// offering the target (merges followed) among its candidates or a
-    /// str `imported_project`, else the first that is not a part's.
+    /// `_join_question(opened, target)`: the first question naming the
+    /// target (merges followed) among its candidates or as the project it
+    /// is about (`_about`), else the first about the checkout's own project
+    /// (none of [`ABOUT_ELSE`]), but where the target is that project.
     pub fn join_question(
         &mut self,
         opened: &[Proposal],
@@ -190,21 +197,35 @@ impl<S: MembershipLog> Membership<S> {
     ) -> Result2<Option<Proposal>, S::Error> {
         let wanted = self.canonical(Some(target))?;
         for question in opened {
-            let mut named = Vec::with_capacity(question.candidates.len() + 1);
+            let mut named = Vec::with_capacity(question.candidates.len());
             for candidate in &question.candidates {
                 named.push(self.canonical(Some(candidate))?);
             }
-            if let Some(PyValue::Str(imported)) = question.evidence.get("imported_project") {
-                named.push(self.canonical(Some(imported))?);
-            }
-            if named.contains(&wanted) {
+            if named.contains(&wanted) || wanted == self.about(question)? {
                 return Ok(Some(question.clone()));
             }
         }
-        Ok(opened
-            .iter()
-            .find(|q| !is(&q.kind, SUBPROJECT_CONTRADICTION))
-            .cloned())
+        let Some(asked) = opened.iter().find(|q| !about_else(q)) else {
+            return Ok(None);
+        };
+        if let Some(checkout) = asked.checkout.as_deref() {
+            let project = self.checkout(checkout)?.project;
+            if wanted == self.canonical(Some(&project))? {
+                return Ok(None);
+            }
+        }
+        Ok(Some(asked.clone()))
+    }
+
+    /// `_about(question)`: the other project an import's or a gone
+    /// folder's question is about, where it is still one of its own.
+    fn about(&mut self, question: &Proposal) -> Result2<Option<PyStr>, S::Error> {
+        let key = SUBJECT.iter().find(|(kind, _)| is(&question.kind, kind));
+        let Some(PyValue::Str(about)) = key.and_then(|(_, key)| question.evidence.get(key)) else {
+            return Ok(None);
+        };
+        let now = self.canonical(Some(about))?;
+        Ok(now.filter(|now| now == about))
     }
 
     /// `_question_of(decl, k, below)` (223-249): the checkout's open
@@ -228,9 +249,7 @@ impl<S: MembershipLog> Membership<S> {
             || is(action, "join")
             || (init_new && decl.directory.is_some() && !below)
         {
-            return Ok(opened
-                .into_iter()
-                .find(|x| !is(&x.kind, SUBPROJECT_CONTRADICTION)));
+            return Ok(opened.into_iter().find(|x| !about_else(x)));
         }
         if init_new && below {
             let Some(directory) = decl.directory.as_deref() else {
@@ -334,18 +353,8 @@ impl<S: MembershipLog> Membership<S> {
             pid = self.split(&k, &name, &by)?;
         }
         let evidence = joined(&[&by, &lit(": bettermemory project "), action]);
-        self.bind_file(
-            file_id,
-            &pid,
-            &evidence,
-            decl.boundary,
-            None,
-            decl.directory.as_deref(),
-        )?;
+        self.bind_file(file_id, &pid, &evidence, None, decl.directory.as_deref())?;
         if is(action, "init_rebind") {
-            if !decl.boundary {
-                self.lift_boundary(&pid, decl.outer_tenant.as_deref())?;
-            }
             for x in self.open_proposals(Some(&k.id))? {
                 if is(&x.kind, FILE_CONTRADICTION) {
                     self.close(&x, &lit("rebind"), &by, None)?;

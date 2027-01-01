@@ -1,6 +1,6 @@
 //! Every case of `membership_ladder.jsonl` (not gated) against the
 //! ladder's plan and leaves: `_liveness_plan`, `prefetch_liveness`,
-//! `_enclosing`, `_filed_tenant` and `_folder_became_repository` over the
+//! `_enclosing` and `_folder_became_repository` over the
 //! native `Membership` on the generator's recording store. The answer,
 //! the store and stub calls in order, and for a prefetch the liveness
 //! reads are compared; the drawn row's 1,000 plans are drawn anew and

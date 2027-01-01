@@ -151,3 +151,21 @@ def test_the_reason_is_the_shims_and_the_probe_holds_nothing(
         )
     finally:
         release_lock(handle)
+
+
+def test_up_says_that_the_state_directory_cannot_be_written(
+    where: tuple[Path, Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    refused = PermissionError(13, "Permission denied", "daemon.lock")
+
+    def refuse(_path: Path) -> Any:
+        raise refused
+
+    monkeypatch.setattr(_daemon_client, "try_lock", refuse)
+    said = f"bettermemory: no daemon could be started: {refused}"
+    assert _main(["up"], monkeypatch) == 1
+    assert capsys.readouterr().err == f"{said}\n"
+    assert _main(["up", "--json"], monkeypatch) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == said

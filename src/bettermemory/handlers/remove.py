@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import standing as _standing
 from .._response import isoformat
+from ..answer_size import Room
 from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
 from ..mirror_format import TOMBSTONE_DIR, tombstone_filename
@@ -17,7 +18,7 @@ from . import everywhere as _everywhere
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
 from . import write_settle as _settle
-from ._shared import Context, _advance_turn, caller_anchoring
+from ._shared import _NOTE_MAX_LEN, Context, _advance_turn, caller_anchoring
 from .sight import note_overtaken
 from .update import _changed_elsewhere
 from .write_settle import log_end
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
 
 DESC_MEMORY_REMOVE = (
     "Forget a memory for good, its copies in the log too. restorable=True, "
-    "with a reason, keeps a tombstone for `bettermemory tombstones restore`. "
+    "with a reason, keeps it for `bettermemory tombstones restore`. "
     "`said`: the user's words, for a standing rule."
 )
 
@@ -52,6 +53,12 @@ async def memory_remove(
         return _forget(deps, id, said, session=state.session_id)
     if not reason or not reason.strip():
         raise ValueError("restorable=True needs a non-empty reason")
+    if len(reason) > _NOTE_MAX_LEN:
+        # Every later call that names the memory is answered with it.
+        raise ValueError(
+            f"reason is {len(reason)} chars, and the most is {_NOTE_MAX_LEN}: say "
+            "in a sentence or two why the memory goes"
+        )
     # The tombstone keeps the reason, and a later write that overlaps the
     # body reads it back in `removed_matches` (ENG-189).
     refuse_control_tokens("reason", reason)
@@ -109,38 +116,6 @@ async def memory_remove(
         # a clean structured error rather than letting the bare OSError
         # leak.
         raise ValueError(f"failed to tombstone memory {id}: {exc}") from exc
-    except ValueError as exc:
-        # Reachable when even the adaptively-trimmed removal metadata (empty
-        # reason, dropped session) does not fit under one of the two caps
-        # `Store.tombstone`'s re-dump enforces. BOTH axes now reserve the
-        # removal-metadata budget, so on either one this is a shape the store
-        # can no longer MINT — only one it can still be handed:
-        #   * the absolute file cap — a legacy record written within the
-        #     removal-metadata headroom of it (`_MAX_WRITE_BYTES` reserves
-        #     that headroom at admission, `_lifecycle_redump_cap` on every
-        #     metadata-only re-dump);
-        #   * the frontmatter-YAML cap — a record whose frontmatter ALREADY
-        #     sat within that headroom of `_MAX_YAML_BYTES` before the
-        #     discipline applied: a legacy or hand-written file, one arriving
-        #     over `sync pull`, or such a file re-admitted by `restore`, which
-        #     re-dumps at the flat caps so that no loadable tombstone becomes
-        #     a one-way door. Dense verified_* lists grown by a legal
-        #     memory_verify used to be the live route into this band and are
-        #     not any more: `_lifecycle_redump_yaml_cap` refuses the growth,
-        #     and `_yaml_admission_cap` refuses a content-admitting
-        #     write/update that would land a record there.
-        # Translate the raw cap-refusal into a remediation the caller can act
-        # on instead of leaking the dumper's "refusing to write" text with no
-        # next step. Note the frontmatter-YAML case is NOT fixed by a shorter
-        # body (the body is outside the YAML region) — shrinking the
-        # frontmatter is what makes room, so lead with that.
-        raise ValueError(
-            f"cannot tombstone memory {id}: even trimmed removal metadata does "
-            f"not fit — the record sits within the removal-metadata headroom of "
-            f"the frontmatter-YAML cap or the absolute file cap. Shrink it "
-            f"first — memory_update with a new body, which drops the attestation "
-            f"lists too — then retry the removal. ({exc})"
-        ) from exc
     if credential_hits:
         # Acknowledged: the tombstone keeps the reason as given; the event
         # log gets it with every secret span redacted.
@@ -225,11 +200,13 @@ def _changed_reply(deps: ToolHandlers, id: str) -> dict[str, Any] | None:
     deps.recorder.record("remove", id=id, status="stale")
     deps.recorder.record("show", id=id)
     note_overtaken(deps, [id], read_at)
+    text, part = Room().take(id, existing.body)
     return {
         "status": "stale",
         "memory_id": id,
         "current_updated": isoformat(existing.updated),
-        "body": existing.body,
+        "body": text,
+        **({"part": part} if part is not None else {}),
         "hint": _STALE_HINT,
     }
 
@@ -243,9 +220,9 @@ def _version_8_files(store: Store, id: str) -> list[Path]:
         "SELECT filename FROM tombstones WHERE id = ?",
         (id, id),
     ).fetchone()
-    if row is None or not row[0]:
+    if row is None or not row[0] or not isinstance(row[0], str):
         return []
-    name = Path(str(row[0])).name
+    name = Path(row[0]).name
     beside = store.path.parent
     others = {Path(d) for d in imported_directories(store.conn)} - {beside}
     return [
@@ -289,7 +266,7 @@ _STALE_HINT = (
 #: mean this one learns of it before it tells the user the memory was removed.
 FOR_GOOD = (
     "Permanent: its text is gone from the store and its log, and nothing "
-    "restores it. A removal `bettermemory tombstones restore` can undo takes "
+    "restores it. A removal `bettermemory tombstones restore <id>` can undo takes "
     "restorable=True and a reason."
 )
 

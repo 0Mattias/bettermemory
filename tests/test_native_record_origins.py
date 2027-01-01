@@ -64,7 +64,6 @@ def test_native_origins_survive_mirror_import_on_every_record_kind(
         )
         assert store.get_episode(episode.id).origin == source
         assert store.episodes_by_session("session")[0].origin == source
-        assert store.episodes_by_swarm("swarm")[0].origin == source
         write_mirror(store, tmp_path / "mirror")
         assert store.log_verify()["status"] == "ok"
     migrate(tmp_path / "mirror", tmp_path / "second.sqlite", keys_dir=keys)

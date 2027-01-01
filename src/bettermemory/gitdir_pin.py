@@ -49,7 +49,7 @@ import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
-from ._fsutil import atomic_write_bytes, ensure_owner_only_dir, fsync_file
+from ._fsutil import atomic_write_bytes, ensure_owner_only_dir, fsync_file, read_leading
 
 #: The records' folder inside the state directory.
 PINS_DIR = "gitdir-pins"
@@ -188,8 +188,7 @@ def _read(path: Path) -> Pin | None:
     unreadable, past `_MAX_BYTES`, not JSON, another format, or a path
     that is not absolute."""
     try:
-        with open(path, "rb") as fh:
-            data = fh.read(_MAX_BYTES + 1)
+        data = read_leading(path, _MAX_BYTES)
     except OSError:
         return None
     if len(data) > _MAX_BYTES:

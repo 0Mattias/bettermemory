@@ -49,7 +49,7 @@ CUT = ("memory_verify", "memory_record_use", "memory_admin", "episode")
 # 8,000. 9.0.0rc6 added the three membership actions (answer_question,
 # join_project, unjoin_project with `answer`, `target` and `said`), 8,590;
 # under O6 the served schema folds every `X | None` parameter's two-branch
-# `anyOf` into one type array (`builder._fold_nullable`, the same meaning
+# `anyOf` into one type array (`builder._fold_types`, the same meaning
 # in 760 fewer characters), back under the ceiling with the actions'
 # description at the floor of meaning (the question line names the call).
 # 9.0.0rc15 gave memory_update the `review` object an update's standing
@@ -153,10 +153,7 @@ async def test_memory_update_serves_review_and_does_not_describe_it(
     it."""
     mcp = await _server(tmp_path)
     update = {t.name: t for t in await mcp.list_tools()}["memory_update"]
-    assert update.input_schema["properties"]["review"] == {
-        "additionalProperties": True,
-        "type": "object",
-    }
+    assert update.input_schema["properties"]["review"] == {"type": "object"}
     assert "review" not in (update.description or "")
 
 
@@ -166,7 +163,7 @@ async def test_review_parameter_is_a_plain_object(tmp_path: Path) -> None:
     mcp = await _server(tmp_path)
     by_name = {t.name: t for t in await mcp.list_tools()}
     served = by_name["memory_write"].input_schema["properties"]["review"]
-    assert served == {"additionalProperties": True, "type": "object"}
+    assert served == {"type": "object"}
 
 
 def test_instructions_fit_claude_code() -> None:

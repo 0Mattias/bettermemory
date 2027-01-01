@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -193,6 +194,23 @@ async def test_a_rule_is_kept_to_the_project_unless_the_call_says_so(h: Desk) ->
     assert done["holds_in"] == 'this project ("checkout")' and "hint" not in done
     assert h.lives_in(done["id"]) == h.project("demo")
     assert h.shown("shop") == {} == h.shown("plain")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no one stands in a deleted folder")
+async def test_a_refusal_in_a_deleted_folder_does_not_say_where_the_rule_would_hold(
+    h: Desk,
+) -> None:
+    """Nothing written there holds in the project before the folder can be
+    read, so the way the refusal offers without the user's words says so."""
+    refused = await h.write(ASK, everywhere=True, review={**RULE, "said": None})
+    assert "and the rule holds in this project" in refused["hint"]
+    h.places["gone"] = h.places["shop"].parent / "gone"
+    h.places["gone"].mkdir()
+    h.stand("gone")
+    h.places["gone"].rmdir()
+    refused = await h.write(ASK, everywhere=True, review={**RULE, "said": None})
+    assert refused["status"] == "refused_standing"
+    assert "the rule is kept apart until this folder" in refused["hint"]
 
 
 async def test_the_reply_to_a_plain_fact_does_not_grow(h: Desk) -> None:
@@ -432,7 +450,7 @@ async def test_a_folders_value_and_the_rule_of_every_project_are_two_slots(
     photos = "Sorted the photos up to July."
     again = await h.write(photos, scopes=KEY)
     assert again["id"] == value["id"]
-    rule = await h.rule(THURSDAY, scopes=DAY)
+    rule = await h.rule(THURSDAY, scopes=DAY, everywhere=True)
     assert rule["holds_in"] == "every project"
     h.stand("shop")
     edited = await h.rule(
@@ -447,7 +465,8 @@ async def test_a_folders_value_and_the_rule_of_every_project_are_two_slots(
     assert last["id"] == rule["id"]
     assert h.shown("demo")[EVERYWHERE_LABEL].count(TUESDAY) == 1
     passing = await h.write("It is Monday this week.", scopes=DAY)
-    assert passing["status"] == "refused_standing", "the folder's own rule is guarded"
+    assert passing["status"] == "committed" and passing["id"] != rule["id"]
+    assert h.shown("demo")[EVERYWHERE_LABEL].count(TUESDAY) == 1
 
 
 async def test_a_rule_for_another_project_does_not_hide_the_one_of_its_key(
@@ -502,7 +521,9 @@ async def test_no_other_door_gives_the_slot_of_every_project_a_second_rule(
     value = await h.write("Sorted the photos up to June.", scopes=["key:photos"])
     renamed = {"old_scope": "key:photos", "new_scope": DAY[0]}
     assert (await admin("rename_scope", **renamed))["active"] == [value["id"]]
-    rule = await h.rule("Never deploy it on Friday.", scopes=["key:deploys"])
+    rule = await h.rule(
+        "Never deploy it on Friday.", scopes=["key:deploys"], everywhere=True
+    )
     renamed["old_scope"] = "key:deploys"
     with pytest.raises(ToolError, match="Nothing was renamed"):
         await admin("rename_scope", **renamed)
@@ -719,11 +740,11 @@ async def test_everywhere_is_for_rules_and_preferences(h: Desk) -> None:
     would leave its own project's start and reach no other's."""
     office = "The office is in Oslo."
     for category, why in (
-        ("fact", "standing 0"),
-        ("user-inference", "standing 0"),
-        ("hunch", "a hunch"),
+        ("fact", r"this is neither \(standing 0\)"),
+        ("user-inference", r"this is neither \(standing 0\)"),
+        ("hunch", "a hunch is neither"),
     ):
-        said = rf"everywhere is for rules and preferences.*neither \({why}\)"
+        said = rf"everywhere is for rules and preferences.*{why}"
         with pytest.raises(ToolError, match=said):
             await h.write(office, everywhere=True, category=category)
     assert h.store.load_all() == []
@@ -764,6 +785,7 @@ async def test_a_call_that_makes_a_rule_and_moves_it_needs_the_words(h: Desk) ->
     fact = await h.write("The office is in Oslo.")
     refused = await h.update(fact["id"], everywhere=True, standing=0.9)
     assert refused["status"] == "refused_standing"
+    assert "leave the memory, quoted in `standing`, a rule" in refused["hint"]
     assert standing.answers(h.store, [fact["id"]]) == {fact["id"]: 0.0}
     done = await h.update(fact["id"], everywhere=True, standing=0.9, said=SAID)
     assert done["holds_in"] == "every project"
@@ -823,7 +845,7 @@ async def test_verified_goes_alone_and_an_empty_update_names_everywhere(
     fact = await h.write("The office is in Oslo.")
     with pytest.raises(ToolError, match="takes no other change"):
         await h.update(fact["id"], verified=True, everywhere=True)
-    with pytest.raises(ToolError, match="standing, everywhere, or verified"):
+    with pytest.raises(ToolError, match="everywhere, until, or verified"):
         await h.update(fact["id"])
 
 
@@ -917,8 +939,21 @@ async def test_show_says_a_memory_holds_in_every_project(h: Desk) -> None:
         for i in (wide["id"], here["id"], named["id"])
     }
     assert shown[wide["id"]]["holds_in"] == "every project"
-    assert "holds_in" not in shown[here["id"]]
+    assert shown[here["id"]]["holds_in"].startswith('the project ("')
     assert "holds_in" not in shown[named["id"]]
+
+
+async def test_show_says_where_a_moved_rule_holds_now(h: Desk) -> None:
+    """`origin` keeps the project it was written in, where it holds no more."""
+    rule = await h.rule(everywhere=True)
+    h.stand("shop")
+    await h.update(rule["id"], everywhere=False, said="only in the shop then")
+    assert "holds_in" not in await call_tool(
+        h.server, "memory_show", {"id": rule["id"]}
+    )
+    h.stand("demo")
+    shown = await call_tool(h.server, "memory_show", {"id": rule["id"]})
+    assert shown["holds_in"] == 'the project ("shop")'
 
 
 # ---- all the user's work, by the words ------------------------------------------------
@@ -1083,10 +1118,53 @@ async def test_a_rule_for_every_project_rests_on_the_users_words(h: Desk) -> Non
     assert done["status"] == "committed" and done["holds_in"] == "every project"
     row = h.events("standing_guard")[-1]
     assert row["said"] == SAID and row["by"] == done["id"]
-    # Outside any project nothing else could be meant.
+
+
+async def test_a_rule_from_a_folder_of_no_project_rests_on_them_too(h: Desk) -> None:
+    """It holds in every project only because the folder belongs to none, which
+    the user may not know."""
     h.stand("plain")
-    plain = await h.write(SIGN, everywhere=True, review={**RULE, "said": None})
-    assert plain["status"] == "committed"
+    before = set(h.store.memory_ids())
+    for args in (
+        {"review": RULE},
+        {"review": WORDS},
+        {"review": {**RULE, "said": None}, "everywhere": True},
+        {"review": {"standing": 0}, "category": "ambient"},
+    ):
+        refused = await h.write(SIGN, **args)
+        assert refused["status"] == "refused_standing" and refused["standing"] == []
+        assert "belongs to no project" in refused["hint"]
+        assert "everywhere=True and review.said" in refused["hint"]
+    assert set(h.store.memory_ids()) == before
+    done = await h.write(SIGN, everywhere=True, review=WORDS)
+    assert done["status"] == "committed" and done["holds_in"] == "every project"
+    assert h.events("standing_guard")[-1]["said"] == SAID
+    # One that names its projects holds in those, and a plain fact in none.
+    named = await h.write(BRITISH, scopes=["projects:shop"], review=RULE)
+    fact = await h.write("The garage closes at nine.")
+    assert named["status"] == fact["status"] == "committed"
+    # Its next wording rests on the words for the rule it replaces.
+    changed = {"relation": {done["id"]: "update"}, **WORDS}
+    newer = await h.write(NEVER_SIGN, review=changed)
+    assert newer["status"] == "committed" and newer["holds_in"] == "every project"
+
+
+async def test_a_fact_of_no_project_is_no_rule_without_them(h: Desk) -> None:
+    """An answer that makes it one is the same rule by another door."""
+    h.stand("plain")
+    fact = (await h.write(SIGN))["id"]
+    refused = await h.update(fact, standing=0.9)
+    assert refused["status"] == "refused_standing" and refused["standing"] == []
+    assert "in every one" in refused["hint"]
+    assert h.shown("shop") == {}
+    done = await h.update(fact, standing=0.9, said=SAID)
+    assert done["status"] == "committed" and done["holds_in"] == "every project"
+    row = h.events("standing_guard")[-1]
+    assert row["said"] == SAID and row["standing"] == [fact]
+    # In a project the rule holds there alone, and needs none.
+    h.stand("demo")
+    own = (await h.write(BRITISH))["id"]
+    assert (await h.update(own, standing=0.9))["status"] == "committed"
 
 
 async def test_a_slot_does_not_replace_its_exception(h: Desk) -> None:
@@ -1465,6 +1543,21 @@ async def test_a_new_rule_counts_the_projects_that_say_otherwise(h: Desk) -> Non
     assert own["id"] not in wide["hint"] and AMERICAN not in wide["hint"]
     # One that says nothing against it is not counted.
     assert "hint" not in await h.rule("Never push to main.", everywhere=True)
+
+
+async def test_all_the_projects_that_say_otherwise_are_counted(
+    h: Desk, tmp_path: Path
+) -> None:
+    for n in range(7):
+        home = resolve_caller(
+            h.store, h.config, str(checkout(tmp_path / f"p{n}"))
+        ).home()
+        text = f"Every service in the fleet uses port {7000 + n} for metrics."
+        own = h.store.write(content=text, scopes=["tools"], home=home)
+        h.store.put_standing(own.id, StandingAnswer(0.9, "asked", "test/test"))
+    text = "Every service in the fleet uses port 9100 for metrics."
+    wide = await h.rule(text, everywhere=True)
+    assert wide["hint"].startswith("7 other projects keep")
 
 
 # ---- a widening, and a narrowing ----------------------------------------------------

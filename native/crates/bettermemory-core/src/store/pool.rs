@@ -76,10 +76,9 @@ use super::docfreq_store::{self, DigestRow, Home, StoreDocFreq};
 use super::{index_reads, record_reads, sql_value, SqlValue, StoreError, StoreFile};
 use crate::datetime::DateTime;
 use crate::pyvalue::{PyError, PyValue};
-use crate::records::rows;
 use crate::records::{Category, Memory, RecordError};
 use crate::search::{Corpus, CorpusStats, Hit, Mode, Options, Record, SearchError};
-use crate::{json, unicode};
+use crate::unicode;
 
 /// `handlers.search.POOL_SIZE`: how many admitted candidates one search
 /// ranks.
@@ -289,23 +288,16 @@ fn refused_check(refused: &Cell<bool>) -> Result<(), PoolError> {
     Ok(())
 }
 
-/// `_load_json(text, None)` of a scope list: None when it is not a list;
-/// the strings of a list, TypeError for any other item.
-pub(crate) fn scope_list(text: &str) -> Result<Option<Vec<String>>, StoreError> {
-    if text == "[]" {
-        return Ok(Some(Vec::new()));
-    }
-    match &json::loads(&unicode::cps(text))? {
-        PyValue::List(items) => items
-            .iter()
-            .map(|item| match item {
-                PyValue::Str(s) => unicode::to_string(s).ok_or(PyError::TypeError.into()),
-                _ => Err(PyError::TypeError.into()),
-            })
-            .collect::<Result<Vec<String>, StoreError>>()
-            .map(Some),
-        _ => Ok(None),
-    }
+/// `_load_scopes(text)` of a scope list: None when it is not a list, or an
+/// item of it is no text.
+pub(crate) fn scope_list(text: &str) -> Option<Vec<String>> {
+    super::docfreq::load_scopes(text)?
+        .iter()
+        .map(|item| match item {
+            PyValue::Str(s) => unicode::to_string(s),
+            _ => None,
+        })
+        .collect()
 }
 
 /// What a ranking's statistics calls are shown: the terms and the answer.
@@ -573,7 +565,7 @@ impl<'s> PoolReader<'s> {
             self.store.connection(),
             rowids,
             |row| {
-                let memory = rows::memory(row).map_err(PoolError::Record)?;
+                let memory = super::record_reads::light_memory(self.store.connection(), row)?;
                 let record = memory
                     .to_search_record()
                     .ok_or(PoolError::Store(StoreError::Py(
@@ -819,6 +811,23 @@ impl SearchPool<'_, '_> {
             scope_df: counts(scope),
             avgdl,
         }))
+    }
+
+    /// How many records the query matches and the request admits, the pool's
+    /// among them: `len(store.admitted_rows(store.ranked_rows(query), admit))`.
+    /// The pool's own number for one that is no query's (`since_pool`).
+    pub fn matched(&self, query: &str) -> Result<usize, PoolError> {
+        let Some(source) = &self.source else {
+            return Ok(self.rowids.len());
+        };
+        let conn = source.reader.store.connection();
+        let refused = Cell::new(false);
+        let mut admit = self.filters.predicate(&refused);
+        let ranked = index_reads::ranked_rows(conn, &unicode::cps(query), None)?;
+        let memo = source.reader.memo;
+        let rows = docfreq_store::admitted_rows(source, conn, memo, &ranked, &mut admit)?;
+        refused_check(&refused)?;
+        Ok(rows.len())
     }
 
     /// The pool's record ids, in pool order.

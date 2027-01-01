@@ -230,7 +230,7 @@ fn tag(v: &SqlValue) -> Value {
         SqlValue::Integer(n) => json!(["i", n]),
         SqlValue::Real(f) => json!(["f", float_repr::repr(*f)]),
         SqlValue::Text(t) => json!(["s", t]),
-        SqlValue::Blob(b) => json!(["b", common::hex(b)]),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => json!(["b", common::hex(b)]),
     }
 }
 

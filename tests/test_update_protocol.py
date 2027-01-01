@@ -25,10 +25,9 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 from bettermemory import review, standing
-from bettermemory.eval import compute_tool_usage
 from bettermemory.events import Recorder
 from bettermemory.handlers.update import DESC_MEMORY_UPDATE
-from bettermemory.models import LinkType, generate_ulid
+from bettermemory.models import LinkType
 from bettermemory.recall import WORDS
 from bettermemory.recall_settle import review_unanswered
 from bettermemory.recall_state import RecallState
@@ -273,17 +272,6 @@ async def test_a_reply_owing_one_thing_leaves_one_plain_row(h: Harness) -> None:
     assert "owed" not in row
 
 
-async def test_tool_usage_counts_one_call_per_reply(h: Harness) -> None:
-    """Readers that count calls from `update` rows see one per reply."""
-    ruling = h.seed_rule(RULING)
-    args = {"id": ruling, "content": EDITED_RULING}
-    await _update(h, **args)
-    await _update(h, **args, said=QUOTE, standing=0.9)
-    usage = compute_tool_usage(list(h.store.iter_events())).to_dict()
-    (row,) = [r for r in usage["rows"] if r["tool"] == "memory_update"]
-    assert row["count"] == 2
-
-
 # ---------------------------------------------------------------------------
 # An update that makes a rule is read against the rules in force
 # ---------------------------------------------------------------------------
@@ -397,7 +385,8 @@ async def test_links_past_the_cap_write_nothing(h: Harness) -> None:
     """A record over its link cap is written and then fails every read, so
     words that would take the memory past it raise first."""
     ruling, plan = h.seed_rule(RULING), h.seed(PLAN)
-    held = [{"type": "depends_on", "target_id": generate_ulid()} for _ in range(64)]
+    others = [h.seed(f"The backup of rack {n} is on tape.") for n in range(64)]
+    held = [{"type": "depends_on", "target_id": other} for other in others]
     assert (await _update(h, id=plan, links=held))["status"] == "committed"
     with pytest.raises(ToolError, match="capped at 64"):
         await _update(h, id=plan, standing=0.9, said=QUOTE, review=_changes(ruling))

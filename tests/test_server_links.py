@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from bettermemory.config import Config, StorageConfig
+from bettermemory.models import generate_ulid
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
@@ -273,13 +274,12 @@ async def test_links_over_count_cap_rejected_not_silently_lost(
     The update must be REJECTED (mirroring the scopes-cap guard on update) and
     the record left intact, not written-then-vanished.
     """
-    a_id = await _seed(server, "link target")
     b_id = await _seed(server, "the memory we must not lose")
 
     # 65 links: one over the model's 64-entry cap. Notes are tiny here, so the
     # serialized frontmatter stays well under the 64 KB YAML ceiling — this
     # isolates the COUNT cap from the byte-ceiling guard exercised above.
-    links = [{"type": "extends", "target_id": a_id} for _ in range(65)]
+    links = [{"type": "extends", "target_id": generate_ulid()} for _ in range(65)]
     with pytest.raises(Exception, match="links list capped at 64 entries"):
         await _call(server, "memory_update", id=b_id, links=links)
 
@@ -290,19 +290,20 @@ async def test_links_over_count_cap_rejected_not_silently_lost(
 
     # And the store can still load every memory (nothing vanished on disk).
     store = Store(memory_dir)
-    assert len(store.load_all()) == 2
+    assert len(store.load_all()) == 1
 
 
 async def test_links_at_count_cap_accepted(server: Any, memory_dir: Path) -> None:
     """Exactly 64 links is accepted — the cap is inclusive, matching
     Memory._check_links (`len(v) > 64`). Guards against an off-by-one that
     would reject the boundary the model itself permits."""
-    a_id = await _seed(server, "link target")
     b_id = await _seed(server, "the source")
 
-    links = [{"type": "extends", "target_id": a_id} for _ in range(64)]
+    with Store.open(memory_dir) as store:
+        ids = [store.write(content=f"part {n}", scopes=["x"]).id for n in range(64)]
+    links = [{"type": "extends", "target_id": target} for target in ids]
     res = await _call(server, "memory_update", id=b_id, links=links)
     assert res["status"] == "committed"
 
     shown = await _call(server, "memory_show", id=b_id)
-    assert shown["links"] == [{"type": "extends", "ids": [a_id] * 64}]
+    assert shown["links"] == [{"type": "extends", "ids": ids}]

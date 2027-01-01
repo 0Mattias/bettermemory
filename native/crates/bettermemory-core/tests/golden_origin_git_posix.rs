@@ -111,7 +111,7 @@ fn observe(root: &Path, named: &Value, env: &Env, git: &GitFacts) -> Value {
     let cwd = cwd.as_os_str().as_bytes();
     let (top, unknown, reason) = runner.probe_worktree_root(cwd).unwrap();
     let branch = runner.branch(cwd).unwrap();
-    let (url, others, remote_unknown) = runner.remote_url_and_alternates(cwd).unwrap();
+    let (url, remote_unknown) = runner.remote_url(cwd).unwrap();
     let totals = json!([
         runner.unanswered_git_calls(),
         runner.failed_git_calls(),
@@ -136,11 +136,7 @@ fn observe(root: &Path, named: &Value, env: &Env, git: &GitFacts) -> Value {
         [
             [top.as_ref().map(text), unknown, reason],
             branch.as_ref().map(text),
-            [
-                url.as_ref().map(text),
-                others.iter().map(text).collect::<Vec<_>>(),
-                remote_unknown
-            ]
+            [url.as_ref().map(text), remote_unknown]
         ],
         totals
     ])
@@ -219,7 +215,7 @@ fn normal_repositories() {
             "unborn" => {
                 git(&["init", "-q", "-b", "trunk"]);
             }
-            "alternate" => {
+            "two-urls" => {
                 git(&["remote", "add", "backup", "https://example.invalid/first"]);
                 git(&[
                     "config",

@@ -35,7 +35,7 @@ pub mod identity;
 pub mod probe;
 pub mod trust;
 
-use crate::fsdata::{Flavour, Fs, Kind, PyErr};
+use crate::fsdata::{read_leading, Flavour, Fs, PyErr};
 
 use gitdir::{Ctx, Failure};
 
@@ -78,23 +78,30 @@ pub(crate) fn stripped_text(data: &[u8]) -> String {
     py_strip(&String::from_utf8_lossy(data)).to_owned()
 }
 
-/// `_parse_gitfile(data, dotgit)`: the directory the bytes `data` of the
-/// `.git` file `dotgit` name after `gitdir:`, taken from the file's folder
-/// when relative and normalized by the host's `os.path` (`flavour`); None
-/// where they are not such a file. The answer is the path's bytes (the
-/// reference's `str` encoded as the caller's path was, UTF-8 with any
-/// byte it did not decode kept).
-pub fn parse_gitfile(data: &[u8], dotgit: &[u8], flavour: Flavour) -> Option<Vec<u8>> {
+/// `gitfile_path(data)`: the path a `.git` file names, all after
+/// `gitdir: ` but the line's end; None where git takes it for no such file.
+pub(crate) fn gitfile_path(data: &[u8]) -> Option<&[u8]> {
     if data.len() > GITFILE_LIMIT {
         return None;
     }
-    let text = stripped_text(data);
-    let rest = text.strip_prefix("gitdir:")?;
-    let target = py_strip(rest);
-    if target.is_empty() {
-        return None;
-    }
-    let target = target.as_bytes();
+    let end = data.iter().rposition(|b| !b"\r\n".contains(b))? + 1;
+    let path = data[..end].strip_prefix(b"gitdir: ")?;
+    (!path.is_empty() && !path.contains(&0)).then_some(path)
+}
+
+/// `_path_text(data)`, the path left as its bytes: None on Windows for one
+/// that is no UTF-8 (`os.fsdecode` raises there). A lone surrogate's
+/// spelling, which Windows decodes, is None here too.
+fn path_text(data: &[u8], flavour: Flavour) -> Option<&[u8]> {
+    (flavour == Flavour::Posix || std::str::from_utf8(data).is_ok()).then_some(data)
+}
+
+/// `_parse_gitfile(data, dotgit)`: the directory the bytes `data` of the
+/// `.git` file `dotgit` name ([`gitfile_path`]), taken from the file's
+/// folder when relative and normalized by the host's `os.path`
+/// (`flavour`); None where they are not such a file.
+pub fn parse_gitfile(data: &[u8], dotgit: &[u8], flavour: Flavour) -> Option<Vec<u8>> {
+    let target = path_text(gitfile_path(data)?, flavour)?;
     let joined = if hostpath::isabs(flavour, target) {
         target.to_vec()
     } else {
@@ -103,50 +110,22 @@ pub fn parse_gitfile(data: &[u8], dotgit: &[u8], flavour: Flavour) -> Option<Vec
     Some(hostpath::normpath(flavour, &joined))
 }
 
-/// The bytes of the file at `path` read as the reference's
-/// `open(path, "rb").read(GITFILE_LIMIT + 1)` reads them, or None where
-/// that raises an OSError (a ValueError rises: [`Failure::Value`]); also
-/// None where the file is longer than
+/// What `_fsutil.read_leading(path, _GITFILE_LIMIT)` reads
+/// ([`read_leading`]), or None where it raises an OSError (a ValueError
+/// rises: [`Failure::Value`]) and where the file is longer than
 /// [`GITFILE_LIMIT`].
-///
-/// The reference's `open` blocks on a FIFO until a writer comes; this
-/// open does not block ([`Fs::open`]), and a FIFO or a socket reads as
-/// None, as one that cannot be read (native/README.md). A directory is
-/// None, as its `open` raises IsADirectoryError (PermissionError on
-/// Windows). At most [`GITFILE_LIMIT`] + 1 bytes are read.
 ///
 /// The path goes through [`Ctx::at`]: a relative one is taken from the
 /// context's working directory, never the process's own (declined on the
 /// Windows flavour).
 fn read_small<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, path: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
-    let path = ctx.at(path)?;
-    match ctx.fs.open(&path) {
+    match read_leading(ctx.fs, &ctx.at(path)?, GITFILE_LIMIT) {
         // `open` raises ValueError (a NUL in the path), which neither
         // `_gitfile_target` nor `_small_text` catches: it rises.
         Err(PyErr::Value) => Err(Failure::Value),
         Err(_) => Ok(None),
-        Ok(file) => Ok(read_open(ctx.fs, file)),
+        Ok(data) => Ok((data.len() <= GITFILE_LIMIT).then_some(data)),
     }
-}
-
-fn read_open<F: Fs + ?Sized>(fs: &F, mut file: F::File) -> Option<Vec<u8>> {
-    let stat = fs.fstat(&mut file).ok()?;
-    if matches!(stat.kind, Kind::Directory | Kind::Fifo | Kind::Socket) {
-        return None;
-    }
-    let mut out: Vec<u8> = Vec::new();
-    while out.len() <= GITFILE_LIMIT {
-        let room = GITFILE_LIMIT + 1 - out.len();
-        let chunk = fs.read(&mut file, room).ok()?;
-        if chunk.is_empty() {
-            break;
-        }
-        out.extend_from_slice(&chunk[..chunk.len().min(room)]);
-    }
-    if out.len() > GITFILE_LIMIT {
-        return None;
-    }
-    Some(out)
 }
 
 /// `_gitfile_target(dotgit)`: the directory the `gitdir:` file `dotgit`
@@ -159,12 +138,19 @@ pub fn gitfile_target<F: Fs + ?Sized>(
     Ok(read_small(ctx, dotgit)?.and_then(|data| parse_gitfile(&data, dotgit, ctx.flavour)))
 }
 
-/// `_small_text(path)`: a small text file's content, decoded with
-/// `replace` and stripped; None where it cannot be read or holds more than
+/// `_small_text(path)`: the path a small file of git's holds, `bytes.strip`
+/// at both ends; None where it cannot be read or holds more than
 /// [`GITFILE_LIMIT`] bytes.
 pub fn small_text<F: Fs + ?Sized>(
     ctx: &Ctx<'_, F>,
     path: &[u8],
-) -> Result<Option<String>, Failure> {
-    Ok(read_small(ctx, path)?.map(|data| stripped_text(&data)))
+) -> Result<Option<Vec<u8>>, Failure> {
+    let kept = |b: &u8| !b" \t\n\r\x0b\x0c".contains(b);
+    Ok(read_small(ctx, path)?.and_then(|data| {
+        let text = match (data.iter().position(kept), data.iter().rposition(kept)) {
+            (Some(from), Some(to)) => &data[from..=to],
+            _ => &[],
+        };
+        path_text(text, ctx.flavour).map(<[u8]>::to_vec)
+    }))
 }

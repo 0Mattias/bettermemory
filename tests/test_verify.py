@@ -19,10 +19,10 @@ import os
 import posixpath
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -39,7 +39,7 @@ from bettermemory.verify import (
     _MAX_PATH_LENGTH,
     _PLACEHOLDER_PATHS,
     _PLACEHOLDER_PREFIXES,
-    _RELATIVE_CITATION_RE,
+    _CITED_FILE_RE,
     _extract_candidates,
     _fold_altsep,
     _home_ignores_case,
@@ -282,7 +282,7 @@ def test_anchoring_is_inert_without_a_worktree_root(tmp_path: Path) -> None:
 # EXACTLY ZERO path-drift flags, so the citation style developers actually
 # write got no path protection while the same claims written absolutely
 # were checked. The anchor closes it; the filter layer below is what keeps
-# it from fabricating drift, because `_RELATIVE_CITATION_RE` is
+# it from fabricating drift, because `_CITED_FILE_RE` is
 # deliberately over-matchy — safe for commit anchors (a phantom touches no
 # commit) and NOT safe for a stat.
 # ---------------------------------------------------------------------------
@@ -495,7 +495,7 @@ def test_adversarial_prose_produces_no_anchored_citation_flags(
 ) -> None:
     """The zero-false-positive suite, extended to the anchored path.
 
-    Every shape here reached `_RELATIVE_CITATION_RE` as a match or a near
+    Every shape here reached `_CITED_FILE_RE` as a match or a near
     match at some point in its history. With a live anchor in play, one
     escape is one fabricated `path_drift_missing` on a real memory — and
     the verdict escalation that follows it.
@@ -891,13 +891,15 @@ def test_single_segment_extensionless_routes_skipped() -> None:
 
 
 def test_single_segment_with_extension_still_extracted() -> None:
-    """`/foo.txt` IS a plausible filesystem citation — the extension is
-    the distinguishing feature. Should still hit the stat path and
-    surface as missing when the file doesn't exist."""
-    body = "Touched `/this-file-should-not-exist-xyz123.flag` as a marker."
+    """`/foo.txt` is looked at, and reads as a web address when it is not
+    there: `/robots.txt` and `/index.html` are written the same way, and
+    nobody keeps files at the root. An attested one is still missing."""
+    gone = "/this-file-should-not-exist-xyz123.flag"
+    body = f"Touched `{gone}` as a marker."
     report = detect_path_drift(body)
-    assert "/this-file-should-not-exist-xyz123.flag" in report.checked
-    assert "/this-file-should-not-exist-xyz123.flag" in report.missing
+    assert report.dropped_as_route == (gone,)
+    assert report.missing == ()
+    assert gone in detect_path_drift(body, verified_paths=[gone]).missing
 
 
 def test_multi_segment_extensionless_still_extracted(tmp_path: Path) -> None:
@@ -1025,37 +1027,29 @@ def test_backtick_takes_precedence_over_bare(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_oserror_during_exists_treated_as_missing(tmp_path: Path) -> None:
-    """If `Path.exists()` raises (permission denied, ELOOP), we don't crash.
+def test_a_look_the_system_refuses_is_not_a_missing_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refused look says nothing of whether the file is there.
 
-    The cited path is built from `tmp_path` rather than a hardcoded
-    `/tmp/...` so its PARENT genuinely exists on every platform. Since
-    3.25.2 an extensionless leading-slash candidate whose parent is
-    absent reads as an application route
-    (`_is_multi_segment_routelike`), and `/tmp` does not exist on
-    Windows — the old fixture passed on POSIX and silently changed what
-    this test exercised on the windows-latest leg.
-    """
+    The cited path is built from `tmp_path`, so its folder is there on every
+    platform and the path does not read as an application route."""
     target = tmp_path / "some-real-looking-path"
-    body = f"See `{target}` for the thing."
-    raised: list[bool] = []
+    real = os.stat
 
-    class _Boom:
-        def expanduser(self) -> _Boom:
-            return self
-
-        def exists(self) -> bool:
-            raised.append(True)
+    def refuse(path: Any, *args: Any, **more: Any) -> os.stat_result:
+        if str(path) == str(target):
             raise PermissionError("nope")
+        return real(path, *args, **more)
 
-    with patch("bettermemory.verify_candidates.Path", lambda _x: _Boom()):
-        report = detect_path_drift(body)
-    # The patch reached the existence check: `_path_exists` reads
-    # `verify_candidates.Path`, and the target is absent unpatched too.
-    assert raised, "the patched Path never reached _path_exists"
-    # The candidate was checked; PermissionError -> missing bucket.
-    assert str(target) in report.checked
-    assert str(target) in report.missing
+    monkeypatch.setattr(os, "stat", refuse)
+    report = detect_path_drift(f"See `{target}` for the thing.")
+    assert report.missing == ()
+    assert report.unconfirmed == (str(target),)
+    assert report.unconfirmed_reasons == ("not_readable",)
+    assert report.to_dict()["unconfirmed"] == [
+        {"path": str(target), "reason": "not_readable"}
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -1246,22 +1240,28 @@ def test_arbitrary_text_inside_backticks_is_rejected() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _seen_on_a_drive(report: PathDriftReport) -> tuple[str, ...]:
+    """The drive paths the check read out of the text: missing on a machine
+    with drives, and another machine's on one without."""
+    if os.name == "nt":
+        return report.missing
+    assert report.missing == ()
+    return report.dropped_as_route
+
+
 def test_windows_path_in_backticks_detected() -> None:
     """The drive-prefix branch of the validator covers Windows paths even
-    when the test runs on macOS — Path() handles them as POSIX-style on
-    non-Windows, so existence will be False (we're checking shape, not
-    going to find the path)."""
+    where there are no drives: it is seen there, and since no machine of that
+    kind can hold it, it is not called missing."""
     body = "Lives at `C:\\Users\\me\\config.txt` on the laptop."
     report = detect_path_drift(body)
-    assert any("C:" in c for c in report.checked)
-    # Won't exist on a non-Windows test box, so it's flagged as missing.
-    assert report.missing  # non-empty
+    assert any("C:" in c for c in _seen_on_a_drive(report))
 
 
 def test_windows_forward_slash_path_in_backticks_detected() -> None:
     body = "See `D:/data/foo` on the dev box."
     report = detect_path_drift(body)
-    assert any("D:" in c for c in report.checked)
+    assert any("D:" in c for c in _seen_on_a_drive(report))
 
 
 # ---------------------------------------------------------------------------
@@ -1892,13 +1892,13 @@ def test_relative_citation_regex_rejects_prose_and_urls() -> None:
         "or v3.16.0rc1, docs.python.org/3/library and "
         "pypi.org/simple/pkg routes"
     )
-    assert [m.group(1) for m in _RELATIVE_CITATION_RE.finditer(noise)] == []
+    assert [m.group(1) for m in _CITED_FILE_RE.finditer(noise)] == []
 
 
 def test_relative_citation_regex_accepts_real_citations() -> None:
     got = [
         m.group(1)
-        for m in _RELATIVE_CITATION_RE.finditer(
+        for m in _CITED_FILE_RE.finditer(
             "pinned in `tests/test_server.py`, bump CHANGELOG.md and "
             "plugin/.claude-plugin/plugin.json; details in "
             "src/pkg/eval.py:1228."
@@ -1921,12 +1921,10 @@ def test_relative_citation_regex_ignores_dash_leading_filename() -> None:
     `code/src/cli.ts`.
     """
     assert [
-        m.group(1)
-        for m in _RELATIVE_CITATION_RE.finditer("prefix -leading-dash.md tail")
+        m.group(1) for m in _CITED_FILE_RE.finditer("prefix -leading-dash.md tail")
     ] == []
     assert [
-        m.group(1)
-        for m in _RELATIVE_CITATION_RE.finditer("/opt/claude-code/src/cli.ts")
+        m.group(1) for m in _CITED_FILE_RE.finditer("/opt/claude-code/src/cli.ts")
     ] == []
 
 
@@ -1934,10 +1932,7 @@ def test_relative_citation_regex_still_matches_internal_dash_filename() -> None:
     """The dash lookbehind must not break a hyphenated filename cited from a
     clean opener — the dash lives INSIDE the match, only the START position
     is guarded. `my-mod.py` still anchors whole."""
-    got = [
-        m.group(1)
-        for m in _RELATIVE_CITATION_RE.finditer("pinned in src/my-mod.py today")
-    ]
+    got = [m.group(1) for m in _CITED_FILE_RE.finditer("pinned in src/my-mod.py today")]
     assert got == ["src/my-mod.py"]
 
 
@@ -2655,7 +2650,7 @@ def test_windows_drive_spaced_path_in_backticks_extracted() -> None:
     most common spaced path on Windows was silently dropped."""
     body = r"installed under `C:\Program Files\bettermemory-test-noexist` there"
     report = detect_path_drift(body)
-    assert "C:\\Program Files\\bettermemory-test-noexist" in report.checked
+    assert "C:\\Program Files\\bettermemory-test-noexist" in _seen_on_a_drive(report)
 
 
 def test_url_route_suppressed_by_domain_cross_reference() -> None:
@@ -2852,7 +2847,7 @@ def test_tilde_and_absolute_spellings_dedup_to_one_claim() -> None:
 def test_windows_spaced_path_with_continuation_extracted() -> None:
     body = r"runtime at `C:\Program Files\bm-noexist\node.exe` per IT policy"
     report = detect_path_drift(body)
-    assert "C:\\Program Files\\bm-noexist\\node.exe" in report.checked
+    assert "C:\\Program Files\\bm-noexist\\node.exe" in _seen_on_a_drive(report)
 
 
 def test_three_word_terminal_spaced_dir_in_backticks(tmp_path: Path) -> None:
@@ -3171,11 +3166,16 @@ def test_existing_parent_directory_still_reports_real_drift(tmp_path: Path) -> N
     assert str(gone) in report.missing
 
 
+#: A folder that every machine of this system has.
+_KEPT = "C:/Windows" if sys.platform == "win32" else "/etc"
+
+
 def test_extensioned_candidate_still_reports_missing() -> None:
     """A terminal extension reads as a file even when the parent is
-    absent — `/srv/app/config.yaml` is a config path, not a route."""
-    report = detect_path_drift("Config at `/srv/app/config.yaml` on the box.")
-    assert "/srv/app/config.yaml" in report.missing
+    absent, where this machine has the folder the path starts at."""
+    named = f"{_KEPT}/bm-nope/config.yaml"
+    report = detect_path_drift(f"Config at `{named}` on the box.")
+    assert named in report.missing
 
 
 def test_remote_path_under_an_existing_root_still_reports_missing() -> None:
@@ -3255,14 +3255,14 @@ def test_extractor_dedupes_so_the_per_candidate_buckets_cannot_double_count() ->
     """
     body = (
         "Route `/admin/macros` is registered; see `/admin/macros` in the router. "
-        "Config at `/etc/bm-audit-nope.conf`, again at /etc/bm-audit-nope.conf."
+        f"Config at `{_KEPT}/bm-audit-nope.conf`, again at {_KEPT}/bm-audit-nope.conf."
     )
     candidates = _extract_candidates(body)
     paths = [path for path, _, _ in candidates]
     assert len(paths) == len(set(paths)), paths
     # Both repeats really were repeats — otherwise the assertion above is
     # vacuously true on a body that never duplicated anything.
-    assert sorted(paths) == ["/admin/macros", "/etc/bm-audit-nope.conf"]
+    assert sorted(paths) == ["/admin/macros", f"{_KEPT}/bm-audit-nope.conf"]
 
     # The consequence the removed guard was trying to buy, now a property
     # of the input rather than of a defensive branch.
@@ -4157,7 +4157,7 @@ def test_home_env_spelled_attestation_reads_verified_not_claim_anchored(
 
 def test_anchored_relative_citation_miss_is_claim_anchored(tmp_path: Path) -> None:
     """The filtered body citation. It escalates because the FILTER earns
-    it: a raw `_RELATIVE_CITATION_RE` match is prose noise, and what
+    it: a raw `_CITED_FILE_RE` match is prose noise, and what
     reaches the stat has survived the directory-segment, host-shape,
     extension, placeholder and live-parent rules inside a worktree the
     memory itself recorded."""

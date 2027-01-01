@@ -5,11 +5,10 @@ The native build reads them in
 ``native/crates/bettermemory-core/src/origin_capture.rs``. Nothing runs:
 `identity.workspace_declaration`, `Path.cwd`, `os.path.realpath`,
 `time.monotonic`, `time.time`, `_capture_signature`,
-`_probe_worktree_root`, `_git_remote_url_and_alternates`, `_git_branch`
+`_probe_worktree_root`, `_git_remote_url`, `_git_branch`
 and `_UNANSWERED.count` answer as the step says, and each read is logged
 with its arguments in order. The cache is the real `_ORIGIN_CACHE`,
-cleared before each row; `_register_caller_alternates` is the real one
-over an empty registry, each call logged. POSIX only: `str(Path(...))`
+cleared before each row. POSIX only: `str(Path(...))`
 spells every path as the host's `Path` does.
 
 A row is a sequence of captures over one cache, ``{"n": name, "s":
@@ -36,17 +35,16 @@ header's ``defaults`` give the rest):
 - ``sig``: the answers of the signature reads in turn, the last one
   repeated: a token or ``{"raise": class}``;
 - ``root``: ``[root, indeterminate, refusal]`` (``"@"`` for the probed
-  directory) or ``{"raise": class}``; ``remote``: ``[repo, alternates,
-  unread]``; ``branch``; ``move``: the probe (``root``, ``remote`` or
+  directory) or ``{"raise": class}``; ``remote``: ``[repo, unread]``; ``branch``; ``move``: the probe (``root``, ``remote`` or
   ``branch``) that moves the count by one;
 - ``bulk``: ``n`` captures of ``/w/d<i>``, ``i`` in ``range(n)``, with
   the step's other answers.
 
-An outcome holds ``calls`` (the reads and registrations in order),
-``origin`` (``[cwd, repo, branch, worktree_root, source, alternates,
+An outcome holds ``calls`` (the reads in order),
+``origin`` (``[cwd, repo, branch, worktree_root, source,
 indeterminate, refusal]``) or ``raise`` (the class), and the cache's
 change: ``put``, each entry remembered in the step, newest last, as
-``[key, captured_at, captured_wall, alternates, token, origin]`` (the
+``[key, captured_at, captured_wall, token, origin]`` (the
 clocks as their `repr`), and ``gone``, the keys evicted. A bulk outcome
 holds ``origin`` and ``entry`` (each capture's, ``"@"`` standing for its
 directory), ``range`` (``[first, end)``, the indices of the directories
@@ -78,7 +76,7 @@ DEFAULTS: dict[str, Any] = {
     "t": ["100.0", "1000.0"],
     "sig": ["s"],
     "root": ["@", False, None],
-    "remote": [None, [], False],
+    "remote": [None, False],
     "branch": None,
 }
 
@@ -105,7 +103,6 @@ def _origin(found: origin.Origin) -> list[Any]:
         _t(found.branch),
         _t(found.worktree_root),
         _t(found.source),
-        [_t(a) for a in found._repo_url_alternates],
         found._git_indeterminate,
         _t(found._git_refusal),
     ]
@@ -118,7 +115,6 @@ def _entry(key: str, entry: origin._OriginEntry) -> list[Any]:
         _t(key),
         repr(entry.captured_at),
         repr(entry.captured_wall),
-        [_t(a) for a in entry.alternates],
         token,
         _origin(entry.origin),
     ]
@@ -255,22 +251,16 @@ def _scripted(step: dict[str, Any], log: list[Any], counter: _Count) -> Any:
         moved("root")
         return (str(cwd) if answer[0] == "@" else answer[0], answer[1], answer[2])
 
-    def remote(cwd: Path) -> tuple[str | None, tuple[str, ...], bool]:
+    def remote(cwd: Path) -> tuple[str | None, bool]:
         log.append(["remote", _t(str(cwd))])
         moved("remote")
-        repo, alternates, unread = script["remote"]
-        return repo, tuple(alternates), unread
+        repo, unread = script["remote"]
+        return repo, unread
 
     def branch(cwd: Path) -> str | None:
         log.append(["branch", _t(str(cwd))])
         moved("branch")
         return script["branch"]
-
-    register = origin._register_caller_alternates
-
-    def registered(repo: str, alternates: tuple[str, ...]) -> None:
-        log.append(["reg", _t(repo), [_t(a) for a in alternates]])
-        register(repo, alternates)
 
     stack = mock.patch.multiple(
         origin,
@@ -278,9 +268,8 @@ def _scripted(step: dict[str, Any], log: list[Any], counter: _Count) -> Any:
         time=types.SimpleNamespace(monotonic=clock("mono", 0), time=clock("wall", 1)),
         _capture_signature=signature,
         _probe_worktree_root=root,
-        _git_remote_url_and_alternates=remote,
+        _git_remote_url=remote,
         _git_branch=branch,
-        _register_caller_alternates=registered,
         _UNANSWERED=counter,
     )
     return (
@@ -332,29 +321,24 @@ def _shape(value: Any, key: str) -> Any:
 def _row(name: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
     origin._clear_origin_cache()
     outcomes = []
-    with mock.patch.object(origin, "_CALLER_REPO_ALTERNATES", {}):
-        for step in steps:
-            before = dict(origin._ORIGIN_CACHE)
-            _, outcome = _run(step)
-            after = origin._ORIGIN_CACHE
-            put = [(k, e) for k, e in after.items() if before.get(k) is not e]
-            gone = [_t(k) for k in before if k not in after]
-            if "bulk" in step:
-                shapes = [_shape(_entry(k, e)[1:], k) for k, e in put]
-                assert all(s == shapes[0] for s in shapes), "every bulk entry alike"
-                first, last = (
-                    int(k.removeprefix("/w/d")) for k in (put[0][0], put[-1][0])
-                )
-                assert [k for k, _ in put] == [
-                    f"/w/d{i}" for i in range(first, last + 1)
-                ]
-                outcome["range"] = [first, last + 1]
-                outcome["entry"] = shapes[0]
-            elif put:
-                outcome["put"] = [_entry(k, e) for k, e in put]
-            if gone:
-                outcome["gone"] = gone
-            outcomes.append(outcome)
+    for step in steps:
+        before = dict(origin._ORIGIN_CACHE)
+        _, outcome = _run(step)
+        after = origin._ORIGIN_CACHE
+        put = [(k, e) for k, e in after.items() if before.get(k) is not e]
+        gone = [_t(k) for k in before if k not in after]
+        if "bulk" in step:
+            shapes = [_shape(_entry(k, e)[1:], k) for k, e in put]
+            assert all(s == shapes[0] for s in shapes), "every bulk entry alike"
+            first, last = (int(k.removeprefix("/w/d")) for k in (put[0][0], put[-1][0]))
+            assert [k for k, _ in put] == [f"/w/d{i}" for i in range(first, last + 1)]
+            outcome["range"] = [first, last + 1]
+            outcome["entry"] = shapes[0]
+        elif put:
+            outcome["put"] = [_entry(k, e) for k, e in put]
+        if gone:
+            outcome["gone"] = gone
+        outcomes.append(outcome)
     origin._clear_origin_cache()
     return {"n": name, "s": steps, "o": outcomes}
 
@@ -362,7 +346,7 @@ def _row(name: str, steps: list[dict[str, Any]]) -> dict[str, Any]:
 def _rows() -> list[dict[str, Any]]:
     r: dict[str, Any] = {"cwd": "/w/r"}
     remote: dict[str, Any] = {
-        "remote": [_URL, ["git@h:o/r", "gh:o/r"], False],
+        "remote": [_URL, False],
         "branch": "main",
     }
     rows: list[tuple[str, list[dict[str, Any]]]] = [
@@ -427,16 +411,15 @@ def _rows() -> list[dict[str, Any]]:
         ("no directory is never kept", [{**r, "root": [None, True, None]}]),
         (
             "an unread remote is never kept",
-            [{**r, "remote": [None, [], True], "branch": "main"}],
+            [{**r, "remote": [None, True], "branch": "main"}],
         ),
         (
-            "a remote's alternates on a miss and a hit",
+            "a remote on a miss and a hit",
             [
                 {"cwd": "/w/r/sub", "root": ["/w/r", False, None], **remote},
                 {"cwd": "/w/r/sub"},
             ],
         ),
-        ("a remote without alternates", [{**r, "remote": [_URL, [], False]}]),
         (
             "the root probe left unanswered",
             [{**r, "root": [None, True, None], "move": "root"}],
@@ -448,7 +431,7 @@ def _rows() -> list[dict[str, Any]]:
         (
             "a surrogate-escaped cwd",
             [
-                {"cwd": "/w/caf\udce9", "remote": [_URL, [], False]},
+                {"cwd": "/w/caf\udce9", "remote": [_URL, False]},
                 {"cwd": "/w/caf\udce9"},
             ],
         ),

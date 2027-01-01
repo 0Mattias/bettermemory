@@ -9,9 +9,10 @@
 mod common;
 mod key_read_support;
 use bettermemory_core::log::{
-    compute_mac, fingerprint, ring::KeyFiles, Key, LogRow, LogSource, VerifyError, REKEY,
+    compute_mac, fingerprint, ring::KeyFiles, Key, LogRow, LogSource, REKEY,
 };
 use bettermemory_core::pyvalue::{PyError, PyValue};
+use bettermemory_core::store::provenance::ConnSource;
 use bettermemory_core::store::{
     create::{create, System},
     key_read::open_reader::{binding, reader_keys, Binding, ReaderKeys},
@@ -350,16 +351,15 @@ impl LogSource for Unread {
     }
 }
 
-fn class(error: &VerifyError<StoreError>) -> &'static str {
+fn class(error: &StoreError) -> &'static str {
     match error {
-        VerifyError::Py(e) => e.name(),
-        VerifyError::Source(StoreError::NotUtf8 { .. }) => "OperationalError",
-        VerifyError::Source(e) => panic!("unexpected source failure {e:?}"),
+        StoreError::NotUtf8 { .. } => "OperationalError",
+        e => panic!("unexpected source failure {e:?}"),
     }
 }
 
 /// The built steps of a read-only open, then the reader's keys.
-fn open(case: &Case) -> Result<(StoreFile, KeyState, ReaderKeys), String> {
+fn open(case: &Case) -> Result<(KeyState, ReaderKeys), String> {
     let store = StoreFile::open(&case.path).map_err(|e| format!("{e:?}"))?;
     let meta = store.meta().map_err(|e| format!("{e:?}"))?;
     let shown = cps(case.path.to_str().unwrap());
@@ -385,8 +385,9 @@ fn open(case: &Case) -> Result<(StoreFile, KeyState, ReaderKeys), String> {
     let state = physical.state;
     assert_ne!(binding(&state, false), Binding::Owner);
     let ring = load_key_ring(&keys_dir, &case.store_id).unwrap();
-    let keys = reader_keys(&store, &ring, &state).map_err(|e| class(&e).to_owned())?;
-    Ok((store, state, keys))
+    let keys = reader_keys(&ConnSource(store.connection()), &ring, &state)
+        .map_err(|e| class(&e).to_owned())?;
+    Ok((state, keys))
 }
 
 fn withheld(case: &Case, path: Option<&Path>) -> Value {
@@ -399,26 +400,25 @@ fn withheld(case: &Case, path: Option<&Path>) -> Value {
 }
 
 fn observe(case: &Case) -> Value {
-    let (store, state, keys) = match open(case) {
+    let (state, keys) = match open(case) {
         Ok(opened) => opened,
         Err(raised) => return json!({ "raised": raised }),
     };
     let ring = load_key_ring(case.ring.keys_dir(), &case.store_id).unwrap();
-    // The anchor's file nested past the JSON limit for one more call, then
-    // put back as it was.
+    // The anchor's file is read where a sound anchor in it and none decide
+    // apart over a log that cannot be read; it is put back as it was.
     let origin_path = case.ring.origin_path();
     let kept = fs::read(&origin_path).ok();
-    fs::write(&origin_path, deep_text()).unwrap();
-    let probed = reader_keys(&store, &ring, &state);
+    let sound = format!(r#"{{"seq": 1, "mac": "{}"}}"#, "a".repeat(64));
+    let probe = |text: &str| {
+        fs::write(&origin_path, text).unwrap();
+        reader_keys(&Unread, &ring, &state).is_ok()
+    };
+    let origin_read = probe(&sound) != probe("none");
     match &kept {
         Some(bytes) => fs::write(&origin_path, bytes).unwrap(),
         None => fs::remove_file(&origin_path).unwrap(),
     }
-    let origin_read = match probed {
-        Err(VerifyError::Py(PyError::RecursionError)) => true,
-        Ok(_) => false,
-        Err(e) => panic!("{}", class(&e)),
-    };
     let log_read = reader_keys(&Unread, &ring, &state).is_err();
     let current = case.ring.load_current().ok().flatten();
     json!({

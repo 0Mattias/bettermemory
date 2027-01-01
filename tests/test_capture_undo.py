@@ -306,13 +306,13 @@ async def test_review_lists_outcomes_members_refusals_and_undos(
     assert batch.batch in text and "2 undone" in text
 
 
-async def test_review_and_sample_read_a_malformed_undo_row_as_nothing(
+async def test_review_reads_a_malformed_undo_row_as_nothing(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ENG-185: `review` and `live_members` read each undo row with a bare
+    """ENG-185: `review` read each undo row with a bare
     `json.loads(...).get("memory_ids")`, so a payload that is not an object,
-    or ids that are not a list of strings, raised out of `capture review`
-    and `capture sample`. They read the rows as `capture.undone_hashes`
+    or ids that are not a list of strings, raised out of `capture review`.
+    It reads the rows as `capture.undone_hashes`
     does: what is malformed contributes nothing, and a well-formed id
     still counts."""
     batch, ids = await _captured(world)
@@ -332,8 +332,7 @@ async def test_review_and_sample_read_a_malformed_undo_row_as_nothing(
     monkeypatch.setattr(world.store, "capture_rows", with_a_list_payload)
     (row,) = capture_review.review(world.store)["batches"]
     assert (row["members"], row["undone"]) == (2, 1)
-    live = capture_review.live_members(world.store)
-    assert [member.memory_id for member, _ in live] == [ids[0]]
+    assert capture.undone_ids(world.store) == {ids[1]}
 
 
 async def test_undo_leaves_what_the_user_said_again_or_made_a_rule(

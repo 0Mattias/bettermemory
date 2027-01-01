@@ -8,7 +8,9 @@ mod common;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Barrier};
 
-use bettermemory_core::session::{SessionRegistry, SessionState, DEFAULT_MAX_CLIENTS};
+use bettermemory_core::session::{
+    default_registry, SessionRegistry, SessionState, System, DEFAULT_MAX_CLIENTS,
+};
 use common::session::{cps, text, Fx};
 
 fn fx() -> Fx {
@@ -170,15 +172,16 @@ fn concurrent_first_requests_make_one_state() {
 
 #[test]
 fn system_effects_spell_as_the_reference() {
-    let st = bettermemory_core::session::get_state();
+    let of_no_key = || default_registry().for_request(None, &mut System);
+    let st = of_no_key();
     let sid = st.lock().session_id.clone();
     assert_eq!(sid.len(), 21);
     assert!(sid.starts_with("sess_"));
     assert!(sid[5..]
         .chars()
         .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
-    assert!(Arc::ptr_eq(&st, &bettermemory_core::session::get_state()));
+    assert!(Arc::ptr_eq(&st, &of_no_key()));
     use bettermemory_core::session::Effects;
-    let t = bettermemory_core::session::System.time();
+    let t = System.time();
     assert!(t > 1.7e9);
 }

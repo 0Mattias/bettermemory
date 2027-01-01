@@ -3,7 +3,7 @@ as the probe reads it, or None.
 
 Every surface that judges or hashes a prompt reads it here: the prompt
 recall (the UserPromptSubmit payload's text, `owner_text`), and the Stop
-audit, capture's stretch reader and the recall review (a transcript row,
+audit, capture's stretch reader and the RS read scripts (a transcript row,
 `owner_prompt`). A row is judged by its marks first and its text second.
 
 Marks. A row flagged ``isMeta`` (a skill or command expansion, the wrapper
@@ -34,14 +34,16 @@ holds for the next turn and writes to the transcript as a row of type
 ``attachment`` carrying a ``queued_command`` (`queued_text`). Such a row
 is no turn of its own, so `is_submitted` and `owner_prompt` do not read
 it; the readers that account for every prompt the owner typed (the
-recall review, the RS read scripts) read it beside the submitted rows
+RS read scripts) read it beside the submitted rows
 and judge its words by `owner_text`, as a submitted row's are judged.
 """
 
 from __future__ import annotations
 
 import re
+from collections import deque
 from collections.abc import Iterator, Mapping
+from itertools import zip_longest
 from typing import Any
 
 #: The most characters of a prompt the probe reads.
@@ -50,19 +52,22 @@ PROMPT_CUT_CHARS = 2_000
 #: The app's envelope blocks: material it wraps around or ahead of what
 #: the owner typed (a session's first prompt opens with reminder blocks,
 #: a paste is handed over as a block, an artifact view names the page the
-#: owner looks at). A complete block is removed wherever it stands, in
-#: this order: reminders and pastes first, as the probe removed them
-#: before artifact views joined the set, so a prompt without an artifact
-#: view reads byte for byte as it did and the hashes the log holds keep
-#: matching.
+#: owner looks at, the VS Code extension puts the open file's path and the
+#: selected text before the prompt). A complete block is removed wherever it
+#: stands, in this order: reminders and pastes first, as the probe removed
+#: them before the others joined the set, so a prompt without one of those
+#: reads byte for byte as it did and the hashes the log holds keep matching.
 ENVELOPE_TAGS: tuple[str, ...] = (
     "system-reminder",
     "pasted_content",
     "artifact-view-context",
+    "ide_opened_file",
+    "ide_selection",
 )
 
 #: The openings of text the harness composes and no one typed: background
 #: task notifications, slash-command bookkeeping and stdout wrappers, a
+#: ``!`` command with what it printed, a
 #: message from another session (the tagged body the prompt hook receives,
 #: and the wrapper sentence the transcript keeps it behind), the app's
 #: side-session notes, scheduled-task payloads, and the line the harness
@@ -79,6 +84,9 @@ HARNESS_OPENINGS: tuple[str, ...] = (
     "<command-message>",
     "<local-command-stdout>",
     "<local-command-caveat>",
+    "<bash-input>",
+    "<bash-stdout>",
+    "<bash-stderr>",
     "<agent-message",
     "<cross-session-message",
     "<side-sessions-event",
@@ -96,12 +104,13 @@ COMPOSED_OPENINGS: tuple[str, ...] = (
 #: The ``turnOrigin`` of a row the owner submitted.
 HUMAN_ORIGIN = "human"
 
+#: The patterns of the first three; `_blocks` finds the others.
 _ENVELOPES: tuple[re.Pattern[str], ...] = tuple(
     re.compile(
         rf"<{re.escape(tag)}\b[^>]*?(?:/>|>.*?</{re.escape(tag)}\s*>)",
         re.DOTALL | re.IGNORECASE,
     )
-    for tag in ENVELOPE_TAGS
+    for tag in ENVELOPE_TAGS[:3]
 )
 
 
@@ -157,10 +166,60 @@ def _blocks(low: str, tag: str) -> Iterator[tuple[int, int]]:
         yield start, at
 
 
-def _without_blocks(text: str, tag: str, envelope: re.Pattern[str]) -> str:
+_PASTE_OPENS = '<pasted_content id="'
+_PASTE_CLOSES = '</pasted_content id="'
+#: More characters than such an id has.
+_ID_CHARS = 200
+
+
+def _named(text: str, at: int) -> str:
+    """The id in quotes that starts at `at`; "" for none."""
+    name, quote, _ = text[at : at + _ID_CHARS].partition('"')
+    return name if quote else ""
+
+
+def _without_pastes(text: str) -> str:
+    """`text` with each paste whose two tags carry one ``id`` replaced by a
+    space, whatever stands between them. Claude Code marks a paste so where it
+    can: the id is new for every prompt, so a closing tag inside the paste ends
+    nothing. One reading for the closing tags and one for the opening ones,
+    since a text full of tags that never close would hold up the daemon."""
+    closings: dict[str, deque[int]] = {}
+    at = 0
+    while (start := text.find(_PASTE_CLOSES, at)) >= 0:
+        at = start + len(_PASTE_CLOSES)
+        name = _named(text, at)
+        if name and text.startswith('">', at + len(name)):
+            closings.setdefault(name, deque()).append(start)
+    if not closings:
+        return text
+    kept: list[str] = []
+    at = seek = 0
+    shut = -1
+    while (start := text.find(_PASTE_OPENS, seek)) >= 0:
+        seek = start + len(_PASTE_OPENS)
+        if shut < seek:
+            shut = text.find(">", seek)
+            if shut < 0:
+                break
+        name = _named(text, seek)
+        ends = closings.get(name, deque())
+        while ends and ends[0] < shut:
+            ends.popleft()
+        if ends:
+            kept.append(text[at:start])
+            at = seek = ends[0] + len(f'{_PASTE_CLOSES}{name}">')
+    kept.append(text[at:])
+    return " ".join(kept)
+
+
+def _without_blocks(text: str, tag: str, envelope: re.Pattern[str] | None) -> str:
     """`text` with each complete `tag` block replaced by a space."""
     low = text.translate(_LIKE_ASCII).lower()
-    if low.count(f"<{tag}") <= _FEW_OPENINGS:
+    opened = low.count(f"<{tag}")
+    if not opened:
+        return text
+    if envelope is not None and opened <= _FEW_OPENINGS:
         return envelope.sub(" ", text)
     kept: list[str] = []
     at = 0
@@ -177,7 +236,8 @@ def probe_text(text: str, *, cut: bool = True) -> str:
     `PROMPT_CUT_CHARS`, its first and its last half that many characters,
     with a line break between them. With `cut` False the words are kept whole, for a
     reader that counts them rather than probes them (capture)."""
-    for tag, envelope in zip(ENVELOPE_TAGS, _ENVELOPES, strict=True):
+    text = _without_pastes(text)
+    for tag, envelope in zip_longest(ENVELOPE_TAGS, _ENVELOPES):
         text = _without_blocks(text, tag, envelope)
     if not cut or len(text) <= PROMPT_CUT_CHARS:
         return text

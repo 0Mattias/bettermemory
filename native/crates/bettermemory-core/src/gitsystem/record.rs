@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use crate::fsdata::{Flavour, Fs};
 use crate::gitconfig::legacy::{self, Stamp, UNSTATED};
 use crate::gitconfig::paths;
-use crate::json::{self, DumpOptions, LoadError};
+use crate::json::{self, DumpOptions};
 use crate::pyvalue::{self, PyError, PyStr, PyValue};
 use crate::store::caller::json_bytes;
 use crate::store::create::owner_only_dir;
@@ -504,7 +504,6 @@ impl<F: Fs> Place<'_, F> {
         };
         let raw = match json::loads_detailed(&text) {
             Ok(raw) => raw,
-            Err(LoadError::Recursion) => return Err(PyError::RecursionError),
             Err(_) => return Ok(Vec::new()),
         };
         if !matches!(raw, PyValue::Dict(_)) {

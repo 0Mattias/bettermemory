@@ -365,6 +365,24 @@ pub(super) fn recorded_key(conn: &Connection) -> Result<Option<String>, WriteErr
     .transpose()
 }
 
+/// `store_ends.ENDS_SINCE_KEY`.
+const ENDS_SINCE_KEY: &str = "valid_until_since";
+
+/// `store_ends.note_end`: say in meta that records with an end date start
+/// at the row `seq`, when `payload`, a `memory_put`'s, holds the first one.
+fn note_end(conn: &Connection, payload: &PyValue, seq: i64) -> Result<(), WriteError> {
+    let until = payload
+        .get("memory")
+        .and_then(|record| record.get("valid_until"));
+    if until.is_some_and(|until| *until != PyValue::None) {
+        conn.execute(
+            "INSERT OR IGNORE INTO meta(key, value) VALUES (?, ?)",
+            (ENDS_SINCE_KEY, seq.to_string()),
+        )?;
+    }
+    Ok(())
+}
+
 fn rolled_back(store: &WritableStore) -> WriteError {
     WriteError::RolledBack(store.path().display().to_string())
 }
@@ -832,6 +850,9 @@ impl Transaction<'_> {
         session: Option<&str>,
     ) -> Result<LogRow, WriteError> {
         let row = self.append(kind, payload, session)?;
+        if kind == "memory_put" {
+            note_end(&self.store.conn, payload, row.seq)?;
+        }
         // The caller's payload, as `_mutate` applies its mapping; the row
         // holds its canonical text, which `refold` replays.
         Applier::live(&self.store.conn)

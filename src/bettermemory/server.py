@@ -30,7 +30,7 @@ consuming model sees an identical list):
 
 That is five tools, all registered. Curation is the command line's
 (``bettermemory review``, ``memory``, ``project``, ``tombstones``,
-``health``, ``rename-scope``). ``tests/contract/golden/tool_surface.json``
+``rename-scope``). ``tests/contract/golden/tool_surface.json``
 pins the list as the server serves it.
 """
 

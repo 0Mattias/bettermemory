@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import random
+import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -144,6 +146,48 @@ def test_anchored_values_follow_the_preposition_or_the_object() -> None:
     assert "yarn" in anchored_values("The web monorepo switched to yarn workspaces.")
     # No value slot in the clause: nothing is read off it.
     assert anchored_values(_CANARY_BACK) == set()
+
+
+def _values_of_whole_clauses(body: str) -> set[str]:
+    """`anchored_values`, reading every word of each cue's clause."""
+    out: set[str] = set()
+    low = body.lower()
+    for cue in supersession._CUE_RE.finditer(low):
+        clause = supersession._CLAUSE_RE.split(low[cue.end() :], maxsplit=1)[0]
+        words = supersession._WORD_RE.findall(clause)
+        slot = words[:3]
+        if not supersession.CHANGE_CUES[cue.group(1)]:
+            preps = [n for n, w in enumerate(slot) if w in supersession._VALUE_PREPS]
+            slot = words[preps[0] + 1 : preps[0] + 4] if preps else []
+        tokens = [supersession._first_content_token(word) for word in slot]
+        out.update([token for token in tokens if token][:1])
+    return out
+
+
+def test_anchored_values_are_those_of_the_whole_clause() -> None:
+    rng = random.Random(0)
+    pieces = [
+        *supersession.CHANGE_CUES,
+        *"to on in at into the a port 9443 3.12 v1. .5 a.b x-y Redis \u0130 (".split(),
+        *". ; : \n ! ... , -".split(" "),
+    ]
+    read = 0
+    for _ in range(3_000):
+        words = rng.choices(pieces, k=rng.randint(1, 25))
+        body = "".join(word + rng.choice(("", " ", " ", " ")) for word in words)
+        values = anchored_values(body)
+        assert values == _values_of_whole_clauses(body), body
+        read += bool(values)
+    assert read > 500
+
+
+def test_a_sentence_of_change_cues_is_read_in_one_go() -> None:
+    """Forty kilobytes took seven seconds of a write."""
+    body = "The port moved to 9443 " + "now moved to " * 3_000
+    began = time.process_time()
+    assert claim_sized(body)
+    assert not detect_supersession(body, []).supersedes
+    assert time.process_time() - began < 1.5
 
 
 def test_value_tokens_are_numbers_compounds_and_proper_nouns() -> None:
@@ -307,7 +351,9 @@ def test_a_claim_on_another_part_of_the_subject_is_filed() -> None:
 #: are easy to mistake: another service, environment, person or part, in the
 #: same words and with a change word. "qualified" holds true pairs where the
 #: older note says which one it speaks of, or one thing more, and the newer
-#: one does not.
+#: one does not. "beside" is 208 true pairs, a note and a change of something
+#: near it, and 60 changes, written by a hand that had not read the rule: one
+#: true note was replaced then, by "the office kitchen moved".
 _PAIRS = [
     json.loads(line)
     for line in (_ROOT / "tests" / "fixtures" / "change_reading" / "pairs.jsonl")
@@ -367,14 +413,14 @@ def test_the_pairs_of_a_night_check_are_pinned() -> None:
         ("replaces", "replaces"): 18,
         ("replaces", "disputes"): 15,
         ("replaces", "nothing"): 32,
-        ("nothing", "nothing"): 155,
-        ("nothing", "disputes"): 8,
+        ("nothing", "nothing"): 156,
+        ("nothing", "disputes"): 7,
     }
 
 
 def test_no_true_pair_takes_the_older_note_out_of_force() -> None:
     """A wrong link hides a true memory, so a pair in doubt is filed and both
-    notes stay: of 874 true pairs none is replaced, and 303 of them were
+    notes stay: of 1,082 true pairs none is replaced, and 511 of them were
     first read by `_surely_one` after it was written."""
     counts = Counter(
         (p["set"] == "hard", p["want"], _outcome(p["old"], p["new"])) for p in _PAIRS
@@ -399,12 +445,49 @@ def test_an_older_note_that_says_more_stays_and_is_marked() -> None:
     assert [p for p in pairs if _outcome(p["old"], p["new"]) != "disputes"] == []
 
 
+def test_the_pairs_beside_a_change_are_pinned() -> None:
+    counts = Counter(
+        (p["want"], _outcome(p["old"], p["new"]))
+        for p in _PAIRS
+        if p["set"] == "beside"
+    )
+    assert counts == {
+        ("nothing", "nothing"): 193,
+        ("nothing", "disputes"): 15,
+        ("replaces", "replaces"): 31,
+        ("replaces", "disputes"): 2,
+        ("replaces", "nothing"): 27,
+    }
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            "The API server listens on port 8080.",
+            "The API server debug port is 9100.",
+        ),
+        (
+            "The mail server's admin port is 9100.",
+            "The mail server listens on port 8080.",
+        ),
+        (
+            "The clinic's emergency phone is 5550142.",
+            "The clinic's phone is 5550100.",
+        ),
+    ],
+)
+def test_a_value_named_more_closely_is_a_second_one(old: str, new: str) -> None:
+    """A debug port says nothing against the port."""
+    assert _outcome(old, new) == _outcome(new, old) == "nothing"
+
+
 def test_what_is_replaced_unasked_is_pinned() -> None:
     """The cost of the doubt: a change that is only marked leaves two notes."""
     counts = Counter(
         _outcome(p["old"], p["new"]) for p in _PAIRS if p["want"] == "replaces"
     )
-    assert counts == {"replaces": 154, "disputes": 177, "nothing": 260}
+    assert counts == {"replaces": 185, "disputes": 179, "nothing": 287}
 
 
 @pytest.mark.parametrize(
@@ -818,7 +901,7 @@ async def test_cue_less_divergence_files_a_conflict(store: Store) -> None:
     assert row["id"] == old["id"]
     assert (row["new_value"], row["old_value"]) == ("9443", "8443")
     assert "cue" not in row
-    assert "`bettermemory review conflicts`" in new["hint"]
+    assert "`bettermemory review conflicts --resolve" in new["hint"]
 
     (pending,) = ConflictQueue(store).pending()
     assert pending.id == row["pair_id"]

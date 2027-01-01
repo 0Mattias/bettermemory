@@ -64,6 +64,10 @@ def _args(**over: object) -> argparse.Namespace:
     return argparse.Namespace(**base)
 
 
+def _run(args: argparse.Namespace) -> None:
+    cli_rollback.run(args, sub_parser=argparse.ArgumentParser(prog="rollback"))
+
+
 @pytest.fixture
 def store(memory_dir: Path) -> Store:
     return Store(memory_dir)
@@ -73,7 +77,7 @@ def store(memory_dir: Path) -> Store:
 def _isolate_store(memory_dir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Point every CLI path in this module at the tmp store.
 
-    `cli_rollback.run` goes through `cli_context()`, which resolves the
+    `_run` goes through `cli_context()`, which resolves the
     REAL config — so without this a `--apply --yes` gate would commit a
     rollback against the developer's own `~/.claude-memory`. Autouse
     because the cost of remembering it per-test is a destroyed store.
@@ -190,7 +194,7 @@ def test_g4_dry_run_commits_nothing(
     before = {m.id for m in store.load_all()}
     assert before, "premise failed: empty store proves nothing"
 
-    cli_rollback.run(_args())
+    _run(_args())
 
     assert {m.id for m in store.load_all()} == before
     assert "Dry run — nothing was removed" in capsys.readouterr().out
@@ -210,7 +214,7 @@ def test_g5_apply_without_yes_refuses_and_exits_nonzero(
     before = {m.id for m in store.load_all()}
 
     with pytest.raises(SystemExit) as exc:
-        cli_rollback.run(_args(apply=True))
+        _run(_args(apply=True))
     assert exc.value.code == 1
 
     assert {m.id for m in store.load_all()} == before, (
@@ -225,7 +229,7 @@ def test_g5b_apply_with_yes_commits(store: Store) -> None:
     doomed = store.write(
         content="written by the rolled-back agent", scopes=["tools"], actor=HERMES
     )
-    cli_rollback.run(_args(apply=True, yes=True))
+    _run(_args(apply=True, yes=True))
     assert doomed.id not in {m.id for m in store.load_all()}
 
 
@@ -319,9 +323,37 @@ def test_g8_naive_since_is_refused(
     shift the window by hours, so it is refused — the same contract
     `--acknowledge-misses-before` carries, now from one shared parser."""
     with pytest.raises(SystemExit) as exc:
-        cli_rollback.run(_args(since="2026-09-01T10:00:00"))
+        _run(_args(since="2026-09-01T10:00:00"))
     assert exc.value.code == 1
     assert "missing a UTC offset" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("typed", "offered"),
+    [
+        ("2026-09-01T10:00:00", "2026-09-01T10:00:00Z"),
+        ("2026-09-01 10:00", "2026-09-01T10:00:00Z"),
+        ("2026-09-01", "2026-09-01T00:00:00Z"),
+        ("2026-02-30", None),
+    ],
+)
+def test_a_since_with_no_offset_is_offered_one_that_works(
+    typed: str,
+    offered: str | None,
+    store: Store,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The message names the typed moment in UTC, in a spelling the command
+    takes: it used to add a midnight to a value that had a time, and to a
+    day that is none."""
+    with pytest.raises(SystemExit):
+        _run(_args(since=typed))
+    told = capsys.readouterr().err
+    if offered is None:
+        assert f"{typed}T" not in told
+        return
+    assert f"'{offered}'" in told
+    _run(_args(since=offered))
 
 
 def test_g8b_far_future_since_warns_rather_than_refusing(
@@ -338,7 +370,7 @@ def test_g8b_far_future_since_warns_rather_than_refusing(
     )
     future = (datetime.now(timezone.utc) + timedelta(days=365 * 100)).isoformat()
 
-    cli_rollback.run(_args(since=future.replace("+00:00", "Z")))
+    _run(_args(since=future.replace("+00:00", "Z")))
 
     captured = capsys.readouterr()
     assert "warning" in captured.err

@@ -147,7 +147,7 @@ fn cell(v: &SqlValue) -> Value {
         SqlValue::Integer(i) => json!(i),
         SqlValue::Real(f) => json!({ "$float": bettermemory_core::float_repr::repr(*f) }),
         SqlValue::Text(t) => json!(t),
-        SqlValue::Blob(b) => json!({ "$bytes": hex(b) }),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => json!({ "$bytes": hex(b) }),
     }
 }
 

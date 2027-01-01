@@ -7,7 +7,7 @@ use bettermemory_core::cli::common::read_only_path::{
     read_only_store_path, read_only_store_path_at, PathError, PathGuards, WarningError,
 };
 use bettermemory_core::store::{create, StoreFile};
-use bettermemory_core::unicode::cps;
+use bettermemory_core::unicode::{cps, to_string};
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::Path;
@@ -129,13 +129,14 @@ fn platform_config_and_passwd() {
             Path::new("/.claude-memory/memory.sqlite")
         );
         env::set_var("HOME", "~");
-        let Err(PathError::Raised(e)) = select() else {
-            panic!("unavailable platformdirs home")
+        let Err(PathError::Exit(e)) = select() else {
+            panic!("no home folder is known")
         };
-        assert_eq!(e.class, "RuntimeError");
-        assert!(e
-            .message
-            .starts_with(&cps("could not determine the home directory for '~")));
+        assert_eq!(e.code, 2);
+        assert!(to_string(&e.stderr).unwrap().ends_with(
+            "no home folder is known for this account, and bettermemory's own config folder \
+             needs one: set HOME to a folder this account can write\n"
+        ));
     });
 }
 

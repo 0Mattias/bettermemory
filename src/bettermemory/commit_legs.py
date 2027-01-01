@@ -4,26 +4,23 @@ A record's commit leg is counted in the caller's checkout where the
 caller's admission counts its home there (`counted_at_caller`: the
 caller stands in a repository with a remote, the record names one, and
 `DriftScope.drift_counts` holds) and a history applies there. Everywhere
-else it is read where health's estate check (`health.cross_repo_drift`)
-reads a homed record, so `memory_show`, `memory_search` and health give
-one memory one verdict for one caller: at `ClaimAnchor.commit_root` of
-the commit its stamp names (design 3.6), its home checkout's live view
-here, else the caller's checkout when it holds that commit, else a proven
-project checkout. Absolute anchors retain their repository-relative
-meaning through the recorded views before narrowing and memoization.
+else it is read where the record is at home, so `memory_show` and
+`memory_search` give one memory one verdict for one caller: at
+`ClaimAnchor.commit_root` of the commit its stamp names (design 3.6), its home
+checkout's live view here, else the caller's checkout when it holds that
+commit, else a proven project checkout. Absolute anchors retain their
+repository-relative meaning through the recorded views before narrowing and
+memoization.
 
 Where the leg applies and nothing reads it, the row is not checked
 (`CommitLegUnchecked`): no live checkout here holds the cited commit, no
 history applies at the root it resolves to, or the record has no home
 row. A row not checked never reads ``fresh``: its verdict is at least
-``spot_check_recommended`` (`unchecked_verdict`), as health lists it
-skipped rather than clean.
+``spot_check_recommended`` (`unchecked_verdict`).
 
 A record with no home row anchors nowhere until the migration homes it
-(decision B23: the verification path compares no remotes), and health
-lists it skipped, no home, as these surfaces read it not checked; the
-estate check once read one at its recorded worktree and counted what
-these surfaces left not checked (ENG-229's review).
+(decision B23: the verification path compares no remotes), and these
+surfaces read it not checked.
 
 The leg applies to a verified record with a path anchor or a declared
 claim that names a repository (`names_a_repository`): one written in a
@@ -129,8 +126,8 @@ _RECOMMENDED = "spot_check_recommended"
 @dataclass(frozen=True)
 class CommitLegUnchecked:
     """A commit leg that applies and that nothing read: `why` is one of
-    `UNCONFIRMED`, `NO_HISTORY`, `NO_HOME`, `UNMAPPED_ANCHOR`; `rule` the anchor's rule, as
-    health's estate check lists it skipped."""
+    `UNCONFIRMED`, `NO_HISTORY`, `NO_HOME`, `UNMAPPED_ANCHOR`; `rule` the
+    anchor's rule."""
 
     why: str
     rule: str = ""

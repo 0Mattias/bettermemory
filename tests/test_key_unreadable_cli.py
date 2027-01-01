@@ -206,12 +206,11 @@ def _assert_the_line(err: str, case: Unreadable) -> str:
 @pytest.mark.parametrize(
     ("argv", "code"),
     [
-        (["health"], 1),
-        (["rollback", "--by-actor", "some-client"], 1),
+        (["episodes", "prune"], 1),
+        (["rollback", "--by-actor", "some-client", "--apply", "--yes"], 1),
         (["serve"], 1),
         (["up", "--foreground", "--port", "0"], 1),
         (["membership", "migrate"], 2),
-        (["membership", "migrate", "--dry-run"], 2),
     ],
 )
 def test_a_command_says_so_in_one_line_and_rekeys_nothing(
@@ -234,6 +233,30 @@ def test_a_command_says_so_in_one_line_and_rekeys_nothing(
     line = _assert_the_line(captured.err, unreadable)
     assert line.startswith("bettermemory: the key file ")
     assert captured.out == ""
+    unreadable.assert_nothing_rekeyed()
+
+
+def test_a_dry_run_that_needs_the_key_says_so_in_one_line(
+    unreadable: Unreadable,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert _run_cli(["membership", "migrate", "--dry-run"], monkeypatch) == 2
+    captured = capsys.readouterr()
+    [line] = captured.err.splitlines()
+    assert line.startswith("bettermemory: store ")
+    assert unreadable.key_name in line and "rekeyed over it" in line
+    assert captured.out == ""
+    unreadable.assert_nothing_rekeyed()
+
+
+def test_a_command_that_only_reads_goes_on_without_the_key(
+    unreadable: Unreadable,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert _run_cli(["episodes", "list"], monkeypatch) == 0
+    assert "No episodes." in capsys.readouterr().out
     unreadable.assert_nothing_rekeyed()
 
 

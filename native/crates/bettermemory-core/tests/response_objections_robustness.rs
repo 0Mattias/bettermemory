@@ -25,6 +25,10 @@ struct Big {
 }
 
 impl ObjectionStore for Big {
+    fn open_conflict_pairs(&mut self) -> Result<Vec<(PyStr, PyStr, PyStr)>, ReadError> {
+        Ok(Vec::new())
+    }
+
     fn links_for_many(&mut self, _ids: &[PyStr]) -> Result<LinkMap, ReadError> {
         if self.fail_links {
             return Err(ReadError::Sqlite);
@@ -53,16 +57,7 @@ impl ObjectionStore for Big {
         Ok(ids.iter().map(|i| (i.clone(), vec![cps("s")])).collect())
     }
 
-    fn negative_uses(&mut self, _since: &DateTime) -> Result<Vec<Row>, ReadError> {
-        Ok(Vec::new())
-    }
-
-    fn events_of_kinds(
-        &mut self,
-        _kinds: &[&str],
-        _since: &DateTime,
-        _naming: Option<&[PyStr]>,
-    ) -> Result<Vec<Row>, ReadError> {
+    fn contradicted_at(&mut self, _ids: &[PyStr]) -> Result<Vec<(PyStr, DateTime)>, ReadError> {
         Ok(Vec::new())
     }
 }

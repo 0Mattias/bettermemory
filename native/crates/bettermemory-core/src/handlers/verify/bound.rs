@@ -212,13 +212,17 @@ where
     };
     let declined = Cell::new(false);
     let gap: RefCell<Option<LiteralError>> = RefCell::new(None);
-    let oracle = |claim: &Claim, root: &[u32]| match check_claim(claim, root, &tree, modules) {
+    let oracle = |claim: &Claim, root: &[u32], annotated: bool| match check_claim(
+        claim, root, &tree, modules, annotated,
+    ) {
         Ok(reason) => reason,
         Err(symbols::Declined::NotPorted) => {
             declined.set(true);
             None
         }
     };
+    let declaring = |claim: &Claim, root: &[u32]| oracle(claim, root, false);
+    let stored_one = |claim: &Claim, root: &[u32]| oracle(claim, root, true);
     let isdir = |root: &[u32]| {
         let mut path = fsencode(root);
         if path.first() != Some(&b'/') {
@@ -244,15 +248,17 @@ where
         origin_root,
         declared.as_ref(),
         |claims, root, rule| {
-            validate_declared_claims(m.flavour, claims, root, SURFACE, rule, None, isdir, oracle)
-                .map_err(|e| match e {
-                    ClaimsError::Value(message) => Refused::ValueError(message),
-                    ClaimsError::NotPorted => Refused::NotPorted,
-                    ClaimsError::Gap(g) => {
-                        *gap.borrow_mut() = Some(g);
-                        Refused::NotPorted
-                    }
-                })
+            validate_declared_claims(
+                m.flavour, claims, root, SURFACE, rule, None, isdir, declaring,
+            )
+            .map_err(|e| match e {
+                ClaimsError::Value(message) => Refused::ValueError(message),
+                ClaimsError::NotPorted => Refused::NotPorted,
+                ClaimsError::Gap(g) => {
+                    *gap.borrow_mut() = Some(g);
+                    Refused::NotPorted
+                }
+            })
         },
         || {
             refuse_stale_stored_claims(
@@ -268,8 +274,10 @@ where
                         Vec::new()
                     })
                 },
-                oracle,
-                Claim::render,
+                |claim: &Claim, root: &[u32]| {
+                    stored_one(claim, root).map(|reason| claim.in_refusal(&reason))
+                },
+                Claim::stated,
                 claim_reason_is_indeterminate,
             )
         },

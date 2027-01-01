@@ -21,8 +21,10 @@ With it, the write is paused and the rule lines are restated whole.
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import sys
 import tempfile
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
@@ -266,7 +268,8 @@ def test_rc19_bound_nothing_at_the_tool_call() -> None:
         "NotebookEdit",
         "Bash",
     }
-    assert set(hooks) - {"PreToolUse"} == {"SessionStart", "UserPromptSubmit", "Stop"}
+    others = {"SessionStart", "SubagentStart", "UserPromptSubmit", "Stop"}
+    assert set(hooks) - {"PreToolUse"} == others
 
 
 def test_a_rule_from_another_device_stops_no_tool_call(
@@ -313,6 +316,38 @@ def test_the_client_posts_only_the_fields_the_check_reads() -> None:
     assert not _daemon_client._pre_tool_worth_posting(edit)
 
 
+def test_a_payload_over_a_megabyte_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Write of a big file went past the check, and a prompt with a big paste
+    found nothing, without a word."""
+
+    def read(payload: dict[str, Any]) -> dict[str, Any]:
+        raw = io.BytesIO(json.dumps(payload).encode())
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(raw))
+        return _daemon_client._read_stdin_payload()
+
+    write = {
+        "tool_name": "Write",
+        "cwd": "/w",
+        "tool_input": {"file_path": "/w/plan.md", "content": "x" * (3 << 20)},
+    }
+    got = read(write)
+    assert _daemon_client._pre_tool_worth_posting(got)
+    assert got["tool_input"] == {"file_path": "/w/plan.md"}
+    asked = read({"prompt": "why? " + "log\n" * (1 << 20) + "where?"})["prompt"]
+    assert asked.startswith("why? ") and asked.endswith("where?")
+    assert len(asked) == _daemon_client._POSTED_TEXT_CHARS + 1
+    # Cut between two pastes, neither would end where it does.
+    pastes = [
+        f'<pasted_content id="{name}">{"log " * 30_000}</pasted_content id="{name}">'
+        for name in ("one", "two")
+    ]
+    asked = read({"prompt": f"{pastes[0]} why? {pastes[1]}"})["prompt"]
+    assert asked.split() == ["why?"]
+    monkeypatch.setattr(_daemon_client, "_STDIN_CAP_BYTES", 1 << 20)
+    with pytest.raises(ValueError, match="over 1 MB"):
+        read(write)
+
+
 def test_the_hook_word_parses_and_is_in_the_harness_table() -> None:
     event, _flags, _quiet = _daemon_client._parse_hook_argv(["hook", "pre-tool"])
     assert event == "pre-tool"
@@ -344,6 +379,18 @@ def test_the_hook_word_parses_and_is_in_the_harness_table() -> None:
         ("cd docs\ntee plan.md <<'EOF' > /dev/null\nx\nEOF", ["plan.md"]),
         ("echo '== tests =='\npytest -q > out.txt", []),
         ("ls # don't\necho hi > a.md # why\ngit add a.md", ["a.md"]),
+        # A heredoc by any name its last line has, and what only looks like one.
+        ("cat > a.md <<'END-1'\nit's > b.md\nEND-1", ["a.md"]),
+        ('cat > a.md <<"PLAN.md"\nit\'s\nPLAN.md\necho x > b.md', ["a.md", "b.md"]),
+        ("cat > a.md <<\\EOF\nit's\nEOF", ["a.md"]),
+        ("cat > a.md <<-EOF\n\tit's\n\tEOF", ["a.md"]),
+        ("cat <<A <<B > a.md\nit's\nA\nit's\nB\necho x > b.md", ["a.md", "b.md"]),
+        ("grep -q x <<<word\necho hi > a.md", ["a.md"]),
+        ("cat <<<word > a.md", ["a.md"]),
+        ("x=$((1<<N))\necho hi > a.md", ["a.md"]),
+        ("echo hi &> a.md", ["a.md"]),
+        ("echo hi | tee a.md &> /dev/null", ["a.md"]),
+        ("pytest &> log.txt", []),
         # Unless a backslash or a pipe goes on with it.
         ("echo hi \\\n  > a.md", ["a.md"]),
         ("echo hi |\n  tee a.md", ["a.md"]),
@@ -352,6 +399,57 @@ def test_the_hook_word_parses_and_is_in_the_harness_table() -> None:
 )
 def test_bash_authored_targets(command: str, targets: list[str]) -> None:
     assert _rule_targets.bash_authored_targets(command) == targets
+
+
+@pytest.mark.parametrize(
+    ("command", "targets"),
+    [
+        ("sed -i 's/a b/c/' docs/plan.md", ["docs/plan.md"]),
+        ("sed -i '' -e s/a/b/ plan.md notes.txt", ["plan.md", "notes.txt"]),
+        ("sed -i.bak s/a/b/ src/app.py", []),
+        ("sed -n 1,5p plan.md", []),
+        ("perl -pi -e 's/a/b/' plan.md && git add plan.md", ["plan.md"]),
+        ("perl -ne 'print' plan.md", []),
+        ("cp /tmp/plan.md docs/plan.md", ["docs/plan.md"]),
+        ("mv -f draft.md docs/", ["docs/draft.md"]),
+        ("cp plan.md notes.md src/a.py out", ["out/plan.md", "out/notes.md"]),
+        ("cp plan.md backup.tar", []),
+        ("cp src/a.py src/b.py", []),
+        ("grep -q x plan.md | cp a b", []),
+        # A redirect is no operand, nor is what it names.
+        ("cp draft.md plan.md 2>/dev/null", ["plan.md"]),
+        ("mv draft.md docs/ >/dev/null 2>&1", ["docs/draft.md"]),
+        ("sed -Ei 's/(a)/b/' plan.md", ["plan.md"]),
+        ("sed -e's/i/b/' plan.md", []),
+        ("perl -0pi.bak -e 's/a/b/' plan.md", ["plan.md"]),
+        ("perl -Mstrict -ne 'print if /x/' plan.md", []),
+        ("python - <<'EOF'\nopen('x.md','w').write('> y')\nEOF", ["x.md"]),
+        ('python3 -c \'open("n.txt", mode="a").write("x")\'', ["n.txt"]),
+        ("uv run python <<E\nPath('docs/p.md').write_text(s)\nE", ["docs/p.md"]),
+        ("node -e 'fs.writeFileSync(\"PLAN.md\", s)'", ["PLAN.md"]),
+        ("python -c 'print(open(\"x.md\").read())'", []),
+        ('python -c \'open("x.md", "r")\'', []),
+        ('python -c \'open("out.json", "w")\'', []),
+        ("""grep -rn "open('x.md','w')" src""", []),
+        ("cp 'unclosed.md docs/", []),
+    ],
+)
+def test_the_files_a_command_writes_without_a_redirect(
+    command: str, targets: list[str]
+) -> None:
+    assert _rule_targets.scripted_targets(command) == targets
+
+
+def test_a_document_a_script_writes_is_checked_as_a_written_one() -> None:
+    call = {
+        "tool_name": "Bash",
+        "cwd": "/w",
+        "tool_input": {"command": "sed -i s/a/b/ plan.md; cp plan.md docs/"},
+    }
+    assert _rule_targets.checked_targets(call) == [
+        os.path.normpath("/w/plan.md"),
+        os.path.normpath("/w/docs/plan.md"),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -523,6 +621,21 @@ def test_render_reason_marks_non_local_rules() -> None:
     assert f"Plans go in docs/plans. (memory {'A' * 26})\n" in mixed + "\n"
 
 
+def test_each_account_has_a_ledger_directory_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In one the first account made, a second one could note nothing, and
+    its repeated call was paused every time."""
+    if sys.platform == "win32":
+        pytest.skip("POSIX accounts")
+    mine = rule_check._ledger_path(tmp_path, "s")
+    account = os.getuid()
+    monkeypatch.setattr(os, "getuid", lambda: account + 1)
+    theirs = rule_check._ledger_path(tmp_path, "s")
+    assert mine.parent.parent == theirs.parent.parent
+    assert mine.parent != theirs.parent
+
+
 @pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX ownership check")
 def test_ledger_ignored_in_world_writable_dir(tmp_path: Path) -> None:
     shared = tmp_path / "bettermemory-rule-check"
@@ -545,7 +658,7 @@ def test_a_repeat_goes_through_where_the_ledger_cannot_be_written(
     paused at every repeat, so their agent could write no README."""
     world = World(tmp_path)
     world.seed_eng_430()
-    refused = Path(tempfile.gettempdir()) / "bettermemory-rule-check"
+    refused = rule_check._ledger_path(tmp_path, "s").parent
     refused.mkdir()
     refused.chmod(0o777)
     readme = world.payload("Write", {"file_path": "README.md", "content": "# x\n"})
@@ -554,3 +667,43 @@ def test_a_repeat_goes_through_where_the_ledger_cannot_be_written(
     assert world.hook(readme) is None
     assert world.hook(notes) is not None
     assert world.hook(readme) is None
+    if hasattr(os, "getuid"):
+        assert not list(refused.iterdir())
+
+
+@pytest.mark.parametrize("notes", [8, 40])
+def test_every_rule_line_is_restated_before_the_repeat_goes_through(
+    tmp_path: Path, home_dir: Path, notes: int
+) -> None:
+    """A line the pause leaves out is one the session never sees when the
+    repeated call goes through. The oldest is last, and is often the one."""
+    world = World(tmp_path)
+    lines = ["Plans never go in files; they live in bettermemory."]
+    lines += [
+        f"Notes on part {i} never go in a file, only in part {i}." for i in range(notes)
+    ]
+    for line in lines:
+        world.write(line, home=world.home, scopes=["workflow"])
+    call = world.payload(
+        "Write", {"file_path": str(world.worktree / "PLAN.md"), "content": "x"}
+    )
+    reasons = []
+    while (paused := world.hook(call)) is not None:
+        reasons.append(paused["hookSpecificOutput"]["permissionDecisionReason"])
+    assert len(reasons) == -(-len(lines) // rule_check._MAX_LINES)
+    assert [sum(line in reason for reason in reasons) for line in lines] == [1] * (
+        notes + 1
+    )
+    assert ["it will go through" in reason for reason in reasons] == [
+        *[False] * (len(reasons) - 1),
+        True,
+    ]
+
+
+def test_the_longest_pause_fits_what_the_harness_takes() -> None:
+    line = "Plans never go in files. ".ljust(rule_check._MAX_LINE_CHARS, "x")
+    rules = [
+        rule_check.RuleLine("0" * 26, line, provenance=provenance)
+        for provenance in ("imported", *["unclassified"] * 99)
+    ]
+    assert len(rule_check.render_reason(rules, ["/w/" + "a" * 200])) <= 10_000

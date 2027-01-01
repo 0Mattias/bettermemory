@@ -9,6 +9,9 @@
 //! and the guard's collaborators come through [`UpdateReads`] and
 //! [`GuardDeps`]. No pattern is matched here.
 
+use std::collections::hash_map::{Entry, HashMap};
+
+use crate::answer_size::Room;
 use crate::control_tokens::{
     find_control_tokens, refuse_control_tokens, BARE_NAME_REMEDY, FIELD_WHY,
 };
@@ -40,7 +43,8 @@ pub const LINK_FORMAT: &str = "{\"type\": \"supersedes\" | \"contradicts\" | \"e
 
 /// `models._PROPOSABLE_CATEGORIES`, sorted by value: the categories an
 /// update may retag a record into.
-pub const PROPOSABLE_CATEGORIES: [Category; 2] = [Category::Ambient, Category::Fact];
+pub const PROPOSABLE_CATEGORIES: [Category; 3] =
+    [Category::Ambient, Category::Fact, Category::UserInference];
 
 /// The links cap `Memory._check_links` holds.
 pub const MAX_LINKS: usize = 64;
@@ -57,20 +61,24 @@ true in a week. Either rephrase to the durable level-up version (extract the arc
 decision, the why, what-was-built \u{2014} discard the timestamp/state) or pass \
 acknowledge_transient=True if the marker is genuinely durable in context.";
 
-const TRUNCATION_HINT: &str = "This edit makes the body shorter AND leaves it ending \
-mid-sentence, which is what a body truncated in transit looks like. The store keeps no older \
-copy, so if the tail was lost it is unrecoverable once this commits. Re-send the complete body, \
-or pass acknowledge_truncation=True if the record genuinely ends there (a list item or a bare \
-identifier is a legitimate ending).";
+/// The truncation hint: how it opens for a text cut inside a sentence and for
+/// one that may be a part of a long memory, then the rest of both.
+const TRUNCATION_HINT: [&str; 3] = [
+    "Not updated. The new text is shorter and ends in the middle of a sentence, as one cut off \
+on its way here does.",
+    "Not updated. This memory is too long for one answer, and the new text is shorter and \
+starts with words of it, as a part of it does.",
+    " Send the whole text again. If it does end there, send this call again with \
+acknowledge_truncation=True.",
+];
 
 /// The user-claim hint, around the category's value.
 const USER_CLAIM_HINT: [&str; 2] = [
-    "The updated body reads as a claim ABOUT THE USER, but this memory is filed as `",
-    "`, so the edit would store it as an established fact. File the claim with memory_write \
-and category='user-inference', which commits it labelled as an inference about the user. \
-Retagging this record into `user-inference` is not available on memory_update. When the \
-subject is someone or something else (a teammate, a tool that 'prefers' a setting), re-issue \
-this same memory_update with acknowledge_user_claim=True.",
+    "Not updated. The new text reads as a claim about a person, and this memory is filed as `",
+    "`, which would store it as an established fact. If it is about the user, send this call \
+again with category='user-inference', which keeps it as an inference about them. If it is about \
+someone or something else (a teammate, a tool that 'prefers' a setting), send it again with \
+acknowledge_user_claim=True.",
 ];
 
 /// What the unit's functions raise: the tool's own `ValueError` (or the
@@ -131,7 +139,7 @@ fn refusal(
 }
 
 /// `_new_category`: the record's category when the call gives none; else
-/// `fact` or `ambient`, and any other text refused.
+/// every category but `hunch`, and any other text refused.
 pub fn new_category(
     existing: &Memory,
     category: Option<&[u32]>,
@@ -152,10 +160,7 @@ pub fn new_category(
         }
         text.extend(repr_str(&cps(c.value())));
     }
-    text.extend(cps(
-        "] on update (`user-inference` is not a retag target \u{2014} file a claim about the \
-user with memory_write)",
-    ));
+    text.extend(cps("] on update"));
     Err(value_error(text))
 }
 
@@ -332,9 +337,25 @@ pub fn user_claim_gate(
     Ok((None, if acknowledge { phrases } else { Vec::new() }))
 }
 
+/// `_PART_START`: how much of the start of an edit is looked for in the text
+/// it replaces.
+const PART_START: usize = 200;
+
+/// `_is_a_part(held, new)`: whether `new` may be a part of `held` that one
+/// answer carried, the first or a later one.
+fn is_a_part(held: &[u32], new: &[u32]) -> bool {
+    let new = py_strip(new);
+    let start = &new[..new.len().min(PART_START)];
+    let whole = Room::default()
+        .take(&[], held, 0)
+        .is_ok_and(|(_, part)| part.is_none());
+    !whole && (start.is_empty() || held.windows(start.len()).any(|at| at == start))
+}
+
 /// `_truncation_gate`: refused when the stripped body is shorter (in code
-/// points) than the record's and reads cut off, unless acknowledged; the
-/// flag counts only when all three conjuncts hold.
+/// points) than the record's and reads cut off, or may be a part of a text
+/// too long for one answer, unless acknowledged; the flag counts only when
+/// the gate would have refused.
 pub fn truncation_gate(
     existing: &Memory,
     new_body: &[u32],
@@ -342,7 +363,8 @@ pub fn truncation_gate(
 ) -> (Option<PyValue>, bool) {
     let previous = py_strip(&existing.fields.body).len();
     let stripped = py_strip(new_body);
-    let fires = stripped.len() < previous && looks_truncated(new_body);
+    let inside = looks_truncated(new_body);
+    let fires = stripped.len() < previous && (inside || is_a_part(&existing.fields.body, new_body));
     if fires && !acknowledge {
         let lengths = || {
             vec![
@@ -358,7 +380,7 @@ pub fn truncation_gate(
                 "truncation_warning",
                 lengths(),
                 rest,
-                s(TRUNCATION_HINT),
+                s(&[TRUNCATION_HINT[usize::from(!inside)], TRUNCATION_HINT[2]].concat()),
             )),
             false,
         );
@@ -510,7 +532,8 @@ pub fn parse_link(i: usize, entry: &PyValue) -> Result<MemoryLink, UpdateError> 
 
 /// `_new_links(id, existing, links)`: the record's links when the call
 /// gives none; else each entry parsed, its note checked for control
-/// tokens, the self-link refused, and after the loop the 64-entry cap.
+/// tokens, the self-link refused, one link said twice kept once with its last
+/// note, and after the loop the 64-entry cap.
 pub fn new_links(
     id: &[u32],
     existing: &Memory,
@@ -519,7 +542,8 @@ pub fn new_links(
     let Some(links) = links else {
         return Ok(existing.links.clone());
     };
-    let mut parsed = Vec::with_capacity(links.len().min(MAX_LINKS + 1));
+    let mut parsed: Vec<MemoryLink> = Vec::with_capacity(links.len().min(MAX_LINKS + 1));
+    let mut places = HashMap::new();
     for (i, entry) in links.iter().enumerate() {
         let link = parse_link(i, entry)?;
         let field = cps(&format!("links[{i}].note"));
@@ -535,7 +559,13 @@ pub fn new_links(
                 "links[{i}].target_id cannot equal the memory's own id (self-links are incoherent)"
             ))));
         }
-        parsed.push(link);
+        match places.entry((link.link_type, link.target_id.clone())) {
+            Entry::Occupied(place) => parsed[*place.get()] = link,
+            Entry::Vacant(place) => {
+                place.insert(parsed.len());
+                parsed.push(link);
+            }
+        }
     }
     if parsed.len() > MAX_LINKS {
         return Err(value_error(cps(&format!(

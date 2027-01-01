@@ -1,5 +1,5 @@
 //! Cases a plausible wrong `RowVerifier` or `set` fails, each with the
-//! reference's answer (`history._RowVerifier`, `history._set`).
+//! reference's answer (`log.RowCheck`, `history._set`).
 
 use bettermemory_core::history::{set, RowVerifier};
 use bettermemory_core::log::{compute_mac, fingerprint, Key, KeyRing, LogRow};
@@ -22,9 +22,19 @@ fn rekey(old: &str, new: &str) -> String {
     format!("{{\"old_fingerprint\": \"{old}\", \"new_fingerprint\": \"{new}\"}}")
 }
 
-fn store(rekeys: &[(i64, String)]) -> Connection {
+/// A log of plain rows, each by its seq and the key that signed it, and of
+/// `rekey` rows by seq and payload.
+fn store(rows: &[(i64, u8)], rekeys: &[(i64, String)]) -> Connection {
     let conn = Connection::open_in_memory().expect("memory");
     conn.execute_batch(DDL).expect("ddl");
+    for (seq, under) in rows {
+        let row = row(*seq, *under);
+        conn.execute(
+            "INSERT INTO log VALUES (?, 't', NULL, 'write', '{}', 'pm', ?)",
+            rusqlite::params![seq, row.mac],
+        )
+        .expect("insert");
+    }
     for (seq, payload) in rekeys {
         conn.execute(
             "INSERT INTO log VALUES (?, 't', NULL, 'rekey', ?, 'pm', 'm')",
@@ -61,65 +71,89 @@ fn ring(current: u8, retired: &[u8]) -> KeyRing {
 
 #[test]
 fn the_earliest_rekey_names_the_first_segment_not_the_store() {
-    let conn = store(&[(5, rekey(&fp(1), &fp(2)))]);
+    let conn = store(&[(1, 1)], &[(5, rekey(&fp(1), &fp(2)))]);
     let ring = ring(2, &[1]);
-    let mut v = RowVerifier::new(&conn, &ring, &fp(3)).expect("verifier");
+    let v = RowVerifier::new(&conn, &ring, &fp(3)).expect("verifier");
     assert_eq!(v.verified(&row(1, 1)), Some(true));
     assert_eq!(v.verified(&row(5, 2)), Some(true));
     assert_eq!(v.verified(&row(4, 2)), Some(false));
 }
 
 #[test]
-fn a_later_segment_at_an_equal_seq_wins() {
-    let conn = store(&[(1, rekey(&fp(1), &fp(2)))]);
+fn a_log_that_opens_with_a_rekey_has_no_segment_before_it() {
+    let conn = store(&[], &[(1, rekey(&fp(1), &fp(2)))]);
     let ring = ring(2, &[1]);
-    let mut v = RowVerifier::new(&conn, &ring, &fp(1)).expect("verifier");
+    let v = RowVerifier::new(&conn, &ring, &fp(1)).expect("verifier");
     assert_eq!(v.verified(&row(1, 2)), Some(true));
+    assert_eq!(v.verified(&row(1, 1)), Some(false));
 }
 
 #[test]
-fn a_row_before_every_segment_is_the_first_segment_s() {
-    let conn = store(&[(0, rekey(&fp(1), &fp(2)))]);
+fn a_row_below_seq_1_sits_in_no_segment() {
+    // No store writes one, so its `rekey` payload names nothing here.
+    let conn = store(&[(1, 2)], &[(0, rekey(&fp(1), &fp(2)))]);
     let ring = ring(2, &[1]);
-    let mut v = RowVerifier::new(&conn, &ring, &fp(2)).expect("verifier");
-    assert_eq!(v.verified(&row(-3, 1)), Some(true));
+    let v = RowVerifier::new(&conn, &ring, &fp(2)).expect("verifier");
+    assert_eq!(v.verified(&row(-3, 1)), None);
     assert_eq!(v.verified(&row(1, 2)), Some(true));
+    assert_eq!(v.verified(&row(1, 1)), Some(false));
 }
 
 #[test]
-fn a_row_missing_one_name_is_skipped_whole() {
-    let conn = store(&[
-        (2, format!("{{\"old_fingerprint\": \"{}\"}}", fp(9))),
-        (3, rekey(&fp(1), &fp(2))),
-    ]);
+fn a_rekey_missing_a_name_opens_a_segment_no_key_reads() {
+    let conn = store(
+        &[(1, 2)],
+        &[
+            (2, format!("{{\"old_fingerprint\": \"{}\"}}", fp(9))),
+            (4, rekey(&fp(1), &fp(2))),
+        ],
+    );
     let ring = ring(2, &[1]);
-    let mut v = RowVerifier::new(&conn, &ring, &fp(2)).expect("verifier");
-    assert_eq!(v.verified(&row(1, 1)), Some(true));
+    let v = RowVerifier::new(&conn, &ring, &fp(2)).expect("verifier");
+    // The store's own name leads: the row that names no key names none.
+    assert_eq!(v.verified(&row(1, 2)), Some(true));
+    assert_eq!(v.verified(&row(3, 1)), None);
+    assert_eq!(v.verified(&row(3, 2)), None);
+    assert_eq!(v.verified(&row(4, 2)), Some(true));
 }
 
 #[test]
 fn a_key_not_held_is_none_not_false() {
-    let conn = store(&[]);
+    let conn = store(&[(1, 1)], &[]);
     let ring = ring(2, &[]);
-    let mut v = RowVerifier::new(&conn, &ring, &fp(1)).expect("verifier");
+    let v = RowVerifier::new(&conn, &ring, &fp(1)).expect("verifier");
     assert_eq!(v.verified(&row(1, 1)), None);
     assert_eq!(v.verified(&row(1, 2)), None);
 }
 
 #[test]
-fn a_name_is_str_of_the_value() {
-    // `str(True)` is "True", no fingerprint: the first segment's key is
-    // not held.
-    let conn = store(&[(
-        4,
-        format!(
-            "{{\"old_fingerprint\": true, \"new_fingerprint\": \"{}\"}}",
-            fp(2)
-        ),
-    )]);
+fn a_name_that_is_not_text_is_no_name() {
+    let conn = store(
+        &[(1, 1)],
+        &[(
+            4,
+            format!(
+                "{{\"old_fingerprint\": true, \"new_fingerprint\": \"{}\"}}",
+                fp(2)
+            ),
+        )],
+    );
     let ring = ring(2, &[1]);
-    let mut v = RowVerifier::new(&conn, &ring, &fp(1)).expect("verifier");
-    assert_eq!(v.verified(&row(1, 1)), None);
+    let v = RowVerifier::new(&conn, &ring, &fp(1)).expect("verifier");
+    assert_eq!(v.verified(&row(1, 1)), Some(true));
+    assert_eq!(v.verified(&row(1, 2)), Some(false));
+    assert_eq!(v.verified(&row(4, 2)), None);
+}
+
+#[test]
+fn a_first_name_nobody_holds_is_tried_by_the_first_row() {
+    // A `rekey` row that names another key as the old one: the first row
+    // verifies under a key held here, so that key leads.
+    let conn = store(&[(1, 1)], &[(4, rekey(&fp(9), &fp(2)))]);
+    let ring = ring(2, &[1]);
+    let v = RowVerifier::new(&conn, &ring, &fp(2)).expect("verifier");
+    assert_eq!(v.verified(&row(1, 1)), Some(true));
+    assert_eq!(v.verified(&row(1, 2)), Some(false));
     assert_eq!(v.verified(&row(4, 2)), Some(true));
 }
 

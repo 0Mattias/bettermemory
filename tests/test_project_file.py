@@ -1,13 +1,13 @@
 """Tests for project_file.py: `bettermemory.toml`, its parse, the walk from
-the cwd up, and `project init`'s write (design 2.1, decisions D12, D13 and
-D17).
+the cwd up, and `project init`'s write (design 2.1, decisions D12 and
+D13).
 
 The walk's shapes are the round 2 experiments' (E23 folder projects, E34
-tenants, E35 a monorepo), built under ``tmp_path``; repositories are made
+workspaces, E35 a monorepo), built under ``tmp_path``; repositories are made
 with git under a neutral configuration. The walk goes on to the filesystem
 root, so assertions about what lies above a fixture look only at files under
-``tmp_path``. Tests that name a design section 7 row carry it (I29, I31, X2,
-X4, X5).
+``tmp_path``. Tests that name a design section 7 row carry it (I29, I31, X4,
+X5).
 """
 
 from __future__ import annotations
@@ -89,13 +89,9 @@ def _repo(path: Path) -> Path:
     return Path(top)
 
 
-def _file(
-    directory: Path, project_id: str, name: str, *, boundary: bool = False
-) -> Path:
+def _file(directory: Path, project_id: str, name: str, more: str = "") -> Path:
     directory.mkdir(parents=True, exist_ok=True)
-    body = f'[project]\nid = "{project_id}"\nname = "{name}"\n'
-    if boundary:
-        body += "boundary = true\n"
+    body = f'[project]\nid = "{project_id}"\nname = "{name}"\n{more}'
     path = directory / PROJECT_FILE_NAME
     path.write_text(body, encoding="utf-8")
     return path
@@ -117,29 +113,29 @@ def _new_id() -> str:
 
 def test_parse_a_well_formed_file(base: Path) -> None:
     path = _file(base, _ID, "mono")
-    assert parse(path) == ProjectFile(id=_ID, name="mono", boundary=False, path=path)
+    assert parse(path) == ProjectFile(id=_ID, name="mono", path=path)
 
 
-def test_parse_a_boundary_file(base: Path) -> None:
-    path = _file(base, _ID, "client-a", boundary=True)
-    result = parse(path)
-    assert isinstance(result, ProjectFile)
-    assert result.boundary is True
-    assert result.directory == base
+@pytest.mark.parametrize("said", ["true", "false", '"true"', "1"])
+def test_a_file_a_release_candidate_wrote_still_names_its_project(
+    base: Path, said: str
+) -> None:
+    path = _file(base, _ID, "client-a", f"boundary = {said}\n")
+    assert parse(path) == ProjectFile(id=_ID, name="client-a", path=path)
 
 
 def test_parse_without_a_name_takes_the_directory_name(base: Path) -> None:
     path = base / "vault" / PROJECT_FILE_NAME
     path.parent.mkdir()
     path.write_text(f'[project]\nid = "{_ID}"\n', encoding="utf-8")
-    assert parse(path) == ProjectFile(id=_ID, name="vault", boundary=False, path=path)
+    assert parse(path) == ProjectFile(id=_ID, name="vault", path=path)
 
 
 def test_parse_an_empty_name_stays_empty(base: Path) -> None:
     path = base / "vault" / PROJECT_FILE_NAME
     path.parent.mkdir()
     path.write_text(f'[project]\nid = "{_ID}"\nname = ""\n', encoding="utf-8")
-    assert parse(path) == ProjectFile(id=_ID, name="", boundary=False, path=path)
+    assert parse(path) == ProjectFile(id=_ID, name="", path=path)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="no line breaks in Windows names")
@@ -179,8 +175,6 @@ def test_parse_leaves_keys_it_does_not_know(base: Path) -> None:
         (b'[project]\nid = "bmq_0XNK4RY1ZCMBN31P1J2EN2STQP"\n', "id_malformed"),
         (b'[project]\nid = " bmp_0XNK4RY1ZCMBN31P1J2EN2STQP"\n', "id_malformed"),
         (f'[project]\nid = "{_ID}"\nname = 3\n'.encode(), "wrong_type"),
-        (f'[project]\nid = "{_ID}"\nboundary = "true"\n'.encode(), "wrong_type"),
-        (f'[project]\nid = "{_ID}"\nboundary = 1\n'.encode(), "wrong_type"),
         (
             f'[project]\nid = "{_ID}"\nname = "a\\nbettermemory: b"\n'.encode(),
             "name_malformed",
@@ -201,8 +195,6 @@ def test_parse_leaves_keys_it_does_not_know(base: Path) -> None:
         "id-wrong-prefix",
         "id-leading-space",
         "name-not-a-string",
-        "boundary-a-string",
-        "boundary-an-int",
         "name-line-break",
         "name-line-separator",
     ],
@@ -370,32 +362,17 @@ def test_x5_monorepo_nested_files_nearest_first_never_a_sibling(base: Path) -> N
 
 def test_x4_workspace_above_the_root_encloses_and_names_no_session(base: Path) -> None:
     """E34 (f), E23 (h): a client's folder file above a repository is its
-    workspace, a boundary when it says so; the repository's own session
+    workspace; the repository's own session
     project is not named by it."""
     client = base / "clients" / "a"
-    workspace = _file(client, _ID, "client-a", boundary=True)
+    workspace = _file(client, _ID, "client-a")
     app = _repo(client / "app")
     walk = find(app, app)
     assert walk.root is None and walk.nested == () and walk.nearest is None
     assert _ids(walk.enclosing, base) == ["client-a"]
     assert walk.enclosing[0].path == workspace
     assert walk.placement(walk.enclosing[0]) == "enclosing"
-    assert [f.name for f in walk.boundaries if f.path.is_relative_to(base)] == [
-        "client-a"
-    ]
     assert walk.above.start == client
-
-
-def test_x2_boundaries_are_marked_at_every_level(base: Path) -> None:
-    client = base / "clients" / "b"
-    _file(client, _ID, "client-b", boundary=True)
-    app = _repo(client / "app")
-    _file(app, _OTHER_ID, "client-b-app")
-    walk = find(app, app)
-    assert walk.root is not None and walk.root.boundary is False
-    assert [f.name for f in walk.boundaries if f.path.is_relative_to(base)] == [
-        "client-b"
-    ]
 
 
 def test_the_walk_above_the_root_is_cached_apart(base: Path) -> None:
@@ -458,9 +435,7 @@ def test_a_repository_at_the_filesystem_root_has_nothing_above(base: Path) -> No
 
 def test_placement_of_a_file_not_on_the_walk_raises(base: Path) -> None:
     root = _repo(base / "a")
-    stranger = ProjectFile(
-        id=_ID, name="x", boundary=False, path=base / "b" / PROJECT_FILE_NAME
-    )
+    stranger = ProjectFile(id=_ID, name="x", path=base / "b" / PROJECT_FILE_NAME)
     with pytest.raises(ValueError, match="not on this walk"):
         find(root, root).placement(stranger)
 
@@ -539,16 +514,8 @@ def test_write_mints_an_id_and_parses_back(base: Path) -> None:
     written = write(base, name="mono")
     assert written.path == base / PROJECT_FILE_NAME
     assert parse(written.path) == written
-    assert written.boundary is False
     text = written.path.read_text(encoding="utf-8")
     assert text.startswith("# bettermemory project file")
-    assert "boundary" not in text
-
-
-def test_write_a_boundary(base: Path) -> None:
-    written = write(base, name="client-a", boundary=True)
-    assert parse(written.path) == written and written.boundary is True
-    assert "boundary = true\n" in written.path.read_text(encoding="utf-8")
 
 
 def test_write_refuses_to_overwrite(base: Path) -> None:
@@ -605,7 +572,7 @@ def test_write_cut_short_leaves_no_file(
 
 
 def test_render_matches_what_write_puts_down(base: Path) -> None:
-    written = write(base, name="x", boundary=True)
+    written = write(base, name="x")
     assert written.path.read_bytes() == render(written)
 
 

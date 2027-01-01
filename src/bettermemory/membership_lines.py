@@ -4,9 +4,8 @@
 `line_unresolved`, the form decision B6 gives L6, are the words a
 session's first output, a question and the log carry, `line_restated`
 shows a question again from what its row stores, and the lines
-without a number beside them (a folder project's first sight, a
-boundary flag, a match across a boundary, a crowd of content matches)
-are written here too. `_named` spells a project and `_answer` the agent's
+without a number beside them (a folder project's first sight, a crowd of
+content matches) are written here too. `_named` spells a project and `_answer` the agent's
 ``answer_question`` call a line offers.
 
 A value a line takes as text that a folder, a repository or a document
@@ -27,8 +26,8 @@ characters already (`project_file`); the rest of what a line quotes is
 read off the filesystem, a client's token or an imported document. A
 project or checkout id the store minted, a witness code, a count and a
 token status (the capture's own words) are written through `printable`
-alone, as is the text a caller composes (an evidence list, the projects
-across a boundary, the token file it could not write): it spells a
+alone, as is the text a caller composes (an evidence list, the token
+file it could not write): it spells a
 project through `_named`, and a value it holds is quoted where it is
 composed (`membership_resolve._tally`, `membership_rows._unwritten`).
 
@@ -169,12 +168,16 @@ def line_new(
     unwritten: str | None = None,
 ) -> str:
     """L2. `previous` are (checkout, project name, project id) of the
-    checkouts seen at this path before; `unwritten` the token's status
-    when it could not be written, one of the capture's own words."""
+    checkouts seen at this path before, the latest last: the last two are
+    named and the rest counted, for a folder made again and again (a
+    tutorial's, a scaffold's). `unwritten` is the token's status when it
+    could not be written, one of the capture's own words."""
     line = f"bettermemory: {quoted(root)} is a new project {_named(name, project_id)}"
+    more, previous = len(previous[:-2]), previous[-2:]
     if previous:
         line += (
             "; "
+            + (f"{more} earlier and " if more else "")
             + ", ".join(
                 f"checkout {printable(k)} of {_named(n, p)}" for k, n, p in previous
             )
@@ -470,7 +473,6 @@ REASON_SAID: dict[str, str] = {
         "its project file names one project while it holds the commits of "
         "another and none of the named one's"
     ),
-    "boundary": "its project file names a project of another boundary",
     CONNECTED_LATER: (
         "it now holds the commits and names the remote of a project it had nothing "
         "of when it was first seen"
@@ -645,13 +647,12 @@ def line_restated(
 # ---------------------------------------------------------------------------
 
 
-def line_folder_project(folder: str, name: str, *, boundary: bool) -> str:
+def line_folder_project(folder: str, name: str) -> str:
     """A workspace's project file seen for the first time: the folder
     above the repository is a project of its own."""
     return (
         f"bettermemory: {quoted(folder)} is a project of its own ("
         f"{quoted(name)}, its file)"
-        + ("; a boundary: nothing crosses it" if boundary else "")
     )
 
 
@@ -661,51 +662,6 @@ def line_new_folder(root: str, name: str, project_id: str) -> str:
         f"bettermemory: {quoted(root)} is a new project "
         f"{_named(name, project_id)}, its file"
     )
-
-
-def line_boundary_added(path: str, name: str, project_id: str) -> str:
-    """B12: a bound file now carries ``boundary = true``."""
-    return (
-        f"bettermemory: {quoted(path)} now declares a boundary: "
-        f"{_named(name, project_id)} is a tenant from now on; nothing crosses it"
-    )
-
-
-def line_boundary_dropped(
-    path: str, name: str, project_id: str, folder: str, file_id: str
-) -> str:
-    """B12: a bound file no longer carries the flag its project has. The
-    command that lifts it runs in the file's `folder` (`run_in`), whose path
-    ``bettermemory project folder`` finds by the file's id, `file_id`."""
-    return (
-        f"bettermemory: {quoted(path)} no longer declares a boundary; "
-        f"{_named(name, project_id)} stays one until it is lifted: bettermemory "
-        f"project init --rebind ({run_in(folder, file_id)}) binds a fresh file "
-        "without it"
-    )
-
-
-def line_across_boundary(
-    root: str, named: Sequence[str], joins: Sequence[str] = ()
-) -> str:
-    """Projects the evidence names on the other side of a boundary;
-    `named` are their spellings (`_named`). `joins` are their ids where the
-    boundary is the one the repository's own file declares, read before any
-    match: a clone made again is then a project of its own, and the line
-    says why it shows nothing yet and what brings the memories back."""
-    line = (
-        f"bettermemory: {quoted(root)} matches "
-        + ", ".join(printable(n) for n in named)
-        + " across a boundary; kept apart"
-    )
-    if joins:
-        line += (
-            ": its project file says boundary = true, so it starts empty, with no "
-            "memory from there; if it is the same project, this brings them here, "
-            "when the user says so: "
-            + " | ".join(f"bettermemory project join {printable(p)}" for p in joins)
-        )
-    return line
 
 
 def line_content_crowded(root: str, count: int, limit: int) -> str:

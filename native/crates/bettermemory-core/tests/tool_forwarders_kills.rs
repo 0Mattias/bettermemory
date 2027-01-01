@@ -93,7 +93,9 @@ fn signature_order() {
     assert_eq!(at("review"), at("verified") + 1);
     let w = WriteArgs::new(s("c"), s("x"));
     assert_eq!(names(w.fields())[..2], ["content", "scopes"]);
-    assert_eq!(names(w.fields()).last(), Some(&"everywhere"));
+    let last = ["everywhere", "until"];
+    assert!(names(w.fields()).ends_with(&last));
+    assert!(n.ends_with(&last));
     assert_eq!(WriteArgs::REQUIRED, ["content", "scopes"]);
 }
 

@@ -38,7 +38,6 @@ fn raised(e: Raised) -> Value {
     let name = match e {
         Raised::Value => "ValueError",
         Raised::Recursion => "RecursionError",
-        Raised::Home(_) => "RuntimeError",
         Raised::NotPorted => panic!("declined on POSIX"),
     };
     json!({ "raise": name })

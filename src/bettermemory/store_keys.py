@@ -893,7 +893,7 @@ def pending_key_path(keyring: KeyRing) -> Path:
     (`key_lifecycle._rotate`), until the rename that makes it the current
     key: ``<store_id>.key.pending``. Not ``<store_id>.<x>.key``, which reads
     as a retired key."""
-    return keyring.keys_dir / f"{keyring.store_id}.key.pending"
+    return keyring.pending_path()
 
 
 def write_key_once(path: Path, key: bytes) -> bool:

@@ -399,9 +399,9 @@ def test_every_hook_ends_in_the_guard_and_no_one_shells_operator() -> None:
     """Each shipped hook ends in the guard and carries no `||` or `&&`,
     which Windows PowerShell 5.1 does not parse."""
     hooks = _command_hooks()
-    # Stop, SessionStart, UserPromptSubmit and PreToolUse's two entries
-    # (the rule check's and the outside-input label's).
-    assert len(hooks) == 5, hooks
+    # Stop, SessionStart, SubagentStart, UserPromptSubmit and PreToolUse's two
+    # entries (the rule check's and the outside-input label's).
+    assert len(hooks) == 6, hooks
     for hook in hooks:
         command = str(hook["command"])
         assert command.endswith(_HOOK_GUARD), command
@@ -527,6 +527,16 @@ def test_plugin_ships_session_start_hook() -> None:
         assert hook["command"].endswith(_HOOK_GUARD), (
             f"SessionStart hook drops the `{_HOOK_GUARD}` guard: {hook['command']!r}"
         )
+
+
+def test_plugin_gives_every_subagent_the_rules() -> None:
+    """SubagentStart runs the session-start command, for every agent type,
+    with the timeout the client counts with."""
+    body = json.loads(PLUGIN_HOOKS_PATH.read_text(encoding="utf-8"))
+    (entry,) = body["hooks"]["SubagentStart"]
+    assert "matcher" not in entry
+    (start,) = body["hooks"]["SessionStart"]
+    assert entry["hooks"] == start["hooks"]
 
 
 def test_session_start_matcher_is_omitted_or_documented() -> None:

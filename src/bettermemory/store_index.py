@@ -53,7 +53,15 @@ from .identity import Actor
 from .log import INDEX_REBUILT, STORE_CREATED
 from .search import fts_index_text, fts_match_query, tokenizer_fingerprint
 from .store_schema import _PROVENANCE_BATCH
-from .store_rows import _dt, _iso, _load_json
+from .store_rows import (
+    NotText,
+    _dt,
+    _iso,
+    _load_json,
+    _load_scopes,
+    readable,
+    text_of,
+)
 
 if TYPE_CHECKING:
     from .doctor import Check
@@ -172,6 +180,19 @@ def _clear_doc_freqs() -> None:
 # -- search seams ---------------------------------------------------------
 
 
+def _match_query(self: Store, text: str) -> str:
+    """`fts_match_query` of `text`, without the spellings no memory holds."""
+
+    def held(word: str) -> bool:
+        found = self._conn.execute(
+            "SELECT 1 FROM memories_fts WHERE memories_fts MATCH ? LIMIT 1",
+            (f'"{word}"',),
+        )
+        return found.fetchone() is not None
+
+    return fts_match_query(text, held=held)
+
+
 def query_candidates(
     self: Store,
     text: str,
@@ -187,7 +208,7 @@ def query_candidates(
     undeclared row never matches, and the cap applied in SQL."""
     if not text.strip():
         return []
-    match_query = fts_match_query(text)
+    match_query = _match_query(self, text)
     if not match_query:
         return []
     sql = (
@@ -222,7 +243,7 @@ def ranked_rows(self: Store, text: str, *, limit: int | None = None) -> list[int
     no token."""
     if not text.strip():
         return []
-    match_query = fts_match_query(text)
+    match_query = _match_query(self, text)
     if not match_query:
         return []
     sql = (
@@ -250,7 +271,7 @@ def _ranked_batches(
     for the lock (`ranked_admitted_rows` is the one caller)."""
     if not text.strip():
         return
-    match_query = fts_match_query(text)
+    match_query = _match_query(self, text)
     if not match_query:
         return
     cursor = self._conn.execute(
@@ -326,13 +347,17 @@ def links_for_many(
         f"WHERE source_id IN ({placeholders}) ORDER BY source_id, type, target_id",
         ids,
     ):
-        out[row["source_id"]][0].append((row["type"], row["target_id"], row["note"]))
+        out[row["source_id"]][0].append(
+            (row["type"], row["target_id"], readable(row["note"]))
+        )
     for row in self._conn.execute(
         "SELECT target_id, type, source_id, note FROM memory_links "
         f"WHERE target_id IN ({placeholders}) ORDER BY target_id, type, source_id",
         ids,
     ):
-        out[row["target_id"]][1].append((row["type"], row["source_id"], row["note"]))
+        out[row["target_id"]][1].append(
+            (row["type"], row["source_id"], readable(row["note"]))
+        )
     return out
 
 
@@ -517,7 +542,7 @@ def _advanced_inputs(
             ids[str(record_id)] = None
             if len(ids) + len(entry.changed) > _ADVANCE_ROWS:
                 return None
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, RecursionError):
         return None
     if self.digest_mark(build=False) is None:
         return None
@@ -548,10 +573,10 @@ def _advanced_inputs(
     version = entry.version + 1
     changed = list(entry.changed)
     for rid, scopes_text, home_project, client, model, length in rows:
-        scopes = _load_json(scopes_text, None)
+        scopes = _load_scopes(scopes_text)
         position = index.get(rid)
         if position is None:
-            if not isinstance(scopes, list):
+            if scopes is None:
                 continue
             position = len(index)
             index[rid] = position
@@ -566,7 +591,7 @@ def _advanced_inputs(
             group_of[position] = -1
             length_of[position] = 0
         changed.append((version, rid, position))
-        if not isinstance(scopes, list):
+        if scopes is None:
             continue
         group_key = (scopes_text, home_project, client, model)
         number = number_of.get(group_key)
@@ -797,10 +822,11 @@ def _admitted_rows_read(
             row = rows.get(rid)
             if row is None:
                 continue
-            scopes = _load_json(row["scopes_json"], None)
-            if not isinstance(scopes, list):
+            scopes = _load_scopes(row["scopes_json"])
+            if scopes is None:
                 continue
-            client, model = row["actor_client"], row["actor_model"]
+            client = readable(row["actor_client"])
+            model = readable(row["actor_model"])
             actor = (
                 Actor(client=client, model=model)
                 if (client is not None or model is not None)
@@ -854,8 +880,8 @@ def declared_scopes(self: Store, record_ids: Sequence[str]) -> dict[str, list[st
                 f"SELECT id, scopes_json FROM {table} WHERE id IN ({placeholders})",
                 batch,
             ):
-                scopes = _load_json(row["scopes_json"], None)
-                if isinstance(scopes, list):
+                scopes = _load_scopes(row["scopes_json"])
+                if scopes is not None:
                     out[str(row["id"])] = [str(scope) for scope in scopes]
     return out
 
@@ -869,29 +895,48 @@ def pending_conflict_pairs(self: Store) -> list[tuple[str, str, str]]:
         for row in self._conn.execute(
             "SELECT a_id, b_id, id FROM conflicts WHERE status = 'pending' ORDER BY id"
         )
+        if not any(isinstance(value, NotText) for value in row)
     ]
 
 
 def open_conflict_pairs(self: Store) -> list[tuple[str, str, str]]:
-    """The rows of `pending_conflict_pairs` that still ask something: both
-    memories are active and neither replaces the other. A side that was
-    removed, forgotten or replaced leaves nothing to choose between, and its
-    row stays pending until a scan drops it (`conflicts.upsert_scan`)."""
-    pairs = pending_conflict_pairs(self)
-    if not pairs:
-        return []
-    closed = {
-        str(row["id"])
-        for row in self._conn.execute(
-            "SELECT id FROM conflicts AS c WHERE status = 'pending' AND ("
-            "NOT EXISTS (SELECT 1 FROM memories WHERE id = c.a_id) "
-            "OR NOT EXISTS (SELECT 1 FROM memories WHERE id = c.b_id) "
-            "OR EXISTS (SELECT 1 FROM memory_links WHERE type = 'supersedes' "
-            "AND ((source_id = c.a_id AND target_id = c.b_id) "
-            "OR (source_id = c.b_id AND target_id = c.a_id))))"
-        )
-    }
-    return [pair for pair in pairs if pair[2] not in closed]
+    """The conflict pairs that still ask something: both memories are active
+    and neither replaces the other. A side that was removed, forgotten or
+    replaced leaves nothing to choose between, and its row stays pending
+    until a scan drops it (`conflicts.upsert_scan`). A pair the user ruled a
+    contradiction asks until one of the two is dealt with: while the
+    ``contradicts`` link stands and both say what was judged."""
+    rows = self._conn.execute(
+        "SELECT id, a_id, b_id, status, verdict_hash_a, verdict_hash_b "
+        "FROM conflicts AS c WHERE (status = 'pending' OR status = 'confirmed' "
+        "AND EXISTS (SELECT 1 FROM memory_links WHERE type = 'contradicts' "
+        "AND ((source_id = c.a_id AND target_id = c.b_id) "
+        "OR (source_id = c.b_id AND target_id = c.a_id)))) "
+        "AND EXISTS (SELECT 1 FROM memories WHERE id = c.a_id) "
+        "AND EXISTS (SELECT 1 FROM memories WHERE id = c.b_id) "
+        "AND NOT EXISTS (SELECT 1 FROM memory_links WHERE type = 'supersedes' "
+        "AND ((source_id = c.a_id AND target_id = c.b_id) "
+        "OR (source_id = c.b_id AND target_id = c.a_id))) ORDER BY id"
+    ).fetchall()
+    judged = [row for row in rows if row["status"] == "confirmed"]
+    changed: set[str] = set()
+    if judged:
+        # Imported here: `conflicts` reads this module's queries.
+        from .conflicts import _body_hash
+
+        ids = list({row[side] for row in judged for side in ("a_id", "b_id")})
+        says = {memory.id: _body_hash(memory.body) for memory in self.light_by_ids(ids)}
+        changed = {
+            row["id"]
+            for row in judged
+            for side in ("a", "b")
+            if row[f"verdict_hash_{side}"] not in (None, says.get(row[f"{side}_id"]))
+        }
+    return [
+        (str(row["a_id"]), str(row["b_id"]), str(row["id"]))
+        for row in rows
+        if row["id"] not in changed and not isinstance(row["id"], NotText)
+    ]
 
 
 def contradicted_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
@@ -932,8 +977,9 @@ def _contradictions(self: Store) -> dict[str, datetime]:
 
 
 def renewed_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
-    """The last time each of `memory_ids` was opened (a ``show`` row) or
-    used by a reply (a ``use`` row whose outcome is ``applied`` or
+    """The last time each of `memory_ids` was opened (a ``show`` row), put
+    back in force by the user (a ``restore`` row that is no refusal) or used by
+    a reply (a ``use`` row whose outcome is ``applied`` or
     ``corrected`` and which the server did not write by itself, ``auto``),
     by id; ids never opened or used are absent. What `lifetimes` reads on
     a prompt, kept like `contradicted_at`'s answer."""
@@ -943,8 +989,9 @@ def renewed_at(self: Store, memory_ids: Sequence[str]) -> dict[str, datetime]:
     newest = _newest_stamps(
         self,
         "_renewed_held",
-        "kind IN ('show', 'use')",
-        "(kind = 'show' OR (json_extract(payload, '$.outcome') "
+        "kind IN ('show', 'use', 'restore')",
+        "(kind = 'show' OR (kind = 'restore' AND "
+        "json_type(payload, '$.status') IS NULL) OR (json_extract(payload, '$.outcome') "
         "IN ('applied', 'corrected') "
         "AND json_type(payload, '$.auto') IS NOT 'true'))",
         lambda fields: (
@@ -992,7 +1039,7 @@ def _newest_stamps(
     ):
         try:
             fields = json.loads(row["payload"])
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         ids = read_ids(fields) if isinstance(fields, dict) else None
         if not isinstance(ids, list):
@@ -1012,68 +1059,6 @@ def _newest_stamps(
         "newest": newest,
     }
     return dict(newest)
-
-
-#: The outcomes a search's rejection note reads (`_response`).
-_NEGATIVE_OUTCOMES = ("ignored", "contradicted")
-
-
-def negative_uses(self: Store, since: datetime) -> list[dict[str, Any]]:
-    """The ``use`` events stamped at or after `since` whose outcome is
-    ``ignored`` or ``contradicted``, oldest first.
-
-    A search asks this on every call, to say which of its hits were
-    rejected lately, and about three ``use`` rows in a hundred are
-    negative. So the rows are read once per store object and then only
-    past the last row read, as `_contradictions` reads its own: the log
-    only grows, and what earlier rows said still stands. The store object
-    keeps the events with the sequence number and MAC of the last row
-    they cover and the stamp they reach back to. A log whose row at that
-    number no longer carries that MAC (a rollback, a replaced history),
-    or a `since` before that stamp, reads the window again from its
-    floor. The outcome is filtered in SQL, so the rows of every other
-    outcome are never parsed here."""
-    conn = self._conn
-    head = conn.execute("SELECT seq, mac FROM log ORDER BY seq DESC LIMIT 1").fetchone()
-    if head is None:
-        return []
-    head_seq, head_mac = int(head[0]), str(head[1])
-    cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
-    held = self.__dict__.get("_negative_held")
-    events: list[dict[str, Any]] = []
-    after: int | None = None
-    if held is not None and held["cut"] <= cut:
-        row = conn.execute(
-            "SELECT mac FROM log WHERE seq = ?", (held["seq"],)
-        ).fetchone()
-        if row is not None and str(row[0]) == held["mac"]:
-            after = int(held["seq"])
-            events = [e for e in held["events"] if str(e.get("ts", ""))[:19] >= cut]
-            if after == head_seq:
-                held["events"], held["cut"] = events, cut
-                return list(events)
-    if after is None:
-        floor = self._window_floor(cut, head_seq=head_seq)
-        after = None if floor is None else floor - 1
-    if after is not None:
-        marks = ",".join("?" * len(_NEGATIVE_OUTCOMES))
-        for raw in conn.execute(
-            "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
-            "WHERE kind = 'use' AND seq > ? AND seq <= ? AND ts >= ? "
-            "AND json_valid(payload) "
-            f"AND json_extract(payload, '$.outcome') IN ({marks}) ORDER BY seq",
-            (after, head_seq, cut, *_NEGATIVE_OUTCOMES),
-        ):
-            event = self._event_from_raw(raw)
-            if event is not None:
-                events.append(event)
-    self.__dict__["_negative_held"] = {
-        "seq": head_seq,
-        "mac": head_mac,
-        "cut": cut,
-        "events": events,
-    }
-    return list(events)
 
 
 # -- the tokenizer the index is spelled by (ENG-100) ----------------------
@@ -1156,7 +1141,7 @@ def stored_fingerprint(conn: sqlite3.Connection) -> str | None:
             continue
         try:
             payload = _load_json(row[1], None)
-        except ValueError:
+        except (ValueError, RecursionError):
             # Not JSON: `log verify` reads the row as tampered; the open
             # goes by the rows that name one.
             payload = None
@@ -1316,6 +1301,13 @@ def reconciles_tokenizer(open_: Callable[_P, Store]) -> Callable[_P, Store]:
     return opened
 
 
+def _spelled(row: sqlite3.Row) -> tuple[str, str]:
+    """A memory row's index text as this build spells it; none for a body that
+    cannot be read."""
+    scopes = " ".join(_load_scopes(row["scopes_json"]) or [])
+    return fts_index_text(text_of(row["body"]) or ""), fts_index_text(scopes)
+
+
 def rebuild_index(store: Store, *, reason: str) -> IndexRebuild | None:
     """Re-spell `store`'s index with this build's tokenizer, in one write
     transaction (`Store._transaction`, ``BEGIN IMMEDIATE``: the store's
@@ -1327,11 +1319,19 @@ def rebuild_index(store: Store, *, reason: str) -> IndexRebuild | None:
     tokenizer, and one `index_rebuilt` row records it, so `log verify` and `log
     export` see it. No record changes: the fold applies no `index_rebuilt` row.
 
+    To spell the text is most of the work, seconds in a large store. It is
+    done before the lock is taken, so other writers don't wait for it, and
+    under the lock only for a memory that was written meanwhile.
+
     With `reason` `REBUILT_FOR_TOKENIZER`, the tokenizer the log names is
     read again under the lock and a store another opener re-spelled while
     this one waited is left alone (None). A busy, full or failing store raises
     `sqlite3.Error` with nothing written; the caller says what it means."""
     started = time.monotonic()
+    ahead: dict[tuple[Any, Any], tuple[str, str]] = {}
+    if not store._tx_depth:
+        for row in store.conn.execute("SELECT body, scopes_json FROM memories"):
+            ahead[row["body"], row["scopes_json"]] = _spelled(row)
     with store._transaction() as tx:
         stored = stored_fingerprint(tx)
         live = tokenizer_fingerprint()
@@ -1343,8 +1343,9 @@ def rebuild_index(store: Store, *, reason: str) -> IndexRebuild | None:
             "SELECT rowid, body, scopes_json, body_fts, scopes_fts FROM memories"
         ):
             memories += 1
-            body_fts = fts_index_text(str(row["body"]))
-            scopes_fts = fts_index_text(" ".join(_load_json(row["scopes_json"], [])))
+            body_fts, scopes_fts = ahead.get(
+                (row["body"], row["scopes_json"])
+            ) or _spelled(row)
             if body_fts != row["body_fts"] or scopes_fts != row["scopes_fts"]:
                 changed.append((body_fts, scopes_fts, int(row["rowid"])))
         tx.executemany(

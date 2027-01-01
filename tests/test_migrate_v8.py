@@ -31,7 +31,6 @@ from typing import Any
 import pytest
 
 from bettermemory import store_rows
-from bettermemory.eval import compute_report, render_report_markdown
 from bettermemory.events import redact_query
 from bettermemory.log import MIGRATE_V8, STORE_CREATED
 from bettermemory.migrate_v8 import MigrationReport, inventory, migrate
@@ -602,38 +601,6 @@ def test_the_mirror_of_the_migrated_store_is_byte_identical_to_the_source(
     assert sorted(p.name for p in target.iterdir() if p.suffix == ".md") == sorted(
         p.name for p in active
     )
-
-
-def test_the_eval_report_reads_the_same_on_both_sides(
-    v8: V8Fixture, store_path: Path, keys_dir: Path
-) -> None:
-    migrate(v8.root, store_path, keys_dir=keys_dir)
-    now = _NOW + timedelta(days=2)
-    before = compute_report(
-        memories=sorted(
-            (m for _, m in iter_active(v8.root)), key=lambda m: m.created, reverse=True
-        ),
-        events=iter_all_events(v8.root),
-        now=now,
-        since=timedelta(days=30),
-        tombstoned_ids={t.id for _, t in iter_tombstones(v8.root)},
-        version="test",
-    )
-    with Store.open(store_path, keys_dir=keys_dir, allow_rekey=False) as store:
-        after = compute_report(
-            memories=sorted(
-                store.iter_memories(), key=lambda m: m.created, reverse=True
-            ),
-            events=store.iter_events(),
-            now=now,
-            since=timedelta(days=30),
-            tombstoned_ids={t.id for t in store.iter_tombstones()},
-            version="test",
-        )
-    assert before.alltime_eval.to_dict() == after.alltime_eval.to_dict()
-    assert before.window_eval.to_dict() == after.window_eval.to_dict()
-    assert before.total_events == after.total_events == sum(v8.event_kinds.values())
-    assert render_report_markdown(before) == render_report_markdown(after)
 
 
 # ---------------------------------------------------------------------------

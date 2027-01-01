@@ -90,9 +90,8 @@ pub fn recorded_caller<S: MembershipStore>(
 /// roots the view of the higher order, and of a tie in both the first in
 /// the model's order. Its project with merges followed (the recorded id
 /// when `canonical` answers nothing or an empty text), that project's
-/// chain and tenant (None for a project the model does not hold), outcome
-/// SILENT, rule `recorded_view`. None when no view matched. The model's
-/// errors pass through; only the missing project's KeyError is caught.
+/// chain, outcome SILENT, rule `recorded_view`. None when no view matched.
+/// The model's errors pass through.
 pub fn recorded_caller_on<S: MembershipStore>(
     model: &mut Membership<S>,
     path: &[u32],
@@ -123,11 +122,6 @@ pub fn recorded_caller_on<S: MembershipStore>(
         Some(p) if !p.is_empty() => p,
         _ => recorded,
     };
-    let tenant = match model.project(&project) {
-        Ok(p) => p.tenant,
-        Err(Error::Raised(r)) if r.class == "KeyError" => None,
-        Err(e) => return Err(e),
-    };
     let chain = model.chain_of(Some(&project))?;
     Ok(Some(Resolution {
         outcome: cps(SILENT),
@@ -138,7 +132,6 @@ pub fn recorded_caller_on<S: MembershipStore>(
         candidates: Vec::new(),
         witnesses: Vec::new(),
         chain,
-        tenant,
         lines: Vec::new(),
         rows: Vec::new(),
         remint_token: false,

@@ -3,7 +3,7 @@ identities (design 8.7, E27), and the migration of design 8.6.
 
 `export` writes this store's id and the portable identity of every
 project (its file ids, else its oldest and newest witness commits and its
-remote keys; no local id and no path), the boundary it is in, whether it
+remote keys; no local id and no path), whether it
 was split off another and a hash that every export of this store knows it
 by, with every record's home keyed by record id. `bettermemory export`
 carries the same for the memories it exports. `import FILE` reads either document and homes the records it
@@ -16,10 +16,6 @@ rule it was homed by, and the report printed; `--dry-run` prints the same
 report from a run rolled back, writing nothing. The CLI's other commands
 run it at open when a record has no home (`cli_context`); `import` runs
 it after its own homing, so the document homes the records it names.
-
-The health section of design 8.10 (`health_dict`, `health_lines`) lives
-here too: `bettermemory health` prints it and the `memory_health` tool
-returns it.
 """
 
 from __future__ import annotations
@@ -95,7 +91,7 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
         sub_parser.print_help()
         raise SystemExit(2)
     if command == "export":
-        _export(args.output)
+        _export(args.output, sub_parser)
     elif command == "import":
         _import(args.file)
     elif command == "migrate":
@@ -118,28 +114,16 @@ def _fail(line: str) -> NoReturn:
 # ---------------------------------------------------------------------------
 
 
-def _export(output: str | None) -> None:
-    """Read-only, as `bettermemory export` is: no store is created and a
-    store whose key is absent is read without rekeying it. A store file
-    inside a backup bundle is refused with exit 2, this command's code for
-    a store it cannot read (`backup.bundle_refusal`): even this open would
-    change the bundle's snapshot and fail its hash."""
+def _export(output: str | None, parser: argparse.ArgumentParser) -> None:
+    """The document, from the store read as `bettermemory export` reads it."""
     from .._fsutil import atomic_write_bytes
     from .._response import isoformat
-    from ..backup import bundle_refusal
-    from ..config import load_config
     from ..membership import EXPORT_FORMAT, EXPORT_FORMAT_VERSION, portable_export
     from ..models import utcnow
-    from ..store import STORE_FILENAME, Store
     from .log_cmd import store_file_refusal
+    from .project_cmd import reading
 
-    path = load_config().resolved_directory() / STORE_FILENAME
-    if not path.is_file():
-        _fail(f"no bettermemory 9 store at {quoted(str(path))}")
-    refusal = bundle_refusal(path)
-    if refusal is not None:
-        _fail(refusal)
-    store = Store.open(path, allow_rekey=False)
+    store = reading(parser).store
     try:
         if output is not None:
             refusal = store_file_refusal(Path(output), store)
@@ -158,7 +142,7 @@ def _export(output: str | None) -> None:
     if output is None:
         sys.stdout.write(text)
         return
-    target = Path(output)
+    target = Path(output).expanduser()
     if not target.parent.is_dir():
         _fail(f"--output parent directory does not exist: {quoted(str(target.parent))}")
     try:
@@ -178,18 +162,16 @@ def _export(output: str | None) -> None:
 
 _HEX = frozenset("0123456789abcdef")
 
-# How many projects a document may put around one, parents and boundaries.
+# How many projects a document may put around one.
 _MOST_AROUND = 200
 
 
 class _Described(NamedTuple):
-    """A project of a document: its identity, the position of the boundary
-    it is in, whether it was split off another one, and what the source
-    store's exports know it by. A document an earlier build wrote says none
-    of the three."""
+    """A project of a document: its identity, whether it was split off
+    another one, and what the source store's exports know it by. A document
+    an earlier build wrote says neither."""
 
     identity: PortableIdentity
-    wall: int | None
     split: bool
     tags: tuple[str, ...]
 
@@ -198,9 +180,7 @@ def _described(raw: Any) -> _Described:
     from ..membership import PortableIdentity
 
     identity = PortableIdentity.from_json(raw)
-    wall, split = raw.get("wall"), raw.get("split", False)
-    if wall is not None and (not isinstance(wall, int) or isinstance(wall, bool)):
-        raise ValueError("a project's 'wall' is a position or null")
+    split = raw.get("split", False)
     if not isinstance(split, bool):
         raise ValueError("a project's 'split' is true or false")
     tags = raw.get("tags", [])
@@ -208,7 +188,10 @@ def _described(raw: Any) -> _Described:
         isinstance(tag, str) and len(tag) == 32 and _HEX.issuperset(tag) for tag in tags
     ):
         raise ValueError("a project's 'tags' are 32 hex digits each")
-    return _Described(identity, wall, split, tuple(tags))
+    # A release candidate walled some projects off, and did not count the ones
+    # on the other side of the wall for ``split``.
+    walled = raw.get("wall") is not None or raw.get("boundary") is True
+    return _Described(identity, split or walled, tuple(tags))
 
 
 def _around(described: list[_Described], at: int) -> set[int]:
@@ -217,10 +200,10 @@ def _around(described: list[_Described], at: int) -> set[int]:
     todo = [at]
     while todo and len(found) <= _MOST_AROUND:
         one = described[todo.pop()]
-        for where in (one.identity.parent, one.wall):
-            if where is not None and where not in found:
-                found.add(where)
-                todo.append(where)
+        where = one.identity.parent
+        if where is not None and where not in found:
+            found.add(where)
+            todo.append(where)
     return found
 
 
@@ -241,7 +224,9 @@ def _read_document(
     `bettermemory export` document. Exits 2 naming what is malformed."""
     named = quoted(file)
     try:
-        doc = json.loads(Path(file).read_text(encoding="utf-8"))
+        # The bytes: `json` tells UTF-16 with its mark too, which is what a
+        # redirection in Windows PowerShell writes an export in.
+        doc = json.loads(Path(file).read_bytes())
     except (OSError, UnicodeDecodeError) as exc:
         _fail(f"cannot read {named}: {quoted(str(exc))}")
     except ValueError as exc:
@@ -265,18 +250,12 @@ def _read_document(
     except ValueError as exc:
         _fail(f"{named}: {quoted(str(exc))}")
     for at, one in enumerate(described):
-        for what, where in (("parent", one.identity.parent), ("wall", one.wall)):
-            if where is not None and not 0 <= where < len(described):
-                _fail(
-                    f"{named}: project {at} names a {what} that is not in the document"
-                )
-            if where == at:
-                _fail(f"{named}: project {at} names itself as its {what}")
-    for at, one in enumerate(described):
-        if one.wall is not None and not described[one.wall].identity.boundary:
-            _fail(f"{named}: project {at} names a wall that is no boundary")
-        if one.wall is not None and at in _around(described, one.wall):
-            _fail(f"{named}: project {at} is around its own wall")
+        where = one.identity.parent
+        if where is not None and not 0 <= where < len(described):
+            _fail(f"{named}: project {at} names a parent that is not in the document")
+        if where == at:
+            _fail(f"{named}: project {at} names itself as its parent")
+    for at in range(len(described)):
         if len(_around(described, at)) > _MOST_AROUND:
             _fail(f"{named}: a project is in more than {_MOST_AROUND} others")
     out: dict[str, tuple[str, int | None]] = {}
@@ -355,19 +334,16 @@ def _import(file: str) -> None:
     def mapping(at: int, seen: frozenset[int] = frozenset()) -> ImportedProject:
         if at in mapped:
             return mapped[at]
-        identity, wall, split, tags = described[at]
+        identity, split, tags = described[at]
 
-        def around(where: int | None) -> str | None:
-            if where is None or where in seen:
-                return None
-            return mapping(where, seen | {at}).project
-
+        above = identity.parent
+        if above is not None and above in seen:
+            above = None
         mapped[at] = model.import_identity(
             identity,
             source=source,
             source_store=source_store,
-            wall=around(wall),
-            parent=around(identity.parent),
+            parent=(None if above is None else mapping(above, seen | {at}).project),
             split=split,
             tags=tags,
         )
@@ -421,116 +397,4 @@ def _say_mapping(
         print(f"  {name}: {label} ({rule[len('import:') :]})")
 
 
-# ---------------------------------------------------------------------------
-# The membership section of health (design 8.10)
-# ---------------------------------------------------------------------------
-
-
-def health_model(store: Store) -> Membership:
-    """The model `health` reads, for this process's machine; nothing is
-    written."""
-    from .. import location
-    from ..membership import Membership
-
-    return Membership(store, location.process_machine().id)
-
-
-def _where(model: Membership, checkout_id: str | None) -> str | None:
-    if checkout_id is None:
-        return None
-    try:
-        newest = model.checkout(checkout_id).newest_view
-    except KeyError:
-        return None
-    return newest.path if newest is not None else None
-
-
-def health_dict(model: Membership) -> dict[str, Any]:
-    """`Membership.health` as JSON: open questions with their lines,
-    provisional and unresolved projects, suppressed recall turns per
-    checkout, indeterminate and deferred captures, and the checkouts on
-    this machine with no live view (retired ones excluded)."""
-    h = model.health()
-    return {
-        "open_proposals": [
-            {
-                "id": pr.id,
-                "checkout": pr.checkout,
-                "path": _where(model, pr.checkout),
-                "kind": pr.kind,
-                "reason": pr.reason,
-                "line": pr.line,
-                "opened": pr.opened,
-            }
-            for pr in h.open_proposals
-        ],
-        "provisional_projects": [
-            {"id": p.id, "name": p.name, "reason": p.provisional} for p in h.provisional
-        ],
-        "unresolved_projects": [
-            {
-                "id": u.project,
-                "name": u.name,
-                "state": u.state,
-                "checkout": u.checkout,
-                "path": u.path,
-                "memories": u.memories,
-                "episodes": u.episodes,
-            }
-            for u in h.unresolved
-        ],
-        "suppressed_recall_turns": dict(sorted(h.suppressed_turns.items())),
-        "indeterminate_captures": h.indeterminate,
-        "deferred_captures": h.deferred,
-        "checkouts_without_live_view": [
-            {"checkout": k, "last_path": _where(model, k)} for k in h.without_live_view
-        ],
-    }
-
-
-def health_lines(d: dict[str, Any]) -> list[str]:
-    """The membership section of `bettermemory health`'s text, from
-    `health_dict`."""
-    lines = [f"Membership: open questions ({len(d['open_proposals'])}):"]
-    for pr in d["open_proposals"]:
-        where = f" at {quoted(pr['path'])}" if pr["path"] else ""
-        lines.append(f"  {pr['id']} in checkout {pr['checkout']}{where}: {pr['line']}")
-    if not d["open_proposals"]:
-        lines.append("  (none)")
-    lines.append(
-        f"Membership: provisional projects ({len(d['provisional_projects'])}):"
-    )
-    for p in d["provisional_projects"]:
-        lines.append(f"  {p['id']} {quoted(p['name'])}: {p['reason']}")
-    if not d["provisional_projects"]:
-        lines.append("  (none)")
-    lines.append(f"Membership: unresolved projects ({len(d['unresolved_projects'])}):")
-    for u in d["unresolved_projects"]:
-        lines.append(
-            f"  {u['id']} {quoted(u['name'])} ({u['state']}) at "
-            f"{quoted(u['path'])}: "
-            f"{u['memories']} memories, {u['episodes']} episodes"
-        )
-    if not d["unresolved_projects"]:
-        lines.append("  (none)")
-    turns = d["suppressed_recall_turns"]
-    lines.append(f"Membership: suppressed recall turns ({sum(turns.values())}):")
-    for checkout, count in turns.items():
-        lines.append(f"  checkout {checkout}: {count}")
-    if not turns:
-        lines.append("  (none)")
-    lines.append(
-        f"Membership: captures {d['indeterminate_captures']} indeterminate, "
-        f"{d['deferred_captures']} deferred"
-    )
-    without = d["checkouts_without_live_view"]
-    lines.append(f"Membership: checkouts with no live view ({len(without)}):")
-    for k in without:
-        last = quoted(k["last_path"]) if k["last_path"] else "nowhere"
-        lines.append(f"  {k['checkout']}, last seen at {last}")
-    if not without:
-        lines.append("  (none)")
-    return lines
-
-
-__all__ = ["add_subparser", "health_dict", "health_lines", "health_model", "run"]
+__all__ = ["add_subparser", "run"]

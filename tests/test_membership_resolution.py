@@ -411,9 +411,7 @@ class Lab:
         location.forget()
         return str(done.project)
 
-    def init_file(
-        self, directory: Path, name: str, *, new: bool = False, boundary: bool = False
-    ) -> str:
+    def init_file(self, directory: Path, name: str, *, new: bool = False) -> str:
         """`bettermemory project init [--new]` in `directory`
         (`cli/project_cmd._init`): the project file written (replacing one
         there, `--rebind`, unless `new`) and the declaration made with the
@@ -425,9 +423,7 @@ class Lab:
         res = self.caller(directory).resolution
         path = directory / project_file.PROJECT_FILE_NAME
         existing = project_file.parse(path) if path.exists() else None
-        written = project_file.write(
-            directory, name=name, boundary=boundary, rebind=existing is not None
-        )
+        written = project_file.write(directory, name=name, rebind=existing is not None)
         location.forget()
         model = self._declaring()
         checkout = res.checkout
@@ -462,7 +458,6 @@ class Lab:
                 file_id=written.id,
                 name=name,
                 directory=str(directory),
-                boundary=boundary,
                 replaced=(
                     existing.id
                     if isinstance(existing, project_file.ProjectFile)
@@ -2684,7 +2679,7 @@ def test_i21_evicted_head_known_fetched_or_deferred(tmp_path: Path, lab: Lab) ->
     assert any("evicted" in line and "HEAD" in line for line in res.lines)
     res, brief = lab.view(s3, identity=second)
     assert (res.outcome, brief) == (SILENT, ["m3"])
-    assert lab.model(second).health().deferred >= 1
+    assert lab.store.membership_log(["resolution_deferred"])
 
 
 def test_i34_eight_concurrent_resolutions_of_one_new_checkout(

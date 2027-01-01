@@ -86,6 +86,8 @@
 {"a":["Could not be read"],"f":"claim_reason_is_indeterminate","o":false}
 {"a":["could not  be read"],"f":"claim_reason_is_indeterminate","o":false}
 {"a":["xcould not be readx"],"f":"claim_reason_is_indeterminate","o":true}
+{"a":["`E` in 'x' is currently `'could not be read'`, not `1`"],"f":"claim_reason_is_indeterminate","o":false}
+{"a":["`E` in 'x' could not be read: is currently `"],"f":"claim_reason_is_indeterminate","o":true}
 {"a":[""],"f":"path_key","o":""}
 {"a":[""],"f":"spellings_capped","o":false}
 {"a":[""],"f":"stored_spellings","o":[""]}

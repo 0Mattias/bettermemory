@@ -602,7 +602,7 @@ def test_a_bundle_file_that_cannot_be_read_is_mismatched_not_raised(
 @pytest.mark.parametrize(
     ("argv", "code"),
     [
-        (["log", "verify"], 1),
+        (["log", "verify"], 3),
         (["log", "export"], 2),
         (["log", "anchor"], 2),
         (["stats"], 2),

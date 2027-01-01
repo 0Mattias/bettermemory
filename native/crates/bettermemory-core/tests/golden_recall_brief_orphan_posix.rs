@@ -173,28 +173,15 @@ fn recall_brief_orphan_every_case() {
     let saved = std::env::current_dir().expect("the working directory");
     let ledger = Ledger::new("golden_recall_brief_orphan_posix", name);
     let mut failures = Vec::new();
-    let named = header["stated_differences"]
-        .as_object()
-        .expect("stated differences");
-    let mut differing = 0;
     for (i, row) in lines.iter().enumerate() {
         let root = base.join(format!("r{i}"));
         std::fs::create_dir(&root).expect("a row's folder");
         let got = run(row, &root);
         let want = want(row);
-        if let Some(id) = row.get("difference").and_then(Value::as_str) {
-            differing += 1;
-            assert!(named.contains_key(id), "#{i}: {id} is not in the header");
-            assert_ne!(got, row["reference"], "#{i}: the reference's answer");
-        }
         if got != want {
             failures.push(format!("#{i} {row}: native {got}, reference {want}"));
         }
     }
-    assert!(
-        named.is_empty() || differing > 0,
-        "the header names a difference no row carries"
-    );
     std::env::set_current_dir(saved).expect("the working directory back");
     let _ = std::fs::remove_dir_all(&base);
     assert!(!lines.is_empty(), "{name}: no case checked");

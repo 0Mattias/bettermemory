@@ -32,8 +32,12 @@ from contextlib import contextmanager
 from contextvars import Context, copy_context
 from copy import deepcopy
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
+from unittest.mock import patch
+
+from bettermemory import store_usage
 
 from . import (
     gen_argparse,
@@ -52,12 +56,10 @@ from . import (
     gen_cli_common,
     gen_cli_context,
     gen_cli_log_args,
-    gen_cli_eval,
     gen_cli_log_verify_process,
     gen_cli_log_verify_kept,
     gen_cli_registry,
     gen_cli_log_report,
-    gen_cli_membership_health,
     gen_cli_open_policy,
     gen_cli_read_only_path,
     gen_key_directory,
@@ -185,17 +187,6 @@ from . import (
     gen_daemon_lock,
     gen_install_hints,
     gen_in_force,
-    gen_health_roots,
-    gen_health_summary,
-    gen_health_model,
-    gen_health_stats_acc,
-    gen_health_stats_rollups,
-    gen_health_recommend,
-    gen_health_render,
-    gen_eval_model,
-    gen_eval_render,
-    gen_eval_rates,
-    gen_eval,
     gen_lexicon,
     gen_verify_candidates,
     gen_scope_match,
@@ -248,7 +239,6 @@ from . import (
     gen_origin_dates_memo,
     gen_origin_dates_paths,
     gen_origin_history_located,
-    gen_origin_match,
     gen_origin_model,
     gen_restore_lock,
     gen_restore_rows,
@@ -268,6 +258,7 @@ from . import (
     gen_store_schema,
     gen_store_journal,
     gen_store_upgrade,
+    gen_store_usage,
     gen_store_version_diagnostics,
     gen_store_open_reasons,
     gen_membership_records,
@@ -357,7 +348,6 @@ from . import (
     gen_audit,
     gen_recall_settle,
     gen_sessions,
-    gen_recall_counters,
     gen_recall_prompt,
     gen_control_tokens,
     gen_recall_render,
@@ -392,7 +382,6 @@ from . import (
     gen_review_tables,
     gen_review_answers,
     gen_review_decision,
-    gen_review_counters,
     gen_standing_reads,
     gen_mirror_format,
     gen_verify_status,
@@ -403,7 +392,6 @@ from . import (
     gen_capture_batch_store,
     gen_response_hits,
     gen_response_reason,
-    gen_response_rejections,
     gen_response_objections,
     gen_store_bind_reads,
     gen_verdict,
@@ -484,30 +472,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "daemon_lock": gen_daemon_lock.generate,
     "install_hints": gen_install_hints.generate,
     "in_force": gen_in_force.generate,
-    "health_roots": gen_health_roots.generate,
-    "health_summary": gen_health_summary.generate,
-    "health_model": gen_health_model.generate,
-    "health_model_debt": gen_health_model.generate_debt,
-    "health_model_report": gen_health_model.generate_report,
-    "health_stats_acc": gen_health_stats_acc.generate,
-    "health_stats_acc_python": gen_health_stats_acc.generate_python,
-    "health_stats_rollups": gen_health_stats_rollups.generate,
-    "health_recommend": gen_health_recommend.generate,
-    "health_render": gen_health_render.generate,
-    "eval_model": gen_eval_model.generate,
-    "eval_model_python": gen_eval_model.generate_python,
-    "eval_model_rules": gen_eval_model.generate_rules,
-    "eval_model_split": gen_eval_model.generate_split,
-    "eval_model_tools": gen_eval_model.generate_tools,
-    "eval_render": gen_eval_render.generate,
-    "eval_render_markdown": gen_eval_render.generate_markdown,
-    "eval_render_report": gen_eval_render.generate_report,
-    "eval_render_unicode": gen_eval_render.generate_unicode,
-    "eval_rates": gen_eval_rates.generate,
-    "eval_rates_unicode": gen_eval_rates.generate_unicode,
-    "eval": gen_eval.generate,
-    "eval_unicode": gen_eval.generate_unicode,
-    "eval_usage": gen_eval.generate_usage,
     "log_chain": gen_log.generate,
     "ring_binding_paths": gen_ring_binding_paths.generate,
     "ring_binding_path_codecs": gen_ring_binding_paths.generate_codecs,
@@ -625,8 +589,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "origin_dates_paths_posix": gen_origin_dates_paths.generate_posix,
     "origin_history_located": gen_origin_history_located.generate,
     "origin_history_cuts": gen_origin_history.generate_cuts,
-    "origin_match": gen_origin_match.generate,
-    "origin_match_posix": gen_origin_match.generate_posix,
     "origin_model": gen_origin_model.generate,
     "unicode": gen_unicode.generate,
     "use_tokens": gen_use_tokens.generate,
@@ -644,9 +606,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "review_tables_unicode": gen_review_tables.generate_unicode,
     "review_answers": gen_review_answers.generate,
     "review_decision": gen_review_decision.generate,
-    "review_counters_rows": gen_review_counters.generate,
-    "review_counters_chains": gen_review_counters.generate_chains,
-    "review_counters_report": gen_review_counters.generate_report,
     "standing_reads": gen_standing_reads.generate,
     "mirror_format": gen_mirror_format.generate,
     "unicode_sequences": gen_unicode.sequences,
@@ -695,11 +654,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "key_directory_windows": gen_key_directory_windows.generate,
     "cli_common_python": gen_cli_common.generate_python,
     "cli_log_args": gen_cli_log_args.generate,
-    "cli_eval": gen_cli_eval.generate,
-    "cli_eval_python": gen_cli_eval.generate_python,
     "cli_registry": gen_cli_registry.generate,
     "cli_log_report": gen_cli_log_report.generate,
-    "cli_membership_health": gen_cli_membership_health.generate,
     "cli_root": gen_cli_root.generate,
     "cli_root_python": gen_cli_root.generate_python,
     "native_process_entry": gen_native_process_entry.generate,
@@ -764,7 +720,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "audit_probe": gen_audit.generate_probe,
     "recall_settle": gen_recall_settle.generate,
     "sessions": gen_sessions.generate,
-    "recall_counters": gen_recall_counters.generate,
     "recall_prompt": gen_recall_prompt.generate,
     "control_tokens": gen_control_tokens.generate,
     "control_tokens_unicode": gen_control_tokens.generate_unicode,
@@ -784,7 +739,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "store_event_reads": gen_store_event_reads.generate,
     "store_event_reads_naive": gen_store_event_reads.generate_naive,
     "store_use_reads": gen_store_use_reads.generate,
-    "store_use_reads_naive": gen_store_use_reads.generate_naive,
     "external_anchor": gen_external_anchor.generate,
     "external_anchor_files_posix": gen_external_anchor.posix,
     "external_anchor_signed": gen_external_anchor.signed,
@@ -795,6 +749,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "store_open": gen_store_open.generate,
     "store_open_python": gen_store_open.generate_python,
     "store_respell": gen_store_respell.generate,
+    "store_usage": gen_store_usage.generate,
     "store_open_upkeep": gen_store_open_upkeep.generate,
     "store_open_upkeep_python": gen_store_open_upkeep.generate_python,
     "store_open_rekey": gen_store_open_rekey.generate,
@@ -904,7 +859,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "capture_batch_store_posix_python": gen_capture_batch_store.generate_posix_python,
     "response_hits": gen_response_hits.generate,
     "response_reason": gen_response_reason.generate,
-    "response_rejections": gen_response_rejections.generate,
     "response_objections": gen_response_objections.generate,
     "response_objections_unicode": gen_response_objections.generate_unicode,
     "store_bind_reads": gen_store_bind_reads.generate,
@@ -991,9 +945,6 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "repository_history": gen_repository_history.generate,
     "repository_history_readers": gen_repository_history_readers.generate,
     "repository_history_readers_posix": gen_repository_history_readers.generate_posix,
-    "repository_history_readers_platform": (
-        gen_repository_history_readers.generate_platform
-    ),
     "history_channel": gen_history_channel.generate,
     "location_git_readers": gen_location_git_readers.generate,
     "location_git_readers_posix": gen_location_git_readers.generate_posix,
@@ -1213,15 +1164,6 @@ UNICODE_GATED = frozenset(
         # `str.isspace` and `str.casefold` past the stable code points in
         # `capture.body_hash` and `token_of` (`gen_capture_batch`).
         "capture_batch_unicode",
-        # `history.printable` and code-point padding past ASCII
-        # (`gen_eval_render`).
-        "eval_render_unicode",
-        # `str.strip` of excerpts and the summary line of bodies past ASCII
-        # (`gen_eval_rates`).
-        "eval_rates_unicode",
-        # The same through `compute_eval`, and a scope past ASCII
-        # (`gen_eval`).
-        "eval_unicode",
         "machine_facts_unicode",
         "durability_unicode",
         # IGNORECASE folding, `\b`, `\w`, `\s` and `\d` past ASCII in the
@@ -1506,15 +1448,6 @@ PYTHON_GATED = frozenset(
         "argparse_python",
         "argparse_subparsers_python",
         "argparse_help_python",
-        # `eval`'s help, refusals and `type=int` texts are `argparse`'s, which
-        # 3.11 and 3.12 word and wrap otherwise; `int()`'s digit-limit text
-        # and `fromisoformat` at its edges follow the release, as
-        # `eval_model_python` records (`gen_cli_eval`).
-        "cli_eval_python",
-        # `fromisoformat` at its edges: 3.14 and later 3.13 releases read an
-        # hour of 24, which 3.13.13 refuses; and `int()`'s digit-limit text
-        # (`gen_eval_model`).
-        "eval_model_python",
         "cli_common_python",
         "cli_root_python",
         # The `index` parser's exits and its bare help (`gen_cli_index_cmd`).
@@ -1539,10 +1472,6 @@ PYTHON_GATED = frozenset(
         # internals of the release (`gen_git_process`).
         "git_process_posix_python",
         "gitsystem_sources_python",
-        # Stamps whose offset is zero hours, minutes and seconds with a
-        # fraction: 3.13.13 reads UTC, 3.14 keeps the offset
-        # (`gen_health_stats_acc`).
-        "health_stats_acc_python",
         "history_rows_python",
         "store_reads_python",
         "store_rows_leaves_python",
@@ -1809,11 +1738,6 @@ def pydantic_core_version() -> str:
 PLATFORM = "darwin-arm64"
 PLATFORM_GATED = frozenset(
     {
-        # `FileIO.seek` of 2**63 is OverflowError worded by the C
-        # conversion of the platform's off_t (`long` on Linux and macOS,
-        # `long long` on Windows); 3.11 to 3.14 word it alike
-        # (`gen_repository_history_readers`).
-        "repository_history_readers_platform",
         "origin_git_posix",
         # The host's git writes the path logs and a file:// clone's cut
         # (`gen_origin_dates_paths`).
@@ -1900,6 +1824,7 @@ PLATFORM_GATED = frozenset(
 #: ``store_open_restore`` and its sibling after a restore's rows settled,
 #: ``store_reopen`` and its sibling after a second connection opened,
 #: ``store_respell`` after the owner's open re-spelled the index;
+#: ``store_usage`` after it emptied old usage;
 #: ``store_open_rekey`` and its sibling after a reclaim or a rekey, and
 #: ``store_orphans`` names files by POSIX rules); ``store_write`` records the
 #: same state after each write, ``store_tx`` after each transaction,
@@ -2090,8 +2015,7 @@ PLATFORM_GATED = frozenset(
 #: statements in blocks (`gen_pysyntax_compound`).
 #: ``store_event_reads_naive`` reads a naive instant under a ``TZ`` the
 #: generator sets with `time.tzset`, which Windows lacks
-#: (`gen_store_event_reads`); ``store_use_reads_naive`` likewise
-#: (`gen_store_use_reads`); ``capture_batch_store_posix`` and
+#: (`gen_store_event_reads`); ``capture_batch_store_posix`` and
 #: ``capture_batch_store_posix_python`` likewise, of `daily_count` given a
 #: naive ``now`` (`gen_capture_batch_store`).
 POSIX_ONLY = frozenset(
@@ -2117,7 +2041,6 @@ POSIX_ONLY = frozenset(
         "cli_context_posix",
         "key_directory_posix",
         "store_event_reads_naive",
-        "store_use_reads_naive",
         "capture_batch_store_posix",
         "capture_batch_store_posix_python",
         # `os.fsencode` encodes a surrogate with `surrogatepass` on Windows.
@@ -2200,6 +2123,7 @@ POSIX_ONLY = frozenset(
         "settings_create_posix",
         "store_open",
         "store_respell",
+        "store_usage",
         "store_open_python",
         "store_open_upkeep",
         "store_open_upkeep_python",
@@ -2333,7 +2257,6 @@ POSIX_ONLY = frozenset(
         "origin_reach_walk_posix",
         "origin_gitfiles_walk_posix",
         "origin_cache_posix",
-        "origin_match_posix",
         "origin_capture_posix",
         "gitsystem_record",
         "gitsystem_record_python",
@@ -2417,6 +2340,10 @@ def drift(name: str) -> list[str]:
             f"pydantic-core {pydantic_core_version()} (files: {PYDANTIC_CORE_VERSION})"
         )
     return out
+
+
+#: What `run_generator` lets `store_usage` read as now.
+_BEFORE_ANY_ROW = datetime(2001, 1, 1, tzinfo=timezone.utc)
 
 
 class LeftStateError(RuntimeError):
@@ -2562,6 +2489,10 @@ def run_generator(
 
     A leak on success raises LeftStateError. A generator that raises retains
     its original error and gets a diagnostic note if it also leaked state.
+
+    The stores a generator opens carry rows of fixed days, which an open on
+    today's clock may find old enough to empty: the clock of `store_usage`
+    stands before them unless the generator fixes it itself (`_fixed.fixed`).
     """
     if generate is None:
         generate = GENERATORS[name]
@@ -2572,7 +2503,8 @@ def run_generator(
     with _cwd_handle() as fd:
         failure: BaseException | None = None
         try:
-            return context.run(generate)
+            with patch.object(store_usage, "utcnow", lambda: _BEFORE_ANY_ROW):
+                return context.run(generate)
         except BaseException as exc:
             failure = exc
             raise

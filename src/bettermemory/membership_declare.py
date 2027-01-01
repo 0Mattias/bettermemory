@@ -31,13 +31,17 @@ from .membership_records import (
     FIRST_SIGHT,
     FOLDER,
     GLOBAL,
+    GONE,
     HB,
     HF,
     IMPORT,
     INDETERMINATE,
     LEGACY,
+    LEGACY_FOUND,
+    LEGACY_NO_LIVE_CHECKOUT,
     OPEN,
     REMOTE_DIVERGED,
+    REPLACED,
     SILENT,
     SUBPROJECT_CONTRADICTION,
     UNREADABLE,
@@ -61,6 +65,7 @@ from .membership_records import (
     _inside,
     _norm,
 )
+from .membership_shared import _ABOUT_ELSE, _SUBJECT
 from .store import RecordHome
 
 if TYPE_CHECKING:
@@ -71,56 +76,13 @@ if TYPE_CHECKING:
 
 
 def _merge(self: Membership, source: str, target: str, *, evidence: str) -> None:
-    """Merge project identities and carry their tenant-affiliated children.
-
-    Select before following the merge: afterwards the source's parent
-    chain names the destination, and an already-boundary destination has
-    no boundary-creation transition left to move the children (ENG-281).
-    """
+    """Merge one project into another: its row names the one it went into."""
     src, dst = self._canon(source), self._canon(target)
     if src == dst:
         return
     project = self.project(src)
-    moving = _merging_projects(self, project)
     self._put_project(dataclasses.replace(project, merged_into=dst, provisional=None))
     self._event("project_merged", project=src, into=dst, evidence=evidence)
-    joined = self.project(dst)
-    if project.boundary and not joined.boundary:
-        # The file that made it a tenant names the merged project now. What
-        # was used in its folders here goes inside, as where that file says so.
-        self._make_boundary(dst)
-        for k in self._checkouts_of(dst):
-            if not k.retired and (path := self.live_view(k)) is not None:
-                self._take_inside(dst, around=path, outer=joined.tenant)
-    tenant = self.project(dst).tenant
-    for pid in moving:
-        current = self.project(pid)
-        if current.tenant != tenant:
-            self._put_project(dataclasses.replace(current, tenant=tenant))
-
-
-def _merging_projects(self: Membership, source: Project) -> list[str]:
-    """Children in the source's tenant, excluding independent boundaries.
-
-    A tenant also owns repository projects with no parent link to its
-    folder project, so merging that boundary transfers its tenant rows
-    rather than just its parent-linked descendants.
-    """
-    out: list[str] = []
-    previous = source.id if source.boundary else self.canonical(source.tenant)
-    for project in self._all_projects().values():
-        if project.merged_into is not None or project.id == source.id:
-            continue
-        if self.canonical(project.tenant) != previous:
-            continue
-        chain = self.chain_of(project.id)
-        if source.boundary:
-            out.append(project.id)
-        elif source.id in chain and not any(
-            self.project(pid).boundary for pid in chain[: chain.index(source.id)]
-        ):
-            out.append(project.id)
-    return out
 
 
 def declare(self: Membership, decl: Declaration) -> Declared:
@@ -208,23 +170,54 @@ def _settle_part_questions(self: Membership, checkout: Checkout) -> None:
             self._close(question, f"join:{bound}", "rule:subproject_joined")
 
 
+def _close_found(self: Membership, project_id: str) -> None:
+    """Close the questions about another project's records (`_SUBJECT`) that
+    are in this live project now: joined elsewhere, or, for the migration's,
+    their repository has come back. A later yes would merge that project into
+    the asking one. Nothing where the project has no live checkout yet."""
+    if all(k.legacy for k in self._checkouts_of(project_id)):
+        return
+    for pr in self._open_proposals():
+        about = pr.evidence.get(_SUBJECT.get(pr.kind, ""))
+        if not isinstance(about, str) or self._canon(about) != project_id:
+            continue
+        if about != project_id or pr.reason == LEGACY_NO_LIVE_CHECKOUT:
+            self._close(pr, "new", LEGACY_FOUND)
+
+
 def _join_question(
     self: Membership, opened: Sequence[Proposal], target: str
 ) -> Proposal | None:
-    """A join answers an offered target first, else a checkout question.
+    """A join answers a question that names the target first, as a
+    candidate or as the project it is about (`_about`), else one that asks
+    which project the checkout is in.
 
-    A part's question is a legitimate target match, never a fallback.
+    A part's question, or one about other records (`_ABOUT_ELSE`), is a
+    legitimate target match, never a fallback: the join would close it with
+    a project it never offered. Nor does a join of the checkout's own
+    project answer one that does not offer it: that decides nothing.
     The CLI and a direct model declaration use the same selection.
     """
     wanted = self.canonical(target)
     for question in opened:
         named = {self.canonical(candidate) for candidate in question.candidates}
-        imported = question.evidence.get("imported_project")
-        if isinstance(imported, str):
-            named.add(self.canonical(imported))
-        if wanted in named:
+        if wanted in named or wanted == _about(self, question):
             return question
-    return next((q for q in opened if q.kind != SUBPROJECT_CONTRADICTION), None)
+    asked = next((q for q in opened if q.kind not in _ABOUT_ELSE), None)
+    if asked is None or asked.checkout is None:
+        return asked
+    mine = self.canonical(self.checkout(asked.checkout).project)
+    return None if wanted == mine else asked
+
+
+def _about(self: Membership, question: Proposal) -> str | None:
+    """The other project an import's or a gone folder's question is about,
+    where it is still one of its own: merged since, its id stands for a
+    project the question does not ask about."""
+    about = question.evidence.get(_SUBJECT.get(question.kind, ""))
+    if isinstance(about, str) and self.canonical(about) == about:
+        return about
+    return None
 
 
 def _question_of(
@@ -234,7 +227,9 @@ def _question_of(
     question (L7) is answered in that folder: `project init --new`
     below the root answers only the one about its own folder, and
     neither `project new` nor `project init --new` at the root answers
-    one. A join can choose a part only when it offers the target.
+    one, or one about other records (`_ABOUT_ELSE`): they make the
+    checkout a project of its own. A join can choose such a question only
+    when it names the target (`_join_question`).
     With no directory, `init --new` answers the checkout's first."""
     opened = self._open_proposals(k.id)
     if decl.action == "join" and decl.target is not None:
@@ -242,7 +237,7 @@ def _question_of(
     if decl.action in ("new", "join") or (
         decl.action == "init_new" and decl.directory is not None and not below
     ):
-        opened = [x for x in opened if x.kind != SUBPROJECT_CONTRADICTION]
+        opened = [x for x in opened if x.kind not in _ABOUT_ELSE]
     elif decl.action == "init_new" and below:
         assert decl.directory is not None
         # `declare` read it as a view records it, before its transaction.
@@ -310,13 +305,9 @@ def _declare(self: Membership, decl: Declaration) -> str | None:
             decl.file_id,
             pid,
             evidence=f"{by}: bettermemory project {decl.action}",
-            boundary=decl.boundary,
             directory=decl.directory,
         )
         if decl.action == "init_rebind":
-            if not decl.boundary:
-                # The fresh file sets the project's boundary (B12).
-                self._lift_boundary(pid, decl.outer_tenant)
             for x in self._open_proposals(k.id):
                 if x.kind == FILE_CONTRADICTION:
                     self._close(x, "rebind", by)
@@ -332,8 +323,7 @@ def _declare_below_root(
     root names a part, D13): the file names a part of the project
     enclosing that folder, never the checkout, which keeps its project.
     ``init_rebind`` binds the fresh file to the part the replaced file
-    named (its boundary set from the fresh file, B12), or makes a new
-    part when that file named none; ``init`` and ``init_new`` with no
+    named, or makes a new part when that file named none; ``init`` and ``init_new`` with no
     question of that folder open make a new part."""
     assert decl.file_id is not None
     part = (
@@ -347,12 +337,9 @@ def _declare_below_root(
         decl.file_id,
         part,
         evidence=f"{by}: bettermemory project init --rebind in {decl.directory}",
-        boundary=decl.boundary,
         checkout=k.id,
         directory=decl.directory,
     )
-    if not decl.boundary:
-        self._lift_boundary(part, decl.outer_tenant)
     return part
 
 
@@ -363,7 +350,7 @@ def _declare_subproject(
     design 2.1, a project file below the root names a sub-project): a
     sub-project of ``decl.target``, the project enclosing that folder
     as the caller's resolution there found it, else of the checkout's
-    project, in its tenant, with the file the command wrote bound to
+    project, with the file the command wrote bound to
     it, as the first sight of a nested file binds one (X5). Below a
     folder project's root the part is a folder project inside it
     (I31), registered at its folder's first sight
@@ -376,7 +363,6 @@ def _declare_subproject(
         decl.name or _basename(decl.directory or "") or self._checkout_name(k),
         reason="declared_subproject",
         parent=parent,
-        tenant=self.project(parent).tenant,
         folder=k.kind == FOLDER,
     )
     self._bind_file(
@@ -384,7 +370,6 @@ def _declare_subproject(
         sp.id,
         evidence=f"{by}: bettermemory project {_COMMANDS[decl.action]} in "
         f"{decl.directory}",
-        boundary=decl.boundary,
         checkout=k.id,
         directory=decl.directory,
     )
@@ -480,14 +465,12 @@ def _answer_new(
             name,
             reason="declared_subproject",
             parent=parent,
-            tenant=self.project(parent).tenant,
         )
         self._bind_file(
             decl.file_id,
             sp.id,
             evidence=f"{by}: bettermemory project init --new in "
             f"{pr.evidence.get('dir')}",
-            boundary=decl.boundary,
             checkout=k.id,
             directory=str(pr.evidence.get("dir") or "") or None,
         )
@@ -504,7 +487,6 @@ def _answer_new(
                 decl.file_id,
                 mine,
                 evidence=f"{by}: bettermemory project init --new",
-                boundary=decl.boundary,
                 directory=decl.directory,
             )
         return mine
@@ -514,7 +496,6 @@ def _answer_new(
             decl.file_id,
             mine,
             evidence=f"{by}: bettermemory project init --new",
-            boundary=decl.boundary,
             directory=decl.directory,
         )
     self._close(pr, "new", by)
@@ -536,6 +517,10 @@ def _rehome_checkout(
     project any more (`_moved_away`) stays where it is."""
     mine = self._canon(k.project)
     self._put_checkout(dataclasses.replace(k, project=target))
+    for pr in self._open_proposals(k.id):
+        if pr.kind == LEGACY:
+            # It offers those records to the project of this checkout.
+            self._put_proposal(dataclasses.replace(pr, candidates=(target,)))
     for row in self._store.membership_rows("homes", where={"checkout": k.id}):
         home = self._canon(str(row["project"]))
         if home in parts or _moved_away(self, row, home, mine):
@@ -566,17 +551,26 @@ def _move_checkout(self: Membership, k: Checkout, target: str, by: str) -> None:
     self._reparent_parts(k, parts, dst, by, "project join")
 
 
+def _left_there(self: Membership, k: Checkout) -> list[Checkout]:
+    """The checkouts of `k`'s project that stay in it when `k` leaves: every
+    other but one that is gone from this machine, a removed worktree or a
+    clone deleted, or put anew at its path. With none left, the project
+    would keep what was written in those and have no folder to read it in."""
+    return [
+        x
+        for x in self._checkouts_of(k.project)
+        if x.id != k.id and not x.retired and self.view_state(x) not in (GONE, REPLACED)
+    ]
+
+
 def _join_checkout(self: Membership, k: Checkout, target: str, by: str) -> str:
     """``project join`` with no question open: the checkout's project
-    merged into the target when the checkout is its only one, or when only
-    the boundary its own file declares kept the two apart at first sight
-    (`membership_resolve._new`): one checkout moved out of it would leave
-    the wall behind. Else the checkout moved there."""
+    merged into the target when the checkout is the only one left
+    (`_left_there`). Else the checkout moved there."""
     mine, dst = self._canon(k.project), self._canon(target)
     if mine == dst:
         return dst
-    alone = all(x.id == k.id for x in self._checkouts_of(mine))
-    if alone or dst in self._apart_from(mine):
+    if not _left_there(self, k):
         self._merge(mine, dst, evidence=by)
     else:
         self._move_checkout(k, dst, by)
@@ -617,7 +611,8 @@ def _unmerge(self: Membership, target: str, by: str) -> str:
     if p.merged_into is None:
         raise ValueError(f"project {target} is not merged into another")
     was = p.merged_into
-    meanwhile = _written_meanwhile(self, p)
+    merge = _last_merge(self, p.id)
+    meanwhile = _written_meanwhile(self, p, merge)
     self._put_project(dataclasses.replace(p, merged_into=None))
     self._event("project_unmerged", project=p.id, was_into=was, evidence=by)
     for k, parts, homes in meanwhile:
@@ -629,8 +624,18 @@ def _unmerge(self: Membership, target: str, by: str) -> str:
     return p.id
 
 
+def _last_merge(self: Membership, project_id: str) -> dict[str, Any]:
+    """The payload of the project's last ``project_merged`` row."""
+    merge: dict[str, Any] = {}
+    for row in self._store.membership_log(["project_merged"]):
+        payload = json.loads(row.payload)
+        if payload.get("project") == project_id:
+            merge = payload
+    return merge
+
+
 def _written_meanwhile(
-    self: Membership, p: Project
+    self: Membership, p: Project, merge: Mapping[str, Any]
 ) -> list[tuple[Checkout, list[tuple[Project, str, str | None]], list[dict[str, Any]]]]:
     """What a declared merge of `p` filed under the project it went into
     though it was written in a checkout of `p`, by checkout: the parts
@@ -640,12 +645,7 @@ def _written_meanwhile(
     Empty where evidence made the merge: an alias clone and the clone it
     was joined to are one repository, and its line says that what is
     written before an undo stays."""
-    merges = [
-        payload
-        for row in self._store.membership_log(["project_merged"])
-        if (payload := json.loads(row.payload)).get("project") == p.id
-    ]
-    if not merges or not str(merges[-1].get("evidence")).startswith("declaration:"):
+    if not str(merge.get("evidence")).startswith("declaration:"):
         return []
     over: list[str] = []
     into = p.merged_into
@@ -680,9 +680,7 @@ def _split(self: Membership, k: Checkout, name: str, by: str) -> str:
     a project of their own, and the checkout gets a token of its own."""
     old = self._canon(k.project)
     parts = self.parts_in(k.id)
-    p = self._mint_project(
-        name, reason="declared_split", tenant=self.project(old).tenant
-    )
+    p = self._mint_project(name, reason="declared_split")
     self._rehome_checkout(k, p.id, by, parts={part.id for part, _f, _d in parts})
     self._reparent_parts(k, parts, p.id, by, "project new")
     if self.project(old).provisional and not self._checkouts_of(old):
@@ -913,7 +911,6 @@ def session_resolution(
             own = self.chain_of(project)
             around = hooked[len(self.chain_of(prior.project)) :]
             chain = list(dict.fromkeys([*own, *around]))
-        tenant = next((c for c in chain if self.project(c).boundary), prior.tenant)
         self._event(
             "resolution_session",
             checkout=k.id,
@@ -928,7 +925,6 @@ def session_resolution(
         checkout=k.id,
         rule="session_resolved",
         chain=tuple(chain),
-        tenant=tenant,
         rows=rows,
     )
 
@@ -1033,12 +1029,14 @@ def _answer_unresolved(
     join: bool,
 ) -> str:
     """The answers to a B6 ``legacy`` question: ``join`` merges the
-    writes' project into the project named (the checkout's by
-    default); ``new`` makes it a project of its own with no live
+    writes' project into the project named (the checkout's when none is,
+    or when the writes' project itself is named); ``new`` makes it a project of its own with no live
     checkout. Either way the unresolved checkout is settled."""
     unresolved = self._canon(str(pr.evidence["unresolved_project"]))
     if join:
         target = self._canon(decl.target or k.project)
+        if target == unresolved:
+            target = self._canon(k.project)
         self._merge(unresolved, target, evidence=by)
         answer, result = f"join:{target}", target
     else:
@@ -1050,7 +1048,7 @@ def _answer_unresolved(
     # Records that name no folder have no checkout.
     if (kid := pr.evidence["unresolved_checkout"]) is not None:
         u = self.checkout(str(kid))
-        if u.replaced_by is None:
+        if u.kind == UNRESOLVED and u.replaced_by is None:
             self._put_checkout(dataclasses.replace(u, replaced_by=k.id))
     self._close(pr, answer, by, said=decl.said)
     return result
@@ -1078,17 +1076,13 @@ def _answer_import(
         if target == imported:
             target = mine
         self._merge(imported, target, evidence=f"{by}: import question {pr.id}")
-        # The file that says so may be read first in a folder further in.
-        for fid in pr.evidence.get("file_ids") or ():
-            if self._file_binding(fid) is None:
-                self._bind_file(fid, target, evidence=f"import question {pr.id}")
         answer, result = f"join:{target}", target
     else:
         p = self.project(imported)
         if p.provisional is not None:
             self._put_project(dataclasses.replace(p, provisional=None))
         answer, result = "new", mine
-    self._close(pr, answer, by)
+    self._close(pr, answer, by, said=decl.said)
     for other in self._open_proposals():
         if other.kind == IMPORT and other.evidence.get("imported_project") == (
             imported_id

@@ -23,7 +23,8 @@ from bettermemory.audit_export import export as export_log
 from bettermemory.cli import main
 from bettermemory.config import Config, StorageConfig
 from bettermemory.mirror import write_mirror as export_mirror
-from bettermemory.origin import Origin, capture, repos_match
+from bettermemory.location import remote_key
+from bettermemory.origin import Origin, capture
 from bettermemory.origin_remote import without_login
 from bettermemory.server import build_server
 from bettermemory.store import Store
@@ -70,18 +71,6 @@ async def test_a_memory_written_in_a_clone_with_a_login_does_not_hold_it(
     assert _files_with(memory_dir, LOGIN) == []
 
 
-def test_every_spelling_of_the_remote_is_kept_without_its_login(checkout: Path) -> None:
-    other = f"https://{LOGIN}@mirror.example.com/acme/widget.git"
-    subprocess.run(
-        ["git", "remote", "set-url", "--add", "origin", other], cwd=checkout, check=True
-    )
-    origin = capture(checkout)
-    assert origin.repo == CLEAN
-    assert origin._repo_url_alternates == (
-        "https://mirror.example.com/acme/widget.git",
-    )
-
-
 def test_an_earlier_row_is_read_and_exported_without_the_login(
     store: Store,
     memory_dir: Path,
@@ -118,11 +107,9 @@ def test_an_earlier_row_is_read_and_exported_without_the_login(
 
 
 def test_an_earlier_row_belongs_to_the_same_project(checkout: Path) -> None:
-    here = capture(checkout).repo
-    assert repos_match(REMOTE, here)
-    assert not repos_match(REMOTE.replace("widget", "gadget"), here)
-    # An address the parser declines is compared whole.
-    assert repos_match(f"https://{LOGIN}@git.example.com", "https://git.example.com")
+    here = remote_key(capture(checkout).repo)
+    assert here is not None and remote_key(REMOTE) == here
+    assert remote_key(REMOTE.replace("widget", "gadget")) != here
 
 
 def test_an_older_file_is_read_without_the_login(tmp_path: Path) -> None:

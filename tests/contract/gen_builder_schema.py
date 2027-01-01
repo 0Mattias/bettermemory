@@ -1,11 +1,11 @@
 """Fixtures: the server builder's two pure schema scrubs
-(`builder._strip_titles`, `builder._fold_nullable`).
+(`builder._strip_titles`, `builder._fold_types`).
 
 One file, ``builder_schema.jsonl``, not gated, one JSON object per line,
 keys sorted, ASCII. A case is ``tree`` (a JSON text, so the key order of
 every object survives), with ``strip``, ``fold`` and ``both`` (the tree
-after `_strip_titles`, after `_fold_nullable`, and after `_strip_titles`
-then `_fold_nullable`, each as ``json.dumps`` writes it); an answer equal
+after `_strip_titles`, after `_fold_types`, and after `_strip_titles`
+then `_fold_types`, each as ``json.dumps`` writes it); an answer equal
 to the one before it (``strip`` to ``tree``, ``fold`` to ``tree``,
 ``both`` to ``strip``) is left out. Every tree is
 written by hand here; the last ones are copied once in the shape pydantic
@@ -169,8 +169,8 @@ def generate() -> dict[str, bytes]:
     for tree in _trees():
         text = json.dumps(tree)
         strip = _after(tree, builder._strip_titles)
-        fold = _after(tree, builder._fold_nullable)
-        both = _after(tree, builder._strip_titles, builder._fold_nullable)
+        fold = _after(tree, builder._fold_types)
+        both = _after(tree, builder._strip_titles, builder._fold_types)
         row = {"tree": text}
         if strip != text:
             row["strip"] = strip

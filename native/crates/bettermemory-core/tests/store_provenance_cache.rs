@@ -42,7 +42,8 @@
 //!
 //! The last tests are a pool's reads on stores whose rows are not what a
 //! store writes: the `store_created` payload as bytes, a payload that
-//! cannot be read, and two records that fail in different ways.
+//! names no tokenizer or cannot be read, and two records that fail in
+//! different ways.
 
 mod common;
 
@@ -217,8 +218,13 @@ fn step(
             out.push(json!(read.items.len()));
         }
         "session" => {
-            let read =
-                event_reads::session_events_of_kinds(conn, &cps(SESSION), &kinds(&[TELEMETRY]));
+            let read = event_reads::session_events_of_kinds(
+                conn,
+                &cps(SESSION),
+                &kinds(&[TELEMETRY]),
+                None,
+                &|_| None,
+            );
             assert!(read.error.is_none());
             out.push(json!(read.items.len()));
         }
@@ -438,14 +444,16 @@ fn owners() -> Vec<Owner> {
         owner("provenance_for", none(), json!([["provenance", 1]]), 1),
         owner("episode_provenance", none(), json!([["episodes", 1]]), 1),
         // A pointer not yet checked on this connection: the `IN (?)`
-        // text and the log row's read by MAC.
-        owner("memory pointer", resolved(), json!([["memory", 1]]), 2),
+        // text, the log row's read by MAC and, for a memory, what that row
+        // says of it.
+        owner("memory pointer", resolved(), json!([["memory", 1]]), 3),
         owner("episode pointer", resolved(), json!([["episode", 1]]), 2),
         // A verdict already held: the `IN (?)` text and the stamps'.
         owner("trust_rows", resolved(), json!([["trust", 0]]), 2),
-        // Every row's pointer: the scan and the log row's read by MAC.
-        owner("unaccounted_ids", resolved(), json!([["unaccounted"]]), 2),
-        owner("provenance_counts", resolved(), json!([["counts"]]), 3),
+        // Every row's pointer: the scan, the log row's read by MAC and what
+        // it says.
+        owner("unaccounted_ids", resolved(), json!([["unaccounted"]]), 3),
+        owner("provenance_counts", resolved(), json!([["counts"]]), 4),
         owner("links", none(), json!([["links", 0]]), 2),
         owner("iter_events", none(), json!([["events"]]), 1),
         owner("iter_events_backward", none(), json!([["backward"]]), 1),
@@ -454,21 +462,24 @@ fn owners() -> Vec<Owner> {
         owner("scope_counts", none(), json!([["scope"]]), 1),
         // The window's floor and the rows from it.
         owner("events_since", none(), json!([["since"]]), 2),
+        // Each pool drawn for a text also asks the index which of the other
+        // spellings of its words a memory holds (`_match_query`), one text,
+        // counted below and not named again.
         // A pool whose admission inputs its reader does not hold yet:
         // the memory head, the digest's state, the log row at its mark,
         // the last record mutation and the digest's rows, then the
         // ranking and the stored tokenizer. Nothing matches, so no record
         // is read.
-        owner("search pool", none(), draw(NO_HIT), 7),
+        owner("search pool", none(), draw(NO_HIT), 8),
         // Inputs held from a pool drawn before the lookup was warmed: the
         // memory head, the ranking and the stored tokenizer.
-        owner("search pool again", draw(NO_HIT), draw(NO_HIT), 3),
+        owner("search pool again", draw(NO_HIT), draw(NO_HIT), 4),
         // One record, read by the `IN (?)` text the first shape sent.
         owner(
             "search pool of one record",
             draw("postgres"),
             draw("postgres"),
-            3,
+            4,
         ),
         // The newest two, read by the second shape's text.
         owner("newest pool", draw(""), draw(""), 3),
@@ -487,7 +498,7 @@ fn owners() -> Vec<Owner> {
                 "search pool after another connection's",
                 none(),
                 draw(NO_HIT),
-                3,
+                4,
             )
         },
         // A request the share says fills its pool from the index's best
@@ -501,7 +512,7 @@ fn owners() -> Vec<Owner> {
                 ["pool", "postgres", 2],
                 ["pool", "postgres", 2, ["nowhere"]]
             ]),
-            4,
+            5,
         ),
         // The pool and its statistics: the memory head, the ranking, the
         // stored tokenizer and the term's one read of the index.
@@ -509,7 +520,7 @@ fn owners() -> Vec<Owner> {
             "a pool ranked with its statistics",
             draw(NO_HIT),
             json!([["stats", "postgres", 2]]),
-            4,
+            5,
         ),
         // Inside a transaction no memo is read: the ranking, the record's
         // own admission inputs (`... WHERE m.rowid IN (?)`) and the stored
@@ -518,7 +529,7 @@ fn owners() -> Vec<Owner> {
             "a pool inside a transaction",
             json!([["begin"]]),
             draw("postgres"),
-            3,
+            4,
         ),
         // Its statistics too, uncached: the memory rows' admission inputs
         // and the term's matching ids, both through the statement cache.
@@ -526,7 +537,7 @@ fn owners() -> Vec<Owner> {
             "a pool ranked with its statistics inside a transaction",
             json!([["begin"]]),
             json!([["stats", "postgres", 2]]),
-            5,
+            6,
         ),
         // Inputs kept at the memory head another connection saw, then a
         // record mutation the digest has seen (the digest current, the
@@ -541,7 +552,7 @@ fn owners() -> Vec<Owner> {
                 "a pool whose kept inputs are advanced over the log",
                 none(),
                 json!([["pool", NO_HIT, 2], ["sql", ADVANCE_UNDONE]]),
-                8,
+                9,
             )
         },
         // The same entry over a digest that cannot serve the advance: its
@@ -578,7 +589,7 @@ fn unusable(how: &str, script: &str, undone: &str) -> Owner {
                 ["pool", NO_HIT, 2],
                 ["sql", format!("{undone} {ADVANCE_UNDONE}")]
             ]),
-            7,
+            8,
         )
     }
 }
@@ -635,12 +646,17 @@ struct Case {
 }
 
 /// The cases of one owner: `n` shapes for each `n` around the reference's
-/// boundary.
+/// boundary, and around this port's where it is another.
 fn cases_of(owner: &Owner) -> Vec<Case> {
     let boundary = CAPACITY - owner.statements;
     let native = CAPACITY - owner.native.unwrap_or(owner.statements);
     let last = |gone: bool| if gone { evicted() } else { kept() };
-    (boundary - 3..=boundary + 1)
+    let mut counts: Vec<usize> = (boundary - 3..=boundary + 1).collect();
+    if native != boundary {
+        counts.extend(native - 3..=native + 1);
+    }
+    counts
+        .into_iter()
         .map(|n| {
             let mut ops: Vec<Value> = owner.before.as_array().expect("ops").clone();
             ops.push(json!(["lookup"]));
@@ -967,14 +983,14 @@ fn other_stores() -> Vec<(&'static str, Fixture, Vec<Owner>, Vec<String>)> {
 /// The texts a first pool sends on a store whose digest is behind the log.
 /// The reference's read-only open tries to bring the digest current (its
 /// reads of the digest's state and the log, the write it begins and takes
-/// back) and then reads the memory rows: sixteen, with the memory head,
-/// the ranking and the stored tokenizer. This port reads the digest's
-/// state, the log row at its mark, its head, its rows and each mutated
-/// record's home, and brings them forward in memory: eight with the same
-/// three. So the lookup is dropped after 112 light reads there and 120
-/// here.
-const BEHIND_REFERENCE: usize = 16;
-const BEHIND_NATIVE: usize = 8;
+/// back) and then reads the memory rows: seventeen, with the memory head,
+/// the spellings held, the ranking and the stored tokenizer. This port
+/// reads the digest's state, the log row at its mark, its head, its rows
+/// and each mutated record's home, and brings them forward in memory: nine
+/// with the same four. So the lookup is dropped after 111 light reads there
+/// and 119 here.
+const BEHIND_REFERENCE: usize = 17;
+const BEHIND_NATIVE: usize = 9;
 
 #[test]
 fn the_other_stores_count_their_statements() {
@@ -1095,7 +1111,7 @@ fn a_read_under_an_open_cursor_answers_and_leaves_the_cursor_its_rows() {
     // its first row: the reference's `execute` finds its cached statement
     // in use and prepares another.
     let mut held = conn
-        .prepare_cached("SELECT id, provenance, log_mac FROM memories WHERE id IN (?,?)")
+        .prepare_cached("SELECT * FROM memories WHERE id IN (?,?)")
         .expect("the cached statement");
     let mut rows = held
         .query(rusqlite::params_from_iter(ids.iter()))
@@ -1104,7 +1120,7 @@ fn a_read_under_an_open_cursor_answers_and_leaves_the_cursor_its_rows() {
         .next()
         .expect("step")
         .expect("a row")
-        .get(0)
+        .get("id")
         .expect("id");
     assert_eq!(reader.provenance_for(&ids).expect("labels"), want);
     assert_eq!(reader.provenance_for(&ids).expect("labels"), want);
@@ -1112,7 +1128,7 @@ fn a_read_under_an_open_cursor_answers_and_leaves_the_cursor_its_rows() {
         .next()
         .expect("step")
         .expect("a row")
-        .get(0)
+        .get("id")
         .expect("id");
     assert_ne!(first, second);
     assert!(rows.next().expect("step").is_none());
@@ -1134,7 +1150,8 @@ fn a_cached_read_follows_its_connection_through_a_transaction() {
     )
     .expect("update");
     let inside = answers(&conn, &reader, &fixture);
-    assert_eq!(inside[0], json!([[id, "imported"]]));
+    // The log has it as local.
+    assert_eq!(inside[0], json!([[id, "unaccounted"]]));
     assert_ne!(inside[4], before[4], "the counts by label");
     assert!(!conn.is_autocommit());
     conn.execute_batch("ROLLBACK").expect("rollback");
@@ -1175,53 +1192,51 @@ fn set_created_payload(conn: &Connection, payload: &dyn rusqlite::ToSql) {
     assert_eq!(changed, 1);
 }
 
-/// An edit of a store, by name, and the class of what reading its stored
-/// tokenizer then raises.
-type Unreadable = (&'static str, fn(&Connection), &'static str);
+/// An edit of a store, by name.
+type Unreadable = (&'static str, fn(&Connection));
 
-/// Stores whose stored tokenizer cannot be read: a payload nested past any
-/// parser's depth, and one whose text is not UTF-8.
+/// Stores whose log names no tokenizer that can be read, where meta's copy
+/// is: a payload nested past any parser's depth, and one whose text is not
+/// UTF-8.
 fn unreadable_stamps() -> [Unreadable; 2] {
     [
-        (
-            "a payload nested 100,000 deep",
-            |conn| {
-                let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
-                set_created_payload(conn, &deep);
-            },
-            "RecursionError",
-        ),
-        (
-            "a payload that is not UTF-8",
-            |conn| {
-                conn.execute_batch(
-                    "UPDATE log SET payload = CAST(x'ff' AS TEXT) WHERE kind = 'store_created'",
-                )
-                .expect("update");
-            },
-            "OperationalError",
-        ),
+        ("a payload nested 100,000 deep", |conn| {
+            let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
+            set_created_payload(conn, &deep);
+        }),
+        ("a payload that is not UTF-8", |conn| {
+            conn.execute_batch(
+                "UPDATE log SET payload = CAST(x'ff' AS TEXT) WHERE kind = 'store_created'",
+            )
+            .expect("update");
+        }),
     ]
 }
 
-/// A record the model refuses: its confidence is none of the three.
-const BAD_CONFIDENCE: &str = "UPDATE memories SET confidence = 'bogus' WHERE rowid = 2";
+/// A record the model refuses: its confidence is none of the three, and it
+/// names no log row that would have it as it was signed.
+const BAD_CONFIDENCE: &str =
+    "UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 2";
 
-/// Every pool on a store whose stored tokenizer cannot be read: one that
-/// reads no record, and one whose only record the model refuses.
-fn unreadable_cases(name: &str, class: &str) -> Vec<Case> {
-    let raised = json!({"raised": class});
-    [NO_HIT, "postgres", ""]
-        .iter()
-        .map(|query| Case {
-            plan: json!({
-                "name": format!("{name}: a pool for {query:?}"),
-                "opens": [[["pool", query, 2]]],
-            }),
-            reference: raised.clone(),
-            native: raised.clone(),
-        })
-        .collect()
+/// Every pool on such a store: one that reads no record, and two that reach
+/// the record the model refuses, which gives the records' own answer.
+fn unreadable_cases(name: &str) -> Vec<Case> {
+    let refused = json!({"raised": "ValidationError"});
+    [
+        (NO_HIT, json!([])),
+        ("postgres", refused.clone()),
+        ("", refused),
+    ]
+    .into_iter()
+    .map(|(query, records)| Case {
+        plan: json!({
+            "name": format!("{name}: a pool for {query:?}"),
+            "opens": [[["pool", query, 2]]],
+        }),
+        reference: records.clone(),
+        native: records,
+    })
+    .collect()
 }
 
 fn unreadable_fixture(edit: fn(&Connection)) -> Fixture {
@@ -1232,12 +1247,10 @@ fn unreadable_fixture(edit: fn(&Connection)) -> Fixture {
 }
 
 #[test]
-fn a_pool_raises_what_reading_the_stored_tokenizer_raises_before_its_records() {
-    for (name, edit, class) in unreadable_stamps() {
+fn a_pool_reads_on_past_a_stored_tokenizer_it_cannot_read() {
+    for (name, edit) in unreadable_stamps() {
         let fixture = unreadable_fixture(edit);
-        for case in unreadable_cases(name, class) {
-            // The stamp's error, for a pool with no record too, and not
-            // the refused record's ValidationError, which comes after it.
+        for case in unreadable_cases(name) {
             let got = native(&fixture, &case.plan);
             assert_eq!(got, json!([case.native]), "{}", case.plan["name"]);
         }
@@ -1245,18 +1258,18 @@ fn a_pool_raises_what_reading_the_stored_tokenizer_raises_before_its_records() {
 }
 
 #[test]
-fn the_reference_raises_the_same_for_a_stored_tokenizer_it_cannot_read() {
+fn the_reference_answers_the_same_for_a_stored_tokenizer_it_cannot_read() {
     // The reference reads the stamp when it opens the store, so its open
     // raises what this port's pool does (`StoreFile::open` does not read
     // it): the same class, one step earlier.
     let Some(python) =
-        python("the_reference_raises_the_same_for_a_stored_tokenizer_it_cannot_read")
+        python("the_reference_answers_the_same_for_a_stored_tokenizer_it_cannot_read")
     else {
         return;
     };
-    for (name, edit, class) in unreadable_stamps() {
+    for (name, edit) in unreadable_stamps() {
         let fixture = unreadable_fixture(edit);
-        let known = compare(&python, &fixture, &unreadable_cases(name, class));
+        let known = compare(&python, &fixture, &unreadable_cases(name));
         assert!(known.is_empty(), "{name}: {known:?}");
     }
 }
@@ -1320,21 +1333,21 @@ fn blob_payloads() -> [InBytes; 7] {
             .collect()
     }
     [
-        ("UTF-8 bytes", |text| text.as_bytes().to_vec(), 3),
+        ("UTF-8 bytes", |text| text.as_bytes().to_vec(), 4),
         (
             "UTF-8 bytes after a BOM",
             |text| [b"\xef\xbb\xbf", text.as_bytes()].concat(),
-            3,
+            4,
         ),
         (
             "UTF-16 bytes after a BOM",
             |text| [&b"\xff\xfe"[..], &utf16(text, false)].concat(),
-            3,
+            4,
         ),
         (
             "UTF-16 bytes, big end first, no BOM",
             |text| utf16(text, true),
-            3,
+            4,
         ),
         (
             "UTF-32 bytes, little end first, no BOM",
@@ -1343,10 +1356,10 @@ fn blob_payloads() -> [InBytes; 7] {
                     .flat_map(|c| (c as u32).to_le_bytes())
                     .collect()
             },
-            3,
+            4,
         ),
-        ("bytes that are not UTF-8", |_| vec![0xff], 4),
-        ("bytes that are not JSON", |_| b"{".to_vec(), 4),
+        ("bytes that are not UTF-8", |_| vec![0xff], 5),
+        ("bytes that are not JSON", |_| b"{".to_vec(), 5),
     ]
 }
 
@@ -1398,21 +1411,80 @@ fn the_reference_reads_a_stored_tokenizer_in_bytes_the_same() {
 /// Two records that fail differently, in row order: `(name, the edits,
 /// what the newest pool raises)`. A cursor's rows are decoded and
 /// converted one at a time, so the first row's failure is the one raised.
+/// The records name no log row: one that does is read from there.
 fn failing_rows() -> [(&'static str, &'static str, &'static str); 2] {
     [
         (
-            "a refused record before one that is not UTF-8",
-            "UPDATE memories SET confidence = 'bogus' WHERE rowid = 2;
-             UPDATE memories SET body = CAST(x'ff41' AS TEXT) WHERE rowid = 3;",
+            "a refused record before one whose date is not UTF-8",
+            "UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 2;
+             UPDATE memories SET created = CAST(x'ff41' AS TEXT), log_mac = 'none'
+             WHERE rowid = 3;",
             "ValidationError",
         ),
         (
-            "a record that is not UTF-8 before a refused one",
-            "UPDATE memories SET body = CAST(x'ff41' AS TEXT) WHERE rowid = 2;
-             UPDATE memories SET confidence = 'bogus' WHERE rowid = 3;",
-            "OperationalError",
+            "a record whose date is not UTF-8 before a refused one",
+            "UPDATE memories SET created = CAST(x'ff41' AS TEXT), log_mac = 'none'
+             WHERE rowid = 2;
+             UPDATE memories SET confidence = 'bogus', log_mac = 'none' WHERE rowid = 3;",
+            "TypeError",
         ),
     ]
+}
+
+/// The newest pool where a column of a record is not UTF-8: the record comes
+/// from its log row, and the other one as it is.
+fn undecodable_cases(fixture: &Fixture) -> Vec<Case> {
+    let both = json!([fixture.memories[1], fixture.memories[0]]);
+    vec![Case {
+        plan: json!({"name": "the newest pool", "opens": [[["pool", "", 2]]]}),
+        reference: both.clone(),
+        native: both,
+    }]
+}
+
+/// The text columns of a memory a pool reads.
+const TEXT_COLUMNS: [&str; 9] = [
+    "body",
+    "body_fts",
+    "created",
+    "scopes_text",
+    "confidence",
+    "claims_json",
+    "links_json",
+    "verified_head",
+    "provenance",
+];
+
+fn undecodable_fixture(column: &str) -> Fixture {
+    let edit = format!("UPDATE memories SET {column} = CAST(x'ff41' AS TEXT) WHERE rowid = 2");
+    fixture_with(|conn| conn.execute_batch(&edit).expect("edit"))
+}
+
+#[test]
+fn a_pool_reads_a_record_that_is_not_utf8_from_the_log() {
+    for column in TEXT_COLUMNS {
+        let fixture = undecodable_fixture(column);
+        for case in undecodable_cases(&fixture) {
+            assert_eq!(
+                native(&fixture, &case.plan),
+                json!([case.native]),
+                "{column}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_reference_reads_a_record_that_is_not_utf8_from_the_log_too() {
+    let Some(python) = python("the_reference_reads_a_record_that_is_not_utf8_from_the_log_too")
+    else {
+        return;
+    };
+    for column in TEXT_COLUMNS {
+        let fixture = undecodable_fixture(column);
+        let known = compare(&python, &fixture, &undecodable_cases(&fixture));
+        assert!(known.is_empty(), "{column}: {known:?}");
+    }
 }
 
 fn failing_rows_cases(name: &str, class: &str) -> Vec<Case> {

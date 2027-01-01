@@ -3,6 +3,8 @@
 `_check_mode` refuses an unknown mode; `_record_matched_legs` fills the
 caller's `matched_leg_out` for the trimmed hits; `_query_tokens`
 tokenizes the query and applies the stopword fallback;
+`_query_reading` asks for the other spellings of its tokens, and
+`_read_candidates` counts them into the candidates' streams;
 `_fetch_corpus_stats` asks the corpus-stats provider for the query's terms
 and their kebab parts; `_hybrid_corpus_stats` applies the filler and
 scaffold df-floors the hybrid legs price with; `_expansion_corpus_stats`
@@ -34,8 +36,14 @@ from typing import Callable
 from . import search_lexicon as _lexicon
 from .models import Memory
 from .query_words import without_filler
-from .search_bm25 import CorpusStats, _filler_floor_stats, _merge_corpus_stats
+from .search_bm25 import (
+    CorpusStats,
+    _filler_floor_stats,
+    _MemoryTokens,
+    _merge_corpus_stats,
+)
 from .search_lane import _matched_leg, _scaffold_floor_stats
+from .word_forms import NOTHING, Reading
 
 
 def _check_mode(mode: str) -> None:
@@ -114,10 +122,74 @@ def _query_tokens(
     return query_tokens, stopword_fallback
 
 
+def _query_reading(
+    query: str, query_tokens: list[str], stopword_fallback: bool
+) -> Reading:
+    """The other spellings of the query's tokens; none for a query of
+    stopwords alone, whose tokens are looked for as they are."""
+    if stopword_fallback:
+        return NOTHING
+    return _lexicon.query_reading(query, query_tokens)
+
+
+def _read_candidates(
+    candidate_tokens: list[_MemoryTokens], reading: Reading
+) -> tuple[list[_MemoryTokens], set[str]]:
+    """The candidates' streams as the query reads them: each query token
+    counted under every spelling of it a memory holds. Return them and the
+    other spellings that occurred. The entries come from a cache every
+    search shares, so one that changes is a copy."""
+    owners = reading.owners()
+    if not owners and not reading.parts:
+        return candidate_tokens, set()
+    spellings = owners.keys()
+    out: list[_MemoryTokens] = []
+    seen: set[str] = set()
+    for tokens in candidate_tokens:
+        counts, scopes = tokens.body_tf or {}, tokens.scope_set
+        here = spellings & counts.keys()
+        if not spellings.isdisjoint(scopes):
+            here |= spellings & scopes
+        if here or reading.parts:
+            seen |= here
+            asked = {tok for word in here for tok in owners[word]}.union(reading.parts)
+            body = {tok: n for tok in asked if (n := reading.tally(tok, counts))}
+            scoped = {tok for tok in asked if reading.within(tok, scopes)}
+            tokens = tokens._replace(
+                body_tf={**counts, **body},
+                scope_set=scopes | scoped if scoped else scopes,
+            )
+        out.append(tokens)
+    return out, seen
+
+
+def _pooled_stats(stats: CorpusStats, reading: Reading) -> CorpusStats:
+    """`stats` with each query token priced by all its spellings: the memories
+    that hold any of them, taken as the sum and at most every memory. A name
+    held only apart is priced by its most common word, the bound a joined
+    token's parts are priced by (`score_memory_bm25`)."""
+
+    def pooled(df: dict[str, int]) -> dict[str, int]:
+        out = dict(df)
+        for tok in {**reading.forms, **reading.names}:
+            held = sum(df.get(word, 0) for word in (tok, *reading.others(tok)))
+            if held:
+                out[tok] = min(held, stats.size)
+        for tok, parts in reading.parts.items():
+            out.setdefault(tok, max(df.get(part, 0) for part in parts))
+        return out
+
+    return stats._replace(
+        body_df=pooled(stats.body_df), scope_df=pooled(stats.scope_df)
+    )
+
+
 def _fetch_corpus_stats(
     corpus_stats_provider: Callable[[list[str]], CorpusStats | None] | None,
     mode: str,
     query_tokens: list[str],
+    reading: Reading,
+    seen: set[str],
 ) -> CorpusStats | None:
     """Ask the provider for the query's terms and parts; return the corpus stats."""
     from . import search as _search
@@ -139,7 +211,16 @@ def _fetch_corpus_stats(
         fetch_terms = list(query_tokens)
         for tok in query_tokens:
             fetch_terms.extend(_search._kebab_parts(tok))
+            # Of the other spellings only those a candidate holds, since the
+            # rest price nothing here. A hyphened one is in no memory its
+            # words are not in, so it adds none to theirs.
+            fetch_terms.extend(
+                word for word in reading.others(tok) if word in seen and "-" not in word
+            )
+            fetch_terms.extend(reading.parts.get(tok, ()))
         corpus_stats = corpus_stats_provider(list(dict.fromkeys(fetch_terms)))
+        if corpus_stats is not None:
+            corpus_stats = _pooled_stats(corpus_stats, reading)
     return corpus_stats
 
 

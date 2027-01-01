@@ -410,6 +410,7 @@ fn a_link_whose_owner_cannot_be_compared_is_refused() {
             why: why("/l/.git links to the .git of /own"),
             own: false,
             provisional: false,
+            bare: false,
         }))
     );
     assert_eq!(
@@ -500,6 +501,7 @@ fn a_link_into_a_crowded_tree_reads_one_name_of_it() {
                     why: links.clone(),
                     own: false,
                     provisional: false,
+                    bare: false,
                 }))
             );
             assert_eq!(
@@ -538,6 +540,7 @@ fn a_folders_own_git_reads_its_commondir_once() {
             why: None,
             own: true,
             provisional: false,
+            bare: false,
         }))
     );
     assert_eq!(counted.opens_of(b"/commondir"), 1);
@@ -550,9 +553,9 @@ fn a_gitfile_at_the_bound_and_one_past_it() {
     let mut fs = MemFs::new(Flavour::Posix);
     repo(&mut fs, "/g");
     let mut at = b"gitdir: /g".to_vec();
-    at.resize(GITFILE_LIMIT, b' ');
+    at.resize(GITFILE_LIMIT, b'\n');
     let mut over = at.clone();
-    over.push(b' ');
+    over.push(b'\n');
     fs.insert(b"/edge/.git", Node::File(at));
     fs.insert(b"/big/.git", Node::File(over));
     with(&fs, |rule| {
@@ -622,6 +625,7 @@ fn a_recorded_tree_that_does_not_answer_refuses_through_the_walk() {
                 why: why(unanswered),
                 own: false,
                 provisional: false,
+                bare: false,
             }))
         );
         assert_eq!(reading_at(rule, b"/b"), refused(unanswered));
@@ -751,12 +755,14 @@ fn lstat_results_at_the_integer_boundaries() {
             why: None,
             own: true,
             provisional: false,
+            bare: false,
         }));
         let pointer = Ok(Some(Entry {
             git_dir: b"/own/.git".to_vec(),
             why: None,
             own: false,
             provisional: true,
+            bare: false,
         }));
         assert_eq!(ask(&real), own);
         assert_eq!(ask(&bent(Kind::Directory, Some(0))), own);
@@ -863,6 +869,7 @@ fn spelled_answers(rule: &Rule<'_, impl Fs, Hung, NoRecords>, r: &str, case: boo
                 why: reason.as_deref().and_then(why),
                 own: false,
                 provisional: false,
+                bare: false,
             })),
             "{folder}"
         );
@@ -892,6 +899,7 @@ fn spelled_answers(rule: &Rule<'_, impl Fs, Hung, NoRecords>, r: &str, case: boo
                 why: why(&links),
                 own: false,
                 provisional: false,
+                bare: false,
             }))
         );
         assert_eq!(reading_at(rule, directory.as_bytes()), refused(&links));

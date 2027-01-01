@@ -66,6 +66,23 @@ class TestBoundedRead:
         with pytest.raises(ValueError, match="exceeds cap"):
             bounded_read(path, max_bytes=512)
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows opens no folder")
+    def test_a_folder_is_refused_and_leaves_nothing_open(self, tmp_path: Path) -> None:
+        """Each read of a folder kept one descriptor, until the process had
+        none left to open a file with."""
+        closed: list[int] = []
+        real = os.close
+
+        def close(fd: int) -> None:
+            closed.append(fd)
+            real(fd)
+
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(os, "close", close)
+            with pytest.raises(IsADirectoryError):
+                bounded_read(tmp_path, max_bytes=512)
+        assert len(closed) == 1
+
     def test_byte_not_char_cap(self, tmp_path: Path) -> None:
         """The classic 2.6.3 byte-vs-char trap: 4-byte UTF-8 codepoint
         repeated to fill the file. If the cap counted chars, a 2-byte

@@ -101,7 +101,6 @@ pub fn answer(
                 candidates: Vec::new(),
                 witnesses: Vec::new(),
                 chain: Vec::new(),
-                tenant: None,
                 lines: list(field(a, "lines"))
                     .iter()
                     .map(|l| text(l).expect("a line"))

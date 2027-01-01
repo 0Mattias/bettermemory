@@ -4,7 +4,7 @@ The native build reads it in
 ``native/crates/bettermemory-core/src/verdict.rs``. This pins
 `verdict.resolve_verdicts`, `memoised_verdicts` and `memory_verdict`
 (through them `_open_legs` and `_verdict`) with the module's bindings of
-`CommitLegs` and `detect_path_drift` scripted and logged, and its binding
+`CommitLegs` and `path_drift_or_failed` scripted and logged, and its binding
 of `compute_verification_status` logged around the real function. Every
 patch is restored before `generate` returns.
 
@@ -159,8 +159,8 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         log.append(["cvs", _iso(lva), _iso(now), stale_after_days])
         return real_cvs(lva, now=now, stale_after_days=stale_after_days)
 
-    saved = (V.CommitLegs, V.detect_path_drift, V.compute_verification_status)
-    V.CommitLegs, V.detect_path_drift, V.compute_verification_status = (
+    saved = (V.CommitLegs, V.path_drift_or_failed, V.compute_verification_status)
+    V.CommitLegs, V.path_drift_or_failed, V.compute_verification_status = (
         Legs,
         detect,
         cvs,
@@ -183,7 +183,7 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         except (TypeError, AssertionError) as exc:
             return {"log": log, "raised": type(exc).__name__}
     finally:
-        V.CommitLegs, V.detect_path_drift, V.compute_verification_status = saved
+        V.CommitLegs, V.path_drift_or_failed, V.compute_verification_status = saved
     return {"log": log, "out": [_out(v) for v in out]}
 
 
@@ -343,7 +343,11 @@ def _cases() -> list[dict[str, Any]]:
 
 def generate() -> dict[str, bytes]:
     """``verdict.jsonl``: not gated."""
-    before = (V.CommitLegs, V.detect_path_drift, V.compute_verification_status)
+    before = (V.CommitLegs, V.path_drift_or_failed, V.compute_verification_status)
     cases = _cases()
-    assert before == (V.CommitLegs, V.detect_path_drift, V.compute_verification_status)
+    assert before == (
+        V.CommitLegs,
+        V.path_drift_or_failed,
+        V.compute_verification_status,
+    )
     return {"verdict.jsonl": jsonl([{"k": "header", "count": len(cases)}, *cases])}

@@ -117,7 +117,7 @@ fn across_none_dies_before_any_read_even_where_start_is_missing() {
     let fs = MemFs::new(Flavour::Posix);
     for flavour in [Flavour::Posix, Flavour::Windows] {
         let env = Env {
-            git_dir: Some(b""),
+            git_dir: None,
             work_tree: None,
         };
         let (got, called) = run(&fs, flavour, env, b"/nowhere", None, &[], None);

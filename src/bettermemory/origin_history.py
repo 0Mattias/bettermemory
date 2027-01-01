@@ -38,6 +38,7 @@ from typing import TypeAlias, TypeVar
 
 from . import _caches, gitfile_rule, githead
 from . import _git as _git_runner
+from ._fsutil import read_leading
 
 # What every git `origin` runs is set to, so that it reads the history as
 # its objects hold it and nothing the repository sets can make a changed
@@ -147,8 +148,7 @@ class HistoryUnread(enum.Enum):
     """Why a repository's history supplies no usable verification count:
     the row it would count reads neither fresh nor
     not applicable. The per-memory surfaces flag it and stop it reading
-    fresh, and the health rollups count it under `unread`
-    (`verify_basis.CommitDriftUnread` is this enum). None, apart from
+    fresh (`verify_basis.CommitDriftUnread` is this enum). None, apart from
     these, says no history applies: no repository, no git on PATH, no
     commit.
 
@@ -536,8 +536,7 @@ def cuts_in(path: Path) -> frozenset[str] | None:
     from the common config's object format, never from that suffix.
     """
     try:
-        with open(path, "rb") as handle:
-            raw = handle.read(_CUTS_MAX + 1)
+        raw = read_leading(path, _CUTS_MAX)
     except FileNotFoundError:
         return frozenset()
     except OSError:

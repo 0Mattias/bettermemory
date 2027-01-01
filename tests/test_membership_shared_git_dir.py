@@ -1543,8 +1543,7 @@ def _asked_about_else(lab: Lab, line: Path, checkout: str, kind: str) -> str:
 
 
 def _quiet_elsewhere(lab: Lab) -> None:
-    """The checkouts of the other machines retired as quiet, as the
-    sweep retires one (`retire_quiet`)."""
+    """The checkouts of the other machines retired as quiet."""
     model = lab.model()
     with model._call():
         for k in model.checkouts():
@@ -2158,8 +2157,7 @@ def _last_sighted(lab: Lab, checkout: str, ago: timedelta) -> None:
 
 
 def _quiet(lab: Lab, checkout: str) -> None:
-    """`checkout` retired as quiet, as the sweep retires one
-    (`retire_quiet`)."""
+    """`checkout` retired as quiet."""
     model = lab.model()
     with model._call():
         model._put_checkout(dataclasses.replace(model.checkout(checkout), retired=True))

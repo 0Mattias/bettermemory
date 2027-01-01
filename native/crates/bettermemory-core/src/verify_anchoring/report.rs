@@ -15,6 +15,10 @@ pub struct PathDriftReport {
     pub unconfirmed_reasons: Vec<String>,
     pub present_but_attested_absent: Vec<String>,
     pub anchor: Option<String>,
+    /// The class of the error that ended the read; nothing else is set then.
+    pub failed: Option<String>,
+    /// The folder relative paths were read at; `to_dict` leaves it out.
+    pub root: Option<String>,
 }
 
 /// One value of `to_dict`: a list of paths, the anchor's rule, or the
@@ -43,16 +47,18 @@ impl PathDriftReport {
     }
 
     /// `should_report`: any of missing, verified, expected_absent or
-    /// present_but_attested_absent.
+    /// present_but_attested_absent, or a read that failed.
     pub fn should_report(&self) -> bool {
         !(self.missing.is_empty()
             && self.verified.is_empty()
             && self.expected_absent.is_empty()
-            && self.present_but_attested_absent.is_empty())
+            && self.present_but_attested_absent.is_empty()
+            && self.failed.is_none())
     }
 
     /// `to_dict`, its keys in the reference's insertion order. The three
-    /// anchored keys follow only when `anchor` is set.
+    /// anchored keys follow only when `anchor` is set, `unconfirmed` also
+    /// where it holds something.
     pub fn to_dict(&self) -> Result<Vec<(&'static str, DictField)>, ZipLengthError> {
         let p = |v: &Vec<String>| DictField::Paths(v.clone());
         let mut out = vec![
@@ -65,6 +71,8 @@ impl PathDriftReport {
         ];
         if let Some(anchor) = &self.anchor {
             out.push(("anchor", DictField::Text(anchor.clone())));
+        }
+        if self.anchor.is_some() || !self.unconfirmed.is_empty() {
             if self.unconfirmed.len() != self.unconfirmed_reasons.len() {
                 return Err(ZipLengthError);
             }
@@ -75,10 +83,15 @@ impl PathDriftReport {
                 .map(|(a, b)| (a.clone(), b.clone()))
                 .collect();
             out.push(("unconfirmed", DictField::Unconfirmed(pairs)));
+        }
+        if self.anchor.is_some() {
             out.push((
                 "present_but_attested_absent",
                 p(&self.present_but_attested_absent),
             ));
+        }
+        if let Some(failed) = &self.failed {
+            out.push(("failed", DictField::Text(failed.clone())));
         }
         Ok(out)
     }

@@ -1629,26 +1629,29 @@
    "record_mode": true,
    "results": [
     [
-     "clear",
-     "no restore is running or left unfinished",
-     null,
+     "unfinished",
+     "writes are refused: a restore did not finish (no record of it reads)",
+     "run `bettermemory backup unlock --yes` after checking the store, or re-run the restore (`bettermemory backup restore BUNDLE --yes`)",
      {
       "record": "<lock>",
-      "state": "clear"
+      "restore": {
+       "unreadable": "<unreadable>"
+      },
+      "state": "unfinished"
      }
     ],
     {
-     "error": "IsADirectoryError"
+     "error": "_NoRecordFile"
     },
     {
-     "error": "IsADirectoryError"
+     "error": "_NoRecordFile"
     },
     null,
     {
-     "error": "IsADirectoryError"
+     "error": "_NoRecordFile"
     },
     {
-     "error": "IsADirectoryError"
+     "error": "_NoRecordFile"
     },
     [
      "memory.sqlite",

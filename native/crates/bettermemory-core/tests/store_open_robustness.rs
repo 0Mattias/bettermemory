@@ -613,24 +613,20 @@ mod steps {
             .ok()
     }
 
+    /// The revision an open brings a store to.
+    fn newest() -> String {
+        bettermemory_core::store::SCHEMA_REVISION.to_string()
+    }
+
     /// Step 6 pending under `schema_steps` = `text`: the open records it
-    /// (the list kept and the entry appended, anything else replaced), or
-    /// refuses with the reference's `RecursionError` and records nothing.
-    fn under(name: &str, text: &str) -> Result<String, String> {
+    /// (the list kept and the entry appended, anything else replaced).
+    fn under(name: &str, text: &str) -> String {
         let (_d, c) = made(name);
         set(&c, "schema_revision", "5");
         set(&c, "schema_steps", text);
-        match open(&c) {
-            Ok(_) => {
-                assert_eq!(get(&c, "schema_revision").as_deref(), Some("8"), "{name}");
-                Ok(get(&c, "schema_steps").expect("recorded"))
-            }
-            Err(e) => {
-                assert_eq!(get(&c, "schema_revision").as_deref(), Some("5"), "{name}");
-                assert_eq!(get(&c, "schema_steps").as_deref(), Some(text), "{name}");
-                Err(e.class().to_owned())
-            }
-        }
+        open(&c).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(get(&c, "schema_revision"), Some(newest()), "{name}");
+        get(&c, "schema_steps").expect("recorded")
     }
 
     #[test]
@@ -657,15 +653,17 @@ mod steps {
         .iter()
         .enumerate()
         {
-            let got = under(&format!("shape-{i}"), text);
-            let recorded = got.unwrap_or_else(|e| panic!("{text:?}: {e}"));
+            let recorded = under(&format!("shape-{i}"), text);
             assert!(recorded.starts_with('['), "{text:?}: {recorded}");
-            assert!(recorded.ends_with("\"step\": 8}]"), "{text:?}: {recorded}");
+            assert!(
+                recorded.ends_with(&format!("\"step\": {}}}]", newest())),
+                "{text:?}: {recorded}"
+            );
         }
     }
 
     #[test]
-    fn schema_steps_of_any_depth_is_a_list_or_a_recursion_error() {
+    fn schema_steps_of_any_depth_become_a_list() {
         for depth in [1usize, 100, 9_997, 9_998, 9_999, 10_000, 100_000, 1_000_000] {
             for (shape, text) in [
                 (
@@ -677,16 +675,11 @@ mod steps {
                     format!("[{}0{}]", "{\"a\": ".repeat(depth), "}".repeat(depth)),
                 ),
             ] {
-                match under(&format!("depth-{shape}-{depth}"), &text) {
-                    Ok(recorded) => {
-                        assert!(depth < 100_000, "{shape} {depth}: read past the limit");
-                        assert!(recorded.ends_with("\"step\": 8}]"), "{shape} {depth}");
-                    }
-                    Err(class) => {
-                        assert!(depth > 1_000, "{shape} {depth}: {class}");
-                        assert_eq!(class, "RecursionError", "{shape} {depth}");
-                    }
-                }
+                let recorded = under(&format!("depth-{shape}-{depth}"), &text);
+                assert!(
+                    recorded.ends_with(&format!("\"step\": {}}}]", newest())),
+                    "{shape} {depth}"
+                );
             }
         }
     }
@@ -719,7 +712,7 @@ mod steps {
                 Ok(_) => {
                     let after = get(&c, "schema_revision").expect("revision");
                     assert!(
-                        after == *revision || after == "8",
+                        after == *revision || after == newest(),
                         "{revision:?}: {after:?}"
                     );
                 }

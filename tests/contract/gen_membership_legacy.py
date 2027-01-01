@@ -509,6 +509,15 @@ def _counts() -> list[dict[str, Any]]:
     out.append(
         _sequence("counts_no_project", "no_project", [{"op": "counts", "a": "P1"}])
     )
+    # Removed memories keep their home and are not counted.
+    _NAMED["removed"] = {**_COUNT_TABLES, "tombstones": [{"id": "R2"}, {"id": "R6"}]}
+    out.append(
+        _sequence(
+            "counts_removed",
+            "removed",
+            [{"op": "counts", "a": "P1"}, {"op": "by_project", "a": ["P1", "P3"]}],
+        )
+    )
     for fail in [["rows", 1], ["rows", 2]]:
         out.append(
             _sequence(

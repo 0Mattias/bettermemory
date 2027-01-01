@@ -174,6 +174,7 @@ def _search(rec: Recorder, n: int) -> None:
         admission=types.SimpleNamespace(nothing=None),  # type: ignore[arg-type]
         since_prior_session=False,
         prior_boundary=None,
+        whole=[],
     )
 
 

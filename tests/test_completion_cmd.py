@@ -133,7 +133,7 @@ def test_choices_are_offered(shell: str) -> None:
     script = render(shell, _root())
     for client in ("claude-code", "claude-desktop", "cursor", "hermes"):
         assert client in script
-    for event in ("session-start", "stop", "prompt"):
+    for event in ("session-start", "stop", "prompt", "pre-tool"):
         assert event in script
     for name in SHELLS:
         assert name in script
@@ -279,7 +279,7 @@ t bettermemory memory history --
 t bettermemory init --client cl
 t bettermemory export --scope memory --st
 t bettermemory export --output ''
-t bettermemory capture grade x --rule 1
+t bettermemory review conflicts --verdict co
 """
 
 
@@ -304,7 +304,7 @@ def test_bash_accepts_and_completes(tmp_path: Path) -> None:
         "--strict --store",
         # A path: an empty reply, and readline's file names (-o default).
         "",
-        "1 10",
+        "contradiction compatible",
     ]
 
 
@@ -320,7 +320,7 @@ t bettermemory memory ''
 t bettermemory init --client ''
 t bettermemory export --mirror ''
 t bettermemory membership import ''
-t bettermemory health --days ''
+t bettermemory stats --since ''
 """
 
 

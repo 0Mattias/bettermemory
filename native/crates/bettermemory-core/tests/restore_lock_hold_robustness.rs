@@ -36,7 +36,7 @@ fn a_huge_field_is_written_and_read_back_capped() {
         .expect("mark");
     held.release(false);
     // Past the 64 KiB cap the marker reads as cut short: an empty record.
-    let finding = state_finding(&store).expect("finding");
+    let finding = state_finding(&store);
     assert_eq!(finding.state, State::Unfinished);
     let report = unlock(&store, true, WAIT).expect("unlock");
     assert_eq!(report.status, UnlockStatus::Cleared);

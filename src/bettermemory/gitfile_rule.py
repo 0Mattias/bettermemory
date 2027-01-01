@@ -41,7 +41,6 @@ imports `location_git`, `location` or `githead`
 
 from __future__ import annotations
 
-import errno
 import functools
 import os
 import re
@@ -51,6 +50,8 @@ from dataclasses import dataclass
 from typing import Literal, NamedTuple
 
 from . import gitconfig, gitdir_pin
+from ._fsutil import held_elsewhere
+from ._fsutil import read_leading as _read
 from ._location_probe import path_gone, path_missing
 from .location_reads import NOT_READ, UNANSWERED, bounded_read, bounded_reads
 
@@ -69,11 +70,6 @@ _SPACE = b" \t\n\r"
 # validate_headref accepts a HEAD whose first 40 characters are hex digits
 # of either case (get_oid_hex_any), whatever follows them.
 _HEX_PREFIX = re.compile(rb"[0-9a-fA-F]{40}")
-# SF_DATALESS (macOS <sys/stat.h>) and the Windows recall attributes
-# (winnt.h): the file's data is held by a provider and a read would wait
-# on a download.
-_SF_DATALESS = 0x40000000
-_WINDOWS_RECALL = 0x00040000 | 0x00400000
 #: The ends of the refusals whose recorded working tree could not be read or
 #: did not answer (`_recorded_reading`): the security audit's fix for them
 #: says how the record is freed (`location_audit._gitfile_fix`, ENG-217).
@@ -86,28 +82,46 @@ UNREAD_TREE = ("whose .git could not be read", "which did not answer")
 # the two equal.
 _RECORDED_BUDGET = 0.5
 
+_placeholder = held_elsewhere
+
 
 def _gitfile_target(dotgit: str) -> str | None:
     """The directory a ``gitdir: <path>`` file names, or None."""
     try:
-        with open(dotgit, "rb") as fh:
-            data = fh.read(_GITFILE_LIMIT + 1)
+        data = _read(dotgit, _GITFILE_LIMIT)
     except OSError:
         return None
     return _parse_gitfile(data, dotgit)
 
 
+def gitfile_path(data: bytes) -> str | None:
+    """The path the bytes `data` of a ``.git`` file name, read as git's
+    ``read_gitfile_gently`` reads them: all after ``gitdir: `` but the
+    line's end, a blank at either end of a name kept, and bytes that are no
+    UTF-8. None where git takes the file for no such file."""
+    body = data.rstrip(b"\r\n")
+    if len(data) > _GITFILE_LIMIT or not body.startswith(b"gitdir: "):
+        return None
+    if len(body) < 9 or b"\0" in body:
+        return None
+    return _path_text(body[8:])
+
+
+def _path_text(data: bytes) -> str | None:
+    """A path git wrote into a file; None for one Windows cannot name,
+    where git writes UTF-8 alone."""
+    try:
+        return os.fsdecode(data)
+    except UnicodeDecodeError:
+        return None
+
+
 def _parse_gitfile(data: bytes, dotgit: str) -> str | None:
     """The directory the bytes `data` of the ``.git`` file `dotgit` name
-    after ``gitdir:`` (taken from the file's folder when relative), or None
+    (`gitfile_path`), taken from the file's folder when relative, or None
     when they are not such a file."""
-    if len(data) > _GITFILE_LIMIT:
-        return None
-    text = data.decode("utf-8", errors="replace").strip()
-    if not text.startswith("gitdir:"):
-        return None
-    target = text[len("gitdir:") :].strip()
-    if not target:
+    target = gitfile_path(data)
+    if target is None:
         return None
     if not os.path.isabs(target):
         target = os.path.join(os.path.dirname(dotgit), target)
@@ -115,16 +129,15 @@ def _parse_gitfile(data: bytes, dotgit: str) -> str | None:
 
 
 def _small_text(path: str) -> str | None:
-    """A small text file's content, stripped; None when it cannot be read
-    or holds more than `_GITFILE_LIMIT` bytes."""
+    """The path a small file of git's holds, stripped as git strips it; None
+    when it cannot be read or holds more than `_GITFILE_LIMIT` bytes."""
     try:
-        with open(path, "rb") as fh:
-            data = fh.read(_GITFILE_LIMIT + 1)
+        data = _read(path, _GITFILE_LIMIT)
     except OSError:
         return None
     if len(data) > _GITFILE_LIMIT:
         return None
-    return data.decode("utf-8", errors="replace").strip()
+    return _path_text(data.strip())
 
 
 def _names_here(raw: str, base: str, here: str) -> bool | None:
@@ -166,7 +179,8 @@ def gitfile_refusal(directory: str, dotgit: str, target: str) -> str | None:
     refused: another working tree's own ``.git``, a worktree's git
     directory that names another worktree, a git directory whose
     ``core.worktree`` names another folder, a separate git directory
-    recorded for another folder, and a bare repository. Followed, such a
+    recorded for another folder, and a bare repository (`judge` reads one
+    inside the folder as the bare repository it is). Followed, such a
     file would key the folder on another checkout's git directory, and an
     extracted archive or a cloned repository that planted one would be
     delivered that checkout's memories.
@@ -694,11 +708,6 @@ def inside_reading(git_dir: str) -> tuple[str | None, str | None]:
     return why, parent if why is None else None
 
 
-def inside_refusal(git_dir: str) -> str | None:
-    """`inside_reading`'s `why` alone."""
-    return inside_reading(git_dir)[0]
-
-
 def _recorded_refusal(
     pin: gitdir_pin.Pin | None, target: str, directory: str
 ) -> str | None:
@@ -895,8 +904,7 @@ def _entry_names(entry: str, git_dir: str) -> str:
     if _placeholder(st):
         return "unknown"
     try:
-        with open(entry, "rb") as fh:
-            data = fh.read(_GITFILE_LIMIT + 1)
+        data = _read(entry, _GITFILE_LIMIT)
     except (OSError, ValueError) as exc:
         return "gone" if path_gone(exc) else "unknown"
     named = _parse_gitfile(data, entry)
@@ -999,15 +1007,32 @@ def _common_of(git_dir: str) -> tuple[str, bool]:
 
 
 def _commondir(git_dir: str) -> str | None:
-    """The common directory `git_dir`'s ``commondir`` file names, or None."""
+    """The common directory `git_dir`'s ``commondir`` file names, as git
+    reads the file (`_git_common`): the bytes kept but for the line's end,
+    and a ``..`` after a link taken from where the link leads. None where
+    there is no such file. The path is spelled as the file has it where that
+    is the same directory, so an ordinary worktree reads as it always did. A
+    file git dies on is read as text, stripped: what it names still has to
+    hold the worktree (`_registered`), and the folder is then told apart
+    from one with no such file."""
     try:
-        with open(os.path.join(git_dir, "commondir"), "rb") as fh:
-            rel = fh.read(_GITFILE_LIMIT).decode("utf-8", errors="replace").strip()
+        data = _read(os.path.join(git_dir, "commondir"), _GITFILE_LIMIT)
+        rel = data[:_GITFILE_LIMIT].decode("utf-8", errors="replace").strip()
     except OSError:
+        rel = ""
+    spelled = os.path.normpath(os.path.join(git_dir, rel)) if rel else None
+    try:
+        named, found = _git_common(git_dir)
+    except _Unsettled:
+        return spelled
+    if not found:
         return None
-    if not rel:
-        return None
-    return os.path.normpath(os.path.join(git_dir, rel))
+    try:
+        if spelled is not None and os.path.samefile(spelled, named):
+            return spelled
+    except (OSError, ValueError):
+        pass
+    return named
 
 
 def _not_registered(git_dir: str, common: str) -> str:
@@ -1059,17 +1084,6 @@ def _is_git_directory(path: str) -> bool:
     )
 
 
-def _placeholder(st: os.stat_result) -> bool:
-    """Whether a file provider holds the data of the file `st` is the
-    ``stat`` of elsewhere, so a read of it would wait on a download
-    (design 3.1, D19): SF_DATALESS on macOS, the recall attributes on
-    Windows."""
-    return bool(
-        getattr(st, "st_flags", 0) & _SF_DATALESS
-        or getattr(st, "st_file_attributes", 0) & _WINDOWS_RECALL
-    )
-
-
 # ---------------------------------------------------------------------------
 # git's own reading of a git directory
 # ---------------------------------------------------------------------------
@@ -1078,60 +1092,6 @@ def _placeholder(st: os.stat_result) -> bool:
 class _Unsettled(Exception):
     """The files do not settle what git would answer: git would die, block
     or read state these files do not hold."""
-
-
-def _read(path: str | bytes, limit: int, *, follow: bool = True) -> bytes:
-    """Up to ``limit + 1`` leading bytes of the regular file `path`, so a
-    caller can tell a file longer than `limit` apart. With `follow` False a
-    symbolic link fails with ELOOP instead of being read through. A
-    directory raises IsADirectoryError and any other kind of file an
-    OSError; the open does not block, so a FIFO fails instead of waiting
-    for a writer. Windows refuses to open a directory at all, with
-    PermissionError where POSIX opens it and the stat below tells it: a
-    directory there raises IsADirectoryError too, so a caller reads a
-    directory where a ref's file would be as git reads it on every
-    platform (`githead._lookup`: no loose file)."""
-    flags = (
-        os.O_RDONLY
-        | getattr(os, "O_CLOEXEC", 0)
-        | getattr(os, "O_BINARY", 0)
-        | getattr(os, "O_NONBLOCK", 0)
-    )
-    if not follow:
-        flags |= getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(path, flags)
-    except PermissionError:
-        if _is_directory(path, follow=follow):
-            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR)) from None
-        raise
-    try:
-        mode = os.fstat(fd).st_mode
-        if stat.S_ISDIR(mode):
-            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR))
-        if not stat.S_ISREG(mode):
-            raise OSError(errno.EINVAL, "not a regular file")
-        chunks: list[bytes] = []
-        size = 0
-        while size <= limit:
-            chunk = os.read(fd, min(_READ_CHUNK, limit + 1 - size))
-            if not chunk:
-                break
-            chunks.append(chunk)
-            size += len(chunk)
-    finally:
-        os.close(fd)
-    return b"".join(chunks)
-
-
-def _is_directory(path: str | bytes, *, follow: bool) -> bool:
-    """Whether `path` is a directory, through a symbolic link only with
-    `follow`; False where it cannot be stated."""
-    try:
-        status = os.stat(path) if follow else os.lstat(path)
-    except (OSError, ValueError):
-        return False
-    return stat.S_ISDIR(status.st_mode)
 
 
 def _real(path: str) -> str:
@@ -1307,12 +1267,14 @@ class Entry:
     tree may be another folder, which refuses this one; so a reader that
     keeps what it read past the call, against stamps of the repository's
     files that do not see the record, keeps no such follow
-    (`githead.signature`)."""
+    (`githead.signature`). `bare` marks a bare repository inside the folder
+    (`_bare_within`): followed, and no working tree is the folder's."""
 
     git_dir: str
     why: str | None = None
     own: bool = False
     provisional: bool = False
+    bare: bool = False
 
 
 def judge(
@@ -1385,7 +1347,28 @@ def judge(
     else:
         return None
     why, provisional = _refusal(directory, target, common or None)
+    if why is not None and _bare_within(directory, target, common or None):
+        return Entry(target, bare=True)
     return Entry(target, why, provisional=provisional)
+
+
+def _bare_within(directory: str, target: str, common: tuple[str, bool] | None) -> bool:
+    """Whether the git directory `target`, which the ``.git`` of `directory`
+    names, is a bare repository inside that folder: ``git clone --bare URL
+    .bare`` with its worktrees beside it and a ``.git`` file naming it, where
+    git works as it does inside ``.bare`` itself. It lies in the folder, so
+    the ``.git`` takes the folder into no repository from elsewhere; read as
+    outside one, what was saved there came up in every project."""
+    if _commondir(target) is not None or os.path.basename(target) == ".git":
+        return False
+    found = tree_format(target, common)
+    if found.why is not None or not found.bare:
+        return False
+    try:
+        inner, outer = os.path.realpath(target), os.path.realpath(directory)
+    except (OSError, ValueError):
+        return False
+    return inner.startswith(os.path.join(outer, ""))
 
 
 @dataclass(frozen=True)
@@ -1435,7 +1418,7 @@ def reading_at(directory: str) -> Reading | None:
     refusal (`_foreign_commondir`, review M G5), since git reads that
     repository's refs, objects and config through it while membership
     reads none of them; so is the folder itself where its config names a
-    working tree membership does not root it at (`inside_refusal`,
+    working tree membership does not root it at (`inside_reading`,
     ENG-211)."""
     dotgit = os.path.join(directory, ".git")
     try:
@@ -1478,7 +1461,8 @@ def _entry_reading(directory: str, dotgit: str, st: os.stat_result) -> Reading |
         named = _foreign_commondir(dotgit)
         if named is not None:
             return Reading(_not_registered(dotgit, named))
-    return Reading(seen.why, seen.provisional, None if seen.why else directory)
+    root = None if seen.why or seen.bare else directory
+    return Reading(seen.why, seen.provisional, root)
 
 
 def discovery_reading(start: str) -> Reading | None:

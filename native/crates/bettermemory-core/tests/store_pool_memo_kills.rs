@@ -308,11 +308,12 @@ fn admitted_rows_of_no_row_read_no_input() {
 /// The texts of a wide pool (`... LIMIT ?`) on a store whose every row is
 /// admitted and whose digest is gone: the memory head, the digest's state
 /// and the memory rows (the inputs), the index's best rows, the stored
-/// tokenizer and the records. A second wide pool of two sends no other; a
+/// tokenizer, the forms of the query's words and the records. A second wide
+/// pool of two sends no other; a
 /// second pool of any size past 800 sends the records' text for all 50
 /// rows and, being narrow, the whole ranking (a wide one would not).
-const WIDE: usize = 6;
-const WIDE_THEN_NARROW: usize = 8;
+const WIDE: usize = 7;
+const WIDE_THEN_NARROW: usize = 9;
 
 #[test]
 fn the_share_test_does_not_overflow() {
@@ -522,9 +523,9 @@ fn a_kept_entry_is_not_advanced_over_a_digest_behind_the_log() {
 /// them before `digest_mark(build=False)`; the digest's state, the log
 /// row at its mark (the text the entry's head was read by) and its head
 /// (asked whether to advance, then again for its rows); its rows and the
-/// mutated record's home; the ranking, the stored tokenizer and the
-/// records.
-const BEHIND_KEPT: usize = 10;
+/// mutated record's home; the ranking, the stored tokenizer, the forms of
+/// the query's words and the records.
+const BEHIND_KEPT: usize = 11;
 
 /// A store of ten copies past the base's records (rows the memo's inputs
 /// do not hold), with `edit` applied by a plain connection.
@@ -642,7 +643,8 @@ fn a_scope_that_is_no_string_is_refused_on_the_empty_query_s_pages() {
 
 #[test]
 fn ranked_admitted_rows_stops_at_its_size_and_cuts_to_it() {
-    let s = unknown_rows("UPDATE memories SET scopes_json = 'not json' WHERE rowid = 1005");
+    let s =
+        unknown_rows("UPDATE memories SET scopes_json = CAST(X'ff' AS TEXT) WHERE rowid = 1005");
     let conn = Connection::open(&s.file).expect("open");
     let src = StoreDocFreq::over(&conn, &s.file, &common::stores::store_id());
     let memo = DocFreqMemo::new();
@@ -658,12 +660,10 @@ fn ranked_admitted_rows_stops_at_its_size_and_cuts_to_it() {
         )
         .map_err(|e| format!("{e:?}"))
     };
-    // Five found at the end of the first batch of five: the second, whose
-    // first row does not load, is never read.
+    // Five found at the end of the first batch of five. The second's first
+    // row names no scope that can be read, and is left out.
     assert_eq!(ranked(5, 5), Ok((1000..1005).collect()));
-    assert!(ranked(6, 5)
-        .expect_err("the sixth row")
-        .contains("JSONDecodeError"));
+    assert_eq!(ranked(6, 5), Ok(vec![1000, 1001, 1002, 1003, 1004, 1006]));
     // A batch of five past a size of one: the first row only.
     assert_eq!(ranked(1, 5), Ok(vec![1000]));
 }

@@ -31,14 +31,12 @@ fn is(c: u32, b: u8) -> bool {
     c == u32::from(b)
 }
 
-/// `[a-z]` under `re.IGNORECASE`: ASCII letters and the four characters
-/// whose case maps reach them (U+0130, U+0131, U+017F, U+212A).
+/// A letter of a scheme: an ASCII one, in either case.
 fn letter(c: u32) -> bool {
     char::from_u32(c).is_some_and(|ch| ch.is_ascii_alphabetic())
-        || matches!(c, 0x130 | 0x131 | 0x17F | 0x212A)
 }
 
-/// `[a-z0-9+.-]` under `re.IGNORECASE`.
+/// Any other character of a scheme (`[a-z0-9+.-]` in either case).
 fn scheme_char(c: u32) -> bool {
     letter(c)
         || char::from_u32(c).is_some_and(|ch| ch.is_ascii_digit())
@@ -140,7 +138,8 @@ pub fn remote_key(url: Option<&[u32]>) -> Option<RemoteKey> {
     if file_url {
         return local();
     }
-    let (q, h, r) = match scheme_url(text) {
+    let by_scheme = scheme_url(text);
+    let (q, h, r) = match by_scheme {
         Some(found) => found,
         None => {
             let scp = scp_url(text);
@@ -154,6 +153,11 @@ pub fn remote_key(url: Option<&[u32]>) -> Option<RemoteKey> {
             }
         }
     };
+    let scheme: PyStr = text.iter().copied().take_while(|&c| !is(c, b':')).collect();
+    let web = by_scheme.is_some()
+        && ["http", "https"]
+            .iter()
+            .any(|w| unicode::lower(&scheme) == unicode::cps(w));
     let host = &text[q..h];
     let mut rest = &text[r..];
     while rest.first().is_some_and(|&c| is(c, b'/')) {
@@ -165,8 +169,9 @@ pub fn remote_key(url: Option<&[u32]>) -> Option<RemoteKey> {
     if rest.ends_with(&unicode::cps(".git")) {
         rest = &rest[..rest.len() - 4];
     }
-    let mut key = unicode::lower(host);
+    let (mut key, path) =
+        crate::origin_remote::one_spelling(&unicode::lower(host), &unicode::lower(rest), web);
     key.push(u32::from(b'/'));
-    key.extend(unicode::lower(rest));
+    key.extend(path);
     Some(RemoteKey::Hosted(key))
 }

@@ -74,6 +74,8 @@ import itertools
 import re
 from typing import Any
 
+from bettermemory.scope_match import _NAME_LETTERS
+
 from ._common import has_surrogate, jsonl
 from ._pyre_sites import Site, capture, scan
 from .gen_pyre_api import _line, _replaced
@@ -153,7 +155,6 @@ HAND = frozenset(
         "membership_lines.py:_REFERENCE",
         "models.py:_SCOPE_RE",
         "models.py:_ULID_RE",
-        "origin_remote.py:_SSH_REMOTE_RE",
         "search_lane.py:_CONV_AGO_RE",
         "search_lane.py:_CONV_ANCHOR_HEAD_RE",
         "search_lane.py:_CONV_DATE_RE",
@@ -200,7 +201,8 @@ BUILDERS = frozenset(
         "githead.py:packed_names.line",
         "scope_match.py:_declared_root_spans.pattern",
         "scope_match.py:_project_name_matches.pattern",
-        "store_forget.py:_naming_rows.names",
+        "erasure_told.py:walk.names",
+        "store_forget.py:_forget.names",
         "store_schema.py:_add_membership_tables.lacking",
         "store_schema.py:_add_membership_tables.wanted",
     }
@@ -213,7 +215,7 @@ REPLACE_COUNTS = (0, 1)
 #: The methods of a site that make its pattern's row hold ``replace``.
 REPLACING = {"sub", "subn", "split"}
 #: The SHA-256 of the site lines (`_site_lines`), one per line.
-SITES_SHA256 = "4c667044afdef8a36c571ef9f23764216c8872fcf6b085e683270f49c3dd32db"
+SITES_SHA256 = "af2b07fe9d677fa865426267a2919b8bf796ea70af582105f9699448d68ee306"
 
 
 def _kind(site: Site) -> str:
@@ -770,7 +772,7 @@ BUILDER_FAMILIES: list[tuple[str, str, str, int, bool, list[str]]] = [
     (
         "project_name",
         "scope_match.py:_project_name_matches.pattern",
-        "f'(?<![A-Za-z0-9_.-]){token}(?![A-Za-z0-9_-]|\\\\.(?=\\\\S))'",
+        "f'(?<![{_NAME_LETTERS}.-]){token}(?![{_NAME_LETTERS}-]|\\\\.(?=\\\\S))'",
         re.IGNORECASE,
         False,
         ["bettermemory", "my-proj", "a.b-c", "x+y-z", "Uber-Name", "c++", "q_1-"],
@@ -809,7 +811,7 @@ def build_pattern(family: str, value: str) -> str:
     """The pattern text the reference's own string code builds."""
     if family == "project_name":
         token = "[-_.]".join(re.escape(seg) for seg in value.split("-"))
-        return rf"(?<![A-Za-z0-9_.-]){token}(?![A-Za-z0-9_-]|\.(?=\S))"
+        return rf"(?<![{_NAME_LETTERS}.-]){token}(?![{_NAME_LETTERS}-]|\.(?=\S))"
     if family == "declared_root":
         return re.escape(value)
     if family == "column":

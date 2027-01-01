@@ -122,19 +122,6 @@ def call(fn: Callable[P, R]) -> Callable[P, R]:
     return wrapped
 
 
-def health_call(fn: Callable[P, R]) -> Callable[P, R]:
-    """Capped daemon health shares a deadline; an offline audit visits all roots."""
-
-    @wraps(fn)
-    def wrapped(*args: P.args, **kwargs: P.kwargs) -> R:
-        if kwargs.get("estate_root_limit", 8) is None:
-            return fn(*args, **kwargs)
-        with call_scope():
-            return fn(*args, **kwargs)
-
-    return wrapped
-
-
 @contextmanager
 def reading(root: object, *, home: bool = True) -> Iterator[ReadBudget]:
     """Bound a whole root read, including its read-only Git identification."""
@@ -156,25 +143,6 @@ def expired() -> bool:
         and budget.deadline is not None
         and _clock() >= budget.deadline
     )
-
-
-@contextmanager
-def wait_for(lock: RLock) -> Iterator[bool]:
-    """A health progress lock spends the same deadline as its Git reads."""
-    budget = _OWNER.get()
-    if budget is None:
-        acquired = lock.acquire()
-    else:
-        now = _clock()
-        if budget.deadline is None:
-            budget.deadline = now + READ_SECONDS
-        remaining = budget.deadline - now
-        acquired = remaining > 0 and lock.acquire(timeout=remaining)
-    try:
-        yield acquired
-    finally:
-        if acquired:
-            lock.release()
 
 
 def async_call(

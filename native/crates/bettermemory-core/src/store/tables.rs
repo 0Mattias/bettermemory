@@ -176,11 +176,10 @@ fn conflict_payload(record: &PyValue) -> Result<PyValue, WriteError> {
 
 /// `Store.list_conflicts()` (`store_tables.py` 148-154): every row's
 /// [`CONFLICT_COLUMNS`] cells in column order, `ORDER BY created, id`,
-/// each as `sqlite3` hands it (NULL, INTEGER, REAL, TEXT, BLOB). A TEXT
-/// cell that is not UTF-8 fails the fetch, as Python's OperationalError
-/// "Could not decode to UTF-8" does ([`StoreError::NotUtf8`]).
+/// each as `sqlite3` hands it (NULL, INTEGER, REAL, TEXT, BLOB). A row with
+/// a TEXT cell that is not UTF-8 names no pair and is left out.
 pub fn list_conflicts(conn: &Connection) -> Result<Vec<Vec<SqlValue>>, StoreError> {
-    listed_rows(conn, "conflicts", &CONFLICT_COLUMNS, "created, id")
+    readable_rows(conn, "conflicts", &CONFLICT_COLUMNS, "created, id")
 }
 
 /// `store_schema._IMPORT_COLUMNS`.
@@ -211,6 +210,29 @@ fn listed_rows(
     columns: &[&'static str],
     order: &str,
 ) -> Result<Vec<Vec<SqlValue>>, StoreError> {
+    each_row(conn, table, columns, order)?.into_iter().collect()
+}
+
+/// [`listed_rows`] without the rows that hold a TEXT cell that is not UTF-8.
+fn readable_rows(
+    conn: &Connection,
+    table: &'static str,
+    columns: &[&'static str],
+    order: &str,
+) -> Result<Vec<Vec<SqlValue>>, StoreError> {
+    let mut rows = each_row(conn, table, columns, order)?;
+    rows.retain(|row| !matches!(row, Err(StoreError::NotUtf8 { .. })));
+    rows.into_iter().collect()
+}
+
+type Cells = Result<Vec<SqlValue>, StoreError>;
+
+fn each_row(
+    conn: &Connection,
+    table: &'static str,
+    columns: &[&'static str],
+    order: &str,
+) -> Result<Vec<Cells>, StoreError> {
     let sql = format!(
         "SELECT {} FROM {table} ORDER BY {order}",
         columns.join(", ")
@@ -219,15 +241,10 @@ fn listed_rows(
     let mut rows = stmt.query([]).map_err(StoreError::Sqlite)?;
     let mut out = Vec::new();
     while let Some(row) = rows.next().map_err(StoreError::Sqlite)? {
-        let mut cells = Vec::with_capacity(columns.len());
-        for (i, column) in columns.iter().enumerate() {
-            cells.push(super::value_of(
-                row.get_ref(i).map_err(StoreError::Sqlite)?,
-                table,
-                column,
-            )?);
-        }
-        out.push(cells);
+        let cell = |(i, column): (usize, &&'static str)| {
+            super::value_of(row.get_ref(i).map_err(StoreError::Sqlite)?, table, column)
+        };
+        out.push(columns.iter().enumerate().map(cell).collect());
     }
     Ok(out)
 }
@@ -257,7 +274,7 @@ fn bound(v: &SqlValue) -> rusqlite::types::Value {
         SqlValue::Integer(i) => Value::Integer(*i),
         SqlValue::Real(f) => Value::Real(*f),
         SqlValue::Text(t) => Value::Text(t.clone()),
-        SqlValue::Blob(b) => Value::Blob(b.clone()),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => Value::Blob(b.clone()),
     }
 }
 

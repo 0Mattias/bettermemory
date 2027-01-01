@@ -214,8 +214,6 @@ pub fn declaration(spec: Option<&PyValue>) -> Declaration {
     d.file_id = text(spec.get("file_id"));
     d.name = text(spec.get("name"));
     d.directory = text(spec.get("directory"));
-    d.boundary = matches!(spec.get("boundary"), Some(PyValue::Bool(true)));
-    d.outer_tenant = text(spec.get("outer_tenant"));
     d.replaced = text(spec.get("replaced"));
     d.said = text(spec.get("said"));
     d

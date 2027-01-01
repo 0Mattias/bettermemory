@@ -127,7 +127,10 @@ tool_args! {
 
 tool_args! {
     /// `memory_show`'s arguments.
-    ShowArgs ("memory_show") { id; }
+    ShowArgs ("memory_show") {
+        id;
+        start: PyValue = PyValue::Int("0".to_owned()),
+    }
 }
 
 tool_args! {
@@ -146,6 +149,7 @@ tool_args! {
         supersedes: PyValue = none(),
         review: Option<PyValue> = None,
         everywhere: PyValue = no(),
+        until: PyValue = none(),
     }
 }
 
@@ -167,6 +171,7 @@ tool_args! {
         verified: PyValue = no(),
         review: Option<PyValue> = None,
         everywhere: PyValue = none(),
+        until: PyValue = none(),
     }
 }
 

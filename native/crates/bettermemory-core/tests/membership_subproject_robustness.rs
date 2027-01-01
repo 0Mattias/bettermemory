@@ -39,16 +39,12 @@ fn two_thousand_nested_files_are_minted_in_one_walk() {
         .map(|n| format!("/w/r{}", "/d".repeat(n)))
         .collect();
     let ids: Vec<String> = (1..=2000).rev().map(|n| format!("F{n}")).collect();
-    let files: Vec<(&str, &str, &str, bool)> = dirs
+    let files: Vec<(&str, &str, &str)> = dirs
         .iter()
         .zip(&ids)
-        .map(|(d, i)| (i.as_str(), "", d.as_str(), false))
+        .map(|(d, i)| (i.as_str(), "", d.as_str()))
         .collect();
-    let case = sub_case(
-        &k1(),
-        &files,
-        vec![("projects", vec![project("P1", None, None)])],
-    );
+    let case = sub_case(&k1(), &files, vec![("projects", vec![project("P1", None)])]);
     let mut m = model(&case);
     let (parent, lines) = m
         .subproject(
@@ -158,8 +154,8 @@ fn a_megabyte_folder_is_minted_whole() {
     let dir = format!("/w/r/{}", "f".repeat(1 << 20));
     let case = sub_case(
         &k1(),
-        &[("FA", "", dir.as_str(), false)],
-        vec![("projects", vec![project("P1", None, None)])],
+        &[("FA", "", dir.as_str())],
+        vec![("projects", vec![project("P1", None)])],
     );
     let mut m = model(&case);
     let (parent, _) = m

@@ -65,7 +65,6 @@ pub fn resolution(spec: &Value) -> Resolution {
         candidates: Vec::new(),
         witnesses: Vec::new(),
         chain: Vec::new(),
-        tenant: None,
         lines: spec["lines"]
             .as_array()
             .map(|a| a.iter().map(|l| opt(l).unwrap()).collect())

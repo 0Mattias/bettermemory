@@ -53,6 +53,7 @@ pub fn drift(d: &Value) -> PathDriftLists {
         dropped_as_route: strs(&d["dropped_as_route"]),
         checked: strs(&d["checked"]),
         anchor: d["anchor"].as_str().map(cps),
+        root: None,
     }
 }
 

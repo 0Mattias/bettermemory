@@ -244,7 +244,6 @@ async def test_another_project_s_memory_replaces_nothing_here(
         ("root", {"root", "plain"}),
         ("part", {"part", "root", "plain"}),
         ("other", {"other", "plain"}),
-        ("vault", {"vault", "plain"}),
         ("plain", {"plain"}),
     ],
 )
@@ -351,10 +350,59 @@ async def test_the_same_words_in_another_order_confirm_nothing(
         # The one number a statement has is detail when it is left out.
         ("The host moved on 2026-12-01.", "The host moved.", False),
         ("Postgres replaced MySQL here.", "MySQL replaced Postgres here.", True),
+        # What the index passes over can turn a statement round.
+        ("The dark mode flag is on.", "The dark mode flag is off.", True),
+        ("Only admins can delete records.", "Admins can delete records.", True),
+        ("Dana is the team lead.", "Dana was the team lead.", True),
+        ("Copy the keys to the host.", "Copy the keys from the host.", True),
+        ("Copy it from the vault to disk.", "Copy it to the vault from disk.", True),
+        ("The proxy talks HTTP.", "The proxy talks HTTPS.", True),
+        ("Use HTTP and not HTTPS.", "Use HTTPS and not HTTP.", True),
+        ("The proxy serves HTTP and HTTPS.", "The proxy serves HTTPS.", True),
+        ("A seat costs $20.", "A seat costs \u20ac20.", True),
+        ("The threshold is 0.5.", "The threshold is -0.5.", True),
+        ("Page when the load is > 5.", "Page when the load is < 5.", True),
+        # And mostly does not.
+        ("The proxy runs on port 8443.", "The proxy runs at port 8443.", False),
+        ("The docs are at https://docs.test.", "The docs are at docs.test.", False),
+        (
+            "Billing talks HTTP, search talks HTTPS.",
+            "Search talks HTTPS, billing talks HTTP.",
+            False,
+        ),
+        ("The move was finished in May.", "The move finished in May.", False),
+        ("The replica is read-only.", "The replica is read only.", False),
+        ("A seat costs $20.", "A seat costs 20 dollars.", False),
+        ("A seat costs \u20ac20.", "A seat costs 20\u20ac.", False),
+        ("The offset is -5 here.", "The offset is minus 5 here.", False),
+        ("The port went from 80 to 81.", "The port went from 80 -> 81.", False),
+        ("- 5 runners build it.", "5 runners build it.", False),
+        ("Keep 5-10 backups.", "Keep 5 to 10 backups.", False),
     ],
 )
 def test_what_reads_as_rearranged(stored: str, new: str, rearranged: bool) -> None:
     assert rearranges(new, _memory(stored)) is rearranged
+
+
+async def test_the_opposite_in_a_small_word_is_not_counted(h: Harness) -> None:
+    on = _seed(h, "The feature flag for dark mode is on in production.")
+    off = "The feature flag for dark mode is off in production."
+    res = await h.write(off)
+    assert res["status"] == "duplicate" and res["hint"] == REARRANGED_HINT
+    assert "corroboration_recorded" not in res and _count(h, on) == 0
+    # With both stored a repeat is credited to the one it repeats.
+    kept = (await h.write(off, force=True))["id"]
+    res = await h.write(off)
+    assert res["matches"][0]["id"] == kept and res["corroborations"] == 1
+
+
+async def test_the_first_value_of_a_key_is_no_repeat_of_its_opposite(
+    h: Harness,
+) -> None:
+    held = _seed(h, "The proxy talks HTTP to the billing backend.")
+    text = "The proxy talks HTTPS to the billing backend."
+    res = await h.write(text, scopes=["tools", "key:proxy"])
+    assert res["status"] == "committed" and _count(h, held) == 0
 
 
 async def test_a_value_spelled_another_way_is_a_repeat(h: Harness) -> None:

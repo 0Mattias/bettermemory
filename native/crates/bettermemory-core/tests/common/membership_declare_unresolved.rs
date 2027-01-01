@@ -91,7 +91,6 @@ pub fn resolution(spec: &PyValue) -> Resolution {
         candidates: texts(spec.get("candidates")),
         witnesses: Vec::new(),
         chain: texts(spec.get("chain")),
-        tenant: text(spec.get("tenant")),
         lines: texts(spec.get("lines")),
         rows: Vec::new(),
         remint_token: false,
@@ -116,7 +115,6 @@ pub fn resolution_out(r: &Resolution) -> PyValue {
         (PyValue::str("candidates"), strs(&r.candidates)),
         (PyValue::str("witnesses"), PyValue::Dict(witnesses)),
         (PyValue::str("chain"), strs(&r.chain)),
-        (PyValue::str("tenant"), opt(&r.tenant)),
         (PyValue::str("lines"), strs(&r.lines)),
         (
             PyValue::str("rows"),

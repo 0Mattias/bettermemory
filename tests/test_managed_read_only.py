@@ -264,7 +264,7 @@ _READ_ONLY = [
     (["stats", "--json"], 2),
     (["memory", "history", "01J0000000000000000000000A"], 2),
     # `log verify` reads a store it cannot read as one it cannot verify.
-    (["log", "verify"], 1),
+    (["log", "verify"], 3),
 ]
 
 

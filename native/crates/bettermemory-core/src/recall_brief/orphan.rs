@@ -102,7 +102,7 @@ impl<F: Fs + ?Sized> NoticeHost<'_, F> {
 /// `_home_as_tilde` (463-471) of `shown` (`str(path)`) against `home`
 /// (`str(Path.home())`), POSIX separators.
 ///
-/// Stated difference D2: a home of slashes only (`//`) is guarded as `/`
+/// Stated difference D1: a home of slashes only (`//`) is guarded as `/`
 /// is; the reference strips it to the empty text and reads every
 /// absolute path as under it.
 pub fn home_as_tilde(shown: &[u32], home: &[u32]) -> PyStr {
@@ -198,11 +198,9 @@ fn resolved_parent<F: Fs + ?Sized>(
     }
 }
 
-/// `str(Path.home())` for `_home_as_tilde`, or the empty text (no `~`)
-/// where there is no home. Stated difference D1: the reference lets
-/// `Path.home`'s RuntimeError out of the notice, so the data-loss alarm,
-/// which its caller shows whatever else the brief holds, raises instead
-/// of showing the path as it is.
+/// `home_folder() or ""` for `_home_as_tilde`: `str(Path.home())`, or the
+/// empty text (no `~`) where there is no home, so that the data-loss alarm
+/// shows the path as it is.
 fn home_or_none<F: Fs + ?Sized>(host: &mut NoticeHost<'_, F>) -> Result<PyStr, OrphanError> {
     match host.path_home() {
         Ok(home) => Ok(home),

@@ -42,6 +42,7 @@ from .. import policy as _policy
 from .. import review as _review
 from .. import standing as _standing
 from .._response import isoformat
+from ..answer_size import ANSWER_TEXT_BYTES, Room
 from ..conflicts import ConflictQueue, _pair_id
 from ..control_tokens import find_control_tokens, refuse_control_tokens
 from ..credentials import find_credential_markers
@@ -54,7 +55,9 @@ from ..models import (
     MemoryLink,
     _PROPOSABLE_CATEGORIES,
     looks_truncated,
+    Source,
     snippet_for,
+    utcnow,
     validate_scope,
 )
 from ..recall import (
@@ -78,6 +81,7 @@ from . import settled_disputes as _settled_disputes
 from . import slots as _slots
 from . import standing_review as _standing_review
 from . import uncovered as _uncovered
+from . import update_checks as _checks
 from . import write_settle as _settle
 from .sight import leaves_out_own_edit, note_overtaken, refuse_unseen
 from .verify import memory_confirm
@@ -168,7 +172,8 @@ DESC_MEMORY_UPDATE = (
     "verification. verified=True, alone: checked, still holds. "
     "`links` replaces all edges (supersedes, contradicts, extends, "
     "depends_on). `everywhere`: True for every project, False for this one. "
-    "`said`: the user's words, for a standing rule."
+    "`until`: its last day, or none. "
+    "`said`: the user's words, for a rule or guess."
 )
 
 
@@ -180,14 +185,15 @@ def _guarded_change(
     new_scopes: list[str],
     new_category: Category | None,
     new_links: list[MemoryLink],
+    new_until: str | None,
     standing_answer: StandingAnswer | None,
 ) -> tuple[list[str], list[str]]:
     """The memories on which this edit rests on the user's words: the
     standing memories it changes (`standing.guarded_anywhere`, unit RS-F7 part
     5), and the ones rule S guards (ENG-113). The first are the record
     itself when its body is edited, a scope is dropped from it (a global
-    record's scopes name the projects it is delivered in) or it is left
-    not standing (a lower answer, or a category that is not standing);
+    record's scopes name the projects it is delivered in), it is given an
+    end or an earlier one, or it is left not standing (a lower answer, or a category that is not standing);
     and every standing memory a ``supersedes`` link added here takes out
     of force. The second are every memory such a link takes out of force
     when the record is standing after the edit: a standing record's
@@ -214,7 +220,8 @@ def _guarded_change(
     out: list[str] = []
     if existing.id in guarded:
         lost = set(existing.scopes) - set(new_scopes)
-        if edited or lost or not stands:
+        ends = new_until is not None and new_until < (existing.valid_until or "9999")
+        if edited or lost or ends or not stands:
             out.append(existing.id)
     out += [target for target in added if target in guarded]
     # A link to a memory the store does not hold takes nothing out of force.
@@ -243,10 +250,16 @@ async def memory_update(
     verified: bool = False,
     review: dict[str, Any] | None = None,
     everywhere: bool | None = None,
+    until: str | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
+    # An empty text sets nothing: some clients send every argument.
+    until = until or None
     if verified:
-        changes = (content, scopes, confidence, category, links, standing, everywhere)
+        changes = (
+            *(content, scopes, confidence, category, links, standing),
+            *(everywhere, until),
+        )
         if any(change is not None for change in changes):
             raise ValueError(
                 "verified=True says the memory holds as it stands, so it takes "
@@ -258,6 +271,7 @@ async def memory_update(
         # read refuses it.
         read_at = _settle.log_end(deps.store)
         existing = deps.store.load_one(id)
+        words = _confirming_words(deps, existing, said)
         if _changed_elsewhere(deps, existing):
             _advance_turn(deps.sessions.for_request(ctx), deps.recorder)
             return _stale_reply(
@@ -267,6 +281,10 @@ async def memory_update(
         reply = await memory_confirm(deps, id, ctx=ctx, _found=existing)
         if "verified" not in reply:
             return reply
+        if words is not None:
+            _said_by_user(deps, deps.store.load_one(id), words)
+            if not words.checked:
+                reply = {**reply, "said_checked": False}
         # A stamp puts nothing back in force, and the reply says so as any
         # other change's does.
         told = _uncovered.settled(deps, still_replaced(deps, {"id": id}), was_out)
@@ -288,7 +306,8 @@ async def memory_update(
     answers = _review.parse_update_answers(review)
     if standing is None and answers is not None:
         standing = answers.standing
-    edits = (content, scopes, confidence, category, links, standing)
+    _lifetimes.read_until(until, stored=None, now=utcnow())
+    edits = (content, scopes, confidence, category, links, standing, until)
     metadata_only, standing_answer = (
         # A move alone (`handlers.everywhere`) edits nothing of the memory.
         (True, None)
@@ -301,6 +320,7 @@ async def memory_update(
             category=category,
             links=links,
             standing=standing,
+            until=until,
         )
     )
 
@@ -328,6 +348,7 @@ async def memory_update(
             links=links,
             judged=standing is not None
             or category is not None
+            or until is not None
             or everywhere is not None,
         )
         if stale_hint is not None:
@@ -356,6 +377,7 @@ async def memory_update(
             review=review,
             disabled=disabled,
             everywhere=everywhere,
+            until=until,
         )
 
     decided = _settle.decided(deps, DECISIONS, decide)
@@ -388,6 +410,7 @@ def _decide_update(
     review: dict[str, Any] | None,
     disabled: frozenset[str],
     everywhere: bool | None,
+    until: str | None,
 ) -> dict[str, Any]:
     """One decision over the memories as they stand at `read_at`, and its
     commit. Raises `write_settle.Overtaken`, nothing
@@ -400,14 +423,18 @@ def _decide_update(
             existing,
             standing_answer,
             read_at=read_at,
+            acknowledge_transient=acknowledge_transient,
             said=said,
             review=review,
             disabled=disabled,
         )
 
     new_scopes = _new_scopes(deps, existing, scopes)
+    if scopes is not None:
+        new_scopes = list(dict.fromkeys(new_scopes))
     new_confidence = _new_confidence(existing, confidence)
     new_category = _new_category(existing, category)
+    new_until = _lifetimes.read_until(until, stored=existing.valid_until, now=utcnow())
     if content is not None and content.strip() != existing.body.strip():
         _check_slot_edit(deps, existing)
     if everywhere:
@@ -433,16 +460,32 @@ def _decide_update(
         content,
         new_scopes,
         new_category,
+        new_until,
         acknowledge_credential=acknowledge_credential,
         acknowledge_transient=acknowledge_transient,
         acknowledge_user_claim=acknowledge_user_claim,
         acknowledge_truncation=acknowledge_truncation,
+        was_rule=_everywhere.rule_after(
+            existing.category, _answer_for(deps, existing, None)
+        ),
+        rule=_everywhere.rule_after(
+            new_category, _answer_for(deps, existing, standing_answer)
+        ),
     )
     refusal = body_edit.refusal
+    if (
+        content is None
+        and refusal is None
+        and not acknowledge_user_claim
+        and _checks.makes_established(existing.category, new_category)
+    ):
+        refusal, _ = _user_claim_gate(deps, id, existing.body, new_category, False)
+        refusal = _checks.relabelled(refusal)
     if refusal is not None and refusal["status"] == "control_token_warning":
         return _owed_reply(deps, id, [refusal], False)
     new_body = body_edit.body
     new_links = _new_links(id, existing, links)
+    _checks.check_targets(deps.store, existing, new_links)
     named = _supersedes(existing.links)
     replaces = [i.target_id for i in new_links if i.type == LinkType.SUPERSEDES]
     added = [i for i in replaces if i not in named]
@@ -476,6 +519,7 @@ def _decide_update(
         new_scopes=new_scopes,
         new_category=new_category,
         new_links=new_links,
+        new_until=new_until,
         standing_answer=standing_answer,
         said=said,
     )
@@ -532,15 +576,23 @@ def _decide_update(
         owed = _everywhere.holds_again(deps, owed, uncovers, done=False)
         return _everywhere.with_hint(owed, place)
 
+    judged = content is not None or category is not None or standing is not None
+    words = _confirming_words(deps, existing, said if judged else None)
+    if new_category == Category.HUNCH:
+        words = None
     settled_links = _standing_review.rule_links(list(new_links), check)
     update_fields = _update_fields(
-        content,
+        # The same text sent again is what was checked, and claims what it did.
+        content if new_body.strip() != existing.body.strip() else None,
         new_body=new_body,
         new_scopes=new_scopes,
         new_confidence=new_confidence,
         new_category=new_category,
         new_links=settled_links,
+        new_until=new_until,
     )
+    if words is not None:
+        update_fields["source"] = Source.EXPLICIT
     merged = existing.model_copy(update=update_fields)
     # A move alone writes the memory's home and leaves its record, its last
     # edit's time included, as it is.
@@ -589,15 +641,24 @@ def _decide_update(
             standing_answer=standing_answer,
             rule_linked=settled_links != list(new_links),
             everywhere=everywhere,
+            until=until,
         )
         label(updated)
         # Named in the reply first: what it leaves filed is closed after it.
         agreed = _settled_disputes.settled_by(deps, existing, updated)
         _settle_disputes(deps, existing, updated)
         unchecked = _words_written(deps, _with_move(held, move_held), check, by=id)
-    response = deps.responses.committed(updated)
+        if words is not None and held is None:
+            _guard.record(deps, "memory_update", [id], words)
+            if not words.checked:
+                unchecked = {"said_checked": False}
+    response = deps.responses.committed(
+        updated,
+        sent=_known(existing, scopes=scopes, confidence=confidence, category=category),
+    )
     response.update(extras)
     response.update(unchecked)
+    response = _everywhere.with_hint(response, _check_cleared(existing, updated))
     response = _settled_disputes.named_in(response, agreed)
     _add_place(
         deps,
@@ -639,18 +700,39 @@ def _decide_update(
     return response
 
 
+def _confirming_words(
+    deps: ToolHandlers, existing: Memory, said: str | None
+) -> _guard.Words | None:
+    """The user's words with which a call confirms what the agent had only
+    inferred, read as every door reads them; None where the memory is no
+    guess, or is a hunch, which is confirmed by making it a fact."""
+    if said is None or existing.source != Source.INFERRED:
+        return None
+    _, caller = caller_anchoring(deps.store, deps.config)
+    return _guard.read_words(deps, caller, said)
+
+
+def _said_by_user(deps: ToolHandlers, memory: Memory, words: _guard.Words) -> None:
+    """Keep `memory`, which the user just confirmed, as what they said."""
+    if memory.category == Category.HUNCH:
+        return
+    with deps.store.batch():
+        deps.store.update(
+            memory.model_copy(update={"source": Source.EXPLICIT}),
+            preserve_verification=True,
+        )
+        _guard.record(deps, "memory_update", [memory.id], words)
+
+
 def _check_slot_edit(deps: ToolHandlers, existing: Memory) -> None:
     """Raise a teaching ValueError when a session that read outside content
     edits the text of a slot's value: the edit would keep the memory back
     until the user confirms it, and with it the value sessions open with. A
-    `memory_write` into the slot is stored beside it (`write_settle.SlotTurn`).
-    A rule goes on the user's own words, whatever the session read."""
+    `memory_write` into the slot is stored beside it (`write_settle.SlotTurn`)."""
     key = _lifetimes.key_of(existing.scopes)
     if key is None or not _settle.read_outside(deps.store):
         return
     if existing.id in deps.store.outside_withheld([existing.id]):
-        return
-    if _standing.guarded_anywhere(deps.store, [existing.id]):
         return
     raise ValueError(
         f"{existing.id} is the value of key:{key}, and this session read outside "
@@ -751,6 +833,25 @@ def _changed_elsewhere(deps: ToolHandlers, existing: Memory, part: str = "") -> 
         hit_is_whole=snippet_for(existing.body) == existing.body.strip(),
         part=part,
     )
+
+
+def _known(
+    existing: Memory,
+    *,
+    scopes: list[str] | None = None,
+    confidence: str | None = None,
+    category: str | None = None,
+) -> dict[str, Any]:
+    """What the caller knows of the record the update leaves: the values the
+    call sent and, for a field it did not name, the one it left alone."""
+    held = existing.category.value if existing.category is not None else None
+    return {
+        "scopes": existing.scopes if scopes is None else scopes,
+        "confidence": existing.confidence.value if confidence is None else confidence,
+        "source": existing.source.value,
+        "category": held if category is None else category,
+        "created": isoformat(existing.created),
+    }
 
 
 def _lacks_own_edit(deps: ToolHandlers, existing: Memory, content: str) -> bool:
@@ -1129,6 +1230,7 @@ def _check_update_request(
     category: str | None,
     links: list[dict[str, Any]] | None,
     standing: float | None,
+    until: str | None,
 ) -> tuple[bool, StandingAnswer | None]:
     """Take the call's arguments; return whether it is metadata-only and its answer."""
     metadata_only = (
@@ -1137,11 +1239,12 @@ def _check_update_request(
         and confidence is None
         and category is None
         and links is None
+        and until is None
     )
     if metadata_only and standing is None:
         raise ValueError(
             "memory_update needs at least one of content, scopes, "
-            "confidence, category, links, standing, everywhere, or verified"
+            "confidence, category, links, standing, everywhere, until, or verified"
         )
     # The standing answer (unit RS-F7 part 1): for the body this call
     # leaves, read before anything else so a malformed one writes nothing.
@@ -1166,11 +1269,29 @@ def _answer_standing_only(
     standing_answer: StandingAnswer,
     *,
     read_at: _settle.Reading,
+    acknowledge_transient: bool,
     said: str | None,
     review: dict[str, Any] | None,
     disabled: frozenset[str],
 ) -> dict[str, Any]:
     """Take an answer-only call; store the answer and return the response."""
+    # A value of a slot that the answer makes a rule meets the check its slot
+    # had lifted, as in any other edit.
+    passing: dict[str, Any] | None = None
+    markers: list[str] = []
+    category = existing.category
+    if (
+        not existing.valid_until
+        and slot_lifts(
+            existing.scopes,
+            category,
+            rule=_everywhere.rule_after(category, _answer_for(deps, existing, None)),
+        )
+        and _everywhere.rule_after(category, standing_answer.probability)
+    ):
+        passing, markers = _transient_gate(
+            deps, id, existing.body, acknowledge_transient
+        )
     # Only the answer: its row, for the current body, and no edit. A
     # lower answer for a guarded record rests on the user's words; one
     # that makes the record standing is read against the rules in force
@@ -1183,10 +1304,13 @@ def _answer_standing_only(
         new_scopes=list(existing.scopes),
         new_category=existing.category,
         new_links=list(existing.links),
+        new_until=existing.valid_until,
         standing_answer=standing_answer,
     )
     refusal, held = _guard.check(deps, "memory_update", records, said)
-    refusals = [] if refusal is None else [_rule_refusal(refusal)]
+    refusals = [] if passing is None else [passing]
+    if refusal is not None:
+        refusals.append(_rule_refusal(refusal))
     check = _standing_review.check_rules(
         deps,
         existing,
@@ -1230,9 +1354,10 @@ def _answer_standing_only(
             id=id,
             fields=["standing"] if updated is existing else ["standing", "links"],
             standing=standing_answer.probability,
+            **({"markers_acknowledged": markers} if markers else {}),
         )
         unchecked = _words_written(deps, held, check, by=id)
-    response = deps.responses.committed(updated)
+    response = deps.responses.committed(updated, sent=_known(existing))
     response.update(extras)
     response.update(unchecked)
     _add_place(
@@ -1316,24 +1441,11 @@ def _new_category(existing: Memory, category: str | None) -> Category | None:
     """Take the record and the call's category; return the category it leaves."""
     new_category = existing.category
     if category is not None:
-        # A retag *into* `user-inference` stays refused: that label is
-        # set where a claim about the user is filed as one, never by a
-        # relabel after the fact. `models._PROPOSABLE_CATEGORIES` owns
-        # the reasoning, including why the refusal outlived the
-        # pending-confirm gate it was first written to protect. Allow
-        # `fact` and `ambient` only. The same closed-protocol whitelist
-        # gates the LLM-consolidation validators (`_validate_demote`,
-        # `_validate_propose_new` in `llm.py`); sharing the constant
-        # means a future ``Category`` member ships the
-        # automation-eligibility decision to one place, and silent
-        # divergence between this site and the LLM validators can't
-        # happen.
+        # Every category but `hunch` (`models._PROPOSABLE_CATEGORIES`): a
+        # doubt about something stored is a memory of its own.
         if category not in _PROPOSABLE_CATEGORIES:
             raise ValueError(
-                "category must be one of "
-                f"{sorted(_PROPOSABLE_CATEGORIES)} on update "
-                "(`user-inference` is not a retag target — file a claim "
-                "about the user with memory_write)"
+                f"category must be one of {sorted(_PROPOSABLE_CATEGORIES)} on update"
             )
         new_category = Category(category)
     return new_category
@@ -1346,13 +1458,18 @@ def _gate_body_edit(
     content: str | None,
     new_scopes: Sequence[str],
     new_category: Category | None,
+    new_until: str | None,
     *,
     acknowledge_credential: bool,
     acknowledge_transient: bool,
     acknowledge_user_claim: bool,
     acknowledge_truncation: bool,
+    was_rule: bool = False,
+    rule: bool = False,
 ) -> _BodyEdit:
-    """Take the call's content; return the body it leaves after the write gates."""
+    """Take the call's content; return the body it leaves after the write
+    gates. `was_rule` says that the edit finds a rule, `rule` that it leaves
+    one."""
     new_body = existing.body
     # Default for the metadata-only / clean-body paths; a body edit that
     # overrides the credential gate below replaces this. Recorded on the
@@ -1373,8 +1490,8 @@ def _gate_body_edit(
     # either reads cut off or it does not.
     truncation_acknowledged = False
     # Fourth gate's override evidence, spelled `markers_acknowledged` because
-    # that is the field the write path already records and health_stats.py
-    # already consumes — one grep covers both surfaces.
+    # that is the field the write path already records — one grep covers both
+    # surfaces.
     markers_acknowledged: list[str] = []
     refusal: dict[str, Any] | None = None
     category = new_category or existing.category
@@ -1385,9 +1502,12 @@ def _gate_body_edit(
         )
         if refusal is None:
             refusal = _control_token_gate(deps, id, new_body)
-        if refusal is None:
+        # What says when it ends may say what holds only until then, as a
+        # slot may.
+        lifted = bool(new_until) or slot_lifts(new_scopes, category, rule=rule)
+        if refusal is None and not lifted:
             refusal, markers_acknowledged = _transient_gate(
-                deps, id, new_body, new_scopes, category, acknowledge_transient
+                deps, id, new_body, acknowledge_transient
             )
         if refusal is None:
             refusal, user_claims_acknowledged = _user_claim_gate(
@@ -1397,13 +1517,14 @@ def _gate_body_edit(
             refusal, truncation_acknowledged = _truncation_gate(
                 deps, id, existing, new_body, acknowledge_truncation
             )
-    elif slot_lifts(existing.scopes, existing.category) and not slot_lifts(
-        new_scopes, category
-    ):
-        # The value leaves its slot, or becomes a rule, so it lasts from
-        # here on and meets the check its slot had lifted.
+    elif (
+        existing.valid_until
+        or slot_lifts(existing.scopes, existing.category, rule=was_rule)
+    ) and not (new_until or slot_lifts(new_scopes, category, rule=rule)):
+        # The value leaves its slot, becomes a rule or loses its end date, so
+        # it lasts from here on and meets the check that was lifted.
         refusal, markers_acknowledged = _transient_gate(
-            deps, id, new_body, new_scopes, category, acknowledge_transient
+            deps, id, new_body, acknowledge_transient
         )
     return _BodyEdit(
         body=new_body,
@@ -1490,14 +1611,9 @@ def _transient_gate(
     deps: ToolHandlers,
     id: str,
     new_body: str,
-    new_scopes: Sequence[str],
-    category: Category | None,
     acknowledge_transient: bool,
 ) -> tuple[dict[str, Any] | None, list[str]]:
-    """Take the edited body and the scopes the edit leaves; return the gate's refusal, or None, and the markers waved through."""
-    # A slot (a ``key:`` scope) holds work in progress, as at a write.
-    if slot_lifts(new_scopes, category):
-        return None, []
+    """Take the edited body; return the gate's refusal, or None, and the markers waved through."""
     # Transient-marker gate — mirror `TransientGate`: a body the write
     # path hard-refuses as transient state ("currently", "as of
     # <date>") could otherwise be committed by EDITING an existing
@@ -1553,12 +1669,10 @@ def _user_claim_gate(
     # body-derived data (here, `claim_phrases`) in the event log.
     #
     # Judged against the category the record will HAVE after this edit,
-    # which is what `UserClaimGate` reads off the write payload. That can
-    # only be `user-inference` when the record already was one, since the
-    # retag INTO that category is refused above — and that is exactly the
-    # structural escape this gate wants: a claim about the user belongs in
-    # a `user-inference` memory, and on this surface only `memory_write`
-    # can create one. A legacy `category=None` record is gated,
+    # which is what `UserClaimGate` reads off the write payload: a claim
+    # about the user belongs in a `user-inference` memory, so a record that
+    # is one, or that this call makes one, takes it. A legacy
+    # `category=None` record is gated,
     # matching the runtime's fact-default reading of that field.
     #
     # `acknowledge_user_claim` mirrors the write path's escape for a body
@@ -1599,18 +1713,14 @@ def _user_claim_gate(
                 {"phrase": h.phrase, "sentence": h.sentence} for h in claim_hits
             ],
             "hint": (
-                "The updated body reads as a claim ABOUT THE USER, "
-                "but this memory is filed as "
-                f"`{(new_category or Category.FACT).value}`, so the "
-                "edit would store it as an established fact. File "
-                "the claim with memory_write and "
-                "category='user-inference', which commits it "
-                "labelled as an inference about the user. Retagging "
-                "this record into `user-inference` is not available "
-                "on memory_update. When the subject is someone or "
-                "something else (a teammate, a tool that 'prefers' "
-                "a setting), re-issue this same memory_update with "
-                "acknowledge_user_claim=True."
+                "Not updated. The new text reads as a claim about a person, "
+                "and this memory is filed as "
+                f"`{(new_category or Category.FACT).value}`, which would "
+                "store it as an established fact. If it is about the user, "
+                "send this call again with category='user-inference', which "
+                "keeps it as an inference about them. If it is about someone "
+                "or something else (a teammate, a tool that 'prefers' a "
+                "setting), send it again with acknowledge_user_claim=True."
             ),
         }, []
     # Passed the gate on a body edit → the body reads clean OR the caller
@@ -1654,9 +1764,14 @@ def _truncation_gate(
     # motivating incident (a rewrite that got cut, not a prefix), and
     # ">30% shorter" false-positives on condensing edits, the single most
     # common update shape on the dogfood store.
+    #
+    # A text too long for one answer (`answer_size`) reaches the caller in
+    # parts, and a part can end at the end of a sentence. An edit that starts
+    # with words of such a text and is shorter is held for the same question.
+    cut = looks_truncated(new_body) or _is_a_part(existing.body, new_body)
     if (
         len(new_body.strip()) < len(existing.body.strip())
-        and looks_truncated(new_body)
+        and cut
         and not acknowledge_truncation
     ):
         # Lengths only, never body text — same redaction discipline
@@ -1673,13 +1788,16 @@ def _truncation_gate(
             "new_length": len(new_body.strip()),
             "ends_with": new_body.strip()[-60:],
             "hint": (
-                "This edit makes the body shorter AND leaves it ending "
-                "mid-sentence, which is what a body truncated in transit "
-                "looks like. The store keeps no older copy, so if the tail "
-                "was lost it is unrecoverable once this commits. Re-send "
-                "the complete body, or pass acknowledge_truncation=True if "
-                "the record genuinely ends there (a list item or a bare "
-                "identifier is a legitimate ending)."
+                (
+                    "Not updated. The new text is shorter and ends in the "
+                    "middle of a sentence, as one cut off on its way here does."
+                    if looks_truncated(new_body)
+                    else "Not updated. This memory is too long for one "
+                    "answer, and the new text is shorter and starts with words "
+                    "of it, as a part of it does."
+                )
+                + " Send the whole text again. If it does end there, send this "
+                "call again with acknowledge_truncation=True."
             ),
         }, False
     # Past the gate → the edit is benign OR the caller overrode. True
@@ -1691,10 +1809,23 @@ def _truncation_gate(
     # the rate this predicate's reopening decision reads.
     truncation_acknowledged = (
         len(new_body.strip()) < len(existing.body.strip())
-        and looks_truncated(new_body)
+        and cut
         and bool(acknowledge_truncation)
     )
     return None, truncation_acknowledged
+
+
+#: How much of the start of an edit is looked for in the text it replaces.
+_PART_START = 200
+
+
+def _is_a_part(held: str, new: str) -> bool:
+    """Whether `new` may be a part of `held` that one answer carried, the first
+    or a later one: a later part sent back as the whole loses all before it."""
+    return (
+        len(held.encode("utf-8", "surrogatepass")) > ANSWER_TEXT_BYTES
+        and new.strip()[:_PART_START] in held
+    )
 
 
 #: The shape of one entry of `links`, as its errors state it.
@@ -1763,6 +1894,9 @@ def _new_links(
                     f"links[{i}].target_id cannot equal the memory's own id "
                     f"(self-links are incoherent)"
                 )
+        # One link said twice is one: the last note on it stands.
+        said = {(link.type, link.target_id): link for link in parsed_links}
+        parsed_links = list(said.values())
         # Mirror Memory._check_links's 64-entry cap. `memory_update`'s
         # `model_copy(update=...)` SKIPS field validators, so without this
         # check an over-cap links list writes to disk as status="committed"
@@ -1789,6 +1923,7 @@ def _guard_change(
     new_scopes: list[str],
     new_category: Category | None,
     new_links: list[MemoryLink],
+    new_until: str | None,
     standing_answer: StandingAnswer | None,
     said: str | None,
 ) -> tuple[dict[str, Any] | None, _guard.Held | None]:
@@ -1804,6 +1939,7 @@ def _guard_change(
         new_scopes=list(new_scopes),
         new_category=new_category,
         new_links=list(new_links),
+        new_until=new_until,
         standing_answer=standing_answer,
     )
     refusal, held = _guard.check(deps, "memory_update", records, said, rule_s=rule_s)
@@ -1835,6 +1971,7 @@ def _update_fields(
     new_confidence: Confidence,
     new_category: Category | None,
     new_links: list[MemoryLink],
+    new_until: str | None,
 ) -> dict[str, Any]:
     """Take the resolved edit; return the fields the merged record takes."""
     # When `content` changes, the prior verification was for prose
@@ -1856,12 +1993,14 @@ def _update_fields(
         "confidence": new_confidence,
         "category": new_category,
         "links": new_links,
+        "valid_until": new_until,
     }
     if content is not None:
         update_fields["last_verified_at"] = None
         # The stamp's commit anchor goes with the stamp: it named the
         # tree state the OLD prose was checked against.
         update_fields["verified_head"] = None
+        update_fields["verified_blobs"] = None
         update_fields["verified_paths"] = []
         update_fields["verified_commits"] = []
         update_fields["verified_versions"] = []
@@ -1875,6 +2014,29 @@ def _update_fields(
         # --claim` declares the new body's.
         update_fields["claims"] = []
     return update_fields
+
+
+def _check_cleared(existing: Memory, updated: Memory) -> str | None:
+    """What the reply to an edit of the text says of the check the old text
+    had, its stamp or its claims: a caller that goes on trusting it would
+    never check the new one. None where nothing went."""
+    gone = [
+        name
+        for name, went in (
+            ("check", existing.last_verified_at and not updated.last_verified_at),
+            ("claims", existing.claims and not updated.claims),
+        )
+        if went
+    ]
+    if not gone:
+        return None
+    return _CHECK_CLEARED_HINT.format(gone=" and ".join(gone), id=updated.id)
+
+
+_CHECK_CLEARED_HINT = (
+    "The old text's {gone} went with it: check the new text, then call "
+    'memory_update(id="{id}", verified=True).'
+)
 
 
 def _stale_reply(
@@ -1894,11 +2056,13 @@ def _stale_reply(
         "update", status="stale", id=existing.id, current_updated=current
     )
     note_overtaken(deps, [existing.id], read_at)
+    text, part = Room().take(existing.id, existing.body)
     return {
         "status": "stale",
         "memory_id": existing.id,
         "current_updated": current,
-        "body": existing.body,
+        "body": text,
+        **({"part": part} if part is not None else {}),
         "scopes": list(existing.scopes),
         "links": [
             link.model_dump(mode="json", exclude_none=True) for link in existing.links
@@ -1971,6 +2135,7 @@ def _record_update(
     standing_answer: StandingAnswer | None,
     rule_linked: bool,
     everywhere: bool | None = None,
+    until: str | None = None,
 ) -> None:
     """Take the committed record and the call; record the `update` success
     row (``links`` among the fields when the change replaced a rule)."""
@@ -1984,6 +2149,7 @@ def _record_update(
             ("links", links),
             ("standing", standing),
             ("everywhere", everywhere),
+            ("until", until),
         )
         if value is not None
     ]

@@ -36,7 +36,7 @@ use super::writers::{provenance_failed, RecordWriteError};
 use super::SqlValue;
 use crate::json;
 use crate::log::erased::{erasures_from, row_stands};
-use crate::log::{chain_trust, verify_chain_from, KeyRing, LogRow, LogSource};
+use crate::log::{chain_trust, verify_chain_from, KeyRing, LogRow};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, MemoryLink, Tombstone};
 use crate::sync::content::{self, Outside, Record};
@@ -332,8 +332,8 @@ fn as_it_stands(
 
 /// Why a memory that was changed around the store is not sent.
 const ALTERED: &str =
-    "it was changed in the store's file and not by bettermemory; an edit of it here makes it \
-     this device's own again";
+    "it was changed in the store's file and not by bettermemory; removed and restored here, it \
+     is this device's own again";
 
 /// Why a memory is not sent that is from before the store got a new key.
 const UNCHECKED: &str =
@@ -585,7 +585,7 @@ pub(super) fn broken_rows(
         let mut of = of.filter(|segment| segment.first_seq <= row.seq);
         of.next().and_then(|segment| segment.key.clone())
     };
-    let erasures = erasures_from(&source.erased().map_err(log_failed)?, key);
+    let erasures = erasures_from(&source, key).map_err(log_failed)?;
     let broken = rows
         .iter()
         .filter(|row| key(row).is_some_and(|key| !row_stands(key.bytes(), row, &erasures)));

@@ -74,9 +74,6 @@ log = logging.getLogger("bettermemory.identity")
 # Channels — the `source` vocabulary
 # ---------------------------------------------------------------------------
 
-#: An attested OAuth principal, read through the SDK's
-#: `mcp.server.request_state.authenticated_principal`. Actor only.
-SOURCE_PRINCIPAL = "principal"
 #: An `x-bettermemory-*` request header. HTTP transports only.
 SOURCE_HEADER = "header"
 #: A `BETTERMEMORY_*` environment variable on the server process — the
@@ -227,10 +224,8 @@ def actor_matches(
       writer declared nothing — every record written before 7.10.0, and
       any written since by a client that names itself in no channel. It
       is not evidence of some OTHER writer, so it is excluded rather
-      than passed. This is where the rule differs from
-      `origin.should_include_for_caller`, which passes an unlabelled
-      memory because that one is an admission rule and an origin-less
-      memory is global. Selection and admission are not the same
+      than passed. This is where the rule differs from admission, which
+      passes an origin-less memory as global. Selection and admission are not the same
       question, and the two must not be "harmonised".
     """
     if client is None and model is None:
@@ -305,7 +300,7 @@ def _clean(
 
     Format characters are stripped before the checks
     (`_strip_format_characters`). A declared client or model name is
-    printed in the health text, the rollback output and every record's
+    printed in the rollback output and every record's
     actor block, and a right-to-left override or a zero-width space there
     makes one name read as another. They are stripped rather than
     refused: a client that pads its name with a byte-order mark keeps its
@@ -874,7 +869,6 @@ __all__ = [
     "Caller",
     "Workspace",
     "WORKSPACE_SOURCES",
-    "SOURCE_PRINCIPAL",
     "SOURCE_HEADER",
     "SOURCE_ENV",
     "SOURCE_CLIENT_INFO",

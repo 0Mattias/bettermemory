@@ -32,10 +32,11 @@ import json
 import re
 import sqlite3
 from collections.abc import Iterable, Collection, Iterator, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .events import redact_query
-from .log import ERASED, LogRow, canonical_payload
+from .log import ERASED, ERASED_PAYLOAD, LogRow, canonical_payload, stood_in
 from .search_lexicon import _expand_kebab, _fts_phrase, _strip_stopwords, tokenize
 from .store_schema import _NOT_TELEMETRY
 
@@ -49,15 +50,18 @@ _CUT_AT = 32
 #: The rows the prompt hook writes about a prompt, one of the two for each.
 _PROMPT_KINDS = ("prompt_recall", "recall_held")
 
+#: The rows of the hooks, whose one text that names no memory is the start of
+#: the prompt. They are most of a log's bytes.
+_HOOK_KINDS = frozenset({*_PROMPT_KINDS, "turn_audited", "session_brief"})
+
 _LAST_WORD = re.compile(r"\w+\Z")
 
-#: What a row that holds such a text has in its payload. One walk over the
-#: log asks for these before any payload is parsed.
-_MARKS = ('query":', '"claim_phrases":', '"scopes":')
+#: What a row that holds such a text has in its payload. The walk over the log
+#: asks for these before any payload is parsed.
+_QUERY, _PHRASES, _SCOPES, _SAID = 'query":', '"claim_phrases":', '"scopes":', '"said":'
+_PREVIEW = '"preview":"'
 
-#: The preview of a row whose text needs no unescaping, and what the
-#: tokenizer reads as another word (`search_lexicon._SYMBOL_ALIASES`).
-_PLAIN_PREVIEW = re.compile(r'"preview":"([^"\\]*)"')
+#: What the tokenizer reads as another word (`search_lexicon._SYMBOL_ALIASES`).
 _ALIASED = re.compile(r"[+#]|\.net", re.IGNORECASE)
 
 #: The fields that stand for a prompt or a search. A row an earlier build
@@ -101,12 +105,101 @@ def _strings(value: Any) -> Iterator[str]:
             left.extend(value)
 
 
+@dataclass(frozen=True)
+class Walked:
+    """What one walk over the log's rows past `after`, up to `upto`, found:
+    the seqs of those that name one of the ids, and of the others that can
+    repeat a memory. Of most of those the start of a prompt is the only text:
+    `previews` has their seqs under it, and `other` those that have to be
+    parsed. A row that holds nothing but scopes is in neither
+    (`Told._scoped`)."""
+
+    after: int
+    upto: int
+    naming: tuple[int, ...]
+    previews: dict[str, list[int]]
+    other: tuple[int, ...]
+
+
+def walk(conn: sqlite3.Connection, ids: Collection[str], after: int = 0) -> Walked:
+    """Read every payload of the log past `after` once, for a forget of
+    `ids`. Nothing is parsed: a log of years is read in a second or two."""
+    upto = int(conn.execute("SELECT COALESCE(MAX(seq), 0) FROM log").fetchone()[0])
+    naming: list[int] = []
+    previews: dict[str, list[int]] = {}
+    other: list[int] = []
+    one = next(iter(ids)) if len(ids) == 1 else None
+    names = re.compile("|".join(map(re.escape, sorted(ids)))).search
+    for seq, kind, payload in conn.execute(
+        "SELECT seq, kind, payload FROM log WHERE seq > ? AND seq <= ?", (after, upto)
+    ):
+        payload = stood_in(payload)
+        if one in payload if one is not None else names(payload):
+            naming.append(seq)
+        if kind in _NOT_TELEMETRY:
+            continue
+        asked = payload.count(_QUERY)
+        if kind not in _HOOK_KINDS and (
+            kind in _PARSED
+            or _PHRASES in payload
+            or (_SAID in payload and (asked or _SCOPES in payload))
+        ):
+            other.append(seq)
+        elif asked:
+            text = _only_preview(payload, asked)
+            if text is None:
+                other.append(seq)
+            elif text:
+                previews.setdefault(text, []).append(seq)
+    return Walked(after, upto, tuple(naming), previews, tuple(other))
+
+
+def _only_preview(payload: str, asked: int) -> str | None:
+    """The preview of a row with one query, whose text needs no unescaping;
+    "" where it has none, and None for a row that has to be parsed."""
+    if asked != 1 or payload.count(_PREVIEW) > 1:
+        return None
+    if not payload.startswith("{", payload.index(_QUERY) + len(_QUERY)):
+        return None
+    start = payload.find(_PREVIEW)
+    if start < 0:
+        return None if '"preview"' in payload else ""
+    start += len(_PREVIEW)
+    end = payload.find('"', start)
+    text = payload[start:end]
+    return None if end < 0 or "\\" in text else text
+
+
+def row_at(conn: sqlite3.Connection, seq: int) -> LogRow | None:
+    """The log's row `seq`, None where there is none."""
+    raw = conn.execute(
+        "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log WHERE seq = ?",
+        (seq,),
+    ).fetchone()
+    if raw is None:
+        return None
+    return LogRow(
+        int(raw[0]),
+        stood_in(raw[1]),
+        None if raw[2] is None else stood_in(raw[2]),
+        stood_in(raw[3]),
+        stood_in(raw[4]),
+        stood_in(raw[5]),
+        stood_in(raw[6]),
+    )
+
+
 class Told:
     """What the forgotten memories `ids` said, read from the rows that name
-    them, and whether another text says it again."""
+    them and from `bodies`, what each said last (`bodies_held`): the row that
+    put it can be damaged. And whether another text says it again."""
 
     def __init__(
-        self, conn: sqlite3.Connection, named: Sequence[LogRow], ids: Collection[str]
+        self,
+        conn: sqlite3.Connection,
+        named: Sequence[LogRow],
+        ids: Collection[str],
+        bodies: Iterable[tuple[str, str]],
     ) -> None:
         self._conn = conn
         self._ids = tuple(sorted(ids))
@@ -114,6 +207,8 @@ class Told:
         self._used: dict[str, bool] = {}
         self._said: dict[str, bool] = {}
         self._sessions: set[str] = set()
+        for memory_id, body in bodies:
+            self._learn(memory_id, body)
         scopes: set[str] = set()
         for row in named:
             if row.kind not in ("memory_put", "tombstone_put"):
@@ -127,12 +222,15 @@ class Told:
             if row.session is not None:
                 self._sessions.add(row.session)
             for text in _strings([record.get("body"), record.get("claims")]):
-                for word in content_words(text):
-                    self._about.setdefault(word, set()).add(record["id"])
+                self._learn(record["id"], text)
             scopes.update(_strings(record.get("scopes")))
         self.scopes = (
             frozenset(scopes - _scopes_held(conn, self._ids)) if scopes else frozenset()
         )
+
+    def _learn(self, memory_id: str, text: str) -> None:
+        for word in content_words(text):
+            self._about.setdefault(word, set()).add(memory_id)
 
     def _is_used(self, word: str) -> bool:
         """Does another memory of the store use `word`?"""
@@ -186,59 +284,65 @@ class Told:
     def _roots(self) -> re.Pattern[str]:
         """How a word of the forgotten memories can begin in a plain text:
         no stem differs from its word in the first two letters, and only a
-        three-letter one in the third ("fly", of "flies")."""
+        three-letter one in the third ("fly", of "flies"). A word can also
+        begin inside a run of digits and letters ("kb", of "2.4KB")."""
         roots = {w[:3] if len(w) > 3 else w[:2] for w in self._about}
         if not roots:
             return re.compile(r"(?!x)x")
-        return re.compile(f"(?<![a-z0-9])(?:{'|'.join(sorted(map(re.escape, roots)))})")
+        return re.compile(
+            "(?:(?<![a-z0-9])|(?<=[0-9])(?=[a-z]))"
+            f"(?:{'|'.join(sorted(map(re.escape, roots)))})"
+        )
 
-    def rows(self, after: int = 0) -> Iterator[tuple[LogRow, str]]:
-        """Each row past `after` that repeats one of them, with the payload
-        it keeps. Most rows are a prompt or a search about something else.
-        Those are passed over by the first letters of their words, unparsed."""
+    def rows(self, walked: Walked) -> Iterator[tuple[LogRow, str]]:
+        """Each of the rows `walked` that repeats one of them, with the
+        payload it keeps. Most are a prompt or a search about something else.
+        Those are passed over by the first letters of their words, unread."""
         if not self._about and not self.scopes:
             return
+        seqs = list(walked.other)
         may_say = self._roots()
-        for raw in self._conn.execute(
-            "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
-            "WHERE seq > ? AND ("
-            + " OR ".join(["instr(payload, ?) > 0"] * len(_MARKS))
-            + " OR kind IN (?, ?)) ORDER BY seq",
-            (after, *_MARKS, _GUARD, _RENAME),
-        ).fetchall():
-            if raw[3] in _NOT_TELEMETRY:
+        for text, held in walked.previews.items():
+            plain = text.lower().replace("_", "-")
+            if (
+                not plain.isascii()
+                or may_say.search(plain) is not None
+                or _ALIASED.search(plain) is not None
+            ):
+                seqs.extend(held)
+        if self.scopes:
+            seqs.extend(self._scoped(walked))
+        for seq in sorted(set(seqs)):
+            row = row_at(self._conn, seq)
+            if row is None:
                 continue
-            if raw[3] not in _PARSED and self._is_elsewhere(may_say, raw[4]):
-                continue
-            row = LogRow(*raw)
             left = self.payload(row)
             if left is not None:
                 yield row, left
 
-    @staticmethod
-    def _is_elsewhere(may_say: re.Pattern[str], payload: str) -> bool:
-        """Is this row's text a plain preview without a word that begins like
-        one of theirs, and its only text?"""
-        plain = _PLAIN_PREVIEW.findall(payload)
-        if len(plain) != payload.count('query":') or any(
-            mark in payload for mark in _MARKS[1:]
-        ):
-            return False
-        text = "\n".join(plain).lower().replace("_", "-")
-        return (
-            text.isascii()
-            and _ALIASED.search(text) is None
-            and may_say.search(text) is None
-        )
+    def _scoped(self, walked: Walked) -> list[int]:
+        """The rows that hold a scope only the forgotten memories had."""
+        spelled = [json.dumps(scope, ensure_ascii=False) for scope in self.scopes]
+        found = " OR ".join(["instr(payload, ?) > 0"] * len(spelled))
+        return [
+            int(seq)
+            for seq, kind in self._conn.execute(
+                "SELECT seq, kind FROM log WHERE seq > ? AND seq <= ? "
+                f"AND ({found}) AND (instr(payload, ?) > 0 OR instr(payload, ?) > 0)",
+                (walked.after, walked.upto, *spelled, _SCOPES, _QUERY),
+            )
+            if kind not in _NOT_TELEMETRY
+        ]
 
     def payload(self, row: LogRow) -> str | None:
         """What `row` keeps, or None when it repeats nothing."""
         try:
             fields = json.loads(row.payload)
         except (ValueError, RecursionError):
-            return None
+            fields = None
         if not isinstance(fields, dict):
-            return None
+            # No store writes one, and nothing says which of its words is whose.
+            return ERASED_PAYLOAD if self.says(row.payload) else None
         kept = {
             name: value
             for name, value in fields.items()
@@ -317,6 +421,20 @@ def without_preview(fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "probe_query": stand_in}
 
 
+def bodies_held(conn: sqlite3.Connection, ids: Sequence[str]) -> list[tuple[str, str]]:
+    """The body of each of `ids` that a table holds and that can be read."""
+    marks = _marks(ids)
+    return [
+        (str(row[0]), row[1])
+        for row in conn.execute(
+            f"SELECT id, body FROM memories WHERE id IN ({marks}) "
+            f"UNION ALL SELECT id, body FROM tombstones WHERE id IN ({marks})",
+            (*ids, *ids),
+        )
+        if isinstance(row[1], str)
+    ]
+
+
 def _marks(ids: Sequence[str]) -> str:
     return ",".join("?" * len(ids))
 
@@ -340,4 +458,13 @@ def _scopes_held(conn: sqlite3.Connection, ids: Sequence[str]) -> set[str]:
     return scopes
 
 
-__all__ = ["Told", "content_words", "last_prompt_was_told", "without_preview"]
+__all__ = [
+    "Told",
+    "Walked",
+    "bodies_held",
+    "content_words",
+    "last_prompt_was_told",
+    "row_at",
+    "walk",
+    "without_preview",
+]

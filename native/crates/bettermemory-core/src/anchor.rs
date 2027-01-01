@@ -321,7 +321,7 @@ fn sql_int(v: crate::store::SqlValue) -> Result<PyValue, AnchorError> {
         Real(n) => as_int(&PyValue::Float(n)),
         Text(s) => as_int(&PyValue::str(&s)),
         Null => as_int(&PyValue::None),
-        Blob(ref bytes) => {
+        Blob(ref bytes) | NotText(ref bytes) => {
             if bytes.is_ascii() {
                 if let Ok(val) =
                     pyvalue::int_from_str(&cps(std::str::from_utf8(bytes).expect("ASCII")))
@@ -424,7 +424,9 @@ pub fn merge_into_report(report: &mut PyValue, results: Vec<PyValue>) -> Result<
         unreachable!()
     };
     let mut mismatch = false;
+    let mut checked = false;
     for e in entries {
+        checked |= required(e, "status")? != &PyValue::str("other_store");
         if required(e, "status")? == &PyValue::str("mismatch") {
             combined.push(dict([
                 ("seq", required(e, "seq")?.clone()),
@@ -456,6 +458,10 @@ pub fn merge_into_report(report: &mut PyValue, results: Vec<PyValue>) -> Result<
     )?;
     if mismatch {
         set(report, "status", PyValue::str("tampered"))?;
+    } else if !checked && required(report, "status")? == &PyValue::str("ok") {
+        // The caller asked for a check against an anchor, and none given is
+        // of this store.
+        set(report, "status", PyValue::str("unverifiable"))?;
     }
     Ok(())
 }

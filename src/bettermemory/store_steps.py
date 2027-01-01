@@ -102,7 +102,7 @@ class Step:
 
 
 def _nothing_to_add(conn: sqlite3.Connection, path: Path, meta: dict[str, str]) -> None:
-    """Step 7's: the revision is all it records."""
+    """Steps 7's and 9's: the revision is all they record."""
 
 
 #: Every step this build knows, in order, numbered from 1 without a gap.
@@ -137,6 +137,12 @@ def _nothing_to_add(conn: sqlite3.Connection, path: Path, meta: dict[str, str]) 
 #: Step 8 adds the tables of sync between one owner's devices, among the
 #: membership tables `_add_membership_tables` adds. They stay empty, and
 #: the minimums at 1 and 5, until a device is paired.
+#: Step 9 changes nothing in the file. It numbers what a record's signed row
+#: says and no column holds (`models.SIGNED_ONLY_FIELDS`): an earlier build
+#: passes such a field over when it reads, and refuses to change the record.
+#: It numbers the ``emptied`` rows of old usage too (`store_usage`), which an
+#: earlier build misreads as it does ``erased`` ones, so the write that puts
+#: the first one there raises both minimums to 9.
 
 STEPS: tuple[Step, ...] = (
     Step(
@@ -203,6 +209,14 @@ STEPS: tuple[Step, ...] = (
         writer=5,
         apply=_add_membership_tables,
     ),
+    Step(
+        number=9,
+        name="what a record says in its signed row alone",
+        additive=True,
+        reader=1,
+        writer=5,
+        apply=_nothing_to_add,
+    ),
 )
 
 
@@ -227,7 +241,7 @@ def _whole(raw: str | None) -> int:
 def _step_entries(raw: str | None) -> list[object]:
     try:
         entries = json.loads(raw) if raw is not None else []
-    except ValueError:
+    except (ValueError, RecursionError):
         return []
     return entries if isinstance(entries, list) else []
 

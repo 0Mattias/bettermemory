@@ -429,20 +429,12 @@ def test_kill_switch_restores_two_leg_hybrid() -> None:
     assert all(h.id != memories[0].id or h.match_terms for h in hits)
 
 
-def test_the_rescue_lane_beats_a_filler_heavy_distractor() -> None:
-    """The measured failure class: conversational filler is corpus-rare
-    in technical prose, so BM25 prices it like a discriminating term and
-    a distractor matching "remember" + "supposed" outranks the right
-    memory matching "paged" + "ack".
-
-    **What actually fixes this fixture is the LEG, not the floor**, and
-    that is pinned below rather than assumed. Until round 5 this test
-    toggled `rescue_expansion` — which moves BOTH mechanisms — and
-    credited the floor. Driving them separately shows the floor alone
-    leaves the distractor on top; the expansion leg is what surfaces
-    the gold. The floor's own contribution is pinned directly in
-    `test_the_filler_floor_deflates_listed_words`.
-    """
+def test_a_word_form_beats_a_filler_heavy_distractor() -> None:
+    """Conversational filler is rare in technical prose, so BM25 prices it
+    like a word that tells memories apart, and a distractor that matches
+    "remember" and "supposed" could outrank the right memory. That one
+    matches in other forms ("paged" and "pages"), which decides it with
+    nothing but the served ranking."""
     now = datetime.now(timezone.utc)
     gold = _memory(
         "The escalation rotation pages the secondary oncall after "
@@ -461,37 +453,8 @@ def test_the_rescue_lane_beats_a_filler_heavy_distractor() -> None:
     memories = [gold, distractor, *filler_dense]
     query = "i remember getting paged, who is supposed to ack escalation"
 
-    # Lane off: the measured wrong order.
-    off = search(memories, query, max_results=2, rescue_expansion=False)
-    assert off[0].id == distractor.id, (
-        "expected the unfloored ranking to prefer the filler-heavy "
-        "distractor; if this starts failing the fixture no longer "
-        "reproduces the measured failure class and needs rebuilding"
-    )
-
-    # Floor on, leg withheld: still wrong. The floor is not what fixes
-    # this — a fact the previous version of this test hid.
-    import bettermemory.search as engine
-
-    saved_floor = engine._RESCUE_LEG_MIN_EVIDENCE
-    saved_reader = engine._leg_top_evidence
-    try:
-        engine._RESCUE_LEG_MIN_EVIDENCE = 99
-        floor_only = search(memories, query, max_results=2, rescue_expansion=True)
-        assert floor_only[0].id == distractor.id
-
-        # Leg voting: the gold surfaces. Forced by the evidence READER
-        # rather than by lowering the floor — since round 6 the weight
-        # curve is also zero at one matched term, so the floor alone no
-        # longer lets a one-term leg vote, and this fixture's leg has
-        # exactly one.
-        engine._RESCUE_LEG_MIN_EVIDENCE = saved_floor
-        engine._leg_top_evidence = lambda scored: 9
-        with_leg = search(memories, query, max_results=2, rescue_expansion=True)
-        assert with_leg[0].id == gold.id
-    finally:
-        engine._RESCUE_LEG_MIN_EVIDENCE = saved_floor
-        engine._leg_top_evidence = saved_reader
+    found = search(memories, query, max_results=2)
+    assert found[0].id == gold.id
 
 
 def test_the_filler_floor_deflates_listed_words() -> None:

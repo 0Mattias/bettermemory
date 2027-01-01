@@ -38,7 +38,6 @@ from bettermemory.audit import (
     prompt_recall_fields,
 )
 from bettermemory.config import Config, StorageConfig
-from bettermemory.health import compute_health
 from bettermemory.location import resolve_caller
 from bettermemory.membership import (
     GLOBAL,
@@ -1652,58 +1651,8 @@ def test_default_lookback_constant_is_60_seconds() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Health rollup: silent_misses surfaces in compute_health
+# The rows a missed search leaves
 # ---------------------------------------------------------------------------
-
-
-def test_compute_health_counts_silent_miss_and_turn_audited() -> None:
-    """search_miss + turn_audited events feed into HealthReport.silent_misses
-    as numerator + denominator."""
-    events = [
-        {
-            "ts": _utc(2026, 5, 1).isoformat().replace("+00:00", "Z"),
-            "session": "sess_x",
-            "kind": "turn_audited",
-            "verdict": "ok",
-        },
-        {
-            "ts": _utc(2026, 5, 1, 13).isoformat().replace("+00:00", "Z"),
-            "session": "sess_x",
-            "kind": "turn_audited",
-            "verdict": "miss",
-        },
-        {
-            "ts": _utc(2026, 5, 1, 13).isoformat().replace("+00:00", "Z"),
-            "session": "sess_x",
-            "kind": "search_miss",
-            "threshold_rule": THRESHOLD_RULE_V1,
-        },
-    ]
-    report = compute_health([], events, window_days=30, now=_utc(2026, 5, 2))
-    assert report.silent_misses.audited_total == 2
-    assert report.silent_misses.miss_total == 1
-
-
-def test_compute_health_with_no_audit_events_reports_zeros() -> None:
-    """A store that's never been audited has both counts at zero — the
-    bucket distinguishes 'unaudited' from 'audited and clean'."""
-    report = compute_health([], [], window_days=30, now=_utc(2026, 5, 1))
-    assert report.silent_misses.audited_total == 0
-    assert report.silent_misses.miss_total == 0
-
-
-def test_health_to_dict_carries_silent_misses() -> None:
-    """The serialised shape gains a `silent_misses` key so consumers can
-    branch on it without back-compat shims."""
-    report = compute_health([], [], window_days=30, now=_utc(2026, 5, 1))
-    payload = report.to_dict()
-    assert "silent_misses" in payload
-    assert payload["silent_misses"] == {
-        "audited_total": 0,
-        "miss_total": 0,
-        "unique_miss_memories": 0,
-        "no_signal_total": 0,
-    }
 
 
 def test_event_field_builders_pin_canonical_shape() -> None:

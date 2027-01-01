@@ -104,9 +104,7 @@ impl<S: AliasLog> Membership<S> {
         let history = reads.history;
         let store = Rc::clone(&self.store);
         let mut rejoin =
-            |m: &mut Membership<S>, k: &Checkout, at: &Location, tenant: Option<&[u32]>| {
-                m.rejoin(k, at, history, tenant)
-            };
+            |m: &mut Membership<S>, k: &Checkout, at: &Location| m.rejoin(k, at, history);
         let mut subproject = |m: &mut Membership<S>, at: &Location, k: &Checkout, pid: &[u32]| {
             m.subproject(at, k, pid, file)
         };

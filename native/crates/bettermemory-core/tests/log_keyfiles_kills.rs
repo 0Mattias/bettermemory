@@ -52,7 +52,6 @@ mod files {
 
     use bettermemory_core::log::ring::RingError;
     use bettermemory_core::log::{self, HistoryOrigin};
-    use bettermemory_core::pyvalue::PyError;
 
     fn scratch(tag: &str) -> std::path::PathBuf {
         let root = fs::canonicalize(std::env::temp_dir())
@@ -127,7 +126,7 @@ mod files {
         assert!(r.name_origin_key(&at, &"c".repeat(64)).unwrap());
         assert!(!r.name_origin_key(&at, &"d".repeat(64)).unwrap());
         assert_eq!(
-            r.read_origin().unwrap().unwrap().key_fingerprint,
+            r.read_origin().unwrap().key_fingerprint,
             Some("c".repeat(64))
         );
         assert!(!r.write_origin(5, &"b".repeat(64), None).unwrap());
@@ -135,21 +134,16 @@ mod files {
     }
 
     #[test]
-    fn the_last_path_key_wins_and_recursion_is_raised() {
+    fn the_last_path_key_wins_and_one_too_deep_is_none() {
         let root = scratch("binding");
         let r = ring(&root);
         fs::write(r.binding_path(), br#"{"path": "/a", "path": "/b"}"#).unwrap();
         assert_eq!(r.read_binding().unwrap(), Some("/b".into()));
         let deep = format!("{}{}", "[".repeat(20_000), "]".repeat(20_000));
         fs::write(r.binding_path(), deep).unwrap();
-        assert!(matches!(
-            r.read_binding(),
-            Err(RingError::Py(PyError::RecursionError))
-        ));
-        assert!(matches!(
-            r.rebind_store(&root.join("s.db"), b"/"),
-            Err(RingError::Py(PyError::RecursionError))
-        ));
+        assert_eq!(r.read_binding().unwrap(), None);
+        assert_eq!(r.rebind_store(&root.join("s.db"), b"/").unwrap(), None);
+        assert_eq!(r.read_binding().unwrap(), Some(root.join("s.db")));
         fs::write(r.binding_path(), br#"{"path": "/elsewhere"}"#).unwrap();
         let previous = r.rebind_store(&root.join("s.db"), b"/").unwrap();
         assert_eq!(previous, Some("/elsewhere".into()));

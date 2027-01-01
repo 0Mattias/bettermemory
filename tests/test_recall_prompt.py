@@ -23,7 +23,6 @@ from bettermemory.location import Caller, resolve_caller
 from bettermemory.membership import PROMPT_RECALL, SEARCH_UNSCOPED, RecordHome
 from bettermemory.models import Memory
 from bettermemory.origin import Origin
-from bettermemory.project_file import PROJECT_FILE_NAME
 from bettermemory.recall import (
     PROMPT_CUT_CHARS,
     RECALL_CAP_CHARS,
@@ -38,7 +37,7 @@ from bettermemory.recall import (
 )
 from bettermemory.store import StandingAnswer, Store
 
-from .test_membership_security import checkout, project_file
+from .test_membership_security import checkout
 
 REPO = "git@github.com:owner/foo.git"
 OTHER_REPO = "git@github.com:owner/bar.git"
@@ -99,18 +98,6 @@ class PromptWorld:
             other = checkout(self.tmp_path / "others" / name)
             self._homes[name] = self.resolve(other).home()
         return self._homes[name]
-
-    def tenant_home(self, name: str = "client") -> RecordHome:
-        """The home of a record written in a checkout whose project file
-        declares a boundary: a tenant of its own (design E34, B9)."""
-        key = f"tenant:{name}"
-        if key not in self._homes:
-            other = checkout(
-                self.tmp_path / "others" / name,
-                files={PROJECT_FILE_NAME: project_file(name, boundary=True)},
-            )
-            self._homes[key] = self.resolve(other).home()
-        return self._homes[key]
 
     def home_of(self, origin: Origin | None) -> RecordHome:
         """The home a record written with `origin` has (see the class)."""
@@ -328,7 +315,6 @@ def test_a_delivery_block_and_event(world: PromptWorld) -> None:
     assert event["suppressed_ids"] == []
     assert event["rule"] == "rs-v9"
     assert event["checkout"] == world.home.checkout
-    assert event["rc3_admitted"] == [memory.id]
     assert event["chars"] == event["injected_chars"] == len(result.stdout)
     assert event["segment"] == 0
     assert event["delivered_reason"] == "project"
@@ -726,26 +712,18 @@ def test_everywhere_also_delivers_global_and_other_projects_memories(
     """Decision B21: "everywhere" delivers under the unscoped search's
     admission: the caller's project's memories, global ones and another
     project's. "project" delivers under PROMPT_RECALL, the caller's own,
-    holding the global one its pool reached. A memory across a boundary (a
-    tenant, E34) is in neither mode's pool. Each row names its
-    admission."""
+    holding the global one its pool reached. Each row names its admission."""
     mine = world.write()
     stray = world.write(f"{BODY} globally", origin=None, scopes=["tools"])
     elsewhere = world.write(
         f"{BODY} elsewhere",
         origin=Origin(cwd="/bar", repo=OTHER_REPO, worktree_root="/bar"),
     )
-    tenant = world.write(
-        f"{BODY} behind a boundary",
-        origin=Origin(cwd="/client", worktree_root="/client"),
-        home=world.tenant_home(),
-    )
     wide = world.recall(config=config(world.store_dir, mode="everywhere"))
     assert set(wide.ids) == {mine.id, stray.id, elsewhere.id}
     (event,) = world.recalls()
     assert event["delivered_reason"] == "everywhere"
     assert event["admission"] == SEARCH_UNSCOPED
-    assert tenant.id not in {entry["id"] for entry in event["suppressed_ids"]}
 
     narrow = world.recall(
         session_id="another-session", config=config(world.store_dir, mode="project")
@@ -757,7 +735,7 @@ def test_everywhere_also_delivers_global_and_other_projects_memories(
     held = {entry["id"]: entry for entry in event["suppressed_ids"]}
     assert held[stray.id]["reason"] == "other_project"
     assert held[stray.id]["relation"] == "global"
-    assert elsewhere.id not in held and tenant.id not in held
+    assert elsewhere.id not in held
 
 
 def test_outside_a_repository_only_everywhere_delivers(world: PromptWorld) -> None:
@@ -868,3 +846,18 @@ def test_contradicted_at_reads_contradicted_uses_only(world: PromptWorld) -> Non
         if e["kind"] == "use" and e.get("outcome") == "contradicted"
     ]
     assert found["a"].isoformat().startswith(stamps[-1][:19])
+
+
+def test_a_pointer_says_that_its_file_is_gone(world: PromptWorld) -> None:
+    from .test_server_commit_drift import _commit_touching
+
+    tool = world.worktree / "tools" / "backup.py"
+    tool.parent.mkdir()
+    when = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    _commit_touching(world.worktree, "tool", when=when, filename="tools/backup.py")
+    memory = world.write(f"{BODY} The script is `tools/backup.py`.")
+    assert "[check first" not in world.recall(session_id="before").stdout
+    tool.unlink()
+    shown = world.recall(session_id="after")
+    assert shown.ids == (memory.id,)
+    assert "[check first: tools/backup.py is gone]" in shown.stdout

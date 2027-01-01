@@ -1,4 +1,4 @@
-{"count":257,"k":"header"}
+{"count":215,"k":"header"}
 {"a":{},"f":"cr","o":null}
 {"a":{"missing":["a"]},"f":"cr","o":"Cited path missing: a."}
 {"a":{"anchored_missing":["b","z"],"missing":["a","b"]},"f":"cr","o":"Attested or anchored path missing: b, z. Cited path missing: a."}
@@ -34,7 +34,7 @@
 {"a":{"leg_note":"Leg."},"f":"cr","o":"Leg."}
 {"a":{"leg_note":""},"f":"cr","o":null}
 {"a":{"leg_note":5},"f":"cr","o":{"raised":"TypeError"}}
-{"a":{"leg_note":5,"rejections":4},"f":"cr","o":{"raised":"TypeError"}}
+{"a":{"leg_note":5,"marked_wrong":"2026-01-02T03:04:05Z"},"f":"cr","o":{"raised":"TypeError"}}
 {"a":{"remote":true},"f":"cr","o":"Its verification stamp was made on another host."}
 {"a":{"trust_unavailable":true},"f":"cr","o":"This machine does not hold the store's key, so whether this host made this stamp is unknown. Spot-check a claim before relying on the memory; `bettermemory log verify` reports the same condition. Nothing in these tools clears it; the store's owner restores the key."}
 {"a":{"untrusted":"U."},"f":"cr","o":"U."}
@@ -45,19 +45,9 @@
 {"a":{"contradicted_by":3},"f":"cr","o":{"raised":"TypeError"}}
 {"a":{"contradicted_by":true},"f":"cr","o":{"raised":"TypeError"}}
 {"a":{"contradicted_by":[1]},"f":"cr","o":{"raised":"TypeError"}}
-{"a":{"rejections":[{"count_in_window":1,"most_recent_ts":"2026-01-02T03:04:05Z","outcome":"ignored"}]},"f":"cr","o":"A use marked it ignored on 2026-01-02. It clears once the memory's text is corrected, it is verified, or a later use applies it."}
-{"a":{"rejections":[{"count_in_window":1,"most_recent_ts":"2026-01-02T03:04:05Z","outcome":"ignored"},{"count_in_window":4,"most_recent_ts":"2026-02-03T00:00:00+00:00","outcome":"contradicted"}]},"f":"cr","o":"A use marked it ignored on 2026-01-02. A use marked it contradicted 4 times in the last 30 days, last on 2026-02-03. It clears once the memory's text is corrected, it is verified, or a later use applies it."}
-{"a":{"rejections":[{"count_in_window":true,"most_recent_ts":12,"outcome":null}]},"f":"cr","o":"A use marked it None on 12. It clears once the memory's text is corrected, it is verified, or a later use applies it."}
-{"a":{"rejections":[{"count_in_window":1.0,"most_recent_ts":"x","outcome":"o"}]},"f":"cr","o":"A use marked it o on x. It clears once the memory's text is corrected, it is verified, or a later use applies it."}
-{"a":{"rejections":[{"count_in_window":2.5,"most_recent_ts":[1],"outcome":{"a":1}}]},"f":"cr","o":"A use marked it {'a': 1} 2.5 times in the last 30 days, last on [1]. It clears once the memory's text is corrected, it is verified, or a later use applies it."}
-{"a":{"rejections":[{"count_in_window":1}]},"f":"cr","o":{"raised":"KeyError"}}
-{"a":{"rejections":[{"most_recent_ts":"x"}]},"f":"cr","o":{"raised":"KeyError"}}
-{"a":{"rejections":[{"count_in_window":2,"most_recent_ts":"x"}]},"f":"cr","o":{"raised":"KeyError"}}
-{"a":{"rejections":["s"]},"f":"cr","o":{"raised":"TypeError"}}
-{"a":{"rejections":"s"},"f":"cr","o":{"raised":"TypeError"}}
-{"a":{"rejections":[[1]]},"f":"cr","o":{"raised":"TypeError"}}
-{"a":{"rejections":3},"f":"cr","o":{"raised":"TypeError"}}
-{"a":{"rejections":{"k":1}},"f":"cr","o":{"raised":"TypeError"}}
+{"a":{"marked_wrong":"2026-01-02T03:04:05Z"},"f":"cr","o":"A use marked it wrong on 2026-01-02, so nothing brings it up by itself. If it holds, memory_update(id, verified=True) clears that; if not, correct its text."}
+{"a":{"marked_wrong":""},"f":"cr","o":null}
+{"a":{"marked_wrong":"x"},"f":"cr","o":"A use marked it wrong on x, so nothing brings it up by itself. If it holds, memory_update(id, verified=True) clears that; if not, correct its text."}
 {"a":{"staleness_verdict":"fresh"},"f":"vr","o":["fresh",null]}
 {"a":{"staleness_verdict":"stale"},"f":"vr","o":["stale",null]}
 {"a":{"staleness_verdict":5},"f":"vr","o":[5,null]}
@@ -66,14 +56,23 @@
 {"a":{"_contradicted_by":"m","staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","A recorded link says it contradicts m: read it, then fix whichever is wrong or remove the link; memory_update(id, verified=True) does not clear it."]}
 {"a":{"_contradicted_by":0,"staleness_verdict":"fresh"},"f":"vr","o":["fresh",null]}
 {"a":{"_contradicted_by":4,"staleness_verdict":"fresh"},"f":"vr","o":{"raised":"TypeError"}}
-{"a":{"recent_negative_outcomes":[{"count_in_window":1,"most_recent_ts":"2026-01-02T03:04:05Z","outcome":"ignored"}],"staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","A use marked it ignored on 2026-01-02. It clears once the memory's text is corrected, it is verified, or a later use applies it."]}
-{"a":{"recent_negative_outcomes":[],"staleness_verdict":"fresh"},"f":"vr","o":["fresh",null]}
+{"a":{"_superseded_by":["m2"],"staleness_verdict":"fresh"},"f":"vr","o":["replaced","Replaced by m2. Go by what it says, not by this."]}
+{"a":{"_contradicted_by":["m2"],"_superseded_by":["a.py","b/c.md","d","e.txt","f"],"held":true,"staleness_verdict":"spot_check_required"},"f":"vr","o":["replaced","Replaced by a.py, b/c.md, d and 2 more. Go by what they say, not by this."]}
+{"a":{"_superseded_by":[],"held":true,"staleness_verdict":"fresh"},"f":"vr","o":["out_of_force","Out of force: what replaced it was removed or unlinked, or a restore brought it back, and nobody has said since that it holds. Do not state it as current. memory_show's `held_hint` gives the calls that settle it."]}
+{"a":{"commit_drift_count":2,"held":true,"staleness_verdict":"stale"},"f":"vr","o":["out_of_force","Out of force: what replaced it was removed or unlinked, or a restore brought it back, and nobody has said since that it holds. Do not state it as current. memory_show's `held_hint` gives the calls that settle it."]}
+{"a":{"_disputed_by":[],"held":false,"staleness_verdict":"fresh"},"f":"vr","o":["fresh",null]}
+{"a":{"_disputed_by":[["m2","cf-1"]],"staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","Disputed: m2 says something else. Read both and correct or remove the wrong one; memory_update(id, verified=True) does not clear it. If both hold, `bettermemory review conflicts --resolve cf-1 --verdict compatible` does."]}
+{"a":{"_contradicted_by":["m2"],"_disputed_by":[["m2","cf-1"],["m3","cf-2"],["m4","cf-3"]],"staleness_verdict":"spot_check_required"},"f":"vr","o":["spot_check_required","A recorded link says it contradicts m2: read it, then fix whichever is wrong or remove the link; memory_update(id, verified=True) does not clear it. Disputed: m3 says something else. So does 1 more. Read both and correct or remove the wrong one; memory_update(id, verified=True) does not clear it. If both hold, `bettermemory review conflicts --resolve cf-2 --verdict compatible` does."]}
+{"a":{"_disputed_by":[["m2","cf-1"],["m3","cf-2"],["m4","cf-3"]],"staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","Disputed: m2 says something else. So do 2 more. Read both and correct or remove the wrong one; memory_update(id, verified=True) does not clear it. If both hold, `bettermemory review conflicts --resolve cf-1 --verdict compatible` does."]}
+{"a":{"_contradicted_by":["m2"],"_disputed_by":[["m2","cf-1"]],"staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","A recorded link says it contradicts m2: read it, then fix whichever is wrong or remove the link; memory_update(id, verified=True) does not clear it."]}
+{"a":{"_marked_wrong":"2026-01-02T03:04:05Z","staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","A use marked it wrong on 2026-01-02, so nothing brings it up by itself. If it holds, memory_update(id, verified=True) clears that; if not, correct its text."]}
+{"a":{"_marked_wrong":null,"staleness_verdict":"fresh"},"f":"vr","o":["fresh",null]}
 {"a":{"staleness_verdict":"fresh","trust_unavailable":true},"f":"vr","o":["spot_check_recommended","This machine does not hold the store's key, so whether this host made this stamp is unknown. Spot-check a claim before relying on the memory; `bettermemory log verify` reports the same condition. Nothing in these tools clears it; the store's owner restores the key."]}
 {"a":{"staleness_verdict":"fresh","trust_unavailable":0},"f":"vr","o":["fresh",null]}
-{"a":{"provenance":"unaccounted","staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","It entered the store without a log record on this host, so nothing says who wrote it; memory_update(id, verified=True) does not clear that. Remove it; one you recognise comes back with `bettermemory tombstones restore <id>` after a memory_remove with restorable=True."]}
-{"a":{"provenance":"unaccounted","staleness_verdict":"fresh","verification":{"recommendation":"Rec.","status":"fresh"}},"f":"vr","o":["spot_check_required","It entered the store without a log record on this host, so nothing says who wrote it; memory_update(id, verified=True) does not clear that. Remove it; one you recognise comes back with `bettermemory tombstones restore <id>` after a memory_remove with restorable=True."]}
-{"a":{"provenance":"unaccounted","staleness_verdict":"fresh","verification":{"status":"never"}},"f":"vr","o":["spot_check_recommended","It entered the store without a log record on this host, so nothing says who wrote it; memory_update(id, verified=True) does not clear that. Remove it; one you recognise comes back with `bettermemory tombstones restore <id>` after a memory_remove with restorable=True."]}
-{"a":{"provenance":"unaccounted","staleness_verdict":"fresh","verification":{"status":null}},"f":"vr","o":["spot_check_recommended","It entered the store without a log record on this host, so nothing says who wrote it; memory_update(id, verified=True) does not clear that. Remove it; one you recognise comes back with `bettermemory tombstones restore <id>` after a memory_remove with restorable=True."]}
+{"a":{"provenance":"unaccounted","staleness_verdict":"fresh"},"f":"vr","o":["spot_check_recommended","It does not stand as this host's log has it: it was put in, or changed, in the store's file around bettermemory, and nothing says by whom. No edit or check of it is kept. Remove it; after a memory_remove with restorable=True, `bettermemory tombstones restore <id>` brings it back as the log has it."]}
+{"a":{"provenance":"unaccounted","staleness_verdict":"fresh","verification":{"recommendation":"Rec.","status":"fresh"}},"f":"vr","o":["spot_check_required","It does not stand as this host's log has it: it was put in, or changed, in the store's file around bettermemory, and nothing says by whom. No edit or check of it is kept. Remove it; after a memory_remove with restorable=True, `bettermemory tombstones restore <id>` brings it back as the log has it."]}
+{"a":{"provenance":"unaccounted","staleness_verdict":"fresh","verification":{"status":"never"}},"f":"vr","o":["spot_check_recommended","It does not stand as this host's log has it: it was put in, or changed, in the store's file around bettermemory, and nothing says by whom. No edit or check of it is kept. Remove it; after a memory_remove with restorable=True, `bettermemory tombstones restore <id>` brings it back as the log has it."]}
+{"a":{"provenance":"unaccounted","staleness_verdict":"fresh","verification":{"status":null}},"f":"vr","o":["spot_check_recommended","It does not stand as this host's log has it: it was put in, or changed, in the store's file around bettermemory, and nothing says by whom. No edit or check of it is kept. Remove it; after a memory_remove with restorable=True, `bettermemory tombstones restore <id>` brings it back as the log has it."]}
 {"a":{"provenance":"synced","staleness_verdict":"fresh","verification":{"status":"never"}},"f":"vr","o":["spot_check_recommended","It arrived by sync and has not been verified on this host; memory_update(id, verified=True) here clears that."]}
 {"a":{"provenance":"synced","staleness_verdict":"fresh","verification":{"recommendation":"Rec.","status":"fresh"}},"f":"vr","o":["fresh",null]}
 {"a":{"provenance":"local","staleness_verdict":"stale","verification":{}},"f":"vr","o":["stale",null]}
@@ -106,8 +105,7 @@
 {"a":{"commit_drift_unchecked":true,"staleness_verdict":"stale","verification":{"status":"remote"}},"f":"vr","o":["stale","No checkout here can read the commits since its stamp. Its verification stamp was made on another host."]}
 {"a":{"commit_drift_unchecked":true,"staleness_verdict":"stale","trust_unavailable":true,"verification":{"recommendation":"Rec.","status":"fresh"}},"f":"vr","o":["stale","No checkout here can read the commits since its stamp. This machine does not hold the store's key, so whether this host made this stamp is unknown. Spot-check a claim before relying on the memory; `bettermemory log verify` reports the same condition. Nothing in these tools clears it; the store's owner restores the key."]}
 {"a":{"commit_drift_unchecked":true,"commit_drift_unread":true,"staleness_verdict":"spot_check_required","trust_unavailable":true},"f":"vr","o":["spot_check_required","The commits since its stamp were not read. This machine does not hold the store's key, so whether this host made this stamp is unknown. Spot-check a claim before relying on the memory; `bettermemory log verify` reports the same condition. Nothing in these tools clears it; the store's owner restores the key."]}
-{"a":{"_contradicted_by":["m9"],"claim_drift":{"drifted":["a.py","b/c.md","d","e.txt","f"]},"commit_drift_count":7,"path_drift":{"missing":["a.py","b/c.md","d","e.txt","f"]},"provenance":"synced","recent_negative_outcomes":[{"count_in_window":4,"most_recent_ts":"2026-02-03T00:00:00+00:00","outcome":"contradicted"}],"staleness_verdict":"stale","trust_unavailable":true,"verification":{"status":"never"}},"f":"vr","o":["stale","Cited path missing: a.py, b/c.md, d and 2 more. 7 commits since the last verify touched the claims a.py, b/c.md, d and 2 more. This machine does not hold the store's key, so whether this host made this stamp is unknown. Spot-check a claim before relying on the memory; `bettermemory log verify` reports the same condition. Nothing in these tools clears it; the store's owner restores the key. It arrived by sync and has not been verified on this host; memory_update(id, verified=True) here clears that. A recorded link says it contradicts m9: read it, then fix whichever is wrong or remove the link; memory_update(id, verified=True) does not clear it. A use marked it contradicted 4 times in the last 30 days, last on 2026-02-03. It clears once the memory's text is corrected, it is verified, or a later use applies it."]}
-{"a":{"recent_negative_outcomes":"s","staleness_verdict":"stale"},"f":"vr","o":{"raised":"TypeError"}}
+{"a":{"_contradicted_by":["m9"],"_marked_wrong":"2026-01-02T03:04:05Z","claim_drift":{"drifted":["a.py","b/c.md","d","e.txt","f"]},"commit_drift_count":7,"path_drift":{"missing":["a.py","b/c.md","d","e.txt","f"]},"provenance":"synced","staleness_verdict":"stale","trust_unavailable":true,"verification":{"status":"never"}},"f":"vr","o":["stale","Cited path missing: a.py, b/c.md, d and 2 more. 7 commits since the last verify touched the claims a.py, b/c.md, d and 2 more. This machine does not hold the store's key, so whether this host made this stamp is unknown. Spot-check a claim before relying on the memory; `bettermemory log verify` reports the same condition. Nothing in these tools clears it; the store's owner restores the key. It arrived by sync and has not been verified on this host; memory_update(id, verified=True) here clears that. A recorded link says it contradicts m9: read it, then fix whichever is wrong or remove the link; memory_update(id, verified=True) does not clear it. A use marked it wrong on 2026-01-02, so nothing brings it up by itself. If it holds, memory_update(id, verified=True) clears that; if not, correct its text."]}
 {"a":{"_contradicted_by":[1],"staleness_verdict":"stale"},"f":"vr","o":{"raised":"TypeError"}}
 {"a":{"c":[],"row":{},"u":null},"f":"rr","o":null}
 {"a":{"c":["m"],"row":{},"u":"U."},"f":"rr","o":"U. A recorded link says it contradicts m: read it, then fix whichever is wrong or remove the link; memory_update(id, verified=True) does not clear it."}
@@ -124,46 +122,6 @@
 {"a":[1,true],"f":"wo","o":1}
 {"a":[null,false],"f":"wo","o":null}
 {"a":[null,true],"f":"wo","o":null}
-{"a":[{},0],"f":"ci","o":null}
-{"a":[{},1],"f":"ci","o":null}
-{"a":[{},2],"f":"ci","o":null}
-{"a":[{},3],"f":"ci","o":null}
-{"a":[{},4],"f":"ci","o":null}
-{"a":[{},-1],"f":"ci","o":null}
-{"a":[{},-2],"f":"ci","o":null}
-{"a":[{},-3],"f":"ci","o":null}
-{"a":[{},-4],"f":"ci","o":null}
-{"a":[{},4611686018427387904],"f":"ci","o":null}
-{"a":[{"claim_excerpts":null},0],"f":"ci","o":null}
-{"a":[{"claim_excerpts":null},1],"f":"ci","o":null}
-{"a":[{"claim_excerpts":null},2],"f":"ci","o":null}
-{"a":[{"claim_excerpts":null},3],"f":"ci","o":null}
-{"a":[{"claim_excerpts":null},4],"f":"ci","o":null}
-{"a":[{"claim_excerpts":null},-1],"f":"ci","o":null}
-{"a":[{"claim_excerpts":null},-2],"f":"ci","o":null}
-{"a":[{"claim_excerpts":null},-3],"f":"ci","o":null}
-{"a":[{"claim_excerpts":null},-4],"f":"ci","o":null}
-{"a":[{"claim_excerpts":null},4611686018427387904],"f":"ci","o":null}
-{"a":[{"claim_excerpts":"abc"},0],"f":"ci","o":null}
-{"a":[{"claim_excerpts":"abc"},1],"f":"ci","o":null}
-{"a":[{"claim_excerpts":"abc"},2],"f":"ci","o":null}
-{"a":[{"claim_excerpts":"abc"},3],"f":"ci","o":null}
-{"a":[{"claim_excerpts":"abc"},4],"f":"ci","o":null}
-{"a":[{"claim_excerpts":"abc"},-1],"f":"ci","o":null}
-{"a":[{"claim_excerpts":"abc"},-2],"f":"ci","o":null}
-{"a":[{"claim_excerpts":"abc"},-3],"f":"ci","o":null}
-{"a":[{"claim_excerpts":"abc"},-4],"f":"ci","o":null}
-{"a":[{"claim_excerpts":"abc"},4611686018427387904],"f":"ci","o":null}
-{"a":[{"claim_excerpts":["x",2,"z"]},0],"f":"ci","o":"x"}
-{"a":[{"claim_excerpts":["x",2,"z"]},1],"f":"ci","o":null}
-{"a":[{"claim_excerpts":["x",2,"z"]},2],"f":"ci","o":"z"}
-{"a":[{"claim_excerpts":["x",2,"z"]},3],"f":"ci","o":null}
-{"a":[{"claim_excerpts":["x",2,"z"]},4],"f":"ci","o":null}
-{"a":[{"claim_excerpts":["x",2,"z"]},-1],"f":"ci","o":"z"}
-{"a":[{"claim_excerpts":["x",2,"z"]},-2],"f":"ci","o":null}
-{"a":[{"claim_excerpts":["x",2,"z"]},-3],"f":"ci","o":"x"}
-{"a":[{"claim_excerpts":["x",2,"z"]},-4],"f":"ci","o":{"raised":"IndexError"}}
-{"a":[{"claim_excerpts":["x",2,"z"]},4611686018427387904],"f":"ci","o":null}
 {"a":{"row":{}},"f":"tu","o":{"trust_unavailable":true}}
 {"a":{"rec":"Other.","row":{}},"f":"tu","o":{"trust_unavailable":true}}
 {"a":{"p":null,"row":{},"s":30,"v":null},"f":"at","o":{}}
@@ -255,4 +213,4 @@
 {"a":{"rows":[{"id":"m1","last_verified_at":"2026-03-04T05:06:07Z","verification":{}},{"id":null}],"s":30,"st":{"m1":["synced",null]}},"f":"ap","o":{"out":[{"id":"m1","last_verified_at":"2026-03-04T05:06:07Z","provenance":"synced","staleness_verdict":"spot_check_required","verification":{"age_days":null,"last_verified_at":"2026-03-04T05:06:07Z","recommendation":"This memory arrived by sync pull and its verification stamp (2026-03-04T05:06:07Z) was written on another host; this host has not checked it, so the stamp is not evidence here. Confirm at least one claim against ground truth on this machine and call memory_update(id, verified=True) to adopt it, or memory_update its content if a claim has drifted.","stale_after_days":30,"status":"remote"}},{"id":null}],"q":["m1"]}}
 {"a":{"rows":[{"id":"m1","last_verified_at":"2026-03-04T05:06:07Z","verification":{}},{"id":["x"]},{"id":"m1"}],"s":30,"st":{"m1":["synced",null]}},"f":"ap","o":{"out":[{"id":"m1","last_verified_at":"2026-03-04T05:06:07Z","provenance":"synced","staleness_verdict":"spot_check_required","verification":{"age_days":null,"last_verified_at":"2026-03-04T05:06:07Z","recommendation":"This memory arrived by sync pull and its verification stamp (2026-03-04T05:06:07Z) was written on another host; this host has not checked it, so the stamp is not evidence here. Confirm at least one claim against ground truth on this machine and call memory_update(id, verified=True) to adopt it, or memory_update its content if a claim has drifted.","stale_after_days":30,"status":"remote"}},{"id":["x"]},{"id":"m1"}],"q":["m1","m1"],"raised":"TypeError"}}
 {"a":{"rows":[{"id":"m1","last_verified_at":"2026-03-04T05:06:07Z","verification":{}},{"id":{"k":1}}],"s":30,"st":{}},"f":"ap","o":{"out":[{"id":"m1","last_verified_at":"2026-03-04T05:06:07Z","verification":{}},{"id":{"k":1}}],"q":["m1"],"raised":"TypeError"}}
-{"f":"sweep","n":129600,"sha256":"ec0c7b5774ce7f260bc6aee69b2804ebeaa1bd53ce21ca2ca6b63592dcc6bb82"}
+{"f":"sweep","n":86400,"sha256":"ff5f5c7ad2322169c0aef3342a9f6adcb4f3a580a6cbf4646d7d84c2fffef876"}

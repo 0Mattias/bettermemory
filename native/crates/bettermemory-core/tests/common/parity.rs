@@ -194,7 +194,7 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `os.lstat`'s ValueError for a NUL, worded by the release
         // (`gen_handler_host`).
         "handler_host_python.jsonl" => &[Python],
-        "origin_git_posix.jsonl" | "origin_match_posix.jsonl" | "origin_pathspecs_posix.jsonl" => {
+        "origin_git_posix.jsonl" | "origin_pathspecs_posix.jsonl" => {
             &[Platform]
         }
         // The host's git writes the path logs (`gen_origin_dates_paths`).
@@ -237,14 +237,6 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "toml.jsonl"
         // The TypeError's text of an unhashable set element (`gen_use_tokens`).
         | "use_tokens_python.jsonl"
-        // `fromisoformat` at its edges: 3.14 and later 3.13 releases read
-        // an hour of 24, which 3.13.13 refuses; and `int()`'s digit-limit
-        // text (`gen_eval_model`).
-        | "eval_model_python.jsonl"
-        // Stamps whose offset is zero hours, minutes and seconds with a
-        // fraction: 3.13.13 reads UTC, 3.14 keeps the offset
-        // (`gen_health_stats_acc`).
-        | "health_stats_acc_python.jsonl"
         // Where the JSON decoder stops recursing (`gen_transcript`).
         | "transcript_python.jsonl"
         | "settings_python.json"
@@ -265,9 +257,6 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "cli_root_python.jsonl"
         // The `index` parser's exits and bare help (`gen_cli_index_cmd`).
         | "cli_index_cmd_python.jsonl"
-        // `eval`'s help, refusals and `type=int` texts, `int()`'s digit
-        // limit and `fromisoformat` at its edges (`gen_cli_eval`).
-        | "cli_eval_python.jsonl"
         // The tokenizer and `literal_eval` of 3.13.13 (`gen_pysyntax`);
         // `pysyntax.jsonl`, the values alone, is not gated.
         | "pysyntax_python.jsonl"
@@ -308,15 +297,6 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "log_keyfiles_posix_python.jsonl"
         | "machine_facts_python.jsonl"
         | "capture_vocabulary_python.jsonl" => &[Python],
-        // `history.printable` and code-point padding past ASCII
-        // (`gen_eval_render`).
-        "eval_render_unicode.jsonl" => &[Unicode],
-        // `str.strip` of excerpts and the summary line of bodies past ASCII
-        // (`gen_eval_rates`).
-        "eval_rates_unicode.jsonl" => &[Unicode],
-        // The same through `compute_eval`, and a scope past ASCII
-        // (`gen_eval`).
-        "eval_unicode.jsonl" => &[Unicode],
         // `str.isspace` and `str.isalnum` past ASCII (`gen_control_tokens`).
         "control_tokens_unicode.jsonl" => &[Unicode],
         // `str.isalnum`, `str.isspace` and `str.casefold` past the stable
@@ -658,12 +638,6 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `os.major` and `os.minor` are the platform's, and NODEV and a
         // number past `dev_t` the release's (`gen_location_stamps`).
         "location_stamps_platform.jsonl" => &[Python, Platform],
-        // `FileIO.seek` of 2**63 is worded by the platform's off_t
-        // conversion, alike from 3.11 to 3.14; the NUL alternates entry
-        // and the lone surrogate and NUL the spawn refuses are in the
-        // POSIX-only `repository_history_readers_posix.jsonl`
-        // (`gen_repository_history_readers`).
-        "repository_history_readers_platform.jsonl" => &[Platform],
         // A `KeyUnreadableError` whose reason is the C library's `strerror`
         // (`gen_log_keyfiles`).
         "log_keyfiles_darwin.jsonl" => &[Platform],
@@ -825,7 +799,11 @@ pub struct Ledger {
 
 impl Ledger {
     pub fn new(test: &str, file: &str) -> Ledger {
-        let gates = gates_of(file);
+        Ledger::with_gates(test, file, gates_of(file))
+    }
+
+    /// For a test held to more of what made `file` than its gates name.
+    pub fn with_gates(test: &str, file: &str, gates: &[Gate]) -> Ledger {
         Ledger {
             test: test.into(),
             file: file.into(),

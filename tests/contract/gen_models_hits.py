@@ -2,16 +2,15 @@
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/records/summaries.rs``. This pins
-`MemoryHit` with its defaults, and `MemorySummary` and
-`TombstonedSummary` as `store_records.list_summaries` and
-`list_tombstones` build them, over a few records, under several scope
-filters.
+`MemoryHit` with its defaults, and `TombstonedSummary` as
+`store_records.list_tombstones` builds it, over a few records, under
+several scope filters.
 
 The header holds the records: each memory's and tombstone's
 ``model_dump(mode="json")``, which the Rust test validates again. A row:
 
-- ``{"k": "ls" | "lt", "s": <scopes or null>, "r": [summary, ...]}``:
-  `list_summaries` / `list_tombstones` with the records of the header;
+- ``{"k": "lt", "s": <scopes or null>, "r": [summary, ...]}``:
+  `list_tombstones` with the records of the header;
 - ``{"k": "hit", "in": [id, scopes, confidence, snippet, score, created,
   updated], "r": hit}``: `MemoryHit` with the defaults.
 
@@ -172,20 +171,15 @@ def generate() -> dict[str, bytes]:
     """``models_hits.jsonl``: not gated."""
     memories = _memories()
     tombstones = _tombstones(memories)
-    fake = types.SimpleNamespace(
-        iter_memories=lambda: list(memories), load_tombstones=lambda: list(tombstones)
-    )
+    fake = types.SimpleNamespace(load_tombstones=lambda: list(tombstones))
     cases: list[dict[str, Any]] = []
     for scopes in (None, [], ["a"], ["b", "z"], ["c", "c"], ["none"], ["A"]):
-        ls = store_records.list_summaries(fake, scopes)  # type: ignore[arg-type]
-        cases.append({"k": "ls", "s": scopes, "r": [_spell(s) for s in ls]})
         lt = store_records.list_tombstones(fake, scopes)  # type: ignore[arg-type]
         cases.append({"k": "lt", "s": scopes, "r": [_spell(s) for s in lt]})
     cases.extend(_hits())
     header = {
         "k": "header",
         "cases": len(cases),
-        "memories": [x.model_dump(mode="json") for x in memories],
         "tombstones": [x.model_dump(mode="json") for x in tombstones],
     }
     return {"models_hits.jsonl": jsonl([header, *cases])}

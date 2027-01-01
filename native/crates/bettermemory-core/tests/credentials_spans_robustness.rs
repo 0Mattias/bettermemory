@@ -9,7 +9,7 @@
 
 mod timing;
 
-use bettermemory_core::builder::{fold_nullable, strip_titles};
+use bettermemory_core::builder::{fold_types, strip_titles};
 use bettermemory_core::credentials::spans::{
     find_credential_markers, redact_all, safe_snippet, secret_spans, GENERIC_KEYWORD_PATTERN,
     URI_USERINFO_PATTERN,
@@ -165,10 +165,10 @@ fn deep_and_wide_trees() {
         ])
     });
     strip_titles(&mut deep);
-    fold_nullable(&mut deep);
+    fold_types(&mut deep);
     let mut lists = nested(100_000, |v| PyValue::List(vec![v]));
     strip_titles(&mut lists);
-    fold_nullable(&mut lists);
+    fold_types(&mut lists);
     let mut wide = PyValue::List(
         (0..100_000)
             .map(|i| {

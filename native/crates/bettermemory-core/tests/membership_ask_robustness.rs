@@ -129,7 +129,7 @@ fn a_question_over_10000_candidates_names_them_all() {
     let (o, calls) = go(&asked(10_000));
     assert_eq!(name(&list(&o)[3]), "ask:several_projects");
     let caller = calls_of(&calls, "caller")[0];
-    assert_eq!(list(&list(caller)[8]).len(), 10_000);
+    assert_eq!(list(&list(caller)[7]).len(), 10_000);
     let put = calls_of(&calls, "put")
         .into_iter()
         .find(|c| name(&list(c)[1]) == "proposal")
@@ -263,13 +263,7 @@ fn twenty_thousand_stamps_a_side_are_compared_in_linear_time() {
 fn a_megabyte_root_and_file_name_pass_through_new() {
     let root = format!("/{}", "r".repeat(1 << 20));
     let big = "n".repeat(1 << 20);
-    let file = l(vec![
-        s("F1"),
-        s(&big),
-        s(&root),
-        PyValue::Bool(false),
-        PyValue::None,
-    ]);
+    let file = l(vec![s("F1"), s(&big), s(&root), PyValue::None]);
     let c = dict(vec![
         ("f", s("new")),
         (
@@ -290,12 +284,12 @@ fn a_megabyte_root_and_file_name_pass_through_new() {
     let (o, calls) = go(&c);
     assert_eq!(name(&list(&o)[3]), "new");
     let caller = calls_of(&calls, "caller")[0];
-    let line = name(list(&list(caller)[6]).last().expect("the new line"));
+    let line = name(list(&list(caller)[5]).last().expect("the new line"));
     assert!(line.len() > 2 << 20, "{}", line.len());
 }
 
 #[test]
-fn two_thousand_checkouts_seen_at_the_path_are_named() {
+fn of_two_thousand_checkouts_seen_at_the_path_the_last_two_are_named() {
     let n = 2_000;
     let ks = (0..n)
         .map(|i| checkout(&format!("K{i:05}"), "P", vec![]))
@@ -320,6 +314,12 @@ fn two_thousand_checkouts_seen_at_the_path_are_named() {
     let (o, calls) = go(&c);
     assert_eq!(name(&list(&o)[3]), "new:reused_path");
     let caller = calls_of(&calls, "caller")[0];
-    let line = name(list(&list(caller)[6]).last().expect("the new line"));
-    assert_eq!(line.matches("bettermemory project join P").count(), n);
+    let line = name(list(&list(caller)[5]).last().expect("the new line"));
+    assert_eq!(line.matches("bettermemory project join P").count(), 2);
+    assert!(
+        line.contains("; 1998 earlier and checkout K01998 of ")
+            && line.contains(", checkout K01999 of "),
+        "{line}"
+    );
+    assert!(line.len() < 1_000, "{}", line.len());
 }

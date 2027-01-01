@@ -27,7 +27,7 @@ fn s(cps: &[u32]) -> String {
 /// The answer as the generator spells it.
 pub fn answer(found: &Found) -> Value {
     match found {
-        Found::File(f) => json!({"id": s(&f.id), "name": s(&f.name), "b": f.boundary}),
+        Found::File(f) => json!({"id": s(&f.id), "name": s(&f.name)}),
         Found::Error(e) if e.detail.contains(&u32::from(b'\\')) => {
             json!({"r": e.reason.name(), "d_cps": e.detail})
         }

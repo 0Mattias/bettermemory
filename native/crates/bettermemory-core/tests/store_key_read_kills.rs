@@ -76,42 +76,24 @@ fn each_sql_failure_stops_direct_fit_and_is_ignored_only_by_unclaimed() {
 }
 
 #[test]
-fn signed_anchor_and_checkpoint_are_read_in_source_order() {
+fn an_anchor_and_a_checkpoint_past_reading_are_none() {
     let root = scratch("reader-sidefile-order");
     let owner = Signed::new(&root.0);
     let conn = StoreFile::open(&owner.path).unwrap();
 
     let pending = owner.ring.current_path().with_extension("key.pending");
     let original = fs::read(owner.ring.origin_path()).unwrap();
-    for (text, class, words) in [
-        (
-            ["[".repeat(12000), "]".repeat(12000)].concat(),
-            "RecursionError",
-            "JSON array",
-        ),
-        (
-            [
-                r#"{"nested":"#.repeat(12000),
-                "null".to_owned(),
-                "}".repeat(12000),
-            ]
-            .concat(),
-            "RecursionError",
-            "JSON object",
-        ),
-    ] {
+    for (open, close) in [("[", "]"), (r#"{"nested":"#, "}")] {
+        let text = [open.repeat(12000), "null".to_owned(), close.repeat(12000)].concat();
         fs::write(owner.ring.origin_path(), text).unwrap();
         fs::write(owner.ring.head_path(), r#"{"seq":Infinity}"#).unwrap();
-        let error = ring_fit(conn.connection(), &owner.ring, None).unwrap_err();
-        assert!(
-            matches!(error,StateError::Raised {class:c,message} if c==class && to_string(&message).unwrap().contains(words))
-        );
+        let fit = ring_fit(conn.connection(), &owner.ring, None).unwrap();
+        assert_eq!(fit.origin.status, "absent");
+        assert_eq!(fit.head, None);
     }
     fs::write(owner.ring.origin_path(), original).unwrap();
-    let error = ring_fit(conn.connection(), &owner.ring, None).unwrap_err();
-    assert!(
-        matches!(error,StateError::Raised{class:"OverflowError",message} if to_string(&message).unwrap()=="cannot convert float infinity to integer")
-    );
+    let fit = ring_fit(conn.connection(), &owner.ring, None).unwrap();
+    assert_eq!((fit.origin.status, fit.head), ("ok", None));
     fs::write(&pending, b"incomplete transaction").unwrap();
     let got = key_state_on(
         conn.connection(),

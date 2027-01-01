@@ -219,6 +219,22 @@ def test_common_word_project_names_skipped_in_prose() -> None:
     assert out.has_mismatch is False
 
 
+def test_a_repository_called_api_or_app_turns_no_other_note_away() -> None:
+    """A client's folder called `api` refused every other project's
+    note that named an API, and offered it that client's scope."""
+    for body in (
+        "The globex web app calls the API at http://localhost:4100.",
+        "The weather script calls the weather API every hour.",
+    ):
+        out = detect_scope_mismatch(
+            body=body,
+            declared_scopes=["lab"],
+            project_scopes={"projects:api", "projects:app", "projects:web"},
+            project_roots={"projects:api": "/home/dev/clients/acme/api"},
+        )
+        assert not out.has_mismatch, out
+
+
 def test_common_word_repo_still_fires_via_project_root() -> None:
     """Coverage for stoplisted repo names survives via the root pass —
     a path under the docs repo's tree is still distinctive."""
@@ -1227,3 +1243,27 @@ def test_generic_home_subdirectory_no_longer_suggests_sibling_scopes() -> None:
     )
     assert not report.has_mismatch
     assert report.suggested_scopes == ()
+
+
+@pytest.mark.parametrize(
+    ("body", "named"),
+    [
+        ("Der Vertrag mit fooé läuft aus.", False),
+        ("Die Straßefoo ist gesperrt.", False),
+        ("Скрипт fooбар удалён.", False),
+        ("The parser of foo is slow.", True),
+        ("In „foo“ ist der Parser langsam.", True),
+        ("fooのパーサーは遅い。", True),
+        ("foo는 느리다.", True),
+    ],
+)
+def test_a_name_inside_a_longer_word_of_any_alphabet(body: str, named: bool) -> None:
+    """Only a-z ended a name, so "fooé" was read as project foo and the save
+    refused. A Japanese or Korean particle after the name belongs to no word."""
+    report = detect_scope_mismatch(
+        body=body,
+        declared_scopes=["tools"],
+        project_scopes={"projects:foo"},
+        project_roots={},
+    )
+    assert report.has_mismatch is named

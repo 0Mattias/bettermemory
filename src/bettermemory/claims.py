@@ -74,9 +74,11 @@ symbol claim is about `ast.Module.body` — a method, a nested def, or a
 name bound under `if TYPE_CHECKING:` is NOT a top-level binding (claim
 the class, or the module path, instead); a literal claim reads plain
 `ast.Assign` with one `ast.Name` target — an annotated assignment
-(`X: Final = 3`) is invisible to it, and the first binding wins when a
-name is rebound. Loosening either half without re-running the bench
-would ship an unmeasured detector wearing measured numbers.
+(`X: Final = 3`) is invisible to it. Loosening either half without
+re-running the bench would ship an unmeasured detector wearing measured
+numbers. One thing the oracle read otherwise: a name bound twice holds its
+last value, as it does once the module is imported, where the bench took
+the first and refused the true claim.
 
 The read side
 -------------
@@ -94,21 +96,27 @@ alarm for that file, silence keeps the conservative default.
 from __future__ import annotations
 
 import ast
+import io
 import itertools
+import logging
 import math
 import os
 import re
 import threading
 import time
+import tokenize
 import unicodedata
 from collections import OrderedDict
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from . import _caches
 from ._location_probe import path_missing
+from .credentials import secret_spans
+
+_LOG = logging.getLogger(__name__)
 
 __all__ = [
     "MAX_CLAIMS",
@@ -122,7 +130,9 @@ __all__ = [
     "load_claims",
     "check_claim",
     "claims_gone_false",
+    "FalseClaim",
     "claim_reason_is_indeterminate",
+    "refused_claim",
     "claim_paths",
     "claim_is_addressable",
     "governed_claim_paths",
@@ -144,6 +154,9 @@ __all__ = [
 # manifest, and a claim is a short address, not prose.
 MAX_CLAIMS = 64
 MAX_CLAIM_LEN = 1024
+#: The longest a claim of `MAX_CLAIM_LEN` is once kept: an invisible character
+#: is written with up to ten (`\U000e0001`). A store may hold such claims.
+_MAX_KEPT_LEN = 10 * MAX_CLAIM_LEN
 
 # Record separator for `git log` patch streams. A control character
 # rather than a text marker so it can never collide with source content
@@ -239,7 +252,7 @@ def _canonical_repr(value: Any) -> str:
     return repr(value)
 
 
-def parse_claim(raw: str) -> Claim:
+def parse_claim(raw: str, *, cap: int = MAX_CLAIM_LEN) -> Claim:
     """Parse one wire string into a `Claim`, or raise ValueError.
 
     The error messages name the exact defect — these surface verbatim in
@@ -253,9 +266,9 @@ def parse_claim(raw: str) -> Claim:
     text = raw.strip()
     if not text:
         raise ValueError("a claim cannot be empty")
-    if len(text) > MAX_CLAIM_LEN:
+    if len(text) > cap:
         raise ValueError(
-            f"claim is {len(text)} chars — cap is {MAX_CLAIM_LEN}. Claims "
+            f"claim is {len(text)} chars — cap is {cap}. Claims "
             "are short path/symbol addresses, not prose."
         )
     absent = text.startswith("!")
@@ -310,6 +323,15 @@ def parse_claim(raw: str) -> Claim:
             "strings (`path::NAME='foo'`), and claim the path alone for "
             "values that aren't literals"
         ) from None
+    try:
+        ast.literal_eval(normalized)
+    except Exception:
+        # `1e999` reads as infinity and `...` as Ellipsis, which no literal
+        # spells: the stored claim could never be read back.
+        raise ValueError(
+            f"claim value {value!r} cannot be kept: Python writes it as "
+            f"{normalized}, which is no literal — claim the path alone"
+        ) from None
     return Claim("literal", path_part, name, normalized)
 
 
@@ -334,7 +356,8 @@ def parse_claims(raw: list[str]) -> list[Claim]:
     """Parse a wire list, enforcing the count cap and per-entry syntax.
 
     Duplicates (after normalization) collapse silently — attesting the
-    same fact twice is redundancy, not an error. A path holding a control
+    same fact twice is redundancy, not an error. The length cap holds for
+    the form that is kept too, which can be the longer one. A path holding a control
     character (`control_character`) or a lone surrogate (`lone_surrogate`)
     is refused: the declaration's rule, which `load_claims` leaves to the
     read side for a claim stored before it, since the drift readers
@@ -366,6 +389,13 @@ def parse_claims(raw: list[str]) -> list[Claim]:
                 "claim. Claim the path as its name is spelled."
             )
         rendered = claim.render()
+        if len(rendered) > MAX_CLAIM_LEN:
+            raise ValueError(
+                f"claim on `{claim.name}` is {len(rendered)} chars as it is "
+                "kept, each line break and invisible character written out — "
+                f"cap is {MAX_CLAIM_LEN}. Claim the path alone "
+                f"(`{claim.rel_path}`)."
+            )
         if rendered in seen:
             continue
         seen.add(rendered)
@@ -379,14 +409,16 @@ def load_claims(raw: list[str] | tuple[str, ...]) -> list[Claim]:
     The lenient mirror of `parse_claims`: declaration refuses a bad
     entry, but the read side never crashes on a hand-edited frontmatter
     list — an invalid entry contributes nothing to drift detection
-    rather than poisoning retrieval for the whole record.
+    rather than poisoning retrieval for the whole record. A claim kept
+    longer than one may be declared is read, not dropped: dropped, it would
+    never be asked again and its memory would read fresh.
     """
     out: list[Claim] = []
     for entry in raw:
         if not isinstance(entry, str):
             continue
         try:
-            out.append(parse_claim(entry))
+            out.append(parse_claim(entry, cap=_MAX_KEPT_LEN))
         except ValueError:
             continue
     return out
@@ -551,7 +583,8 @@ def _resolve_claim_path(root: Path, rel_path: str) -> Path | None:
         if not target.is_relative_to(resolved_root):
             return None
         return target
-    except (OSError, ValueError):
+    except (OSError, ValueError, RuntimeError):
+        # RuntimeError: a ring of links, before Python 3.13.
         return None
 
 
@@ -611,13 +644,26 @@ def _is_regular_file(target: Path) -> bool:
 # the same reasons, stays byte-identical; the three sites below bind it
 # by name so the marker and the prose cannot drift apart.
 INDETERMINATE_REASON_MARKER = "could not be read"
+#: What stands before a value in a reason. The value is the file's own text,
+#: and can hold any of these phrases.
+_CURRENTLY = " is currently `"
 
 
 def claim_reason_is_indeterminate(reason: str) -> bool:
     """True when `reason` says the oracle could not look — never that it
     looked and the claim failed."""
-    return INDETERMINATE_REASON_MARKER in reason
+    return _reason_says(reason, INDETERMINATE_REASON_MARKER)
 
+
+def _reason_says(reason: str, *phrases: str) -> bool:
+    """Whether `reason` holds one of `phrases` in its own words, before the
+    value it quotes."""
+    own = reason.partition(_CURRENTLY)[0]
+    return any(phrase in own for phrase in phrases)
+
+
+#: What a byte that is no UTF-8 reads as (`module_text`).
+_UNDECODED = "\ufffd"
 
 #: The other reasons that say nothing of the claim itself: the file was not
 #: read for its names. `claims_gone_false` drops them, as an edit half done
@@ -625,9 +671,10 @@ def claim_reason_is_indeterminate(reason: str) -> bool:
 _NOT_PARSED = "does not parse as Python"
 _TOO_LARGE = "is too large to AST-check"
 _NAMES_UNREAD = "names after `::` are checked only in Python files"
+_SAYS_NOTHING = (INDETERMINATE_REASON_MARKER, _NOT_PARSED, _TOO_LARGE, _NAMES_UNREAD)
 
-#: How much source one call of `claims_gone_false` reads, over all its
-#: records. Parsing takes about a second for 2 MiB, and a search waits.
+#: How much source one call of `claims_gone_false` parses, over all its
+#: records (`_Parsed`). It takes about a second for 2 MiB, and a search waits.
 _GONE_FALSE_BYTES = 1024 * 1024
 
 _PYTHON_SUFFIXES = (".py", ".pyi", ".pyw")
@@ -657,7 +704,7 @@ def _names_unread(rel_path: str) -> str | None:
     )
 
 
-def check_claim(claim: Claim, root: Path) -> str | None:
+def check_claim(claim: Claim, root: Path, *, annotated: bool = False) -> str | None:
     """The declare-time oracle: None when the claim holds, else why not.
 
     Promoted from `bench/rot`'s `label_claim` — existence, a top-level
@@ -673,13 +720,16 @@ def check_claim(claim: Claim, root: Path) -> str | None:
     git-history requirement at the gate: a never-existed path is a
     weaker but not a false absence claim, and history enters on the
     read side, where it already lives.
+
+    `annotated` reads an annotated assignment (``PORT: int = 25``) by its
+    value too, for a claim that is stored already: none can be declared on
+    one, but an annotation added since makes no claim false.
     """
     target = _resolve_claim_path(root, claim.rel_path)
     if target is None:
         return (
-            f"path {claim.rel_path!r} does not resolve inside the "
-            "worktree — claims are anchored to the memory's origin "
-            "worktree; use verified_paths for out-of-tree attestations"
+            f"path {claim.rel_path!r} is outside the memory's worktree, and "
+            "a claim names a file inside it: leave this claim out"
         )
     occupancy = _occupancy(target)
     if claim.kind == "absent":
@@ -720,39 +770,49 @@ def check_claim(claim: Claim, root: Path) -> str | None:
         return reason
     if claim.kind == "path":
         return None
+    parsed = _parsed_module(target, claim.rel_path)
+    if isinstance(parsed, str):
+        return parsed
+    return _check_bindings(claim, parsed, annotated=annotated)
+
+
+def _parsed_module(target: Path, rel_path: str) -> ast.Module | str:
+    """The file `target` parsed, or why no name in it can be checked."""
     try:
         if target.stat().st_size > _MAX_MODULE_BYTES:
-            return f"{claim.rel_path!r} {_TOO_LARGE} (> {_MAX_MODULE_BYTES} bytes)"
-        source = target.read_text(encoding="utf-8", errors="replace")
+            return f"{rel_path!r} {_TOO_LARGE} (> {_MAX_MODULE_BYTES} bytes)"
+        source = module_text(target.read_bytes())
     except (OSError, ValueError):
-        return f"{claim.rel_path!r} {INDETERMINATE_REASON_MARKER}"
+        return f"{rel_path!r} {INDETERMINATE_REASON_MARKER}"
     try:
-        parsed = ast.parse(source)
+        return ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
         # Not just SyntaxError: a NUL byte raised ValueError before
         # 3.12, and deeply nested literals raise RecursionError. A file
         # that does not parse cannot support a claim about its bindings.
-        return _names_unread(claim.rel_path) or (
-            f"{claim.rel_path!r} {_NOT_PARSED}, so no name in it "
-            f"can be checked — claim the path alone (`{claim.rel_path}`)"
+        return _names_unread(rel_path) or (
+            f"{rel_path!r} {_NOT_PARSED}, so no name in it "
+            f"can be checked — claim the path alone (`{rel_path}`)"
         )
-    return _check_bindings(claim, parsed)
 
 
 def claim_false_in(claim: Claim, source: bytes) -> bool:
     """Whether `source`, a file's text as git stores it, contradicts `claim`,
-    one on a name (`check_claim`, for a text that is in no working tree). A
+    one on a name (`check_claim`, for a text that is in no working tree, an
+    annotated assignment read by its value). A
     text that does not parse or is over the size read contradicts nothing."""
     if len(source) > _MAX_MODULE_BYTES:
         return False
     try:
-        parsed = ast.parse(source.decode("utf-8", errors="replace"))
+        parsed = ast.parse(module_text(source))
     except (SyntaxError, ValueError, RecursionError):
         return False
-    return _check_bindings(claim, parsed) is not None
+    return _check_bindings(claim, parsed, annotated=True) is not None
 
 
-def _check_bindings(claim: Claim, parsed: ast.Module) -> str | None:
+def _check_bindings(
+    claim: Claim, parsed: ast.Module, *, annotated: bool = False
+) -> str | None:
     """The part of `check_claim` that reads the parsed file: None where the
     claimed name is bound as the claim says, else why not."""
     if claim.kind == "symbol":
@@ -777,27 +837,39 @@ def _check_bindings(claim: Claim, parsed: ast.Module) -> str | None:
             f"{claim.rel_path!r} — methods and nested defs are not "
             "top-level bindings; claim the enclosing class or the path"
         )
-    # Literal claim. First binding wins on rebinding (`setdefault`), the
-    # same rule the bench oracle pinned — a name rebound at module level
-    # must keep resolving to its first binding.
+    # Literal claim. The last binding is what the module holds: `DEBUG = False`
+    # with `DEBUG = True` further down is on.
+    bound: ast.expr | None = None
     for node in parsed.body:
+        targ: ast.expr | None = None
+        value: ast.expr | None = None
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            targ = node.targets[0]
-            if isinstance(targ, ast.Name) and targ.id == claim.name:
-                try:
-                    current = _canonical_repr(ast.literal_eval(node.value))
-                except Exception:
-                    return (
-                        f"`{claim.name}` in {claim.rel_path!r} is not a "
-                        "literal assignment — claim the path alone instead"
-                    )
-                if current == claim.value:
-                    return None
-                return (
-                    f"`{claim.name}` in {claim.rel_path!r} is currently "
-                    f"`{current}`, not `{claim.value}` — update the "
-                    "claim (and the body, if it states the old value)"
-                )
+            targ, value = node.targets[0], node.value
+        elif annotated and isinstance(node, ast.AnnAssign):
+            targ, value = node.target, node.value
+        if value is not None and isinstance(targ, ast.Name) and targ.id == claim.name:
+            bound = value
+    if bound is not None:
+        try:
+            current = _canonical_repr(ast.literal_eval(bound))
+        except Exception:
+            return (
+                f"`{claim.name}` in {claim.rel_path!r} is not a "
+                "literal assignment — claim the path alone instead"
+            )
+        if current == claim.value:
+            return None
+        if _UNDECODED in current and _UNDECODED not in claim.value:
+            return (
+                f"`{claim.name}` in {claim.rel_path!r} "
+                f"{INDETERMINATE_REASON_MARKER}: the file is not UTF-8 and names "
+                "no encoding"
+            )
+        return (
+            f"`{claim.name}` in {claim.rel_path!r}{_CURRENTLY}"
+            f"{current}`, not `{claim.value}` — update the "
+            "claim (and the body, if it states the old value)"
+        )
     return _names_unread(claim.rel_path) or (
         f"`{claim.name}` is not assigned at module level in "
         f"{claim.rel_path!r} (annotated assignments like "
@@ -823,21 +895,65 @@ def _forget_checked() -> None:
         _CHECKED.clear()
 
 
-def _checked(claim: Claim, root: Path, target: Path, st: os.stat_result) -> str | None:
-    """`check_claim` of a claim on a name in the file `target`, whose stat was
-    `st` before; kept while the file keeps that stat."""
-    key = (
+def module_text(data: bytes) -> str:
+    """A module's bytes as the text Python reads: a byte order mark, which
+    editors on Windows write, taken off, and the coding line followed. What
+    is in no encoding it names reads as UTF-8, each byte that is none as
+    U+FFFD: the names around it are still there to be read."""
+    try:
+        encoding, _lines = tokenize.detect_encoding(io.BytesIO(data).readline)
+        text = data.decode(encoding)
+    except (SyntaxError, LookupError, UnicodeDecodeError):
+        text = data.decode("utf-8", errors="replace").removeprefix("\ufeff")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+class _Parsed:
+    """The files one `claims_gone_false` parsed: each once, however many
+    claims and records ask of it, and `_GONE_FALSE_BYTES` in all. The first
+    is read whatever its size, as one over that would never be."""
+
+    def __init__(self) -> None:
+        self._left = _GONE_FALSE_BYTES
+        self._files: dict[tuple[object, ...], ast.Module | str] = {}
+
+    def module(
+        self, file: tuple[object, ...], target: Path, size: int, rel_path: str
+    ) -> ast.Module | str | None:
+        """`_parsed_module`, or None where no more is read in this call."""
+        if file not in self._files:
+            if self._files and size > self._left:
+                return None
+            self._left -= size
+            self._files[file] = _parsed_module(target, rel_path)
+        return self._files[file]
+
+
+def _checked(
+    claim: Claim, target: Path, st: os.stat_result, parsed: _Parsed
+) -> str | None:
+    """What `check_claim` says of a stored claim on a name in the file
+    `target`, whose stat was `st` before; kept while the file keeps that stat.
+    None too where `parsed` reads no more."""
+    file = (
         str(target),
-        claim.render(),
         *(st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns),
     )
+    key = (claim.render(), *file)
     with _CHECKED_LOCK:
         if key in _CHECKED:
             _CHECKED.move_to_end(key)
             return _CHECKED[key]
     settled = time.time_ns() - max(st.st_mtime_ns, st.st_ctime_ns) > _SETTLED_NS
-    reason = check_claim(claim, root)
-    if settled and not (reason and INDETERMINATE_REASON_MARKER in reason):
+    module = parsed.module(file, target, st.st_size, claim.rel_path)
+    if module is None:
+        return None
+    reason = (
+        module
+        if isinstance(module, str)
+        else _check_bindings(claim, module, annotated=True)
+    )
+    if settled and not (reason and claim_reason_is_indeterminate(reason)):
         with _CHECKED_LOCK:
             _CHECKED[key] = reason
             while len(_CHECKED) > _CHECKED_CLAIMS:
@@ -845,52 +961,118 @@ def _checked(claim: Claim, root: Path, target: Path, st: os.stat_result) -> str 
     return reason
 
 
+#: What a read says of a claim whose file is not there.
+FILE_GONE = "the file is gone"
+
+
+class FalseClaim(NamedTuple):
+    """A claim the tree contradicts: ``<claim>: <what the tree says>``, and
+    the whole path of its file when that is what is gone."""
+
+    said: str
+    gone: str | None = None
+
+
+#: The most characters of a value a read quotes: it is the file's, and a table
+#: in it can be any size.
+_VALUE_SHOWN = 80
+
+
+def _says(claim: Claim, reason: str) -> str:
+    """What the tree says of `claim`, out of `check_claim`'s `reason`: without
+    the advice to whoever declares it, with the start of a long value alone,
+    and with no credential the file holds under that name now."""
+    head, quotes, rest = reason.partition(_CURRENTLY)
+    if claim.kind != "literal" or not quotes:
+        return reason.partition(" — ")[0].partition(" (annotated")[0]
+    value = rest.rpartition(f"`, not `{claim.value}`")[0]
+    if secret_spans(f"{claim.name} = {value}"):
+        return f"{head} has another value, which reads as a credential"
+    return f"{head}{_CURRENTLY}{_clipped(value)}`, not `{_clipped(claim.value)}`"
+
+
+def _clipped(value: str) -> str:
+    return value if len(value) <= _VALUE_SHOWN else value[:_VALUE_SHOWN] + "…"
+
+
+def _stated(claim: Claim) -> str:
+    """`claim` as it is declared, with the start of a long value alone."""
+    return replace(claim, value=_clipped(claim.value)).render()
+
+
+def refused_claim(claim: Claim, reason: str) -> tuple[str, str]:
+    """`claim` and `check_claim`'s `reason` as the refusal of a check quotes
+    them: a value as a read says it (`_says`), and the advice kept."""
+    if claim.kind == "literal" and _CURRENTLY in reason:
+        reason = f"{_says(claim, reason)} — {reason.rpartition(' — ')[2]}"
+    return _stated(claim), reason
+
+
 def claims_gone_false(
     records: Iterable[tuple[str, list[str], str | Path]],
-) -> dict[str, list[str]]:
-    """The name claims the tree contradicts, by record: `records` gives each
+    *,
+    left_out: Callable[[str], bool] = lambda _path: False,
+) -> dict[str, list[FalseClaim]]:
+    """The claims the tree contradicts, by record: `records` gives each
     record's id, its stored claims and the root they are read at, and the
-    answer gives, for each id with any, ``<claim>: <what the tree says>``.
+    answer gives, for each id with any, what it says (`FalseClaim`).
 
-    The read side of a record no verify has stamped. Its claims were checked
-    when they were declared and no stamp says when, so the commit leg has
-    nothing to count from; the claim is asked again instead. Only a file
-    that is there and was read for its names convicts: a missing file is the
-    path drift's finding, and one that could not be read, does not parse, is
-    over the size `check_claim` reads or past this call's
-    `_GONE_FALSE_BYTES` says nothing."""
-    left = _GONE_FALSE_BYTES
-    found: dict[str, list[str]] = {}
+    The commit leg has nothing to count from for a record no verify has
+    stamped, and for a stamped one it does not say whether a claim still
+    holds, so the claim is asked again. A file that is
+    not there convicts, unless `left_out` says that the checkout leaves it
+    out; the path drift names one only where the text cites it. A file that
+    is there convicts a name when it was read for its names: one that could
+    not be read, does not parse, is over the size `check_claim` reads or past
+    this call's `_GONE_FALSE_BYTES` says nothing. The next call goes on from
+    there, since what was asked is kept (`_CHECKED`)."""
+    parsed = _Parsed()
+    found: dict[str, list[FalseClaim]] = {}
     for record_id, stored, base in records:
-        root = Path(base)
-        for claim in load_claims(stored):
-            if claim.kind not in ("symbol", "literal"):
-                continue
-            target = _resolve_claim_path(root, claim.rel_path)
-            try:
-                if target is None or not _is_regular_file(target):
-                    continue
-                st = target.stat()
-            except (OSError, ValueError):
-                continue
-            if st.st_size > left:
-                continue
-            left -= st.st_size
-            reason = _checked(claim, root, target, st)
-            if reason is None or any(
-                mark in reason
-                for mark in (
-                    INDETERMINATE_REASON_MARKER,
-                    _NOT_PARSED,
-                    _TOO_LARGE,
-                    _NAMES_UNREAD,
-                )
-            ):
-                continue
-            # What follows the dash is advice to whoever declares the claim.
-            says = reason.partition(" — ")[0]
-            found.setdefault(record_id, []).append(f"{claim.render()}: {says}")
+        try:
+            claims = load_claims(stored)
+            said = _gone_false(claims, Path(base), parsed, left_out)
+        except Exception:  # noqa: BLE001 - one record's, never the whole read's
+            _LOG.warning("a memory's claims could not be read again", exc_info=True)
+            continue
+        if said:
+            found[record_id] = said
     return found
+
+
+def _gone_false(
+    claims: list[Claim],
+    root: Path,
+    parsed: _Parsed,
+    left_out: Callable[[str], bool],
+) -> list[FalseClaim]:
+    """`claims_gone_false` for one record: what the tree at `root` says
+    against its claims."""
+    said: list[FalseClaim] = []
+    for claim in claims:
+        if claim.kind == "absent":
+            continue
+        target = _resolve_claim_path(root, claim.rel_path)
+        if target is None:
+            continue
+        if _occupancy(target) is False:
+            path = str(root / claim.rel_path)
+            if not left_out(path):
+                said.append(FalseClaim(f"{claim.render()}: {FILE_GONE}", path))
+            continue
+        if claim.kind == "path":
+            continue
+        try:
+            if not _is_regular_file(target):
+                continue
+            st = target.stat()
+        except (OSError, ValueError):
+            continue
+        reason = _checked(claim, target, st, parsed)
+        if reason is None or _reason_says(reason, *_SAYS_NOTHING):
+            continue
+        said.append(FalseClaim(f"{_stated(claim)}: {_says(claim, reason)}"))
+    return said
 
 
 def _binding_token(content: str) -> tuple[str, str] | None:

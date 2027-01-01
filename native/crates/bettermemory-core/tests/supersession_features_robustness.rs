@@ -142,21 +142,16 @@ fn the_features_are_linear_in_time() {
     }
 }
 
-/// `anchored_values` reads, per cue, the words of the rest of its clause
-/// (`_CLAUSE_RE.split` and `_WORD_RE.findall` over the slice after the
-/// cue), so one clause holding a cue every few words costs the square of
-/// its length, in the reference as here (CPython 3.13.13: 0.077 s at
-/// 10,000 characters, 7.6 s at 100,000). The port is held to that
-/// family: ten times the clause within 200 times the time.
+/// `anchored_values` finds a clause's end once and reads six words a cue.
 #[test]
-fn anchored_values_is_quadratic_in_a_clause_of_cues_as_the_reference() {
+fn anchored_values_is_linear_in_a_clause_of_cues() {
     let _g = serial();
     let unit = "moved to port 9443 then ";
-    let small = cps(&unit.repeat(1_000 / unit.len()));
-    let large = cps(&unit.repeat(10_000 / unit.len()));
+    let small = cps(&unit.repeat(10_000 / unit.len()));
+    let large = cps(&unit.repeat(100_000 / unit.len()));
     timing::grows_within(
         "a clause of cues",
-        200,
+        30,
         &mut || timing::once(|| anchored_values(&small).unwrap()),
         &mut || timing::once(|| anchored_values(&large).unwrap()),
     );

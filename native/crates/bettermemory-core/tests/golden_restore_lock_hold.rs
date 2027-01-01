@@ -26,8 +26,8 @@ use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::restore_lock::{
     acquire, acquire_in_record_mode, held_here, held_here_in_record_mode, lock_path, probe,
-    state_finding, state_finding_in_record_mode, unlock, unlock_in_record_mode, AdmitError,
-    Finding, HoldError, Holder, Marker, RestoreLock, UnlockStatus, MARKER_FORMAT, RESTORE_WAIT,
+    state_finding, state_finding_in_record_mode, unlock, unlock_in_record_mode, Finding, HoldError,
+    Holder, Marker, RestoreLock, UnlockStatus, MARKER_FORMAT, RESTORE_WAIT,
 };
 use common::parity::Ledger;
 use common::stores::scratch;
@@ -112,32 +112,32 @@ impl Scrub {
     }
 }
 
-fn os_class(e: &io::Error) -> String {
+/// The class the reference raises for `e`. A folder at the record file's
+/// name is `_NoRecordFile` there where the lock is that file (`record_mode`),
+/// a class of the module's own; this build tells it by the folder.
+fn os_class(e: &io::Error, record_mode: bool) -> String {
     match e.kind() {
         io::ErrorKind::NotFound => "FileNotFoundError".into(),
+        io::ErrorKind::IsADirectory if record_mode => "_NoRecordFile".into(),
         io::ErrorKind::IsADirectory => "IsADirectoryError".into(),
         other => format!("OSError {other:?}"),
     }
 }
 
-fn hold_error(e: &HoldError) -> Value {
+fn hold_error(e: &HoldError, record_mode: bool) -> Value {
     match e {
-        HoldError::Os(e) => json!({"error": os_class(e)}),
-        HoldError::Recursion => json!({"error": "RecursionError"}),
+        HoldError::Os(e) => json!({"error": os_class(e, record_mode)}),
         other => json!({"error": format!("{other:?}")}),
     }
 }
 
-fn finding(got: Result<Finding, AdmitError>, scrub: &Scrub) -> Value {
-    match got {
-        Err(_) => json!({"error": "RecursionError"}),
-        Ok(f) => json!([
-            f.state.name(),
-            scrub.text(&s(&f.summary)),
-            f.remedy.as_ref().map(|r| s(r)),
-            scrub.marker(&f.details),
-        ]),
-    }
+fn finding(f: Finding, scrub: &Scrub) -> Value {
+    json!([
+        f.state.name(),
+        scrub.text(&s(&f.summary)),
+        f.remedy.as_ref().map(|r| s(r)),
+        scrub.marker(&f.details),
+    ])
 }
 
 fn names(dir: &Path) -> Value {
@@ -184,7 +184,7 @@ impl Run<'_> {
         };
         match got {
             Ok(b) => json!(b),
-            Err(e) => json!({"error": os_class(&e)}),
+            Err(e) => json!({"error": os_class(&e, self.record_mode)}),
         }
     }
 
@@ -208,7 +208,7 @@ impl Run<'_> {
                     acquire(self.store, WAIT)
                 };
                 match got {
-                    Err(e) => hold_error(&e),
+                    Err(e) => json!({"error": os_class(&e, self.record_mode)}),
                     Ok(None) => json!({"held": false}),
                     Ok(Some(held)) if kind == "acquire_again" => {
                         held.release(false);
@@ -267,7 +267,7 @@ impl Run<'_> {
                     unlock(self.store, apply, WAIT)
                 };
                 match got {
-                    Err(e) => hold_error(&e),
+                    Err(e) => hold_error(&e, self.record_mode),
                     Ok(r) => json!({
                         "status": r.status.name(),
                         "lock": self.scrub.text(&s(&r.lock)),

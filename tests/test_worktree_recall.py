@@ -70,8 +70,8 @@ class _Repository:
         _git(self.main, "worktree", "add", "-q", "-b", "side", str(path))
         return path
 
-    def commit_file(self, *, boundary: bool = False) -> None:
-        project_file.write(self.main, name="app", boundary=boundary)
+    def commit_file(self) -> None:
+        project_file.write(self.main, name="app")
         _git(self.main, "add", "bettermemory.toml")
         _git(self.main, "commit", "-q", "-m", "project file")
 
@@ -157,12 +157,8 @@ def _untracked(repository: _Repository) -> None:
     project_file.write(repository.main, name="app")
 
 
-def _boundary(repository: _Repository) -> None:
-    repository.commit_file(boundary=True)
-
-
 @pytest.mark.parametrize("placed", [_INSIDE, _BESIDE])
-@pytest.mark.parametrize("name_it", [_no_file, _committed, _untracked, _boundary])
+@pytest.mark.parametrize("name_it", [_no_file, _committed, _untracked])
 @pytest.mark.parametrize("saved_in", ["main", "worktree"])
 @pytest.mark.parametrize("first", ["main", "worktree"])
 async def test_a_memory_saved_in_one_worktree_is_recalled_in_the_other(
@@ -214,18 +210,6 @@ def test_a_file_added_to_a_known_repository_opens_no_question(
     assert repository.stand(repository.main).project == known
     model = Membership(repository.store, location.process_machine().id)
     assert model.pending() == []
-
-
-def test_a_boundary_at_the_main_root_holds_from_the_worktree(
-    repository: _Repository,
-) -> None:
-    """``boundary = true`` in the main root's file makes the project a tenant
-    when the worktree is seen first, its branch without the file."""
-    linked = repository.worktree()
-    project_file.write(repository.main, name="app", boundary=True)
-    here = repository.stand(linked)
-    assert here.tenant == here.project
-    assert repository.stand(repository.main).tenant == here.project
 
 
 def test_a_sub_projects_file_above_a_worktree_keeps_its_parent(

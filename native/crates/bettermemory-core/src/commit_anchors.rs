@@ -35,8 +35,6 @@ use crate::verify_candidates::scan::{UserHome, UserLookup};
 
 /// `UNMAPPED_ANCHOR`.
 pub const UNMAPPED_ANCHOR: &str = "unmapped_anchor";
-/// `UNMAPPED_REASON`.
-pub const UNMAPPED_REASON: &str = "a commit anchor has no recorded checkout view";
 
 /// Whether this build's `os.path` is `ntpath` (`os.name == "nt"`).
 pub const NT_HOST: bool = cfg!(windows);

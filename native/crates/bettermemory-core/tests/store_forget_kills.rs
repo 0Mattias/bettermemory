@@ -9,7 +9,8 @@
 //! of a memory never held that is lost, or that reads the log for a text
 //! that is no id; what another device signed as forgotten taken back, and a
 //! version sync signed that outlives its memory; a forgotten memory answered
-//! as an id nobody ever had.
+//! as an id nobody ever had, and an event read before the forget that writes
+//! its text again.
 
 mod common;
 
@@ -21,6 +22,7 @@ use bettermemory_core::store::bulk::put_plain;
 use bettermemory_core::store::create;
 use bettermemory_core::store::forget::{is_forgotten, Residue, ERASE_REVISION};
 use bettermemory_core::store::open::{open_for_writing, WritableStore};
+use bettermemory_core::store::record_event::{record_event, EventCall, EventTransaction, Logged};
 use bettermemory_core::store::record_reads::load_one;
 use bettermemory_core::store::writers::{Put, PutTombstone, Relink};
 use bettermemory_core::store::StoreFile;
@@ -125,6 +127,67 @@ fn erased_rows(f: &Fresh) -> (usize, &'static str) {
         .log_verify_loading(&mut loader(f.c.join("keys"), f.id.clone()))
         .expect("verify");
     (report.chain.erased, report.status)
+}
+
+/// An event written from what was read before the forget: it keeps its ids
+/// and scores and none of its free text, and one about records the store
+/// holds keeps it all.
+#[test]
+fn an_event_read_before_the_forget_brings_no_text_back() {
+    let (f, mut store) = fresh("event");
+    three(&mut store);
+    let record = |store: &mut WritableStore, kind: &str, fields: Value| -> String {
+        let PyValue::Dict(ref fields) = payload(&fields.to_string()) else {
+            panic!("fields that are no dict")
+        };
+        let call = EventCall {
+            kind: &cps(kind),
+            session: None,
+            best_effort: false,
+            attempts: 1,
+            deadline: None,
+        };
+        let mut at = provider();
+        let mut log: Vec<Logged> = Vec::new();
+        let target = Ok(EventTransaction::Store(store, &mut at));
+        let spans = &mut |_: &[u32]| Vec::new();
+        let row = record_event(target, &call, fields, None, spans, &mut log);
+        row.expect("a row").expect("a row").payload
+    };
+    let hits = |n: u64| {
+        json!({"top_hits": [{"id": ulid(n, "01M"), "score": 1.5, "snippet": WORD},
+                            {"id": ulid(2, "01M"), "snippet": "the ladder"}]})
+    };
+    assert!(record(&mut store, "prompt_recall", hits(1)).contains(WORD));
+    forget(&mut store, &both());
+    for n in [1, 3] {
+        let left = record(&mut store, "prompt_recall", hits(n));
+        let (gone, held) = (ulid(n, "01M"), ulid(2, "01M"));
+        let want = format!(r#"{{"top_hits":[{{"id":"{gone}","score":1.5}},{{"id":"{held}"}}]}}"#);
+        assert_eq!(left, want);
+    }
+    let used = json!({"claim_excerpts": [WORD], "used": {ulid(1, "01M"): 1}});
+    let left = record(&mut store, "use", used);
+    assert_eq!(left, format!(r#"{{"used":{{"{}":1}}}}"#, ulid(1, "01M")));
+    // Nothing of one under the forgotten record's own id, but for the word
+    // that it was removed.
+    let own = json!({"id": ulid(1, "01M"), "verified_paths": [WORD], "scopes": [WORD]});
+    assert_eq!(record(&mut store, "verify", own), r#"{"erased":true}"#);
+    let gone = json!({"id": ulid(1, "01M"), "forgotten": true, "reason": WORD});
+    let left = record(&mut store, "remove", gone);
+    assert_eq!(
+        left,
+        format!(r#"{{"forgotten":true,"id":"{}"}}"#, ulid(1, "01M"))
+    );
+    let other = json!({"id": ulid(2, "01M"), "note": "the ladder"});
+    assert!(record(&mut store, "verify", other).contains("the ladder"));
+    // One that names no forgotten record is written as given.
+    let held = json!({"claim_excerpts": ["the ladder"], "ids": [ulid(2, "01M")]});
+    assert!(record(&mut store, "use", held).contains("the ladder"));
+    let part = json!({"note": format!("about {}", ulid(1, "01M"))});
+    assert!(record(&mut store, "use", part).contains("about"));
+    drop(store);
+    assert!(!holds_the_word(&f.c));
 }
 
 /// The words are in the file before and in none of its bytes after, and
@@ -443,6 +506,106 @@ fn a_forgotten_memory_is_not_an_unknown_id() {
     let never = ulid(8, "01M");
     let unknown = format!("MemoryNotFoundError: no memory with id {never}");
     assert_eq!(said(&never), ("MemoryNotFoundError".to_owned(), unknown));
+}
+
+/// A record that links to the forgotten one is put again without the link,
+/// but for one whose signed row was changed in the file: nested past the
+/// parser's limit too, it is left as it is and stops nothing.
+#[test]
+fn a_deep_row_of_a_linking_record_stops_no_forget() {
+    let (_f, mut store) = fresh("deep");
+    three(&mut store);
+    let linking = |n: u64| {
+        let mut r = record(n, &format!("note {n}"));
+        r["links"] = json!([{"type": "extends", "target_id": ulid(1, "01M")}]);
+        r
+    };
+    let records = json!({"edit": "active", "records": [linking(4), linking(5)]});
+    bulk::setup(&records, &mut store, instant(SETUP));
+    let deep = format!(
+        "{{\"memory\": {}1{}}}",
+        "[".repeat(100_000),
+        "]".repeat(100_000)
+    );
+    store
+        .connection()
+        .execute(
+            "UPDATE log SET payload = ? WHERE mac = (SELECT log_mac FROM memories WHERE id = ?)",
+            [deep, ulid(4, "01M")],
+        )
+        .expect("the deep row");
+    let (done, _) = store
+        .forget(&mut provider(), &both()[..1], Relink::default(), Some("s1"))
+        .expect("forget");
+    assert_eq!(done.unlinked, [ulid(5, "01M")]);
+}
+
+/// An import row of the log that was changed in the file brought in nothing a
+/// fold could put back: a forget of an imported memory passes it over.
+#[test]
+fn a_damaged_import_row_stops_no_forget_of_an_imported_memory() {
+    for (n, payload) in ["'['", "'7'", "CAST(x'ff' AS TEXT)"].iter().enumerate() {
+        let (_f, mut store) = fresh(&format!("import-{n}"));
+        three(&mut store);
+        for source in ["/a.md", "/b.md"] {
+            let id = ulid(if source == "/a.md" { 2 } else { 1 }, "01M");
+            let text = |t: &str| PyValue::str(t);
+            store
+                .put_import(
+                    &text(source),
+                    &text("a"),
+                    &text("t"),
+                    &text(&id),
+                    None,
+                    &mut provider(),
+                )
+                .expect("import");
+        }
+        let sql = format!(
+            "UPDATE log SET payload = {payload} WHERE kind = 'import_put' \
+             AND payload LIKE '%/a.md%'"
+        );
+        store.connection().execute(&sql, []).expect("damaged");
+        forget(&mut store, &both()[..1]);
+        let left: String = store
+            .connection()
+            .query_row("SELECT group_concat(source) FROM imports", [], |r| r.get(0))
+            .expect("the imports");
+        assert_eq!(left, "/a.md", "{payload}");
+    }
+}
+
+/// The start of a prompt that stated the memory names no memory, and is found
+/// by its words, whatever damage the row has and the put of the memory. As
+/// the last row of the log it stops neither an open nor a write.
+#[test]
+fn no_damaged_row_keeps_a_forgotten_memorys_words() {
+    let whole = format!(r#"{{"probe_query":{{"preview":"the {WORD} is"}},"top_hits":[]}}"#);
+    let torn = &whole[..whole.find(WORD).expect("the word") + WORD.len() + 2];
+    for (n, prompt) in [&whole, torn].iter().enumerate() {
+        let (f, mut store) = fresh(&format!("damaged-{n}"));
+        three(&mut store);
+        let conn = store.connection();
+        conn.execute(
+            "INSERT INTO log (ts, kind, payload, prev_mac, mac) VALUES \
+             ('t', 'prompt_recall', CAST(CAST(? AS BLOB) || x'ff' AS TEXT), 'p', 'm')",
+            [prompt],
+        )
+        .expect("the prompt");
+        conn.execute(
+            "UPDATE log SET payload = CAST(CAST(payload AS BLOB) || x'ff' AS TEXT) \
+             WHERE kind = 'memory_put' AND instr(payload, ?)",
+            [WORD],
+        )
+        .expect("the put");
+        drop(store);
+        let keys = f.c.join("keys");
+        let mut store =
+            open_for_writing(&f.file, &keys, &opened::engine_provider()).expect("open again");
+        forget(&mut store, &both());
+        drop(store);
+        assert!(!holds_the_word(&f.c), "{prompt}");
+    }
 }
 
 /// The versions of a forgotten memory leave the table and the log, salt and

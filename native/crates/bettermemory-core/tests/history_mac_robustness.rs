@@ -7,8 +7,6 @@ mod timing;
 
 use bettermemory_core::history::RowVerifier;
 use bettermemory_core::log::{fingerprint, KeyRing, LogRow};
-use bettermemory_core::pyvalue::PyError;
-use bettermemory_core::store::StoreError;
 use rusqlite::Connection;
 
 const DDL: &str = "CREATE TABLE log (seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, \
@@ -43,15 +41,12 @@ fn row(seq: i64) -> LogRow {
 }
 
 #[test]
-fn a_payload_nested_past_the_budget_is_recursion_error() {
+fn a_payload_nested_past_the_budget_names_no_keys() {
     let deep = format!("{}{}", "[".repeat(100_000), "]".repeat(100_000));
     let conn = store([(2, deep)]);
     let ring = KeyRing::default();
-    match RowVerifier::new(&conn, &ring, "") {
-        Err(StoreError::Py(PyError::RecursionError)) => {}
-        Err(e) => panic!("{e:?}"),
-        Ok(_) => panic!("no error"),
-    }
+    let v = RowVerifier::new(&conn, &ring, "").expect("verifier");
+    assert_eq!(v.verified(&row(1)), None);
 }
 
 #[test]
@@ -60,7 +55,7 @@ fn a_value_nested_inside_a_readable_payload_does_not_panic() {
     let payload = format!("{{\"old_fingerprint\": {inner}, \"new_fingerprint\": 1}}");
     let conn = store([(2, payload)]);
     let ring = KeyRing::default();
-    let mut v = RowVerifier::new(&conn, &ring, "").expect("verifier");
+    let v = RowVerifier::new(&conn, &ring, "").expect("verifier");
     assert_eq!(v.verified(&row(1)), None);
 }
 
@@ -76,7 +71,7 @@ fn large_payloads_and_seq_bounds() {
         (i64::MAX, "9".repeat(5_000)),
     ]);
     let ring = KeyRing::default();
-    let mut v = RowVerifier::new(&conn, &ring, "").expect("verifier");
+    let v = RowVerifier::new(&conn, &ring, "").expect("verifier");
     assert_eq!(v.verified(&row(i64::MIN)), None);
     assert_eq!(v.verified(&row(i64::MAX)), None);
 }

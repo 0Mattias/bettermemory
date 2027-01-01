@@ -172,13 +172,6 @@ def test_the_verdict_reading_sets_flagged_shows_against_fresh_ones(
     assert verdicts["update_lift_flagged_over_fresh"] == 0.0
 
 
-def test_the_eval_reading_is_the_products_own(written: dict[str, Any]) -> None:
-    sections, _ = _read(written)
-    helped = sections["eval"]["memory_helped_rate"]
-    # Two search deliveries and two shows retrieved; one applied with an excerpt.
-    assert (helped["numerator"], helped["denominator"]) == (1, 4)
-
-
 def test_the_pointer_reading_ranks_each_settlement_in_its_delivery() -> None:
     evs = [
         {

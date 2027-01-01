@@ -18,6 +18,7 @@ the caller's project, in the transaction that writes the stamp (design
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -25,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from ..attestation_paths import (
     LiteralPaths,
     PathMode,
+    commit_paths,
     compile_targets,
     interpret_path,
     joined_path,
@@ -32,18 +34,26 @@ from ..attestation_paths import (
     record_paths,
 )
 from .._response import isoformat, isoformat_optional
-from ..claims import check_claim, claim_reason_is_indeterminate, load_claims
+from ..claims import (
+    check_claim,
+    claim_reason_is_indeterminate,
+    load_claims,
+    refused_claim,
+)
+from ..commit_anchors import project_commit_anchors
 from ..control_tokens import refuse_control_tokens
-from ..githead import locate
+from ..disk_answers import answers
 from ..models import Memory
 from ..origin import head_sha
 from ..store import ConcurrentUpdateError
 from ..symbols import SymbolDriftReport, check_symbol_citations
 from ..time_utils import isoformat_utc
+from ..verdict import linked_worktree
 from ..verify import (
     Anchoring,
     ClaimAnchor,
     _worktree_root_is_live,
+    commit_drift_anchor_paths,
     detect_path_drift,
     unverifiable_attestations,
 )
@@ -58,8 +68,9 @@ from ._shared import (
     request_cwd,
 )
 
-from ..verify_anchoring import _is_absolute_attestation
-from ..verify_candidates import _claim_key
+from ..verify_anchoring import _is_absolute_attestation, cites_unknown
+from ..verify_candidates import _claim_key, _unread
+from ..verify_trees import uncommitted
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -112,9 +123,9 @@ def _refuse_stale_stored_claims(
     if not os.path.isdir(root):
         return
     failures = [
-        (claim.render(), reason)
+        refused_claim(claim, reason)
         for claim in load_claims(stored)
-        if (reason := check_claim(claim, root)) is not None
+        if (reason := check_claim(claim, root, annotated=True)) is not None
     ]
     # The root was readable, so the guard above passed; the claimed FILE
     # one level down may still not be. That is not "no longer hold" —
@@ -130,10 +141,10 @@ def _refuse_stale_stored_claims(
         detail = "; ".join(f"{rendered}: {reason}" for rendered, reason in contradicted)
         raise ValueError(
             f"cannot verify: {len(contradicted)} stored claim(s) no longer "
-            f"hold — {detail}. A verify stamps the whole record fresh, "
-            "and its claims are part of the record. memory_update the "
-            "body (a new body drops its old claims), or re-declare "
-            "corrected claims with `bettermemory memory verify --claim`."
+            f"hold — {detail}. If the memory is out of date, correct it, which "
+            "drops its claims: memory_update(id, content=<its text as it is now>, "
+            "standing=<0 to 1>). If only a claim is: `bettermemory memory verify "
+            "<id> --claim <the claim as it is now>`."
         )
     if unchecked:
         detail = "; ".join(f"{rendered}: {reason}" for rendered, reason in unchecked)
@@ -141,8 +152,8 @@ def _refuse_stale_stored_claims(
             f"cannot verify: {len(unchecked)} stored claim(s) could not be "
             f"checked here — {detail}. A verify stamps the whole record "
             "fresh, and an unchecked claim is not a checked one. Verify from "
-            "a machine that can read the tree, or re-declare corrected "
-            "claims with `bettermemory memory verify --claim`."
+            "a machine that can read the tree, or say what it holds now: "
+            "`bettermemory memory verify <id> --claim <the claim as it is now>`."
         )
 
 
@@ -351,6 +362,7 @@ def _stamp(
     verified_absent_path_targets: dict[str, str | None] | None,
     claims: list[str] | None,
     verified_head: str | None,
+    verified_blobs: dict[str, str | None] | None,
 ) -> Memory:
     """Write the stamp, the record's home when `home_it` and it still has
     none, and the caller's HEAD as a witness of the caller's project, in
@@ -372,6 +384,7 @@ def _stamp(
             verified_absent_path_targets=verified_absent_path_targets,
             claims=claims,
             verified_head=verified_head,
+            verified_blobs=verified_blobs,
             expected_last_verified_at=snapshot.last_verified_at,
             # Both snapshot fields ride the CAS: `last_verified_at`
             # alone is None == None on a never-verified memory, so a
@@ -422,8 +435,8 @@ def _check_verify_args(
             "The note is a short rationale for the verification, "
             "not a place to paste prose; trim it before recording."
         )
-    # The note rides the verify row, which the health report's resolution
-    # timeline reads back; the lists are kept on the record, which
+    # The note rides the verify row, which `bettermemory memory history`
+    # reads back; the lists are kept on the record, which
     # memory_show reads back (ENG-189).
     refuse_control_tokens("note", note)
     for label, value in (
@@ -555,8 +568,9 @@ def _refuse_unseen_attestations(
             else unverifiable_attestations(verified_paths, worktree_root=live_root)
         )
         if unseen:
+            where = "cannot be seen" if any(map(_unread, unseen)) else "do not exist"
             raise ValueError(
-                f"cannot attest {len(unseen)} path(s) that do not exist on this "
+                f"cannot attest {len(unseen)} path(s) that {where} on this "
                 f"machine: {', '.join(unseen)}. "
                 f"{from_the_top(live_root, unseen)}Attest only paths you actually "
                 "checked here; if a path is missing on purpose, name it with "
@@ -615,31 +629,29 @@ def _verify_claims(
     return normalized_claims
 
 
-def _linked_worktree(snapshot: Memory, anchor: ClaimAnchor | None) -> str | None:
-    """The root of the caller's checkout where it is another working tree of
-    the home checkout's repository (``git worktree add``), or None.
-
-    That is the tree the caller looked at, and the one the commit leg counts
-    in for a caller who stands there (`commit_legs.counted_at_caller`, which
-    asks for a remote, as here). Checked and stamped at the home checkout, the
-    count ran from the home's HEAD to the caller's and held the branch's own
-    commit after every check, and the home read fresh on the word of a caller
-    who had looked at another version."""
-    if (
-        anchor is None
-        or not anchor.convicting
-        or anchor.root is None
-        or anchor.caller_root is None
-        or anchor.caller_root == anchor.root
-        or snapshot.origin is None
-        or snapshot.origin.repo is None
-    ):
-        return None
-    home = locate(Path(anchor.root), walk=False)
-    here = locate(Path(anchor.caller_root), walk=False)
-    if home is None or here is None or home.commondir != here.commondir:
-        return None
-    return anchor.caller_root
+def _all_here(
+    memory: Memory,
+    anchor: ClaimAnchor,
+    *,
+    paths: tuple[str, ...],
+    absent: tuple[str, ...],
+    claims: list[str],
+) -> bool:
+    """Whether the checkout at `anchor` has every file the record names by its
+    path and holds every claim. A stand-in's absence convicts nobody, so
+    nothing else says that a file named here was not seen by this check."""
+    report = detect_path_drift(
+        memory.body, verified_paths=paths, absent_paths=absent, anchor=anchor
+    )
+    if report.failed or report.missing or report.unconfirmed or anchor.root is None:
+        return False
+    if cites_unknown(memory.body, anchor):
+        return False
+    root = Path(anchor.root)
+    return all(
+        check_claim(claim, root, annotated=True) is None
+        for claim in load_claims(claims)
+    )
 
 
 def _verified_head(
@@ -647,8 +659,11 @@ def _verified_head(
     anchoring: Anchoring | None,
     anchor: ClaimAnchor | None,
     origin_root: str | None,
+    all_here: Callable[[], bool] = lambda: False,
 ) -> str | None:
-    """Take the snapshot and where it was read; return the HEAD the stamp names, or None."""
+    """Take the snapshot and where it was read; return the HEAD the stamp
+    names, or None. `all_here` answers for the caller's own checkout of the
+    project, where the home's is gone (`_all_here`)."""
     # The stamp's anchor: the commit the tree the checks above read stands
     # at, so the record says which tree state it was verified at and the
     # commit-drift leg can count from there in reachability space. None
@@ -658,18 +673,22 @@ def _verified_head(
     # zero cannot establish a verification cut and reads unconfirmed.
     # The basis stays the record's: under an anchor, a record whose origin
     # names a repository and a tree is stamped at the home checkout's live
-    # view, and a read that does not convict stamps nothing.
+    # view. Where that checkout has none here (a worktree since removed),
+    # it is stamped at the caller's checkout of the project, the tree the
+    # check read and the one its commits are counted in from then on, when
+    # everything the record names is there.
+    # Any other stand-in stamps nothing.
     if anchor is not None:
         return (
             head_sha(Path(anchor.root))
-            if anchor.convicting
-            and anchor.root is not None
+            if anchor.root is not None
             and snapshot.origin is not None
             and (
                 snapshot.origin.repo is not None
                 or snapshot.origin.worktree_root is not None
             )
             and _record_root(snapshot, anchoring) is not None
+            and (anchor.convicting or (anchor.declared_root is not None and all_here()))
             else None
         )
     return (
@@ -702,6 +721,7 @@ def _stamp_or_stale(
     verified_absent_path_targets: dict[str, str | None] | None,
     claims: list[str] | None,
     verified_head: str | None,
+    verified_blobs: dict[str, str | None] | None,
 ) -> tuple[Memory, None] | tuple[None, dict[str, Any]]:
     """Take the stamp's inputs; return `(stamped, None)`, or `(None, stale payload)` on a lost CAS."""
     # A record another writer removed after the snapshot was read raises
@@ -723,6 +743,7 @@ def _stamp_or_stale(
             verified_absent_path_targets=verified_absent_path_targets,
             claims=claims,
             verified_head=verified_head,
+            verified_blobs=verified_blobs,
         )
     except ConcurrentUpdateError as exc:
         # W8: another agent landed a verify between this handler's
@@ -746,9 +767,9 @@ def _stamp_or_stale(
             "memory_id": exc.memory_id,
             "current_updated": isoformat(exc.current_updated),
             "hint": (
-                "Memory was verified concurrently. Re-fetch with "
-                "memory_show, reassess your attestation against the "
-                "current verified_* lists, and retry."
+                "Not verified: another call changed or verified this memory "
+                "meanwhile. Read it with memory_show, and send this again if it "
+                "still holds."
             ),
         }
     except OSError as exc:
@@ -758,6 +779,27 @@ def _stamp_or_stale(
         # OSError — mirrors remove.py/restore.py.
         raise ValueError(f"failed to verify memory {memory_id}: {exc}") from exc
     return stamped, None
+
+
+def _uncommitted(
+    checked: Memory,
+    anchor: ClaimAnchor | None,
+    origin_root: str | None,
+    head: str | None,
+) -> dict[str, str | None] | None:
+    """`Memory.verified_blobs` of `checked`, the memory as this check leaves
+    it, in the tree whose HEAD the stamp names. The files are those the
+    commit count will ask about (`commit_legs.CommitLegs.lookup`)."""
+    root = anchor.root if anchor is not None else origin_root
+    if head is None or root is None:
+        return None
+    attested = commit_paths(checked)
+    anchors = project_commit_anchors(
+        commit_drift_anchor_paths(checked.body, attested), anchor, attested=attested
+    )
+    if anchors.unmapped:
+        return None
+    return uncommitted(Path(root), head, anchors.paths, load_claims(checked.claims))
 
 
 def _verify_response(
@@ -790,17 +832,20 @@ def _verify_response(
         "verified": memory.id,
         "last_verified_at": isoformat_optional(memory.last_verified_at),
         "updated": isoformat(memory.updated),
-        "verified_paths": list(memory.verified_paths),
-        "verified_commits": list(memory.verified_commits),
-        "verified_versions": list(memory.verified_versions),
-        "verified_absent_paths": list(memory.verified_absent_paths),
         **{
             field: value
-            for field in ("verified_path_targets", "verified_absent_path_targets")
-            if (value := getattr(memory, field)) is not None
+            for field in (
+                "verified_paths",
+                "verified_commits",
+                "verified_versions",
+                "verified_absent_paths",
+                "verified_path_targets",
+                "verified_absent_path_targets",
+                "claims",
+                "verified_head",
+            )
+            if (value := getattr(memory, field))
         },
-        "claims": list(memory.claims),
-        "verified_head": memory.verified_head,
     }
     # Emitted only when the body actually carried a citation this check
     # could parse. Silence is the normal case and is the honest one: an
@@ -869,7 +914,7 @@ async def memory_verify(
         )
     # The claims and the commit are the caller's where it stands in another
     # working tree of the home's repository; the paths stay the home's.
-    linked = _linked_worktree(snapshot, anchor)
+    linked = linked_worktree(snapshot, anchor)
     seen = replace(anchor, root=linked) if anchor and linked else anchor
     normalized_claims = _verify_claims(claims, snapshot, origin_root, seen)
 
@@ -893,7 +938,7 @@ async def memory_verify(
     # Symbol citations in the body, AST-checked against the memory's own
     # tree. ADVISORY, and structurally so: the result is attached to this
     # response and read by nothing else. No staleness verdict, no drift
-    # leg, no health rollup consumes it, and none may until a benchmark
+    # leg consumes it, and none may until a benchmark
     # measures its precision on real prose; the reach measurement in
     # `tests/test_symbol_existence.py` is the reason to be cautious, not
     # the reason to be confident.
@@ -911,7 +956,30 @@ async def memory_verify(
     symbol_drift = check_symbol_citations(
         snapshot.body, worktree_root=origin_root, anchor=anchor
     )
-    verified_head = _verified_head(snapshot, anchoring, seen, origin_root)
+    verified_head = _verified_head(
+        snapshot,
+        anchoring,
+        seen,
+        origin_root,
+        lambda: (
+            seen is not None
+            and _all_here(
+                snapshot,
+                seen,
+                paths=record_paths(snapshot)
+                if checked_paths is None
+                else checked_paths,
+                absent=(
+                    record_paths(snapshot, absent=True)
+                    if absent_targets is None
+                    else LiteralPaths(path for path in absent_targets.values() if path)
+                ),
+                claims=snapshot.claims
+                if normalized_claims is None
+                else normalized_claims,
+            )
+        ),
+    )
     outcome = _stamp_or_stale(
         deps,
         id,
@@ -928,6 +996,22 @@ async def memory_verify(
         verified_absent_path_targets=absent_targets,
         claims=normalized_claims,
         verified_head=verified_head,
+        verified_blobs=_uncommitted(
+            snapshot.model_copy(
+                update={
+                    field: value
+                    for field, value in (
+                        ("verified_paths", legacy_paths),
+                        ("verified_path_targets", path_targets),
+                        ("claims", normalized_claims),
+                    )
+                    if value is not None
+                }
+            ),
+            seen,
+            origin_root,
+            verified_head,
+        ),
     )
     if outcome[1] is not None:
         return outcome[1]
@@ -980,20 +1064,7 @@ def _spelled_in_tree(target: str, root: str | None) -> str:
 
 def _stands(target: str) -> bool:
     """Whether an absolute path is on this machine now."""
-    return os.path.isabs(target) and os.path.lexists(target)
-
-
-def _unread(target: str) -> bool:
-    """Whether this process may not ask if an absolute path is there."""
-    if not os.path.isabs(target):
-        return False
-    try:
-        os.stat(target)
-    except (FileNotFoundError, NotADirectoryError):
-        return False
-    except (OSError, ValueError):
-        return True
-    return False
+    return os.path.isabs(target) and answers(target) and os.path.lexists(target)
 
 
 def _as_found(
@@ -1048,7 +1119,7 @@ def _as_found(
             absent = was_absent
             if key in there:
                 absent = False
-            elif _unread(target):
+            elif os.path.isabs(target) and _unread(target):
                 pass
             elif key in gone:
                 absent = True

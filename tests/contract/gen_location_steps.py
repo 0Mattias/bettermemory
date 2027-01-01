@@ -265,6 +265,12 @@ def _cases() -> Iterator[dict[str, Any]]:
         ["t", "w/.git", "gitdir: @/m/.git/worktrees/w\n"],
     ]
     yield case("a linked worktree", linked + _objects("m/.git", objs), "w")
+    # Its repository moved: the `.git` file met first names what is gone. One
+    # that names no directory is passed over.
+    lost = [["d", "w/sub"], ["t", "w/.git", "gitdir: @/m/.git/worktrees/w\n"]]
+    yield case("a linked worktree whose repository moved", lost, "w/sub")
+    named = [["d", "p"], ["t", "p/.git", "no git file\n"]]
+    yield case("a .git file that names no directory", named, "p")
     # A bare repository cloned as `.git` has no main working tree around its
     # worktrees, and a `core.worktree` puts it elsewhere (ENG-441).
     for note, core in (
@@ -403,10 +409,7 @@ def _capture(c: Any, lab: _Labels) -> dict[str, Any]:
         "token_status": c.token_status,
         "stamps": [[s[0], "i", "t", "t", s[4]] for s in c.stamps],
         "ticks": c.ticks,
-        "files": [
-            [f.id, f.name, t(f.dir), t(f.path), f.boundary, lab.key(f.key)]
-            for f in c.files
-        ],
+        "files": [[f.id, f.name, t(f.dir), t(f.path), lab.key(f.key)] for f in c.files],
         "file_errors": [t(e) for e in c.file_errors],
         "file_tracked": c.file_tracked,
         "evicted": c.evicted,

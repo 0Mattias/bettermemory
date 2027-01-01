@@ -12,7 +12,7 @@ use super::read::{os_text, read_at, Fault, ReadState, REREAD_DELAY_SECONDS};
 use super::{mint, random_bytes_needed, random_crockford, render, token_path, TOKEN_LENGTH};
 use super::{CUT_SHORT, EMPTY};
 use crate::config::{self, pure_path};
-use crate::fsdata::{Flavour, Fs, Numbered, OsError, PyErr, StdFs};
+use crate::fsdata::{Flavour, Fs, Kind, Numbered, OsError, PyErr, StdFs};
 use crate::fsutil::{unlink_error, unlink_retrying_by, Remover};
 use crate::gitfile_rule::gitdir::Ctx;
 use crate::gitfile_rule::hostpath;
@@ -205,6 +205,13 @@ pub fn write<F: TokenFs + ?Sized>(
     let path = token_path(git_dir, ctx.flavour);
     if let Some(present) = existing(ctx, machine, path.as_bytes())? {
         return Ok(present);
+    }
+    if ctx
+        .at(path.as_bytes())
+        .is_ok_and(|at| ctx.fs.lstat(&at).is_ok_and(|kind| kind == Kind::Link))
+    {
+        // It reads as no file, and no link or create can take its name.
+        return Ok(TokenWrite::of(WriteStatus::Malformed, "a link to nothing"));
     }
     let needed = random_bytes_needed(TOKEN_LENGTH as i64).unwrap_or(0);
     let value = mint(&machine.urandom(needed)).map_err(|_| Fault::NotPorted)?;

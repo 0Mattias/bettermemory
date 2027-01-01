@@ -132,7 +132,6 @@ pub struct FileSeen {
     pub name: PyStr,
     pub dir: PyStr,
     pub path: PyStr,
-    pub boundary: bool,
     pub key: Option<Key>,
 }
 
@@ -304,7 +303,6 @@ impl Capture {
                                 entry("name", s(&f.name)),
                                 entry("dir", s(&f.dir)),
                                 entry("path", s(&f.path)),
-                                entry("boundary", PyValue::Bool(f.boundary)),
                                 entry("object", key_value(&f.key)),
                             ])
                         })
@@ -345,21 +343,13 @@ impl Capture {
         PyValue::Dict(items)
     }
 
-    /// `Capture.from_token`: the capture a token describes, `Ok(None)`
-    /// where the reference refuses it (it catches KeyError, TypeError,
-    /// ValueError and IndexError), or `Err` naming the exception it lets
-    /// through: OverflowError from `int()` of an infinite stamp or
-    /// manifest number, RecursionError from `str()` of a deeply nested key
-    /// item (`location_git.py` 1361 and 1430, neither caught at 1384).
-    pub fn from_token(raw: &PyValue) -> Result<Option<Capture>, PyError> {
+    /// `Capture.from_token`: the capture a token describes, None where it is
+    /// not well-formed.
+    pub fn from_token(raw: &PyValue) -> Option<Capture> {
         if !matches!(raw, PyValue::Dict(_)) || !is_version(raw.get("v")) {
-            return Ok(None);
+            return None;
         }
-        match read(raw) {
-            Ok(cap) => Ok(Some(cap)),
-            Err(Fail::Refused) => Ok(None),
-            Err(Fail::Raised(e)) => Err(e),
-        }
+        read(raw).ok()
     }
 }
 
@@ -385,8 +375,9 @@ fn is_version(v: Option<&PyValue>) -> bool {
     }
 }
 
-/// Why a read stopped: a refusal the reference catches, or an exception
-/// it lets through.
+/// Why a read stopped: a value of the wrong shape, or what `int()` or
+/// `str()` raised of one. A token holding either is refused; a caller of
+/// [`object_key_of`] is told the exception.
 enum Fail {
     Refused,
     Raised(PyError),
@@ -489,7 +480,6 @@ fn read(raw: &PyValue) -> R<Capture> {
             name,
             dir,
             path,
-            boundary: truth(f.get("boundary")),
             key: key(f.get("object"), STR_DEPTH_FILES)?,
         });
     }

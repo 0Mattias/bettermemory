@@ -14,7 +14,7 @@
 //! reads it as spelled by its own tokenizer (the rollback rule).
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
@@ -24,11 +24,11 @@ use super::create::Provider;
 use super::key_read::{KeyLog, LogLevel};
 use super::open::WritableStore;
 use super::write::WriteError;
-use super::{stored_tokenizer, value_of, SqlValue, StoreError};
+use super::{damaged_value, stored_tokenizer, SqlValue, StoreError};
 use crate::caches;
 use crate::lexicon;
 use crate::pyvalue::{type_name, PyStr, PyValue};
-use crate::records::rows::load_json;
+use crate::records::rows::load_scopes;
 use crate::unicode::{self, cps};
 
 /// meta's key for the tokenizer the stored index text is spelled by.
@@ -283,16 +283,9 @@ impl From<StoreError> for RespellError {
     }
 }
 
-/// `" ".join(_load_json(scopes_json, []))`: a list joins its items, an
-/// object its keys, a text its characters; anything else, or an item
-/// that is not text, raises TypeError; text that is not JSON, the
-/// parser's error.
+/// `" ".join(_load_scopes(scopes_json) or [])`: nothing where the column
+/// holds no list; an item that is not text raises TypeError.
 pub fn joined_scopes(scopes_json: &SqlValue) -> Result<PyStr, RespellError> {
-    let value =
-        load_json(scopes_json, PyValue::List(Vec::new())).map_err(|e| RespellError::Raised {
-            class: e.class(),
-            text: format!("the scopes do not read as JSON ({})", e.class()),
-        })?;
     let item = |i: usize, v: &PyValue| match v {
         PyValue::Str(s) => Ok(s.clone()),
         other => Err(RespellError::Raised {
@@ -303,25 +296,12 @@ pub fn joined_scopes(scopes_json: &SqlValue) -> Result<PyStr, RespellError> {
             ),
         }),
     };
-    let items: Vec<PyStr> = match &value {
-        PyValue::List(items) => items
-            .iter()
-            .enumerate()
-            .map(|(i, v)| item(i, v))
-            .collect::<Result<_, _>>()?,
-        PyValue::Dict(pairs) => pairs
-            .iter()
-            .enumerate()
-            .map(|(i, (k, _))| item(i, k))
-            .collect::<Result<_, _>>()?,
-        PyValue::Str(text) => text.iter().map(|&c| vec![c]).collect(),
-        _ => {
-            return Err(RespellError::Raised {
-                class: "TypeError",
-                text: "can only join an iterable".to_owned(),
-            })
-        }
-    };
+    let items: Vec<PyStr> = load_scopes(scopes_json)
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+        .map(|(i, v)| item(i, v))
+        .collect::<Result<_, _>>()?;
     Ok(items.join(&[u32::from(b' ')][..]))
 }
 
@@ -341,13 +321,17 @@ pub fn rebuild_index(
 ) -> Result<Option<IndexRebuild>, RespellError> {
     let started = provider.monotonic().ok();
     let live = lexicon::python_tokenizer_fingerprint();
+    // To spell the text is most of the work. It is done before the lock is
+    // taken, so other writers don't wait for it.
+    let mut ahead = Ahead::new();
+    respelled_rows(store.connection(), &mut ahead)?;
     let mut tx = store.begin(provider)?;
     let stored = stored_tokenizer(tx.connection())?;
     if reason == REBUILT_FOR_TOKENIZER && stored.as_deref() == Some(cps(&live).as_slice()) {
         tx.commit()?;
         return Ok(None);
     }
-    let (memories, changed) = respelled_rows(tx.connection())?;
+    let (memories, changed) = respelled_rows(tx.connection(), &mut ahead)?;
     {
         let conn = tx.connection();
         let mut update =
@@ -393,25 +377,29 @@ pub fn rebuild_index(
 /// A changed row: its new `body_fts`, `scopes_fts` and its rowid.
 type Changed = (String, String, i64);
 
+/// The index text of each body with its scopes, as this build spells it.
+type Ahead = HashMap<(String, String), (String, String)>;
+
 /// The columns `respelled_rows` reads, in its select's order.
 const COLUMNS: [&str; 5] = ["rowid", "body", "scopes_json", "body_fts", "scopes_fts"];
 
 /// The memory rows read (`SELECT rowid, body, scopes_json, body_fts,
 /// scopes_fts FROM memories`), and those whose index text changes, with
-/// the new texts.
-fn respelled_rows(conn: &Connection) -> Result<(usize, Vec<Changed>), RespellError> {
+/// the new texts. A text is spelled once, and kept in `ahead`.
+fn respelled_rows(
+    conn: &Connection,
+    ahead: &mut Ahead,
+) -> Result<(usize, Vec<Changed>), RespellError> {
     let mut select =
         conn.prepare("SELECT rowid, body, scopes_json, body_fts, scopes_fts FROM memories")?;
     let mut rows = select.query([])?;
     let mut memories = 0;
     let mut changed = Vec::new();
     while let Some(row) = rows.next()? {
-        // The whole row is converted as sqlite3 fetches it; a text that
-        // does not decode names its column.
         let cells = COLUMNS
             .iter()
             .enumerate()
-            .map(|(i, column)| value_of(row.get_ref(i)?, "memories", column))
+            .map(|(i, _)| damaged_value(row.get_ref(i)?))
             .collect::<Result<Vec<_>, _>>()?;
         memories += 1;
         let rowid = match cells[0] {
@@ -419,9 +407,21 @@ fn respelled_rows(conn: &Connection) -> Result<(usize, Vec<Changed>), RespellErr
             _ => return Err(StoreError::Py(crate::pyvalue::PyError::TypeError).into()),
         };
         // `str(row["body"])`: a blob as `repr(bytes)`, a number as Python
-        // spells it.
-        let body_fts = lexicon::fts_index_text(&cps(&cells[1].py_str()));
-        let scopes_fts = lexicon::fts_index_text(&joined_scopes(&cells[2])?);
+        // spells it; none for a text that is not UTF-8.
+        let body = match cells[1].clone().readable() {
+            SqlValue::Null => String::new(),
+            body => body.py_str(),
+        };
+        let of = (body, cells[2].py_str());
+        let (body_fts, scopes_fts) = match ahead.get(&of) {
+            Some(spelled) => spelled.clone(),
+            None => {
+                let body_fts = lexicon::fts_index_text(&cps(&of.0));
+                let scopes_fts = lexicon::fts_index_text(&joined_scopes(&cells[2])?);
+                ahead.insert(of, (body_fts.clone(), scopes_fts.clone()));
+                (body_fts, scopes_fts)
+            }
+        };
         let same = |cell: &SqlValue, text: &str| matches!(cell, SqlValue::Text(t) if t == text);
         if !same(&cells[3], &body_fts) || !same(&cells[4], &scopes_fts) {
             changed.push((body_fts, scopes_fts, rowid));

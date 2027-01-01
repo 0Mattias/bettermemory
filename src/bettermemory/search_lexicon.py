@@ -26,8 +26,10 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections.abc import Callable
 from functools import lru_cache
 
+from . import word_forms
 from .query_words import without_filler
 
 
@@ -892,7 +894,20 @@ def fts_index_text(text: str) -> str:
     return " ".join(_expand_kebab(tokenize(text)))
 
 
-def fts_match_query(query: str) -> str:
+def query_reading(query: str, tokens: list[str]) -> word_forms.Reading:
+    """The other spellings under which a memory may hold `tokens`, the
+    content tokens of `query` (`word_forms`). The index's match and the
+    rankers both ask here, so they look for the same ones."""
+    return word_forms.read_query(
+        query,
+        _tokenize_unstemmed(query),
+        tokens,
+        stem=_stem_segment,
+        stopwords=_STOPWORDS,
+    )
+
+
+def fts_match_query(query: str, *, held: Callable[[str], bool] | None = None) -> str:
     """Build the FTS5 MATCH expression the store's FTS5 prefilter
     (`store_index.query_candidates`) matches with.
 
@@ -906,8 +921,13 @@ def fts_match_query(query: str) -> str:
     is still the point: the two sides can't drift apart without touching
     the same module.
 
-    Per token (deduplicated, insertion-ordered) one OR-variant remains:
-    joined tokens (kebab/snake/dotted, per `_kebab_parts`) also emit
+    Per token (deduplicated, insertion-ordered) the variants are its other
+    spellings (`query_reading`) and, for a joined one, its parts. A
+    hyphened spelling is left out: a memory that holds it holds its parts,
+    which are the query's own tokens. `held` says whether any memory holds
+    a word. The other spellings it says no to are left out, which changes
+    neither the rows nor their order: most are held nowhere, and the index
+    tries every phrase of a match on every row. Joined tokens (kebab/snake/dotted, per `_kebab_parts`) also emit
     their conjunctive form: 'claude-code' ->
     '("claude-code" OR ("claude" AND "code"))'. The quoted compound is
     an FTS *phrase* (adjacent tokens only) — it matches the compound's
@@ -927,14 +947,20 @@ def fts_match_query(query: str) -> str:
     Returns '' when the query yields no tokens; callers treat that as
     "nothing to match"."""
     groups: list[str] = []
-    tokens = tokenize(query)
-    for tok in dict.fromkeys(
-        without_filler(_strip_stopwords(tokens), tokens) or tokens
-    ):
+    spoken = tokenize(query)
+    content = _strip_stopwords(spoken)
+    tokens = without_filler(content, spoken) or spoken
+    reading = query_reading(query, tokens) if content else word_forms.NOTHING
+    for tok in dict.fromkeys(tokens):
         variants = [_fts_phrase(tok)]
-        parts = _kebab_parts(tok)
-        if parts:
-            variants.append("(" + " AND ".join(_fts_phrase(p) for p in parts) + ")")
+        variants += [
+            _fts_phrase(other)
+            for other in reading.others(tok)
+            if "-" not in other and (held is None or held(other))
+        ]
+        for parts in (_kebab_parts(tok), reading.parts.get(tok, ())):
+            if parts:
+                variants.append("(" + " AND ".join(_fts_phrase(p) for p in parts) + ")")
         groups.append(
             variants[0] if len(variants) == 1 else "(" + " OR ".join(variants) + ")"
         )

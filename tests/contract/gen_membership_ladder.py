@@ -2,7 +2,7 @@
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/membership/ladder.rs``. This pins
-`_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant` and
+`_liveness_plan`, `prefetch_liveness`, `_enclosing` and
 `_folder_became_repository` of `membership_resolve` over the real
 `Membership` on the recording store of `gen_membership_shared_heal`
 (`_LogStub`), with `membership_alias.planned`, `_shared_remint` and the
@@ -14,7 +14,7 @@ sighting: ``st`` state, ``m`` machine, ``cwd``, ``r`` root, ``kind``,
 ``g`` git directory, ``o``, ``c`` and ``ro`` the object, common and root
 object keys ``[device, inode, birth]``, ``h`` head, ``t`` token, ``w``
 token written, ``s`` stamps, ``x`` ticks, ``rk`` remote keys, ``mf`` a
-manifest's name, ``files`` ``[id, name, dir, boundary, key]`` nearest
+manifest's name, ``files`` ``[id, name, dir, key]`` nearest
 first) and the stubs' answers: ``remint`` (`_shared_remint`, logged as
 ``["remint", checkout, found]``) and ``planned`` (``also``, ``held`` as
 ``[checkout, branch or null]`` read from ``tables``, ``raise``; logged as
@@ -77,7 +77,7 @@ def _key(v: Any) -> Any:
 
 def _loc(spec: dict[str, Any]) -> Any:
     files = tuple(
-        ProjectFileRef(f[0], f[1], f[2], f[2] + "/bettermemory.toml", f[3], _key(f[4]))
+        ProjectFileRef(f[0], f[1], f[2], f[2] + "/bettermemory.toml", _key(f[3]))
         for f in spec.get("files", [])
     )
     mf = spec.get("mf")
@@ -179,10 +179,8 @@ def _answer(m: Any, case: dict[str, Any]) -> Any:
     if f == "plan":
         return [[k.id, v.path, k.branch] for k, v in mr._liveness_plan(m, loc)]
     if f == "enclosing":
-        chain, tenant, lines = mr._enclosing(m, loc)
-        return [chain, tenant, lines]
-    if f == "filed_tenant":
-        return mr._filed_tenant(m, loc, case.get("tenant"))
+        chain, lines = mr._enclosing(m, loc)
+        return [chain, lines]
     if f == "rekey":
         k = mr._folder_became_repository(m, loc)
         return None if k is None else _checkout_row(k)
@@ -397,12 +395,10 @@ def _plan_cases() -> list[dict[str, Any]]:  # noqa: PLR0915
         _plan(path_tabs, {"r": "/w/r/"}, fail=["rows", 2]),
         _plan(tok_tabs, {"t": "T1", "o": None}),
         _plan(tok_tabs, {"t": "", "o": None}),
-        _plan(file_tabs, {"files": [["F1", "n", "/w/r", False, None]]}),
-        _plan(file_tabs, {"files": [["F1", "n", "/w/r/sub", False, None]]}),
-        _plan(file_tabs, {"files": [["F9", "n", "/w/r", False, None]]}),
-        _plan(
-            file_tabs, {"files": [["F1", "n", "/w/r", False, None]], "kind": "folder"}
-        ),
+        _plan(file_tabs, {"files": [["F1", "n", "/w/r", None]]}),
+        _plan(file_tabs, {"files": [["F1", "n", "/w/r/sub", None]]}),
+        _plan(file_tabs, {"files": [["F9", "n", "/w/r", None]]}),
+        _plan(file_tabs, {"files": [["F1", "n", "/w/r", None]], "kind": "folder"}),
         _plan(bare_tabs, bare),
         _plan(bare_tabs, dict(bare, h="abc")),
         _plan(bare_tabs, dict(bare, t="T1")),
@@ -491,18 +487,18 @@ def _enc(files: list[Any], **kw: Any) -> dict[str, Any]:
 
 
 def _enclosing_cases() -> list[dict[str, Any]]:
-    inner = ["F0", "n0", "/w/r", False, None]
-    ws = ["F1", "ws", "/w", False, ["1", "10", None]]
-    top = ["F2", "", "/", True, ["1", "2", "b"]]
-    mid = ["F3", "mid", "/x/y", True, None]
+    inner = ["F0", "n0", "/w/r", None]
+    ws = ["F1", "ws", "/w", ["1", "10", None]]
+    top = ["F2", "", "/", ["1", "2", "b"]]
+    mid = ["F3", "mid", "/x/y", None]
     bound = {"project_files": [{"file_id": "F1", "project": "P2", "evidence": "e"}]}
-    boundary = {
+    named = {
         "project_files": [{"file_id": "F1", "project": "P2", "evidence": "e"}],
-        "projects": _projects(_p("P2", boundary=1, tenant="P2")),
+        "projects": _projects(_p("P2")),
     }
     merged = {
         "project_files": [{"file_id": "F1", "project": "P2", "evidence": "e"}],
-        "projects": _projects(_p("P2", merged_into="P3"), _p("P3", boundary=1)),
+        "projects": _projects(_p("P2", merged_into="P3"), _p("P3")),
     }
     # An import bound the file before it was here: what is in its folder goes
     # inside, and the binding says so.
@@ -511,24 +507,22 @@ def _enclosing_cases() -> list[dict[str, Any]]:
         "checkouts": [_k("K1", "P1"), _k("K3", "P3")],
         "checkout_views": [_v("K1", "/w/r", 1), _v("K3", "/v/r", 1)],
     }
-    walled = ["F1", "ws", "/w", True, ["1", "10", None]]
     return [
         *(
             _enc(
-                [inner, file, *above],
+                [inner, ws, *above],
                 tables=used
                 | {
                     "project_files": [imported],
                     "projects": _projects(
-                        _p("P1", tenant=tenant),
+                        _p("P1"),
+                        # As a release candidate wrote a walled-off project.
                         _p("P2", boundary=wall, tenant="P2" if wall else None),
                     ),
                 },
             )
-            for file in (walled, ws)
             for wall in (1, 0)
             for above in ([], [top])
-            for tenant in (None, "P7")
         ),
         _enc([]),
         _enc([inner]),
@@ -536,8 +530,8 @@ def _enclosing_cases() -> list[dict[str, Any]]:
         _enc([inner, ws, top]),
         _enc([inner, mid, top], loc={"r": "/x/y/z"}),
         _enc([inner, ws, top], tables=bound),
-        _enc([inner, ws, top], tables=boundary),
-        _enc([inner, ["F1", "ws", "/w", True, None]], tables=bound),
+        _enc([inner, ws, top], tables=named),
+        _enc([inner, ["F1", "ws", "/w", None]], tables=bound),
         _enc([inner, ws], tables=merged),
         _enc([inner, ws, top], loc={"r": None}),
         _enc([inner, ws, top], loc={"kind": "folder", "r": "/w/r"}),
@@ -550,7 +544,7 @@ def _enclosing_cases() -> list[dict[str, Any]]:
         ),
         _enc([inner, ws, top], fail=["put", 3]),
         _enc([inner, ws, top], fail=["next_id", 2]),
-        _enc([inner, ["F4", "q\\uote", '/w/a"b', False, None]], loc={"r": '/w/a"b/r'}),
+        _enc([inner, ["F4", "q\\uote", '/w/a"b', None]], loc={"r": '/w/a"b/r'}),
         *_main_tree_cases(),
     ]
 
@@ -561,11 +555,10 @@ def _main_tree_cases() -> list[dict[str, Any]]:
     checkout's project where it is known, and left unbound where not; one
     below it is passed over, bound or not; one above it is read as any
     other is."""
-    own = ["F0", "n0", "/w/r/wt/x", False, None]
-    main = ["F5", "app", "/w/r", True, ["1", "11", None]]
-    part = ["F6", "part", "/w/r/wt", False, None]
-    walled = ["F6", "part", "/w/r/wt", True, None]
-    ws = ["F1", "ws", "/w", False, ["1", "10", None]]
+    own = ["F0", "n0", "/w/r/wt/x", None]
+    main = ["F5", "app", "/w/r", ["1", "11", None]]
+    part = ["F6", "part", "/w/r/wt", None]
+    ws = ["F1", "ws", "/w", ["1", "10", None]]
     at = {
         "kind": "linked",
         "r": "/w/r/wt/x",
@@ -600,7 +593,6 @@ def _main_tree_cases() -> list[dict[str, Any]]:
         _enc([own, part, main, ws], loc=at),
         _enc([part, main], loc=at, tables=bound),
         _enc([part, main], loc=at, tables=both),
-        _enc([walled, main], loc=at, tables=both),
         # The main checkout known: proved by its birth time, and not.
         _enc([own, part, main, ws], loc=at, tables=known()),
         _enc([main], loc=at, tables=known(object_birth="z", common_birth="z")),
@@ -632,54 +624,6 @@ def _main_tree_cases() -> list[dict[str, Any]]:
     ]
 
 
-def _filed_cases() -> list[dict[str, Any]]:
-    f = ["F1", "n", "/w/r", False, None]
-    bound = [{"file_id": "F1", "project": "P2", "evidence": "e"}]
-    boundary = _projects(_p("P2", boundary=1))
-    base = {"f": "filed_tenant", "tenant": "P7"}
-    return [
-        dict(base, tables={"projects": boundary}, loc={"files": []}),
-        dict(
-            base,
-            tables={"projects": boundary, "project_files": bound},
-            loc={"files": [f]},
-        ),
-        dict(
-            base,
-            tables={"projects": _projects(), "project_files": bound},
-            loc={"files": [f]},
-        ),
-        dict(base, tables={"projects": boundary}, loc={"files": [f]}),
-        dict(
-            base,
-            tables={"projects": boundary, "project_files": bound},
-            loc={"files": [f], "kind": "folder"},
-        ),
-        dict(
-            base,
-            tenant=None,
-            tables={"projects": boundary, "project_files": bound},
-            loc={"files": [["F1", "n", "/w/r/s", False, None]]},
-        ),
-        dict(
-            base,
-            tables={
-                "projects": _projects(_p("P2", merged_into="P3"), _p("P3", boundary=1)),
-                "project_files": bound,
-            },
-            loc={"files": [f]},
-        ),
-        dict(
-            base,
-            tables={
-                "projects": [],
-                "project_files": [{"file_id": "F1", "project": "P8", "evidence": "e"}],
-            },
-            loc={"files": [f]},
-        ),
-    ]
-
-
 # -- the folder that became a repository ------------------------------------------------
 
 
@@ -700,7 +644,7 @@ def _rekey(**kw: Any) -> dict[str, Any]:
         "checkout_views": [_v("K1", "/w/r", 1)],
     }
     loc = {
-        "files": [["F1", "n", "/w/r", False, None]],
+        "files": [["F1", "n", "/w/r", None]],
         "ro": ["1", "10", "5"],
         "o": ["1", "77", "6"],
         "c": ["1", "77", "6"],
@@ -804,7 +748,7 @@ def _drawn(rng: _Lcg) -> dict[str, Any]:
         "t": [None, "T1", "T2", ""][rng.next(4)],
         "h": [None, "h"][rng.next(2)],
         "mf": [None, "m"][rng.next(2)],
-        "files": [["F1", "n", root, False, None]] if rng.next(2) else [],
+        "files": [["F1", "n", root, None]] if rng.next(2) else [],
     }
     tables = {
         "projects": _projects(),
@@ -862,7 +806,6 @@ def generate() -> dict[str, bytes]:
         *_plan_cases(),
         *_prefetch_cases(),
         *_enclosing_cases(),
-        *_filed_cases(),
         *_rekey_cases(),
     ]
     rows = [_z(_run(c)) for c in cases]

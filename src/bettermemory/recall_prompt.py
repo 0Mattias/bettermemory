@@ -20,8 +20,8 @@ Where to patch. The probe is read through `recall_settle` at call time
 (`recall_settle._probe_message`), where `hook`'s Stop audit reads it too,
 so a patch on `recall_settle._probe_message` reaches the prompt hook and
 the Stop audit alike. `settle_interrupted` and `previous_audit_at`
-(`recall_settle`), `Recorder` (`events`), `_delivery_membership` and
-`_rc3_admitted` (`recall_admission`), and `RULE` and `STATE_IDLE_SECONDS`
+(`recall_settle`), `Recorder` (`events`), `_delivery_membership`
+(`recall_admission`), and `RULE` and `STATE_IDLE_SECONDS`
 (`recall_state`) are bound here at import from those modules: a patch
 that must reach the prompt hook's reads of them targets this module, and
 a patch on `recall`'s re-export of one reaches `recall`'s own readers and
@@ -50,7 +50,7 @@ from .in_force import InForce
 from .membership import POOL_PREFILTER, PROMPT_RECALL, Resolution
 from .models import Memory
 from .origin import Origin
-from .recall_admission import _delivery_membership, _rc3_admitted
+from .recall_admission import _delivery_membership
 from . import recall_settle
 from .recall_settle import previous_audit_at, settle_interrupted
 from .recall_state import (
@@ -241,9 +241,7 @@ def _record_delivery(
     shown_ids: list[str],
     event_id: str,
     segment: int,
-    chosen: Sequence[_Chosen],
     suppressed: list[dict[str, str]],
-    rc3_candidates: list[Memory],
 ) -> dict[str, Any]:
     """Take a claimed delivery; record its `prompt_recall` row, return its fields."""
     recorder = Recorder(
@@ -270,16 +268,6 @@ def _record_delivery(
     # The admission the delivery was decided under (decision B21).
     fields["admission"] = turn.surface
     fields.update(_delivery_membership(turn.resolution, turn.admission))
-    # A pointer the render or the cooldown dropped is dropped whatever the
-    # admission, so the column leaves it out as well.
-    dropped = {hit.id for hit, _memory, _row, _forced in chosen} - set(shown_ids)
-    fields["rc3_admitted"] = [
-        memory_id
-        for memory_id in _rc3_admitted(
-            rc3_candidates, turn.caller, project_only=turn.surface == PROMPT_RECALL
-        )
-        if memory_id not in dropped
-    ]
     try:
         recorder.record("prompt_recall", **fields)
     except BaseException:

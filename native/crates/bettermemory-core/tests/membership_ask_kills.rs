@@ -356,13 +356,7 @@ fn with_file() -> (&'static str, PyValue) {
         "loc",
         dict(vec![(
             "files",
-            l(vec![l(vec![
-                s("F1"),
-                s("proj"),
-                s("/w/r"),
-                PyValue::Bool(false),
-                PyValue::None,
-            ])]),
+            l(vec![l(vec![s("F1"), s("proj"), s("/w/r"), PyValue::None])]),
         )]),
     )
 }
@@ -396,7 +390,7 @@ fn the_evidence_is_sorted_and_the_caller_s_witnesses_are_not() {
         ["D", "H", "R"]
     );
     let caller = called(&calls, "caller")[0];
-    let witnesses = &list(caller)[9];
+    let witnesses = &list(caller)[8];
     assert_eq!(names(&list(&list(witnesses)[0])[1]), ["R", "H", "D"]);
 }
 
@@ -422,7 +416,7 @@ fn a_project_given_twice_is_collapsed_once_for_the_evidence_and_the_caller() {
         assert_eq!(names(&items[0].1), ["B", "D", "R"]);
     }
     let caller = called(&calls, "caller")[0];
-    let witnesses = list(&list(caller)[9]);
+    let witnesses = list(&list(caller)[8]);
     assert_eq!(witnesses.len(), 2, "{witnesses:?}");
     assert_eq!(name(&list(&witnesses[0])[0]), "Q");
     assert_eq!(names(&list(&witnesses[0])[1]), ["D", "B", "R"]);
@@ -439,7 +433,7 @@ fn the_candidates_are_canonical_and_the_mint_is_pending() {
     );
     let (_, calls) = go(&c);
     let caller = called(&calls, "caller")[0];
-    assert_eq!(names(&list(caller)[8]), ["P", "Q"]);
+    assert_eq!(names(&list(caller)[7]), ["P", "Q"]);
     let minted = record(&calls, "project_minted");
     assert_eq!(name(minted.get("reason").expect("a reason")), "pending");
 }
@@ -490,7 +484,7 @@ fn new_case(tables: Vec<(&str, Vec<PyValue>)>, loc: Vec<(&str, PyValue)>) -> PyV
 }
 
 fn last_line(calls: &[PyValue]) -> Vec<String> {
-    names(&list(called(calls, "caller")[0])[6])
+    names(&list(called(calls, "caller")[0])[5])
 }
 
 #[test]
@@ -537,13 +531,7 @@ fn the_previous_checkouts_are_read_first_and_an_unresolved_one_is_not_one() {
 fn a_nameless_root_file_gives_the_folder_s_name() {
     let loc = dict(vec![(
         "files",
-        l(vec![l(vec![
-            s("F1"),
-            s(""),
-            s("/w/r"),
-            PyValue::Bool(false),
-            PyValue::None,
-        ])]),
+        l(vec![l(vec![s("F1"), s(""), s("/w/r"), PyValue::None])]),
     )]);
     let c = case("name", Vec::new(), vec![("loc", loc)]);
     assert_eq!(name(&go(&c).0), "r");

@@ -1,4 +1,4 @@
-//! `health_stats.find_prior_session_boundary` (reference lines
+//! `sessions.find_prior_session_boundary` (reference lines
 //! 1703-1748): the latest event timestamp of a session other than this
 //! conversation's, the boundary `memory_search(since_prior_session=True)`
 //! narrows its candidates to.
@@ -9,7 +9,7 @@ use crate::pyvalue::PyValue;
 use crate::time_utils::ensure_utc;
 
 /// `find_prior_session_boundary(events, current_session_id,
-/// current_harness_session_id=)`. `events` is called only when the
+/// current_harness_session_id=, now=)`. `events` is called only when the
 /// current session id is truthy, as the reference's generator is never
 /// advanced otherwise; it hands each row to the visitor it is given, in
 /// order, one at a time (no row is kept, as the generator keeps none),
@@ -22,18 +22,26 @@ use crate::time_utils::ensure_utc;
 /// current or the harness session, is skipped; so is a `ts` that is not a
 /// `str` or does not parse (`time_utils.parse_event_ts`, naive read as
 /// UTC). The latest instant wins, the first of equal instants kept, with
-/// its own offset.
+/// its own offset. A row dated after `now` was written while the clock was
+/// ahead and is no boundary; when no other session's row is left, the
+/// boundary is the epoch.
 pub fn find_prior_session_boundary<E>(
     events: impl FnOnce(&mut dyn FnMut(&PyValue)) -> Option<E>,
     current_session_id: Option<&[u32]>,
     current_harness_session_id: Option<&[u32]>,
+    now: Option<DateTime>,
 ) -> Result<Option<DateTime>, E> {
     let Some(current) = current_session_id.filter(|s| !s.is_empty()) else {
         return Ok(None);
     };
     let mut latest: Option<DateTime> = None;
+    let mut ahead = false;
     let error = events(&mut |ev| {
         if let Some(ts) = other_session_ts(ev, current, current_harness_session_id) {
+            if now.as_ref().is_some_and(|now| instant(&ts) > instant(now)) {
+                ahead = true;
+                return;
+            }
             if latest.as_ref().is_none_or(|l| instant(&ts) > instant(l)) {
                 latest = Some(ts);
             }
@@ -41,6 +49,7 @@ pub fn find_prior_session_boundary<E>(
     });
     match error {
         Some(e) => Err(e),
+        None if latest.is_none() && ahead => Ok(DateTime::from_unix_micros_utc(0).ok()),
         None => Ok(latest),
     }
 }

@@ -71,7 +71,6 @@ pub fn project(id: &str, name: &str, merged: Option<&str>, parent: Option<&str>)
         merged_into: merged.map_or(Val::Null, t),
         provisional: Val::Null,
         parent: parent.map_or(Val::Null, t),
-        tenant: Val::Null,
     }
 }
 
@@ -104,7 +103,6 @@ pub fn row(id: &str, recorded: &str, named: &[&str]) -> HomeRow {
         home: Home {
             project: t(project),
             chain,
-            tenant: Val::Null,
             unresolved: false,
             named: named.iter().map(|n| t(n)).collect(),
         },
@@ -121,7 +119,6 @@ pub fn caller(project: Option<&str>, chain: &[&str], outcome: &str) -> Resolutio
         candidates: Vec::new(),
         witnesses: Vec::new(),
         chain: chain.iter().map(|c| cps(c)).collect(),
-        tenant: None,
         lines: Vec::new(),
         rows: Vec::new(),
         remint_token: false,

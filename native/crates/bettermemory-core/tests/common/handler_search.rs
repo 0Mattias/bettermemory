@@ -29,7 +29,7 @@ use bettermemory_core::response_objections::{
     AdmissionError, LinkMap, ObjectionAdmission, ObjectionStore, ReadError,
 };
 use bettermemory_core::response_rows::ResponseBuilder;
-use bettermemory_core::response_trust::{Row, TrustRows};
+use bettermemory_core::response_trust::TrustRows;
 use bettermemory_core::session::{self, SessionState};
 use bettermemory_core::standing::{StandingRow, StandingStore};
 use bettermemory_core::store::pool::PoolReader;
@@ -110,13 +110,6 @@ fn edges(rows: &[&Value], other: usize) -> Vec<(PyStr, PyStr, Option<PyStr>)> {
         .collect()
 }
 
-fn script_row(v: &Value) -> Row {
-    match &py(v) {
-        PyValue::Dict(pairs) => pairs.clone(),
-        other => panic!("an event: {other:?}"),
-    }
-}
-
 fn names(v: &Value) -> Vec<String> {
     v.as_array()
         .map(|a| {
@@ -134,6 +127,15 @@ impl Scripted<'_> {
 }
 
 impl ObjectionStore for Scripted<'_> {
+    fn open_conflict_pairs(&mut self) -> Result<Vec<(PyStr, PyStr, PyStr)>, ReadError> {
+        self.log(json!(["open_conflict_pairs"]));
+        let word = |v: &Value| cps(v.as_str().expect("an id"));
+        let pairs = self.script["pairs"].as_array().into_iter().flatten();
+        Ok(pairs
+            .map(|p| (word(&p[0]), word(&p[1]), word(&p[2])))
+            .collect())
+    }
+
     fn links_for_many(&mut self, ids: &[PyStr]) -> Result<LinkMap, ReadError> {
         let mut wanted: Vec<String> = Vec::new();
         for id in ids.iter().map(|i| text(i)) {
@@ -199,34 +201,14 @@ impl ObjectionStore for Scripted<'_> {
             .collect())
     }
 
-    fn negative_uses(&mut self, since: &DateTime) -> Result<Vec<Row>, ReadError> {
-        self.log(json!(["negative_uses", since.isoformat()]));
-        Ok(self.script["negative"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(script_row)
-            .collect())
-    }
-
-    fn events_of_kinds(
-        &mut self,
-        kinds: &[&str],
-        since: &DateTime,
-        naming: Option<&[PyStr]>,
-    ) -> Result<Vec<Row>, ReadError> {
-        let mut named: Vec<String> = naming.expect("named ids").iter().map(|i| text(i)).collect();
-        named.sort();
-        self.log(json!(["events_of_kinds", kinds, since.isoformat(), named]));
-        Ok(self.script["uses"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|e| {
-                kinds.contains(&e["kind"].as_str().unwrap_or(""))
-                    && names(&e["ids"]).iter().any(|i| named.contains(i))
-            })
-            .map(script_row)
+    fn contradicted_at(&mut self, ids: &[PyStr]) -> Result<Vec<(PyStr, DateTime)>, ReadError> {
+        let ids: Vec<String> = ids.iter().map(|i| text(i)).collect();
+        self.log(json!(["contradicted_at", ids]));
+        let at = |id: &String| self.script["marked"][id].as_str().map(cps);
+        Ok(ids
+            .iter()
+            .filter_map(|id| at(id).map(|t| (cps(id), t)))
+            .map(|(id, t)| (id, DateTime::from_isoformat(&t).expect("a mark")))
             .collect())
     }
 }

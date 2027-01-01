@@ -716,6 +716,67 @@ async def test_tool_workers_keep_their_connections_and_close_them(
             store._conn.execute("SELECT 1")
 
 
+async def test_session_starts_hold_no_other_hook_up(
+    daemon_config: Config,
+    daemon_store: Store,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Every start worker busy and more session starts waiting: a prompt and
+    a stop of a session that is already open are answered all the same."""
+    import asyncio
+    import threading
+
+    from bettermemory import daemon as daemon_module
+    from bettermemory import recall
+
+    release = threading.Event()
+
+    def held(**_: Any) -> recall.HookResult:
+        assert release.wait(30)
+        return recall.HookResult.empty("session_brief")
+
+    async with running_app(daemon_config, daemon_store) as client:
+        opened = await client.post(
+            "/api/v1/hook/session-start",
+            json={"session_id": "other", "cwd": str(tmp_path)},
+            headers=_auth(),
+        )
+        assert opened.status_code == 200
+        monkeypatch.setattr(recall, "session_brief", held)
+        starts = [
+            asyncio.create_task(
+                client.post(
+                    "/api/v1/hook/session-start",
+                    json={"session_id": f"s{n}", "cwd": str(tmp_path)},
+                    headers=_auth(),
+                )
+            )
+            for n in range(2 * daemon_module.START_WORKERS)
+        ]
+        try:
+            for event in ("prompt", "stop"):
+                answered = await asyncio.wait_for(
+                    client.post(
+                        f"/api/v1/hook/{event}",
+                        json={
+                            "session_id": "other",
+                            "cwd": str(tmp_path),
+                            "prompt": "backup plan",
+                            "transcript_path": str(tmp_path / "none.jsonl"),
+                        },
+                        headers=_auth(),
+                    ),
+                    10,
+                )
+                assert "surface" in answered.json(), event
+            assert not any(start.done() for start in starts)
+        finally:
+            release.set()
+        for start in starts:
+            assert (await start).status_code == 200
+
+
 async def test_a_worker_runs_a_coroutine_in_its_own_context(
     daemon_store: Store,
 ) -> None:

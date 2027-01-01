@@ -16,12 +16,12 @@ use std::collections::BTreeSet;
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-use super::{sql_value, SqlValue};
+use super::{damaged_value, sql_value, SqlValue};
 use crate::json;
 use crate::lexicon;
 use crate::log::erased::is_erased;
 use crate::native_text;
-use crate::pyvalue::{self, PyStr, PyValue};
+use crate::pyvalue::{PyStr, PyValue};
 use crate::records::rows::{self, Row};
 use crate::unicode;
 
@@ -302,10 +302,6 @@ pub enum DigestError {
         what: &'static str,
         class: &'static str,
     },
-    /// `digest_state.seq` past an SQLite INTEGER: the reference's
-    /// `OverflowError`, which `digest_mark` does not catch and which leaves
-    /// `Store.open`.
-    Overflow,
 }
 
 impl From<rusqlite::Error> for DigestError {
@@ -322,7 +318,6 @@ impl std::fmt::Display for DigestError {
             DigestError::Unreadable(what) | DigestError::Record { what, .. } => {
                 write!(f, "{what} does not read")
             }
-            DigestError::Overflow => write!(f, "{OVERFLOW_TEXT}"),
         }
     }
 }
@@ -340,7 +335,7 @@ fn to_value(v: &SqlValue) -> rusqlite::types::Value {
         SqlValue::Integer(i) => Value::Integer(*i),
         SqlValue::Real(f) => Value::Real(*f),
         SqlValue::Text(t) => Value::Text(t.clone()),
-        SqlValue::Blob(b) => Value::Blob(b.clone()),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => Value::Blob(b.clone()),
     }
 }
 
@@ -432,20 +427,12 @@ pub fn built(conn: &Connection, state: Option<&[(String, String)]>) -> Res<Optio
     let Some(seen) = get(state, "seq") else {
         return Ok(None);
     };
-    if seen.is_empty() || !seen.chars().all(|c| unicode::is_digit(c as u32)) {
+    // None, or no number a row can have.
+    if seen.len() > 18 || !seen.bytes().all(|b| b.is_ascii_digit()) {
         return Ok(None);
     }
-    // `str.isdigit` passed; `int()` reads Unicode decimal digits (a
-    // superscript is a digit and not a decimal: ValueError, which
-    // `digest_mark` catches).
-    let parsed = pyvalue::int_from_str(&unicode::cps(seen));
-    let Ok(PyValue::Int(text)) = &parsed else {
-        return Err(DigestError::Unreadable("the digest's seq"));
-    };
-    // `_mac_at` binds it: past an SQLite INTEGER, sqlite3 raises
-    // OverflowError, which nothing catches.
-    let Ok(seen) = text.parse::<i64>() else {
-        return Err(DigestError::Overflow);
+    let Ok(seen) = seen.parse::<i64>() else {
+        return Ok(None);
     };
     if mac_at(conn, seen)? != get(state, "mac").unwrap_or("") {
         return Ok(None);
@@ -590,7 +577,8 @@ fn named_row(conn: &Connection, sql: &str, id: &str) -> Res<Option<Row>> {
     };
     let mut columns = Vec::with_capacity(names.len());
     for (i, name) in names.into_iter().enumerate() {
-        columns.push((name, value(row.get_ref(i)?)?));
+        let read = damaged_value(row.get_ref(i)?);
+        columns.push((name, read.map_err(|_| DigestError::Unreadable("a column"))?));
     }
     Ok(Some(Row { columns }))
 }
@@ -647,11 +635,14 @@ pub fn read_entry(conn: &Connection, removed: bool, id: &str) -> Res<Option<Entr
         id: unicode::to_string(&fields.id).ok_or(DigestError::Unreadable("an id"))?,
         rid,
         body: fields.body,
-        scopes: column("scopes_json")?.py_str(),
+        scopes: match column("scopes_json")?.readable() {
+            SqlValue::Null => String::new(),
+            scopes => scopes.py_str(),
+        },
         cwd,
-        client: column("actor_client")?,
-        model: column("actor_model")?,
-        category: column("category")?,
+        client: column("actor_client")?.readable(),
+        model: column("actor_model")?.readable(),
+        category: column("category")?.readable(),
     }))
 }
 

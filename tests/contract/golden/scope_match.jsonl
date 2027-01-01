@@ -1,4 +1,4 @@
-{"cases":71,"max_matches":5,"padding":24,"stoplist":["blog","build","config","configs","data","doc","docs","note","notes","script","scripts","site","src","test","tests"]}
+{"cases":71,"max_matches":5,"padding":24,"stoplist":["api","app","apps","backend","blog","build","client","config","configs","data","doc","docs","frontend","mobile","note","notes","platform","script","scripts","server","service","site","src","test","tests","web","website"]}
 {"body":"","end":0,"f":"boundary","r":true}
 {"body":"abc","end":3,"f":"boundary","r":true}
 {"body":"abc","end":9,"f":"boundary","r":true}

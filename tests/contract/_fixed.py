@@ -10,8 +10,9 @@ deterministically:
   (a ``returned`` mark's stamp), ``bettermemory.store_records`` (a
   standing answer's stamp, a removal's time) and ``bettermemory.store``
   (``created``, a home's ``decided``) read it, and ``utcnow`` as
-  ``bettermemory.store_records`` and ``bettermemory.store_journal`` import
-  it from ``bettermemory.models``: `Ticker` ``wall``;
+  ``bettermemory.store_records``, ``bettermemory.store_journal`` and
+  ``bettermemory.store_usage`` (each writing open's) import it from
+  ``bettermemory.models``: `Ticker` ``wall``;
 - the ULID mint, ``generate_ulid`` as ``bettermemory.store_records`` and
   ``bettermemory.store_journal`` import it: ``mint`` (ULIDs numbered from 0
   unless given);
@@ -36,7 +37,7 @@ from unittest.mock import patch
 
 from bettermemory import log as blog
 from bettermemory import store as bstore
-from bettermemory import store_journal, store_records, store_returned
+from bettermemory import store_journal, store_records, store_returned, store_usage
 from bettermemory.time_utils import isoformat_utc
 
 
@@ -116,8 +117,9 @@ def fixed(
         )
         for module in (store_returned, store_records, bstore):
             stack.enter_context(patch.object(module, "datetime", wall_datetime))
-        for module in (store_records, store_journal):
+        for module in (store_records, store_journal, store_usage):
             stack.enter_context(patch.object(module, "utcnow", wall))
+        for module in (store_records, store_journal):
             stack.enter_context(patch.object(module, "generate_ulid", mint))
         if monotonic is not None or sleep is not None:
             fake = _Time(monotonic or _real_time.monotonic, sleep or (lambda _s: None))

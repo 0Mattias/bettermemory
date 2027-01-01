@@ -31,8 +31,8 @@
 {"both":"{\"description\": \"e\", \"type\": [\"string\", \"null\"]}","fold":"{\"description\": \"e\", \"type\": [\"string\", \"null\"]}","tree":"{\"description\": \"d\", \"anyOf\": [{\"description\": \"e\", \"type\": \"string\"}, {\"type\": \"null\"}]}"}
 {"both":"{\"type\": [\"string\", \"null\"]}","fold":"{\"title\": \"S\", \"default\": null, \"type\": [\"string\", \"null\"]}","strip":"{\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"null\"}]}","tree":"{\"anyOf\": [{\"title\": \"S\", \"type\": \"string\"}, {\"type\": \"null\"}], \"title\": \"Opt\", \"default\": null}"}
 {"both":"{\"items\": {\"type\": [\"string\", \"null\"]}, \"type\": [\"array\", \"null\"]}","fold":"{\"items\": {\"type\": [\"string\", \"null\"]}, \"type\": [\"array\", \"null\"]}","tree":"{\"anyOf\": [{\"type\": \"array\", \"items\": {\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"null\"}]}}, {\"type\": \"null\"}]}"}
-{"both":"{\"type\": [\"string\", \"null\"]}","strip":"{\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"null\"}]}","tree":"{\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"null\", \"title\": \"N\"}]}"}
-{"tree":"{\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"NULL\"}]}"}
+{"both":"{\"type\": [\"string\", \"null\"]}","fold":"{\"title\": \"N\", \"type\": [\"string\", \"null\"]}","strip":"{\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"null\"}]}","tree":"{\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"null\", \"title\": \"N\"}]}"}
+{"both":"{\"type\": [\"string\", \"NULL\"]}","fold":"{\"type\": [\"string\", \"NULL\"]}","tree":"{\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"NULL\"}]}"}
 {"tree":"{\"anyOf\": [{\"type\": \"string\"}, {\"type\": null}]}"}
 {"tree":"{\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"null\"}, {\"type\": \"null\"}]}"}
 {"tree":"{\"anyOf\": [{\"type\": \"null\"}]}"}

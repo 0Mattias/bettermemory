@@ -31,7 +31,7 @@ from ..durability import (
     in_quoted_span,
     quoted_spans,
 )
-from ..models import Category, Memory, SimilarHit
+from ..models import Category, Memory, SimilarHit, Source
 from ..scope_match import (
     project_scopes_and_roots,
     detect_scope_mismatch,
@@ -40,7 +40,14 @@ from ..search_dedup import find_similar_in, find_similar_tombstones_in
 from .. import capture as _capture
 from .. import lifetimes as _lifetimes
 from .. import standing as _standing
-from .write_matches import ANOTHER_VALUE_HINT, REARRANGED_HINT, rearranges
+from ..store_ends import has_ended
+from ..store_schema import MemoryNotFoundError, NotTombstonedError
+from .write_matches import (
+    ANOTHER_VALUE_HINT,
+    REARRANGED_HINT,
+    rearranges,
+    spelled_alike,
+)
 from .write_settle import Alike
 
 if TYPE_CHECKING:
@@ -122,8 +129,8 @@ class GateContext:
     # Whether the duplicate gate's first match states another value: two
     # statements, and no recurrence of one.
     top_disputed: bool = False
-    # Whether it holds the body's words in another order, or a number more
-    # or less (`write_matches.rearranges`): a repeat or a correction.
+    # Whether it holds the body's words but for their order or one small thing
+    # (`write_matches.rearranges`): a repeat or a correction.
     top_rearranged: bool = False
     # The write's own standing score, None where the call gives none that can
     # be read yet: the review refuses a malformed one after the gates.
@@ -286,14 +293,23 @@ class ControlTokenGate(WriteGate):
         )
 
 
-def slot_lifts(scopes: Sequence[str], category: Any) -> bool:
+def slot_lifts(scopes: Sequence[str], category: Any, *, rule: bool = False) -> bool:
     """Whether a ``key:`` scope lets work in progress through the durability
-    check. A hunch takes no slot (`write_settle`), and an ambient memory is
-    a rule with no end, so the key lifts nothing for either."""
-    return _lifetimes.key_of(scopes) is not None and category not in (
-        Category.HUNCH,
-        Category.AMBIENT,
+    check. A hunch takes no slot (`write_settle`), and a `rule`, an ambient
+    memory among them, holds until the user changes it, so the key lifts
+    nothing for either."""
+    return (
+        _lifetimes.key_of(scopes) is not None
+        and not rule
+        and category not in (Category.HUNCH, Category.AMBIENT)
     )
+
+
+def _makes_rule(gc: GateContext) -> bool:
+    """Whether the call's own score makes the write a rule."""
+    category = gc.payload["category"]
+    named = category.value if isinstance(category, Category) else category
+    return _standing.is_standing(named, gc.standing)
 
 
 class TransientGate(WriteGate):
@@ -308,11 +324,15 @@ class TransientGate(WriteGate):
 
     A body filed under a ``key:<name>`` scope passes: a slot is where work
     in progress goes, and a stale value cannot stay beside the next one. Not
-    for every category (`slot_lifts`).
+    for every category, nor for a rule (`slot_lifts`). One that says when it
+    ends passes too, a rule among them.
     """
 
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
-        if slot_lifts(gc.payload["scopes"], gc.payload["category"]):
+        scopes, category = gc.payload["scopes"], gc.payload["category"]
+        if gc.payload.get("valid_until") or slot_lifts(
+            scopes, category, rule=_makes_rule(gc)
+        ):
             return Continue()
         gc.transient_hits = find_transient_markers(gc.payload["content"])
         if not gc.transient_hits or gc.acknowledge_transient:
@@ -515,6 +535,12 @@ class UserClaimGate(WriteGate):
         gc.user_claim_hits = _find_user_claims(gc.payload["content"])
         if not gc.user_claim_hits or gc.acknowledge_user_claim:
             return Continue()
+        # `ambient` is a rule by its category alone. The same text under the
+        # other label is one by its score, without which `everywhere` refuses
+        # it (`everywhere.check_scored_rule`).
+        scored = ""
+        if category_enum == Category.AMBIENT and gc.everywhere:
+            scored = ' and "standing": 1 in `review`'
         return Reject(
             response={
                 "status": "user_claim_warning",
@@ -523,15 +549,14 @@ class UserClaimGate(WriteGate):
                     for h in gc.user_claim_hits
                 ],
                 "hint": (
-                    "The body reads as a claim ABOUT THE USER but was "
-                    f"filed as `{category_enum.value}`, which would store "
-                    "it as an established fact. Re-issue with "
-                    "category='user-inference' — it commits the same way, "
-                    "labelled as an inference about the user so it stays "
-                    "distinguishable and correctable. Pass "
-                    "acknowledge_user_claim=True when the subject is "
-                    "someone or something else (a teammate, a tool that "
-                    "'prefers' a setting)."
+                    "Not written. The body reads as a claim about a person, "
+                    f"and `{category_enum.value}` would store it as an "
+                    "established fact. If it is about the user, send this "
+                    f"call again with category='user-inference'{scored}, which "
+                    "keeps it as an inference about them. If it is about someone "
+                    "or something else (a teammate, a tool that 'prefers' a "
+                    "setting), send it again with "
+                    "acknowledge_user_claim=True."
                 ),
             },
             event_kwargs={
@@ -549,32 +574,16 @@ class ScopeMismatchGate(WriteGate):
     the declared scope list (unless `acknowledge_scope_mismatch`). An
     acknowledged write is still checked, so the commit row names the
     mismatches the flag waved through (`scope_mismatch_hits`), as the
-    other gates' acknowledged hits are named (ENG-108). A scope only
-    records behind a boundary the caller is outside of carry is not one it
-    is told of (`Matches.names`)."""
+    other gates' acknowledged hits are named (ENG-108)."""
 
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
         project_scopes, project_roots = project_scopes_and_roots(deps.store)
-        while True:
-            mismatch = detect_scope_mismatch(
-                body=gc.payload["content"],
-                declared_scopes=gc.payload["scopes"],
-                project_scopes=project_scopes,
-                project_roots=project_roots,
-            )
-            unknown = (
-                {s for s in mismatch.suggested_scopes if not gc.matches.names(s)}
-                if gc.matches is not None
-                else set()
-            )
-            if not unknown:
-                break
-            project_scopes -= unknown
-            project_roots = {
-                scope: root
-                for scope, root in project_roots.items()
-                if scope not in unknown
-            }
+        mismatch = detect_scope_mismatch(
+            body=gc.payload["content"],
+            declared_scopes=gc.payload["scopes"],
+            project_scopes=project_scopes,
+            project_roots=project_roots,
+        )
         # A write for every project is not to name the one it is made in,
         # whose name and paths no scope need tell.
         here = gc.here() if gc.everywhere and gc.here is not None else ()
@@ -592,13 +601,20 @@ class ScopeMismatchGate(WriteGate):
                 "hint": EVERYWHERE_NAMES_HINT
                 if gc.everywhere
                 else (
-                    "The body cites paths or project names that suggest "
-                    "this memory belongs to a different scope. Either "
-                    "add one of `suggested_scopes` to the declared "
-                    "scope list, or pass acknowledge_scope_mismatch=True "
-                    "if the cross-reference is intentional (e.g. an "
-                    "infrastructure note that mentions multiple "
-                    "projects by design)."
+                    "Not written. The body has the name or a path of a "
+                    "project that its scopes don't name. If it only "
+                    "mentions that project, or the word means something "
+                    "else here, send it again with "
+                    "acknowledge_scope_mismatch=True. Add one of "
+                    "`suggested_scopes` only when the memory is about "
+                    "that project, be it the one you work in: written in "
+                    "no project's folder, it is then shown in that "
+                    "project's sessions."
+                    + (
+                        KEYED_MISMATCH_NOTE
+                        if _lifetimes.key_of(gc.payload["scopes"]) is not None
+                        else ""
+                    )
                 ),
             },
             event_kwargs={
@@ -611,6 +627,12 @@ class ScopeMismatchGate(WriteGate):
         )
 
 
+#: What that reply adds for a write with a ``key:``: a project scope makes it
+#: another slot (`slots.place`), and the value the key holds stays beside it.
+KEYED_MISMATCH_NOTE = (
+    " With such a scope the text is that project's own value of the key, and "
+    "what the key holds here stays as it is."
+)
 #: The reply to a write for every project whose text names one, or a path in
 #: it: the scopes it would otherwise suggest are the ones `everywhere` does
 #: not go with.
@@ -632,6 +654,34 @@ EXCEPTED_HINT = (
     "in every project but this one, which keeps {id} in its place. To have it "
     'hold here too: memory_remove(id="{id}", said=<the user\'s words>).'
 )
+#: The reply to a write of a text that is stored already.
+SAME_WORDS_HINT = (
+    "Not written. The first memory under `matches` says this already, in the same "
+    "words."
+)
+#: What that reply adds where the write asked for nothing else.
+NOTHING_LEFT_HINT = " There is nothing left to do."
+#: The reply to a write that repeats, or nearly, a memory whose last day is
+#: over: nothing brings that one up, and a rule that ended directs nothing.
+ENDED_HINT = (
+    "Not written. The first memory under `matches` says this or nearly this, and "
+    "ended on {day}, so no session is shown it. If it holds again: "
+    'memory_update(id="{id}", until="{until}"), with content=<this body> '
+    "where yours says it better. If yours says something else, send this call "
+    "again with force=True."
+)
+#: The same where the write gives as the user's own what is stored as inferred.
+CONFIRMED_HINT = (
+    "Not written. The first memory under `matches` says this already, in the same "
+    "words, as inferred. If the user said it, send this same call again with "
+    'supersedes=["{id}"]{said}.'
+)
+#: The reply to a write that reads like a stored memory.
+NEARLY_THE_SAME_HINT = (
+    "Not written. The first memory under `matches` says nearly this. If yours says "
+    "it better, use memory_update on its id. If it says something else, send this "
+    "call again with force=True."
+)
 #: The reply to the first write of a key whose value is stored without it.
 KEY_HINT = (
     "Not written. The first memory under `matches` says this already without "
@@ -646,6 +696,12 @@ HUNCH_HINT = (
     "Not written. The first memory under `matches` says this as a hunch, "
     "which only a search shows. If it is established now, confirm it: "
     'memory_update(id="{id}", content=<this body>, category="{category}"{more}).'
+)
+#: The reply to a claim about the user stored as something else.
+CLAIM_HINT = (
+    "Not written. The first memory under `matches` says this already, as "
+    "`{category}`. To keep it as a claim about the user instead, re-send this "
+    'same call with supersedes=["{id}"].'
 )
 #: The reply to a rule stored as a plain memory, which binds no later write.
 NO_RULE_HINT = (
@@ -670,6 +726,10 @@ def _kind_hint(deps: GateDeps, gc: GateContext, top: str, alike: Alike) -> str |
         if gc.everywhere:
             more += ", everywhere=True, said=<the user's words>"
         return HUNCH_HINT.format(id=top, category=category.value, more=more)
+    if category == Category.USER_INFERENCE:
+        stored = deps.store.load_one(top).category
+        if stored is not None and stored != category:
+            return CLAIM_HINT.format(id=top, category=stored.value)
     if rule and not _standing.guarded_ids(deps.store, [top]):
         change = (
             'category="ambient"'
@@ -689,6 +749,11 @@ def _duplicate_hint(
         return ANOTHER_VALUE_HINT
     if gc.top_rearranged:
         return REARRANGED_HINT
+    ends = deps.store.ends_of([top]).get(top)
+    until = gc.payload.get("valid_until")
+    if ends is not None and has_ended(ends):
+        again = until or _lifetimes.NO_END
+        return ENDED_HINT.format(id=top, day=ends, until=again)
     kind = _kind_hint(deps, gc, top, alike)
     # A guess is made a claim before it can hold in every project.
     if kind is not None and top in alike.hunches:
@@ -701,11 +766,57 @@ def _duplicate_hint(
         return kind
     if keyed:
         return KEY_HINT
-    return (
-        "An existing memory has high content overlap with this write. Prefer "
-        "memory_update on the matched id over creating a parallel entry. Pass "
-        "force=True if the new memory is meaningfully different."
+    held = deps.store.get_many([top])
+    if held and _words(held[0].body) == _words(gc.payload["content"]):
+        if (
+            held[0].source == Source.INFERRED
+            and gc.payload["source"] != Source.INFERRED
+        ):
+            # A rule is replaced on the user's words alone.
+            rule = _standing.guarded_ids(deps.store, [top])
+            said = " and the user's words in `review.said`" if rule else ""
+            return CONFIRMED_HINT.format(id=top, said=said)
+        nothing_left = "valid_until" not in gc.payload or until == ends
+        return SAME_WORDS_HINT + (NOTHING_LEFT_HINT if nothing_left else "")
+    return NEARLY_THE_SAME_HINT
+
+
+def _words(body: str) -> str:
+    """A text as `_duplicate_hint` compares two: without what case, line
+    breaks and the last full stop change."""
+    return " ".join(body.split()).rstrip(".").casefold()
+
+
+def _rule_of_the_slot(deps: GateDeps, gc: GateContext) -> Reject | None:
+    """The refusal of a rule sent again into the ``key:`` slot that holds it,
+    word for word: a repeat changes nothing, so it needs no words of the
+    user's, which a rule is replaced on. None for any other write."""
+    if gc.holder_id is None or not _makes_rule(gc):
+        return None
+    content = gc.payload["content"]
+    if deps.store.load_one(gc.holder_id).body.split() != content.split():
+        return None
+    if not _standing.guarded_ids(deps.store, [gc.holder_id]):
+        return None
+    hits = [h for h in find_similar_in(deps.store, content) if h.id == gc.holder_id]
+    response: dict[str, Any] = {"status": "duplicate"}
+    deps.responses.add_similar(response, "matches", hits)
+    return Reject(
+        response={**response, "hint": SAME_RULE_HINT},
+        event_kwargs={
+            "status": "duplicate",
+            "scopes": gc.payload["scopes"],
+            "forced": gc.force,
+            "matches": [gc.holder_id],
+        },
     )
+
+
+#: The reply to a rule sent again into the slot that holds it.
+SAME_RULE_HINT = (
+    "Not written. The key holds this rule already. To change its scopes, use "
+    "memory_update on its id."
+)
 
 
 class DedupActiveGate(WriteGate):
@@ -722,47 +833,72 @@ class DedupActiveGate(WriteGate):
     """
 
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
+        repeated = _rule_of_the_slot(deps, gc)
+        if repeated is not None:
+            return repeated
         if gc.force:
             return Continue()
+        alike_spelled = spelled_alike(deps.store, gc.payload["content"])
+        known = {hit.id for hit in alike_spelled}
         similar = [
             hit
-            for hit in find_similar_in(deps.store, gc.payload["content"])
+            for hit in [
+                *alike_spelled,
+                *(
+                    hit
+                    for hit in find_similar_in(deps.store, gc.payload["content"])
+                    if hit.id not in known
+                ),
+            ]
             if hit.id != gc.holder_id
         ]
         # Read for a match that would refuse the write; what the reply lists
         # as related is read as it commits (`write._commit_write`).
         reads = gc.alike is not None and any(h.relevance == "high" for h in similar)
         alike = gc.alike(similar) if gc.alike is not None and reads else Alike()
-        similar = [
-            hit
-            for hit in similar
-            if hit.id not in alike.apart and hit.id not in alike.rules
+        # A rule that states another value is no repeat of the body. It is
+        # listed as related all the same: the settlement refuses the write
+        # for some of them, not for all.
+        similar = [hit for hit in similar if hit.id not in alike.apart]
+        high = [
+            h
+            for h in similar
+            if h.relevance == "high"
+            and h.id not in alike.rules
+            and gc.holder_id is None
         ]
+        read = deps.store.get_many([h.id for h in high]) if reads and high else []
+        turned = {m.id for m in read if rearranges(gc.payload["content"], m)}
         # The memories that say the same lead the ones that differ, and a
         # write that changes a slot's value is no repeat, whatever else holds
         # the value. One that holds everywhere already comes before a
         # project's.
-        high = sorted(
-            (h for h in similar if h.relevance == "high" and gc.holder_id is None),
-            key=lambda h: (h.id in alike.disputed, h.id in alike.widens),
+        high.sort(
+            key=lambda h: (
+                h.id in alike.disputed,
+                h.id in turned,
+                h.id in alike.widens,
+            )
         )
-        keyed = _lifetimes.key_of(gc.payload["scopes"]) is not None
+        # A hunch takes no slot, so its key makes no value of it.
+        keyed = (
+            _lifetimes.key_of(gc.payload["scopes"]) is not None
+            and gc.payload["category"] != Category.HUNCH
+        )
         if keyed:
             # The first value of a slot says what holds now, so only a memory
             # that says the same, and can take the key, stands in for it.
             high = [
                 h
                 for h in high
-                if h.id in alike.takes_key and h.id not in alike.disputed
+                if h.id in alike.takes_key
+                and h.id not in alike.disputed
+                and h.id not in turned
             ]
         if high:
             top = high[0].id
             gc.top_disputed = top in alike.disputed
-            if reads and not gc.top_disputed and not keyed:
-                gc.top_rearranged = any(
-                    rearranges(gc.payload["content"], memory)
-                    for memory in deps.store.get_many([top])
-                )
+            gc.top_rearranged = top in turned and not gc.top_disputed
             response: dict[str, Any] = {"status": "duplicate"}
             deps.responses.add_similar(response, "matches", high)
             says_it = not gc.top_disputed and not gc.top_rearranged
@@ -789,11 +925,32 @@ class DedupActiveGate(WriteGate):
         return Continue()
 
 
+def _states_come_round(
+    deps: GateDeps, gc: GateContext, hits: Sequence[SimilarHit]
+) -> set[str]:
+    """Those of the removed memories `hits` that held the write's own key: a
+    state such as "waiting for QA" is cleared and true again the week after,
+    so its removal rejects no later value. A rule's does."""
+    key = _lifetimes.key_of(gc.payload["scopes"])
+    if key is None or _makes_rule(gc):
+        return set()
+    out = set()
+    for hit in hits:
+        try:
+            removed = deps.store.get_tombstone(hit.id)
+        except (MemoryNotFoundError, NotTombstonedError):
+            continue
+        if _lifetimes.key_of(removed.scopes) == key:
+            out.add(hit.id)
+    return out
+
+
 class DedupTombstoneGate(WriteGate):
     """Tombstone-aware dedup. High overlap with a removed memory →
     `previously_removed` (caller can memory_restore the tombstone
     rather than write a parallel entry); medium → `removed_related`
-    for the response. A removed memory the caller did not see is no match.
+    for the response. A removed memory the caller did not see is no match,
+    nor is an earlier value of the write's own key (`_states_come_round`).
 
     Skipped when `force=True`.
     """
@@ -807,6 +964,8 @@ class DedupTombstoneGate(WriteGate):
         if gc.matches is not None:
             tombstone_similar = gc.matches.seen(tombstone_similar)
         high_removed = [h for h in tombstone_similar if h.relevance == "high-removed"]
+        came_round = _states_come_round(deps, gc, high_removed)
+        high_removed = [h for h in high_removed if h.id not in came_round]
         if high_removed:
             response: dict[str, Any] = {"status": "previously_removed"}
             deps.responses.add_similar(response, "removed_matches", high_removed)
@@ -836,7 +995,9 @@ class DedupTombstoneGate(WriteGate):
                 },
             )
         gc.removed_related = [
-            h for h in tombstone_similar if h.relevance == "medium-removed"
+            h
+            for h in tombstone_similar
+            if h.relevance == "medium-removed" or h.id in came_round
         ]
         return Continue()
 

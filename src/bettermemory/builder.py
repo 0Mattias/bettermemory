@@ -125,7 +125,7 @@ class _Served(MCPServer[Any]):
             text = str(exc)
             if unknown is not None and unknown not in text:
                 # The missing argument is often the unknown one's right name.
-                text = f"{text}\n{unknown}"
+                text = f"{text}\n{self._unknown(name, arguments, failed=True)}"
             named = defang_control_tokens(text)
             if named != str(exc):
                 exc.args = (named,)
@@ -141,7 +141,9 @@ class _Served(MCPServer[Any]):
                 result.content.append(TextContent(type="text", text=note))
         return result
 
-    def _unknown(self, name: str, arguments: dict[str, Any]) -> str | None:
+    def _unknown(
+        self, name: str, arguments: dict[str, Any], *, failed: bool = False
+    ) -> str | None:
         """What to say of a call that names an argument the tool does not
         have. The SDK's validation drops one in silence, and the call then
         reads as done (`handlers/_arguments.py`)."""
@@ -152,6 +154,7 @@ class _Served(MCPServer[Any]):
             name,
             arguments,
             list(tool.fn_metadata.arg_model.model_fields),
+            failed=failed,
         )
 
 
@@ -213,8 +216,7 @@ def build_server(
         # state's session_id — unchanged from the pre-registry behavior.
         recorder_session_id = sessions.for_request(None).session_id
         # Capture the server's worktree once at construction (stable for
-        # the process lifetime) so events carry it for episode_handoff's
-        # worktree match (queue #28). Routed through the `_handlers`
+        # the process lifetime) so events carry it. Routed through the `_handlers`
         # shim to honor the test-monkeypatch contract other origin
         # captures use.
         from . import _handlers as _h
@@ -333,7 +335,8 @@ def _register_tools(
 
 def _strip_titles(node: object) -> None:
     """Delete pydantic's auto-generated `title` annotations and the
-    information-free `default: null` entries, in place.
+    information-free `default: null` and `additionalProperties: true`
+    entries, in place.
 
     `title` in JSON Schema is a display annotation: nothing validates
     against it, and no client behaviour depends on it. Pydantic emits one
@@ -359,6 +362,9 @@ def _strip_titles(node: object) -> None:
         # value, such as `false` or `30`, stays.
         if "default" in node and node["default"] is None:
             del node["default"]
+        # What JSON Schema reads where nothing is said.
+        if node.get("additionalProperties") is True:
+            del node["additionalProperties"]
         for key, value in node.items():
             if key in ("properties", "$defs", "definitions") and isinstance(
                 value, dict
@@ -372,9 +378,9 @@ def _strip_titles(node: object) -> None:
             _strip_titles(item)
 
 
-def _fold_nullable(node: object) -> None:
-    """Fold an optional parameter's two-branch ``anyOf`` into one type
-    array, in place: pydantic serves ``X | None`` as ``{"anyOf": [{"type":
+def _fold_types(node: object) -> None:
+    """Fold a parameter's two-branch ``anyOf`` into one type array, in
+    place: pydantic serves ``X | None`` as ``{"anyOf": [{"type":
     "<x>", ...}, {"type": "null"}]}``, and JSON Schema spells the same
     set of values ``{"type": ["<x>", "null"], ...}``. The meaning is
     identical; the envelope is forty characters shorter per optional
@@ -382,9 +388,11 @@ def _fold_nullable(node: object) -> None:
     O6: the session surface stays under its ceiling by trimming, and
     this trim costs no word of any description).
 
-    Only the exact shape is folded: two branches, one of them ``{"type":
-    "null"}`` alone, the other carrying one named type; a branch with a
-    ``$ref``, several types or an ``anyOf`` of its own is left as it is.
+    Only the exact shape is folded: two branches of one named type each,
+    one of them saying nothing but its type; a branch with a ``$ref``,
+    several types or an ``anyOf`` of its own is left as it is. So a text or
+    a list of texts folds too: what a list's branch says of its items says
+    nothing of a text.
     Structure-aware as `_strip_titles` is: the maps keyed by caller-chosen
     names are descended into by value only."""
     if isinstance(node, dict):
@@ -392,35 +400,36 @@ def _fold_nullable(node: object) -> None:
         if (
             isinstance(branches, list)
             and len(branches) == 2
-            and {"type": "null"} in branches
+            and "type" not in node
+            and all(
+                isinstance(branch, dict)
+                and isinstance(branch.get("type"), str)
+                and not ({"anyOf", "$ref"} & set(branch))
+                for branch in branches
+            )
+            and any(set(branch) == {"type"} for branch in branches)
         ):
-            other = branches[0] if branches[1] == {"type": "null"} else branches[1]
-            if (
-                isinstance(other, dict)
-                and isinstance(other.get("type"), str)
-                and not ({"anyOf", "$ref"} & set(other))
-                and not ({"type"} & set(node))
-            ):
-                folded = {k: v for k, v in other.items() if k != "type"}
-                folded["type"] = [other["type"], "null"]
-                del node["anyOf"]
-                node.update(folded)
+            named = sorted(branches, key=lambda branch: branch["type"] == "null")
+            del node["anyOf"]
+            for branch in named:
+                node.update({k: v for k, v in branch.items() if k != "type"})
+            node["type"] = [branch["type"] for branch in named]
         for key, value in node.items():
             if key in ("properties", "$defs", "definitions") and isinstance(
                 value, dict
             ):
                 for sub in value.values():
-                    _fold_nullable(sub)
+                    _fold_types(sub)
             else:
-                _fold_nullable(value)
+                _fold_types(value)
     elif isinstance(node, list):
         for item in node:
-            _fold_nullable(item)
+            _fold_types(item)
 
 
 def _strip_schema_titles(mcp: MCPServer) -> None:
     """Scrub the served schemas after registration: the titles and null
-    defaults (`_strip_titles`), then the nullable fold (`_fold_nullable`).
+    defaults (`_strip_titles`), then the type fold (`_fold_types`).
 
     There is no SDK hook: `Tool.from_function` hard-codes
     `parameters = arg_model.model_json_schema(by_alias=True)`, and
@@ -485,13 +494,13 @@ def _strip_schema_titles(mcp: MCPServer) -> None:
         params = getattr(tool, "parameters", None)
         if isinstance(params, dict):
             _strip_titles(params)
-            _fold_nullable(params)
+            _fold_types(params)
         output_schema = getattr(
             getattr(tool, "fn_metadata", None), "output_schema", None
         )
         if isinstance(output_schema, dict):
             _strip_titles(output_schema)
-            _fold_nullable(output_schema)
+            _fold_types(output_schema)
 
 
 __all__ = ["build_server", "_register_tools"]

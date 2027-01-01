@@ -236,7 +236,9 @@ def rule_ids(store: Store, admission: RecordView) -> tuple[list[str], list[str]]
     force, and the unanswered ones that read as rules."""
     known = _standing.standing_ids(store, admission)
     held = set(known)
-    return known, [i for i in unanswered_rules(store, admission) if i not in held]
+    worded = [i for i in unanswered_rules(store, admission) if i not in held]
+    ended = store.ended_ids(worded)
+    return known, [i for i in worded if i not in ended]
 
 
 class RuleView:

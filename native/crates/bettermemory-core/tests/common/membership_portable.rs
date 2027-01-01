@@ -38,7 +38,6 @@ pub fn identity(raw: &PyValue) -> PortableIdentity {
         witnesses: texts(field(raw, "witnesses")),
         remotes: texts(field(raw, "remotes")),
         folder: yes("folder"),
-        boundary: yes("boundary"),
         parent: None,
     }
 }
@@ -80,12 +79,10 @@ fn answer(m: &mut Model, case: &PyValue) -> Result<PyValue, Error<PyStr>> {
         "import" => {
             let one = identity(field(case, "i"));
             let parent = opt(field(case, "parent"));
-            let wall = case.get("wall").and_then(opt);
             let tags = case.get("tags").map(texts).unwrap_or_default();
             let around = Around {
                 tags: &tags,
                 parent: parent.as_deref(),
-                wall: wall.as_deref(),
                 is_split: case.get("split") == Some(&PyValue::Bool(true)),
                 ..Around::default()
             };

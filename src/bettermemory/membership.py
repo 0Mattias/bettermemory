@@ -39,8 +39,8 @@ path of a non-live primary checkout with its commits, C the content.
 
 `relation` and `admitted` are the one membership function and the fixed
 surface policy of design 3.5; `Membership.handoff`, `anchor` and
-`translate` are the run-state and anchoring rules of 3.6; `why` and
-`health` are design 8.10's audit and health data. Lines L1 to L10 (design
+`translate` are the run-state and anchoring rules of 3.6; `why` is
+design 8.10's audit data. Lines L1 to L10 (design
 5.4) are written by the `line_*` functions and nowhere else.
 
 The model reads the repository only through the `HistoryReader` a
@@ -58,7 +58,7 @@ it. It keeps the `Membership` class: its state, plumbing, machines,
 projects, evidence, checkouts, history, proposals and `why`, with the
 method groups it binds by name from `membership_resolve` (the ladder),
 `membership_declare` (declarations and the B6 writes),
-`membership_queries` (homes, surfaces, run-state, anchoring and health),
+`membership_queries` (homes, surfaces, run-state and anchoring),
 `membership_portable` (export and import) and `membership_shared` (a git
 directory several machines see, ENG-215). Below them,
 `membership_records` holds the vocabulary, the records, `relation`,
@@ -86,8 +86,6 @@ from . import (
 )
 from .location import continuity, path_liveness, path_liveness_many, view_path
 from .membership_lines import (
-    line_boundary_added,
-    line_boundary_dropped,
     line_deferred,
     line_file_contradiction,
     line_first_sight,
@@ -142,7 +140,6 @@ from .membership_records import (
     OTHER_MACHINE,
     OTHER_MACHINE_SKIP,
     OTHER_PROJECT,
-    OTHER_TENANT,
     OUTSIDE,
     OUTSIDE_POLICY,
     POOL_PREFILTER,
@@ -183,7 +180,6 @@ from .membership_records import (
     F,
     H,
     Handoff,
-    Health,
     HistoryReader,
     Home,
     ImportedProject,
@@ -208,7 +204,6 @@ from .membership_records import (
     Specific,
     T,
     TokenWriter,
-    UnresolvedProject,
     View,
     Why,
     admitted,
@@ -223,7 +218,6 @@ from .membership_records import (
     _dir_below,
     _dir_key,
     _found_token,
-    _inside,
     _live_key,
     _norm,
     _path_under,
@@ -252,6 +246,13 @@ if TYPE_CHECKING:
 #: views at once through `path_liveness_many`; a test that swaps the name
 #: here for its own reader is read one view at a time.
 _PATH_LIVENESS = path_liveness
+
+
+def _unmarked(name: str) -> str:
+    """`name` as a scope can write it (`models._SCOPE_RE`): a hyphen for
+    each run of marks, and none at the ends."""
+    return "-".join("".join(c if c.isalnum() else " " for c in name).split())
+
 
 # ---------------------------------------------------------------------------
 # The model over the store
@@ -290,6 +291,8 @@ class Membership:
         self._now = now
         self._session = session
         self._projects: dict[str, Project] | None = None
+        #: `Store.taken_back` when `_projects` was read.
+        self._taken_back = store.taken_back
         #: The members of every project, built from `_projects` in one pass
         #: (`_members_index`, ENG-159), with the projects it was built from.
         self._index: tuple[dict[str, Project], dict[str, tuple[str, ...]]] | None = None
@@ -339,17 +342,20 @@ class Membership:
 
     @contextlib.contextmanager
     def _call(self) -> Iterator[None]:
-        """One public call: one store transaction (the batch's, when the
-        caller holds one), a fresh read of the projects, and the rows it
-        writes collected."""
+        """One public call: one store transaction, a fresh read of the
+        projects, and the rows it writes collected. Inside a batch the caller
+        holds it is a part of that one, so a call that fails takes back what
+        it wrote and nothing else, also where the caller goes on."""
         self._projects = None
         self._rows = []
         self._remint = None
-        if self._store.in_batch:
-            yield
-            return
-        with self._store.batch():
-            yield
+        try:
+            with self._store.batch():
+                yield
+        except BaseException:
+            self._rows = []
+            self._remint = None
+            raise
 
     def _stamp(self) -> str:
         return isoformat_utc(self._now().astimezone(timezone.utc))
@@ -426,7 +432,9 @@ class Membership:
     # -- projects --------------------------------------------------------------
 
     def _all_projects(self) -> dict[str, Project]:
-        if self._projects is None:
+        if self._projects is None or self._taken_back != self._store.taken_back:
+            # Kept rows may name a project of a transaction taken back since.
+            self._taken_back = self._store.taken_back
             self._projects = {
                 str(r["id"]): _project_from(r)
                 for r in self._store.membership_rows("projects")
@@ -467,9 +475,9 @@ class Membership:
 
     def named(self, scopes: Iterable[str]) -> frozenset[str]:
         """The projects (merges followed) a record's ``projects:<name>``
-        scopes name: every project whose name is ``<name>``, compared
-        case-folded (RS-F7 part 2; Stage A's replay of the rule reads the
-        same counts with the names compared exactly or folded). Empty when
+        scopes name: every project whose name, case-folded, is ``<name>`` as
+        it is or with ``-`` for each run of marks, since a scope holds no
+        other: ``projects:data-pipeline`` names ``data_pipeline``. Empty when
         no scope names a project."""
         wanted = {
             scope[len(PROJECT_SCOPE) :].casefold()
@@ -481,7 +489,7 @@ class Membership:
         return frozenset(
             self._canon(p.id)
             for p in self._all_projects().values()
-            if p.name.casefold() in wanted
+            if (name := p.name.casefold()) in wanted or _unmarked(name) in wanted
         )
 
     def chain_of(self, project_id: str | None) -> list[str]:
@@ -504,7 +512,7 @@ class Membership:
         built in one pass over the projects and kept while they are the
         ones read (ENG-159): `_members` was a pass over every project per
         call, and the rules that ask it of every project (the content
-        candidates, health's record counts) read the projects squared."""
+        candidates) read the projects squared."""
         projects = self._all_projects()
         if self._index is None or self._index[0] is not projects:
             groups: dict[str, list[str]] = defaultdict(list)
@@ -551,10 +559,7 @@ class Membership:
         reason: str,
         provisional: str | None = None,
         parent: str | None = None,
-        tenant: str | None = None,
         folder: bool = False,
-        boundary: bool = False,
-        apart: Collection[str] = (),
     ) -> Project:
         pid = self._store.next_membership_id("projects", "P")
         p = Project(
@@ -563,9 +568,7 @@ class Membership:
             merged_into=None,
             provisional=provisional,
             parent=parent,
-            tenant=pid if boundary else tenant,
             folder=folder,
-            boundary=boundary,
             minted=self._stamp(),
         )
         self._put_project(p)
@@ -576,8 +579,6 @@ class Membership:
             reason=reason,
             provisional=provisional,
             parent=parent,
-            tenant=p.tenant,
-            **({"apart": list(apart)} if apart else {}),
         )
         return p
 
@@ -730,16 +731,8 @@ class Membership:
         return self._file_binding(file_id)
 
     def _file_binding(self, file_id: str) -> str | None:
-        return self._bound_by(file_id)[0]
-
-    def _bound_by(self, file_id: str) -> tuple[str | None, bool]:
-        """`_file_binding`, and whether an import bound the file, which
-        nobody saw here since."""
         rows = self._store.membership_rows("project_files", where={"file_id": file_id})
-        if not rows:
-            return None, False
-        imported = str(rows[0].get("evidence")).startswith("import from ")
-        return self.canonical(str(rows[0]["project"])), imported
+        return self.canonical(str(rows[0]["project"])) if rows else None
 
     def _bind_file(
         self,
@@ -747,13 +740,11 @@ class Membership:
         project_id: str,
         *,
         evidence: str,
-        boundary: bool = False,
         checkout: str | None = None,
         directory: str | None = None,
     ) -> None:
-        """Bind a project file's id to a project. A file carrying
-        ``boundary = true`` makes that project a tenant wherever the file
-        lies (B9). A file inside a repository below its root names the
+        """Bind a project file's id to a project. A file inside a
+        repository below its root names the
         checkout and folder it was bound in, which `project new` reads to
         take the checkout's parts along (B10)."""
         pid = self._canon(project_id)
@@ -772,96 +763,6 @@ class Membership:
             evidence=evidence,
             **where,
         )
-        if boundary:
-            self._make_boundary(pid, around=directory)
-
-    def _file_flag(self, f: ProjectFileRef, project_id: str) -> list[str]:
-        """B12: a sighting of a bound file whose ``boundary`` flag differs
-        from its project's. A flag added to the file makes the project a
-        tenant now (a logged project row and a line); a flag gone from it
-        does not lift the boundary by itself: the line names the command
-        that does, `project init --rebind` in that folder, which binds a
-        fresh file without it."""
-        pid = self._canon(project_id)
-        p = self.project(pid)
-        if f.boundary and not p.boundary:
-            self._make_boundary(pid, around=f.dir)
-            return [line_boundary_added(f.path, p.name, pid)]
-        if p.boundary and not f.boundary:
-            return [line_boundary_dropped(f.path, p.name, pid, f.dir, f.id)]
-        return []
-
-    def _lift_boundary(self, project_id: str, outer: str | None) -> None:
-        """B12: `project init --rebind` bound a fresh file without the flag
-        to a boundary project: it is no tenant any more, and it and the
-        projects that sat inside it return to `outer`, the tenant around
-        it (its parent's, or for a project with no parent the one the
-        declaration read around the folder). Each changed row is logged."""
-        pid = self._canon(project_id)
-        p = self.project(pid)
-        if not p.boundary:
-            return
-        if p.parent is not None:
-            outer = self.project(self._canon(p.parent)).tenant
-        self._put_project(dataclasses.replace(p, boundary=False, tenant=outer))
-        for q in list(self._all_projects().values()):
-            if q.merged_into is None and q.id != pid and q.tenant == pid:
-                self._put_project(dataclasses.replace(q, tenant=outer))
-
-    def _make_boundary(self, project_id: str, *, around: str | None = None) -> None:
-        """The project becomes a tenant (B9; design 2.1, a file with
-        ``boundary = true``): its records and its sub-projects' sit inside
-        it, and nothing crosses it, D13's sharing included. Each changed
-        project row is logged. A workspace's repositories carry no parent
-        link to its folder project: where `around` declares the boundary,
-        their latest views here place them inside it too, along with
-        their sub-projects. Only projects in the previous tenant move;
-        inner boundaries keep their own tenants (ENG-252)."""
-        pid = self._canon(project_id)
-        p = self.project(pid)
-        if p.boundary:
-            return
-        self._put_project(dataclasses.replace(p, boundary=True, tenant=pid))
-        self._take_inside(pid, around=around, outer=p.tenant)
-
-    def _take_inside(
-        self, project_id: str, *, around: str | None, outer: str | None
-    ) -> None:
-        """Put what sits in the boundary `project_id` inside it: its
-        sub-projects, and of the projects in the tenant `outer` those seen
-        here `around` its folder last (`_make_boundary`)."""
-        pid = project_id
-        enclosed: set[str] = set()
-        if around is not None:
-            for checkout in self.checkouts():
-                views = checkout.views_on(self.machine)
-                if (
-                    checkout.kind != UNRESOLVED
-                    and views
-                    and _inside(views[-1].path, around)
-                ):
-                    enclosed.add(self._canon(checkout.project))
-        # A sub-project is inside its parents, never around them: a worktree
-        # of the repository kept in its folder is no repository of its own
-        # there (ENG-441).
-        enclosed.difference_update(self.chain_of(pid))
-        for q in list(self._all_projects().values()):
-            if q.merged_into is not None or q.id == pid:
-                continue
-            chain = self.chain_of(q.id)
-            if pid in chain:
-                inner = chain[: chain.index(pid)]
-            else:
-                at = next(
-                    (i for i, ancestor in enumerate(chain) if ancestor in enclosed),
-                    None,
-                )
-                if at is None or q.tenant != outer:
-                    continue
-                inner = chain[: at + 1]
-            if any(self.project(x).boundary for x in inner) or q.tenant == pid:
-                continue
-            self._put_project(dataclasses.replace(q, tenant=pid))
 
     # -- checkouts -------------------------------------------------------------------
 
@@ -1017,20 +918,6 @@ class Membership:
                 "homes", where={"project": project_id, "rule": FOLDERLESS_RULE}
             )
         )
-
-    def _close_found(self, project_id: str) -> None:
-        """Close the migration's ``legacy`` questions about records that are
-        in a live project now: joined elsewhere, or their repository has come
-        back. A later yes would merge that project into the asking one.
-        Nothing where the project has no live checkout yet."""
-        if all(k.legacy for k in self._checkouts_of(project_id)):
-            return
-        for pr in self._open_proposals():
-            if pr.kind != LEGACY or pr.reason != LEGACY_NO_LIVE_CHECKOUT:
-                continue
-            legacy = pr.evidence.get("unresolved_project")
-            if isinstance(legacy, str) and self._canon(legacy) == project_id:
-                self._close(pr, "new", LEGACY_FOUND)
 
     def _put_checkout(self, k: Checkout) -> Checkout:
         self._put("checkout", _checkout_row(k))
@@ -1474,21 +1361,14 @@ class Membership:
     resolve = membership_resolve.resolve
     _resolve = membership_resolve._resolve
     _enclosing = membership_resolve._enclosing
-    _filed_tenant = membership_resolve._filed_tenant
-    _main_tenant = membership_resolve._main_tenant
-    _declares_boundary = membership_resolve._declares_boundary
-    _new_walls = membership_resolve._new_walls
-    _seen_in = membership_resolve._seen_in
     _of_store = membership_resolve._of_store
     _main_checkout = membership_resolve._main_checkout
     _bind_main_file = membership_resolve._bind_main_file
     _main_folder = membership_resolve._main_folder
     _repositorys = membership_resolve._repositorys
-    _passed_wall = membership_resolve._passed_wall
     _store_project = membership_resolve._store_project
     _split_before = membership_resolve._split_before
     _began_in = membership_resolve._began_in
-    _apart_from = membership_resolve._apart_from
     _split_off = membership_resolve._split_off
     _caller = membership_resolve._caller
     _resolve_repository = membership_resolve._resolve_repository
@@ -1707,6 +1587,7 @@ class Membership:
     _declared = membership_declare._declared
     _question_of = membership_declare._question_of
     _settle_part_questions = membership_declare._settle_part_questions
+    _close_found = membership_declare._close_found
     _declare = membership_declare._declare
     _declare_below_root = membership_declare._declare_below_root
     _declare_subproject = membership_declare._declare_subproject
@@ -1848,7 +1729,8 @@ class Membership:
     # -- record counts -------------------------------------------------------------------
 
     def _record_counts(self, project_id: str) -> tuple[int, int]:
-        """(memories, episodes) whose homes name the project."""
+        """(memories, episodes) whose homes name the project, the removed
+        ones aside."""
         return self._records_by_project([project_id]).get(
             self._canon(project_id), (0, 0)
         )
@@ -1863,9 +1745,11 @@ class Membership:
         members = [m for pid in wanted for m in index.get(pid, ())]
         counts: dict[str, list[int]] = {pid: [0, 0] for pid in wanted}
         if members:
-            for r in self._store.membership_rows(
-                "homes", column_in=("project", members)
-            ):
+            rows = self._store.membership_rows("homes", column_in=("project", members))
+            removed = self._store.removed_among([str(r["record_id"]) for r in rows])
+            for r in rows:
+                if r["record_id"] in removed:
+                    continue
                 tally = counts.setdefault(self._canon(str(r["project"])), [0, 0])
                 tally[0 if r["kind"] == "memory" else 1] += 1
         return {pid: (m, e) for pid, (m, e) in counts.items()}
@@ -1875,7 +1759,6 @@ class Membership:
     def _home_from(self, row: Mapping[str, Any], scopes: Iterable[str] = ()) -> Home:
         recorded = str(row["project"])
         chain: tuple[str, ...] = ()
-        tenant: str | None = None
         unresolved = False
         named: frozenset[str] = frozenset()
         if recorded == GLOBAL:
@@ -1886,7 +1769,6 @@ class Membership:
             chain = tuple(self.chain_of(project))
             known = self._all_projects().get(project)
             if known is not None:
-                tenant = known.tenant
                 unresolved = known.provisional in UNRESOLVED_STATES
         return Home(
             record_id=str(row["record_id"]),
@@ -1897,12 +1779,11 @@ class Membership:
             decided=str(row["decided"]),
             recorded_project=recorded,
             chain=chain,
-            tenant=tenant,
             unresolved=unresolved,
             named=named,
         )
 
-    # Homes, surfaces, run-state, anchoring and health (membership_queries.py).
+    # Homes, surfaces, run-state and anchoring (membership_queries.py).
     home = membership_queries.home
     homes = membership_queries.homes
     admit_recall = membership_queries.admit_recall
@@ -1914,8 +1795,6 @@ class Membership:
     anchor = membership_queries.anchor
     translate = membership_queries.translate
     same_repository = membership_queries.same_repository
-    retire_quiet = membership_queries.retire_quiet
-    health = membership_queries.health
 
     def why(self, record_id: str) -> Why:
         """``bettermemory project why <id>`` (design 8.10, E37 d): the
@@ -2093,7 +1972,6 @@ __all__ = [
     "NEW",
     "O",
     "OTHER_PROJECT",
-    "OTHER_TENANT",
     "OUTSIDE",
     "OUTSIDE_POLICY",
     "POOL_PREFILTER",
@@ -2128,7 +2006,6 @@ __all__ = [
     "LEGACY_SEPARATE",
     "EpisodeRef",
     "Handoff",
-    "Health",
     "HistoryReader",
     "Home",
     "ImportedProject",
@@ -2148,7 +2025,6 @@ __all__ = [
     "RecordHome",
     "Resolution",
     "TokenWriter",
-    "UnresolvedProject",
     "View",
     "Why",
     "admitted",

@@ -16,12 +16,12 @@ in order and the answer (or ``{"err": name}``), in `_plain`'s compact
 form.
 
 The fakes: the store answers ``recent`` to `events_since` and ``audits``
-to `events_of_kinds`; `bridged_session` answers ``bridge`` and
+of the session to `session_events_of_kinds`; `bridged_session` answers ``bridge`` and
 `_disabled_scopes_from_events` ``scopes``; the admission is a name, and
 `Admission.on(surface)` answers ``name@surface``; `settle_interrupted`
 raises ``raise`` (``[class, message]``) when given; `_probe_message`
-answers the case's report ``rep``; `_delivery_membership` answers ``dm`` (pairs)
-and `_rc3_admitted` ``rc3``; the recorder's write raises ``rraise``; a
+answers the case's report ``rep``; `_delivery_membership` answers ``dm``
+(pairs); the recorder's write raises ``rraise``; a
 case with ``sup`` runs inside `events.suppressed`. Event ids are minted
 ``E1``, ``E2``, ... in order. A report is ``{"v": verdict, "hits":
 [[id, score, relevance, scopes, snippet, matched, query, relevance_v2]],
@@ -114,18 +114,20 @@ class _Fakes:
         self.log: list[Any] = []
         self.minted = 0
 
-    def session_events_of_kinds(self, session: str, kinds: Any) -> list[Any]:
-        # `sessions.join_window` asks for the session's own /clear or
-        # /resume; the native build's trait answers the joined window.
-        return []
+    def session_events_of_kinds(
+        self, session: str, kinds: Any, *, since: datetime | None = None
+    ) -> list[Any]:
+        if since is None:
+            # `sessions.join_window` asks for the session's own /clear or
+            # /resume; the native build's trait answers the joined window.
+            return []
+        self.log.append(["seok", session, list(kinds), since])
+        rows = self.case.get("audits", [])
+        return [dict(e) for e in rows if e.get("session") == session]
 
     def events_since(self, since: datetime) -> list[dict[str, Any]]:
         self.log.append(["es", since])
         return [dict(e) for e in self.case.get("recent", [])]
-
-    def events_of_kinds(self, kinds: Any, *, since: datetime) -> list[dict[str, Any]]:
-        self.log.append(["eok", list(kinds), since])
-        return [dict(e) for e in self.case.get("audits", [])]
 
     def bridged(
         self, events_: list[Any], *, harness_session: str, worktree_root: str | None
@@ -188,10 +190,6 @@ class _Fakes:
     def membership(self, resolution: Any, admission: Any) -> dict[str, Any]:
         self.log.append(["dm", resolution, admission.name])
         return dict(self.case.get("dm", [["checkout", None], ["membership_rule", "r"]]))
-
-    def rc3(self, memories: Any, caller: Any, *, project_only: bool) -> list[str]:
-        self.log.append(["rc3", list(memories), caller.worktree_root, project_only])
-        return list(self.case.get("rc3", []))
 
     def forget(self, key: tuple[str, str]) -> None:
         self.log.append(["forget", list(key)])
@@ -256,7 +254,6 @@ def _run(kind: str, case: dict[str, Any]) -> dict[str, Any]:
         mock.patch.object(recall_settle, "_probe_message", f.probe),
         mock.patch.object(recall_prompt, "log", f),
         mock.patch.object(recall_prompt, "_delivery_membership", f.membership),
-        mock.patch.object(recall_prompt, "_rc3_admitted", f.rc3),
         mock.patch.object(recall_prompt, "Recorder", f.recorder),
         mock.patch.object(audit, "generate_ulid", f.mint),
     ]
@@ -283,9 +280,6 @@ def _run(kind: str, case: dict[str, Any]) -> dict[str, Any]:
                 case.get("held", []),
             )
         state = SimpleNamespace(forget=f.forget)
-        chosen = [
-            (SimpleNamespace(id=i), None, None, None) for i in case.get("chosen", [])
-        ]
         return recall_prompt._record_delivery(
             turn,
             report,
@@ -294,9 +288,7 @@ def _run(kind: str, case: dict[str, Any]) -> dict[str, Any]:
             shown_ids=case.get("shown", []),
             event_id=case.get("eid", "D1"),
             segment=case.get("seg", 1),
-            chosen=chosen,  # type: ignore[arg-type]
             suppressed=case.get("supp", []),
-            rc3_candidates=case.get("cand", []),
         )
 
     with contextlib.ExitStack() as stack:
@@ -438,42 +430,29 @@ def _hold_cases() -> list[dict[str, Any]]:
 
 
 def _deliv_cases() -> list[dict[str, Any]]:
-    a, b, c = (
-        "01HZZZZZZZZZZZZZZZZZZZZZZA",
-        "01HZZZZZZZZZZZZZZZZZZZZZZB",
-        "01HZZZZZZZZZZZZZZZZZZZZZZC",
-    )
+    a, b = "01HZZZZZZZZZZZZZZZZZZZZZZA", "01HZZZZZZZZZZZZZZZZZZZZZZB"
     return [
         {},
         {
             "block": "Recalled: one\nhi é\U0001f600",
             "shown": [a],
-            "chosen": [a, b],
-            "cand": [a, b, c],
-            "rc3": [a, b, c],
             "rep": {"hits": [_HIT, _HIT2], "pq": "q"},
         },
         {
             "surface": "search_unscoped",
             "mode": "everywhere",
-            "rc3": [c, c],
-            "chosen": [c],
             "shown": [],
         },
         {"rraise": "locked", "shown": [a]},
         {"tel": False, "sup": True, "sm": "vector", "pid": "P", "tp": "/t", "seg": 0},
         {"supp": [{"id": "m9", "why": "held"}], "eid": "", "block": ""},
-        {
-            "dm": [["rc3_admitted", "x"], ["event_id", "over"], ["checkout", None]],
-            "rc3": [a],
-        },
+        {"dm": [["event_id", "over"], ["checkout", None]]},
         {
             "key": ["codex", "K"],
             "wt": "/w",
             "res": "R",
             "seg": -2,
             "shown": [b, a],
-            "chosen": [a],
         },
     ]
 

@@ -10,12 +10,11 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use bettermemory_core::fsdata::{
-    Access, Flavour, Fs, Kind, MemFs, Node, OsError, PyErr, Refused, Stat, StatResult,
+    Access, Flavour, Fs, Kind, MemFs, Node, OsError, PyErr, Refused, Stat, StatResult, SF_DATALESS,
+    WINDOWS_RECALL,
 };
 use bettermemory_core::gitfile_rule::format::GitFacts;
-use bettermemory_core::gitobjects::files::{
-    ObjectReader, Stop, RECALL_ON_DATA_ACCESS, SF_DATALESS,
-};
+use bettermemory_core::gitobjects::files::{ObjectReader, Stop};
 use serde_json::{json, Value};
 
 /// The generator's `_spelled`: hex text, or pieces of hex and runs.
@@ -118,10 +117,10 @@ impl<F: Fs> Fs for Claims<F> {
         let mut st = self.inner.borrow().stat(path)?;
         match self.claims.get(path) {
             Some('f') => st.flags |= SF_DATALESS,
-            Some('a') => st.file_attributes |= RECALL_ON_DATA_ACCESS,
+            Some('a') => st.file_attributes |= WINDOWS_RECALL,
             Some('o') => {
                 st.flags |= !SF_DATALESS;
-                st.file_attributes |= !RECALL_ON_DATA_ACCESS;
+                st.file_attributes |= !WINDOWS_RECALL;
             }
             Some('r') => st.kind = Kind::Regular,
             _ => {}

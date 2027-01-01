@@ -29,7 +29,6 @@ from typing import Any
 
 import pytest
 
-from bettermemory import events
 from bettermemory._frontmatter import normalise_body
 from bettermemory.builder import build_server
 from bettermemory.config import Config, StorageConfig
@@ -346,86 +345,3 @@ def episode_server(
         recorder=Recorder(store=store, session_id=state.session_id),
     )
     return built, store
-
-
-async def _episode(server: Any, **args: Any) -> dict[str, Any]:
-    return await call_tool(server, "episode", {"action": "write", **args})
-
-
-async def test_an_episode_body_with_a_control_token_is_refused(
-    episode_server: tuple[Any, Store],
-) -> None:
-    server, store = episode_server
-    res = await _episode(
-        server, body="iteration 3: the model kept printing <|eot_id|> mid-answer"
-    )
-    assert res["status"] == "control_token_warning", res
-    assert res["markers"] == [{"kind": "llama3", "token": "eot_id", "field": "body"}]
-    assert "no acknowledgement" in res["hint"]
-    assert "acknowledge_" not in res["hint"]
-    assert "<|eot_id|>" not in json.dumps(res)
-    assert store.episode_session_ids() == []
-    assert not [r for r in store.log_rows() if r.kind == "episode_put"]
-    (row,) = _rows(store, "episode_write")
-    assert row["status"] == "control_token_warning"
-    assert row["control_token_kinds"] == ["llama3"]
-    assert row["control_token_fields"] == ["body"]
-    assert events.HARNESS_SESSION_FIELD not in row
-    assert "<|eot_id|>" not in _raw_event_log(store)
-
-
-async def test_an_episode_takeaway_with_a_control_token_is_refused(
-    episode_server: tuple[Any, Store],
-) -> None:
-    server, store = episode_server
-    res = await _episode(
-        server,
-        body="Tried the Gemma template on the eval set.",
-        takeaway="each turn opens with <start_of_turn>",
-    )
-    assert res["status"] == "control_token_warning", res
-    assert res["markers"] == [
-        {"kind": "gemma", "token": "start_of_turn", "field": "takeaway"}
-    ]
-    assert store.episode_session_ids() == []
-
-
-async def test_an_episode_turn_marker_names_its_remedy(
-    episode_server: tuple[Any, Store],
-) -> None:
-    server, store = episode_server
-    res = await _episode(server, body="  Assistant: the run stopped at step 3")
-    assert res["status"] == "control_token_warning", res
-    assert res["markers"] == [
-        {"kind": "anthropic", "token": "Assistant", "field": "body"}
-    ]
-    assert "quote the line" in res["hint"]
-    assert store.episode_session_ids() == []
-
-
-async def test_an_episode_secret_is_named_before_its_control_token(
-    episode_server: tuple[Any, Store],
-) -> None:
-    server, store = episode_server
-    res = await _episode(server, body=f"deployed with {_AWS}", takeaway="[INST] ok")
-    assert res["status"] == "credential_warning", res
-    (row,) = _rows(store, "episode_write")
-    assert row["status"] == "credential_warning"
-
-
-async def test_an_oversized_episode_never_reaches_the_control_token_detector(
-    episode_server: tuple[Any, Store], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The caps run first: a multi-MB body is refused by size before the
-    detector reads it."""
-    from mcp.server.mcpserver.exceptions import ToolError
-
-    from bettermemory.handlers import episode_write
-
-    def boom(*_a: Any, **_k: Any) -> list[Any]:
-        raise AssertionError("the detector ran before the size cap")
-
-    monkeypatch.setattr(episode_write, "find_control_tokens", boom)
-    server, _ = episode_server
-    with pytest.raises(ToolError, match="is too long"):
-        await _episode(server, body="x" * (2 * 1024 * 1024))

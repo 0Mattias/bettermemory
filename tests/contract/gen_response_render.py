@@ -61,10 +61,11 @@ _DRIFT_FIELDS = (
 )
 
 
-def _parse_claim(raw: str) -> Any:
+def _parse_claim(raw: str, *, cap: int = 0) -> Any:
     for kind in ("path", "absent", "symbol"):
         if raw.startswith(kind + ":"):
-            return SimpleNamespace(kind=kind, rel_path=raw[len(kind) + 1 :])
+            rel = raw[len(kind) + 1 :]
+            return SimpleNamespace(kind=kind, rel_path=rel, render=lambda: raw)
     raise ValueError(raw)
 
 
@@ -81,7 +82,7 @@ def _patched(sep: str | None) -> Iterator[None]:
 
 def _drift(d: dict[str, Any]) -> Any:
     fields = {k: list(d.get(k, [])) for k in _DRIFT_FIELDS}
-    return SimpleNamespace(**fields, anchor=d.get("anchor"))
+    return SimpleNamespace(**fields, anchor=d.get("anchor"), root=None)
 
 
 def _memory(**f: Any) -> dict[str, Any]:
@@ -180,6 +181,12 @@ def _hits() -> list[Any]:
         {"superseded_by": []},
         {"superseded_by": [[1]]},
         {"superseded_by": {"id": 1}},
+        {"cut": True},
+        {"cut": False},
+        {"body": "a part", "part": {"from": 0, "to": 6, "of": 9, "read_on": "call"}},
+        {"body": "b", "part": None, "use_token": "t"},
+        {"_superseded_by": ["r"], "cut": True},
+        {"_disputed_by": [["z", "cf-1"]], "contradicts": [{"id": "c1"}]},
         {"held": True},
         {"held": "yes"},
         {"held": 0},
@@ -194,13 +201,7 @@ def _hits() -> list[Any]:
         },
         {"staleness_verdict": "stale", "commit_drift_count": 3},
         {
-            "recent_negative_outcomes": [
-                {
-                    "count_in_window": 2,
-                    "outcome": "ignored",
-                    "most_recent_ts": "2026-01-02T03:04:05Z",
-                }
-            ]
+            "_marked_wrong": "2026-01-02T03:04:05Z",
         },
         {"verification": 5},
         {"verification": None},
@@ -246,6 +247,11 @@ def _states() -> list[tuple[Any, Any, Any]]:
         {"updated": "u"},
         {"updated": 1, "created": 1.0},
         {"updated": True, "created": 1},
+        {"part": {"from": 0, "to": 1, "of": 2, "read_on": "call"}},
+        {"part": None},
+        {"_superseded_by": ["r"], "confidence": "high"},
+        {"held": True},
+        {"_disputed_by": [["z", "cf-1"]]},
         {"last_verified_at": "v"},
         {"last_verified_at": None},
         {"verification": {"status": None, "age_days": 3, "recommendation": "r"}},

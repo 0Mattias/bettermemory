@@ -30,7 +30,8 @@ use zeroize::Zeroizing;
 
 use super::create::{with_suffix, Provider};
 use super::open::{replace_atomic, WritableStore};
-use super::{log_row, sqlite_text_error, StoreError, LOG_SELECT};
+use super::{log_row_any, StoreError, LOG_SELECT};
+use crate::fsutil::read_bytes_retrying;
 use crate::log::{fingerprint, head_file_text, Key, KeyRing, LogRow};
 use crate::pyvalue::{PyError, PyValue};
 use crate::unicode;
@@ -387,27 +388,18 @@ pub(super) fn native_origin(kind: &str, payload: &PyValue) -> bool {
     }
 }
 
-/// `log.last_row` as `append_row` reads it: every column as `log._row`
-/// reads it (`str()` of a BLOB or a number); a text that is not UTF-8 is
-/// the OperationalError sqlite3's fetch raises.
+/// The row that `log.append_row` chains to. Of a text in it that is not UTF-8
+/// it takes the stand-in of [`log_row_any`], as damage to the row is
+/// `log verify`'s to report and stops no write.
 pub(super) fn last_row(conn: &Connection) -> Result<Option<LogRow>, WriteError> {
-    const COLUMNS: [&str; 7] = ["seq", "ts", "session", "kind", "payload", "prev_mac", "mac"];
     let mut statement = conn.prepare(&format!("{LOG_SELECT} ORDER BY seq DESC LIMIT 1"))?;
     let mut rows = statement.query([])?;
     let Some(row) = rows.next()? else {
         return Ok(None);
     };
-    match log_row(row) {
+    match log_row_any(row) {
         Ok(read) => Ok(Some(read)),
         Err(StoreError::Sqlite(e)) => Err(e.into()),
-        Err(StoreError::NotUtf8 { column, .. }) => {
-            let at = COLUMNS.iter().position(|c| *c == column).unwrap_or(0);
-            let raw = row.get_ref(at)?.as_bytes().unwrap_or_default();
-            Err(WriteError::Refused {
-                class: "OperationalError",
-                text: Some(sqlite_text_error(column, raw)),
-            })
-        }
         // `int(raw[0])` of the rowid alias: no other error is read.
         Err(_) => Err(WriteError::Refused {
             class: "TypeError",
@@ -419,7 +411,8 @@ pub(super) fn last_row(conn: &Connection) -> Result<Option<LogRow>, WriteError> 
 /// `KeyRing.load_current` as `_signing_key` reads it: None when there is
 /// no key file or it cannot be read (`KeyUnreadableError`).
 pub(super) fn load_current(keys_dir: &Path, store_id: &str) -> Option<Key> {
-    let bytes = Zeroizing::new(fs::read(keys_dir.join(format!("{store_id}.key"))).ok()?);
+    let bytes =
+        Zeroizing::new(read_bytes_retrying(&keys_dir.join(format!("{store_id}.key"))).ok()?);
     Some(Key::new(bytes.to_vec()))
 }
 
@@ -522,43 +515,19 @@ pub(super) fn move_head(
     }
     hook(WriteBoundary::HeadLocked);
     let ring = KeyRing {
-        head_file: fs::read(path).ok(),
+        head_file: read_bytes_retrying(path).ok(),
         ..KeyRing::default()
     };
-    // `read_head` catches OSError, ValueError, KeyError and TypeError: a
-    // head that does not read is written over. OverflowError and
-    // RecursionError escape it and `_move_head`, raising out of the
-    // committed call; native leaves the head and reports it.
-    match ring.read_head() {
-        Ok(Some(current)) => {
-            let ahead = match &current.seq {
-                PyValue::Int(text) => text
-                    .parse::<i128>()
-                    .map_or(!text.starts_with('-'), |s| s >= i128::from(row.seq)),
-                _ => false,
-            };
-            if ahead {
-                return Ok(HeadMove::Ahead);
-            }
-        }
-        Ok(None) => {}
-        Err(e) => {
-            let message = match e {
-                PyError::OverflowError => "cannot convert float infinity to integer",
-                PyError::RecursionError => {
-                    let text = ring
-                        .head_file
-                        .as_deref()
-                        .and_then(|bytes| std::str::from_utf8(bytes).ok())
-                        .unwrap_or_default();
-                    crate::json::reading_recursion_message(&unicode::cps(text))
-                }
-                _ => return Err(py_error(e)),
-            };
-            return Err(WriteError::Refused {
-                class: e.name(),
-                text: Some(message.to_string()),
-            });
+    // A head that does not read as one is written over.
+    if let Some(current) = ring.read_head() {
+        let ahead = match &current.seq {
+            PyValue::Int(text) => text
+                .parse::<i128>()
+                .map_or(!text.starts_with('-'), |s| s >= i128::from(row.seq)),
+            _ => false,
+        };
+        if ahead {
+            return Ok(HeadMove::Ahead);
         }
     }
     let ts = match provider.log_now() {

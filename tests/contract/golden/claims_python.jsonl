@@ -73,10 +73,10 @@
 {"a":["p::N=-(0j)"],"f":"parse_claim","o":["literal","p","N","(-0-0j)"]}
 {"a":["N = -(0j)"],"f":"rhs_repr","o":"(-0-0j)"}
 {"a":["literal","p","N","-(0j)"],"f":"claim_is_addressable","o":true}
-{"a":["p::N=1e999j"],"f":"parse_claim","o":["literal","p","N","infj"]}
+{"a":["p::N=1e999j"],"f":"parse_claim","o":{"m":"claim value '1e999j' cannot be kept: Python writes it as infj, which is no literal \u2014 claim the path alone","raised":"ValueError"}}
 {"a":["N = 1e999j"],"f":"rhs_repr","o":"infj"}
 {"a":["literal","p","N","1e999j"],"f":"claim_is_addressable","o":true}
-{"a":["p::N=-1e999-1e999j"],"f":"parse_claim","o":["literal","p","N","(-inf-infj)"]}
+{"a":["p::N=-1e999-1e999j"],"f":"parse_claim","o":{"m":"claim value '-1e999-1e999j' cannot be kept: Python writes it as (-inf-infj), which is no literal \u2014 claim the path alone","raised":"ValueError"}}
 {"a":["N = -1e999-1e999j"],"f":"rhs_repr","o":"(-inf-infj)"}
 {"a":["literal","p","N","-1e999-1e999j"],"f":"claim_is_addressable","o":true}
 {"a":["p::N=[1+1j]"],"f":"parse_claim","o":["literal","p","N","[(1+1j)]"]}

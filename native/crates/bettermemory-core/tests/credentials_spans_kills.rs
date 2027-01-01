@@ -5,7 +5,7 @@
 //! marker list that counts a kind twice, a fold that compares whole dicts
 //! loosely or appends a key dict.update keeps in place.
 
-use bettermemory_core::builder::{fold_nullable, strip_titles};
+use bettermemory_core::builder::{fold_types, strip_titles};
 use bettermemory_core::credentials::{find_credential_markers_str, secret_spans_str};
 use bettermemory_core::json;
 use bettermemory_core::pyvalue::PyValue;
@@ -130,15 +130,23 @@ fn tree(text: &str) -> PyValue {
 }
 
 #[test]
-fn the_null_branch_is_exactly_one_pair() {
-    let mut t = tree(r#"{"anyOf": [{"type": "string"}, {"type": "null", "title": "N"}]}"#);
+fn one_branch_says_nothing_but_its_type() {
+    // Said of both types, a key would no longer say which one it is about.
+    let mut t =
+        tree(r#"{"anyOf": [{"type": "string", "title": "S"}, {"type": "null", "title": "N"}]}"#);
     let before = t.clone();
-    fold_nullable(&mut t);
+    fold_types(&mut t);
     assert_eq!(t, before);
-    let mut t = tree(r#"{"anyOf": [{"type": "string"}, {"type": "NULL"}]}"#);
-    let before = t.clone();
-    fold_nullable(&mut t);
-    assert_eq!(t, before);
+    let mut t = tree(r#"{"anyOf": [{"type": "null", "title": "N"}, {"type": "string"}]}"#);
+    fold_types(&mut t);
+    assert_eq!(t, tree(r#"{"title": "N", "type": ["string", "null"]}"#));
+}
+
+#[test]
+fn only_null_itself_goes_last() {
+    let mut t = tree(r#"{"anyOf": [{"type": "NULL"}, {"type": "string"}]}"#);
+    fold_types(&mut t);
+    assert_eq!(t, tree(r#"{"type": ["NULL", "string"]}"#));
 }
 
 #[test]
@@ -146,7 +154,7 @@ fn an_existing_key_keeps_its_place() {
     let mut t = tree(
         r#"{"description": "d", "anyOf": [{"description": "e", "type": "string"}, {"type": "null"}], "z": 1}"#,
     );
-    fold_nullable(&mut t);
+    fold_types(&mut t);
     assert_eq!(
         t,
         tree(r#"{"description": "e", "z": 1, "type": ["string", "null"]}"#)
@@ -161,7 +169,7 @@ fn named_maps_are_descended_by_value_only() {
     assert_eq!(t, tree(r#"{"properties": {"title": {"type": "string"}}}"#));
     let mut t = tree(r#"{"properties": {"anyOf": [{"type": "string"}, {"type": "null"}]}}"#);
     let before = t.clone();
-    fold_nullable(&mut t);
+    fold_types(&mut t);
     assert_eq!(t, before);
     let mut t = tree(r#"{"default": null, "x": {"default": false, "d": {"default": null}}}"#);
     strip_titles(&mut t);

@@ -49,7 +49,9 @@ fn history(conn: &Connection) -> usize {
     h::read_snapshot(conn, || {
         let rows = h::rows_naming(conn, &cps("A"), &[]).expect("rows");
         let (found, _) = h::with_linking_versions(conn, &cps("A"), rows).expect("links");
-        h::with_restores(conn, found).expect("restores").len()
+        h::with_restores(conn, found, i64::MIN)
+            .expect("restores")
+            .len()
     })
     .expect("snapshot")
 }
@@ -165,9 +167,9 @@ fn a_payload_of_megabytes_and_deep_nesting_does_not_panic() {
         mac: "m".into(),
     };
     let deep = "{\"a\":".repeat(1_000_000) + "1" + &"}".repeat(1_000_000);
-    assert_eq!(h::payload(&row(deep)), Err(PyError::RecursionError));
+    assert!(h::payload(&row(deep)).is_none());
     let wide = format!("{{\"x\": \"{}\"}}", "y".repeat(4_000_000));
-    assert!(h::payload(&row(wide)).expect("read").is_some());
+    assert!(h::payload(&row(wide)).is_some());
 }
 
 #[test]
@@ -190,5 +192,10 @@ fn the_seq_bounds_are_read_and_compared_whole() {
     assert_eq!(got, vec![-1, 0, i64::MAX]);
     let rows = h::rows_naming(&conn, &cps("A"), &[]).expect("rows");
     let found = rows.into_iter().map(|r| (r, None)).collect();
-    assert_eq!(h::with_restores(&conn, found).expect("restores").len(), 4);
+    assert_eq!(
+        h::with_restores(&conn, found, i64::MIN)
+            .expect("restores")
+            .len(),
+        4
+    );
 }

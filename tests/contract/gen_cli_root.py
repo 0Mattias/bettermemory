@@ -48,7 +48,6 @@ REPRODUCES = "3.13.13"
 #: The name, the module attribute of `bettermemory.cli`, the builder and
 #: the handler, in `_build_parser`'s order (without ``hook``).
 MODULES = [
-    ("health", "health_cmd", "add_subparser", "run"),
     ("init", "init_cmd", "add_subparser", "run"),
     ("migrate", "migrate", "add_subparser", "run"),
     ("export", "export", "add_subparser", "run"),
@@ -61,10 +60,9 @@ MODULES = [
     ("project", "project_cmd", "add_subparser", "run"),
     ("memory", "memory_move_cmd", "add_subparser", "run"),
     ("membership", "membership_cmd", "add_subparser", "run"),
-    ("eval", "eval_cmd", "add_subparser", "run"),
     ("review", "review_cmd", "add_subparser", "run"),
+    ("outside", "outside_cmd", "add_subparser", "run"),
     ("capture", "capture_cmd", "add_subparser", "run"),
-    ("recall", "recall_cmd", "add_subparser", "run"),
     ("rename-scope", "rename_scope", "add_subparser", "run"),
     ("try", "try_cmd", "add_subparser", "run"),
     ("backup", "backup_cmd", "add_subparser", "run"),
@@ -97,17 +95,17 @@ def _cases() -> list[list[str]]:
         ["--", "hook", "stop"],
         ["--", "hook", "prompt", "--quiet", "--dry-run", "--prompt", "p"],
         ["--", "hook", "start"],
-        ["--", "health"],
+        ["--", "doctor"],
         ["Hook", "stop"],
         ["--version"],
         ["--vers"],
-        ["--version", "health"],
+        ["--version", "doctor"],
         ["-h"],
-        ["health", "-h"],
+        ["doctor", "-h"],
         ["nope"],
-        ["health", "extra"],
+        ["doctor", "extra"],
         ["--opt"],
-        ["health", "--opt"],
+        ["doctor", "--opt"],
         ["", "x"],
     ]
     return cases

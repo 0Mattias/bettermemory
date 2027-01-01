@@ -325,11 +325,14 @@ fn a_root_or_unknown_home_disables_the_exemption() {
 }
 
 #[test]
-fn a_dot_in_the_last_part_is_a_file() {
-    let fs = MemFs::new(Flavour::Posix);
+fn a_dot_in_the_last_part_is_a_file_where_its_top_folder_is() {
+    let mut fs = MemFs::new(Flavour::Posix);
+    fs.insert(b"/srv", Node::Dir);
     let home = cps("/hd/u");
     for (s, want) in [
-        ("/api/v1/e.json", false),
+        ("/srv/v1/e.json", false),
+        ("/api/v1/e.json", true),
+        ("/e.json", true),
         ("/api/v1.0/e", true),
         ("/api/v1/", true),
         ("/a", false),
@@ -357,27 +360,19 @@ fn existence_follows_links() {
     };
     let home = cps("/m/hm");
     for (s, want) in [
-        ("/m/abs/sub/f.py", Ok(true)),
-        ("/m/abs", Ok(true)),
-        ("/m/dangling", Ok(false)),
-        ("/m/la", Ok(false)),
-        ("~/proj", Ok(true)),
-        ("~m/proj", Ok(true)),
-        ("~m\u{0}/x", Ok(false)),
-        ("~nobody/x", Err("RuntimeError")),
+        ("/m/abs/sub/f.py", true),
+        ("/m/abs", true),
+        ("/m/dangling", false),
+        ("/m/la", false),
+        ("~/proj", true),
+        ("~m/proj", true),
+        ("~m\u{0}/x", false),
+        ("~nobody/x", false),
     ] {
-        let got = path_exists(&fs, &cps(s), Some(&home), &mut users).map_err(|e| match e {
-            Raised::Home(_) => "RuntimeError",
-            other => panic!("{other:?}"),
-        });
-        assert_eq!(got, want, "{s}");
+        let got = path_exists(&fs, &cps(s), Some(&home), &mut users);
+        assert_eq!(got, Ok(want), "{s}");
     }
-    assert_eq!(
-        path_exists(&fs, &cps("~/x"), None, &mut users),
-        Err(Raised::Home(
-            bettermemory_core::verify_candidates::scan::HomeError
-        ))
-    );
+    assert_eq!(path_exists(&fs, &cps("~/x"), None, &mut users), Ok(false));
 }
 
 #[test]

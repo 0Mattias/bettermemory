@@ -9,6 +9,7 @@ that stayed true must not.
 from __future__ import annotations
 
 import asyncio
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -22,7 +23,7 @@ from bettermemory.identity import ENV_HARNESS_SESSION
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
-from bettermemory.verify_candidates import _RELATIVE_CITATION_RE
+from bettermemory.verify_candidates import _CITED_FILE_RE
 from bettermemory.verify_trees import Trees
 
 from ._mcp import call_tool
@@ -348,6 +349,101 @@ def test_the_commit_of_the_checked_value_is_no_drift(shop: Shop) -> None:
     assert shop.verdict(id) == RECOMMENDED
 
 
+@pytest.mark.parametrize("claims", [(), ("src/cart.ts",), ("src/app.py::expire",)])
+def test_the_commit_of_a_checked_file_is_no_drift(
+    shop: Shop, claims: tuple[str, ...]
+) -> None:
+    """The usual order of work: edit, check, then commit."""
+    old = {"src/cart.ts": "ttl = 48\n", "src/app.py": "def expire():\n    return 48\n"}
+    new = {"src/cart.ts": "ttl = 6\n", "src/app.py": "def expire():\n    return 6\n"}
+    shop.commit(old)
+    shop.put(new)
+    id = shop.checked("Carts expire after 6 hours, see src/cart.ts.", *claims)
+    assert shop.verdict(id) == FRESH
+    shop.put({"notes.md": "other work\n"})
+    shop.git("add", "notes.md")
+    shop.git("commit", "-q", "-m", "something else first")
+    assert shop.verdict(id) == FRESH
+    shop.commit(says="six hours")
+    assert shop.verdict(id) == FRESH
+    shop.commit({name: text.replace("6", "7") for name, text in new.items()})
+    assert shop.verdict(id) == RECOMMENDED
+
+
+@pytest.mark.parametrize("claims", [(), ("a.py::A=2", "b.py::B=2")])
+def test_checked_files_may_be_committed_one_after_another(
+    shop: Shop, claims: tuple[str, ...]
+) -> None:
+    shop.commit({"a.py": "A = 1\n", "b.py": "B = 1\n"})
+    shop.put({"a.py": "A = 2\n", "b.py": "B = 2\n"})
+    id = shop.checked("Both are two, see a.py and b.py.", *claims)
+    shop.git("commit", "-q", "-m", "the first", "a.py")
+    assert shop.verdict(id) == FRESH
+    shop.git("commit", "-q", "-m", "the second", "b.py")
+    assert shop.verdict(id) == FRESH
+    shop.commit({"b.py": "B = 1\n"})
+    # As the stamp's commit has it, and committed otherwise in between.
+    assert shop.verdict(id) == RECOMMENDED
+
+
+def test_a_checked_file_committed_with_another_text_asks_for_a_check(
+    shop: Shop,
+) -> None:
+    shop.commit({"src/cart.ts": "ttl = 48\n"})
+    shop.put({"src/cart.ts": "ttl = 6\n"})
+    id = shop.checked("Carts expire after 6 hours, see src/cart.ts.")
+    shop.commit({"src/cart.ts": "ttl = 12\n"})
+    assert shop.verdict(id) == RECOMMENDED
+    shop.commit({"src/cart.ts": "ttl = 48\n"})
+    # Back at the text the stamp's commit holds, which is not what was checked.
+    assert shop.verdict(id) == RECOMMENDED
+
+
+def test_a_new_and_a_deleted_file_are_compared_as_they_were_checked(
+    shop: Shop,
+) -> None:
+    shop.commit({"src/old.py": "A = 1\n", "src/app.py": "B = 1\n"})
+    shop.put({"src/new.py": "A = 1\n"})
+    (shop.root / "src/old.py").unlink()
+    id = shop.checked("src/old.py became src/new.py.")
+    assert shop.store.load_one(id).verified_blobs == {
+        "src/old.py": None,
+        "src/new.py": shop.git("hash-object", "src/new.py"),
+    }
+    shop.commit(says="move it")
+    assert shop.verdict(id) == FRESH
+    shop.commit({"src/new.py": "A = 2\n"})
+    assert shop.verdict(id) == RECOMMENDED
+
+
+def test_a_check_of_committed_files_keeps_nothing_more(shop: Shop) -> None:
+    shop.commit({"src/cart.ts": "ttl = 48\n"})
+    id = shop.checked("Carts expire after 48 hours, see src/cart.ts.")
+    assert shop.store.load_one(id).verified_blobs is None
+    assert '"verified_blobs"' not in shop.store.log_rows()[-1].payload
+    shop.put({"src/cart.ts": "ttl = 6\n"})
+    shop.check(id)
+    assert shop.store.load_one(id).verified_blobs is not None
+    shop.call("memory_update", id=id, content="Carts expire, see src/cart.ts.")
+    assert shop.store.load_one(id).verified_blobs is None
+
+
+def test_the_next_value_of_a_key_starts_unchecked(shop: Shop) -> None:
+    shop.commit({"src/cart.ts": "ttl = 48\n"})
+    shop.put({"src/cart.ts": "ttl = 6\n"})
+    slot = ["projects:shop", "key:cart-ttl"]
+    first = shop.call(
+        "memory_write", content="Six hours, see src/cart.ts.", scopes=slot, force=True
+    )
+    shop.check(first["id"])
+    assert shop.store.load_one(first["id"]).verified_blobs is not None
+    shop.call(
+        "memory_write", content="Nine hours, see src/cart.ts.", scopes=slot, force=True
+    )
+    (held,) = [m for m in shop.store.load_all() if "key:cart-ttl" in m.scopes]
+    assert held.verified_head is None and held.verified_blobs is None
+
+
 def test_a_change_taken_back_is_no_drift(shop: Shop) -> None:
     shop.commit({"src/app.py": "PORT = 1\n"})
     id = shop.checked("The port is set in src/app.py.")
@@ -432,6 +528,10 @@ def test_a_cited_file_is_compared_whatever_its_name(shop: Shop) -> None:
     for name, id in checked.items():
         assert shop.check(id)["verified_paths"] == [name]
     unchecked = {name: shop.write(f"See `{name}` for it.") for name in _NAMES}
+    # "Written in one file" against "written in another" is filed as a
+    # disagreement, which is not what is asked here.
+    for row in shop.store.list_conflicts():
+        shop.store.delete_conflict(row["id"])
     shop.commit({name: f"two {name}\n" for name in _NAMES})
     read = {name: shop.verdict(id) for name, id in checked.items()}
     assert read == dict.fromkeys(_NAMES, RECOMMENDED)
@@ -469,13 +569,48 @@ def test_prose_that_looks_like_a_path_asks_for_nothing(shop: Shop, text: str) ->
             ["src/a.py", "src/net.c", "main.c"],
         ),
         ("-leading.md /opt/x-y/src/cli.ts", []),
-        ("build/Makefile and docker/Dockerfile", []),
+        (
+            "build/Makefile and docker/Dockerfile, not a Makefile.",
+            ["build/Makefile", "docker/Dockerfile", "Makefile"],
+        ),
+        ("remakefile, Makefiles, Makefile/x and MyDockerfile", []),
     ],
 )
 def test_a_citation_ends_where_the_sentence_goes_on(
     text: str, cited: list[str]
 ) -> None:
-    assert [m.group(1) for m in _RELATIVE_CITATION_RE.finditer(text)] == cited
+    assert [m.group(1) for m in _CITED_FILE_RE.finditer(text)] == cited
+
+
+@pytest.mark.parametrize("name", ["Makefile", "docker/Dockerfile", "setup.cfg"])
+def test_a_commit_to_a_cited_file_asks_for_a_check(shop: Shop, name: str) -> None:
+    """Whether or not the file's name has an extension."""
+    shop.commit({name: "one\n", "a.py": "A = 1\n"})
+    id = shop.checked(f"The release is described in `{name}`.")
+    shop.commit({"a.py": "A = 2\n"})
+    assert shop.verdict(id) == FRESH
+    shop.commit({name: "two\n"})
+    assert shop.verdict(id) == RECOMMENDED
+
+
+@pytest.mark.parametrize(
+    "place", ["app.py::A", "app.py:1,3", "app.py#L3", "app.py:L3", "Makefile:all"]
+)
+def test_a_place_in_a_file_is_the_file(shop: Shop, place: str) -> None:
+    """As with the relative path, and with the full one outside backticks. The
+    full one in them was looked for by its whole spelling and called gone."""
+    shop.commit({"app.py": "A = 1\n", "Makefile": "all:\n", "b.txt": "b\n"})
+    id = shop.checked(f"The service starts in `{shop.root / place}`.")
+    shop.commit({"b.txt": "c\n"})
+    assert shop.verdict(id) == FRESH
+    shop.commit({"app.py": "A = 2\n", "Makefile": "none:\n"})
+    assert shop.verdict(id) == RECOMMENDED
+
+
+def test_a_mark_that_belongs_to_the_name_stays(shop: Shop) -> None:
+    name = "lib3.11:amd64.list" if os.name != "nt" else "lib3.11#amd64.list"
+    shop.commit({name: "x\n"})
+    assert shop.verdict(shop.write(f"The files are in `{shop.root / name}`.")) == FRESH
 
 
 # ---------------------------------------------------------------------------
@@ -536,7 +671,7 @@ def test_a_path_behind_a_closed_folder_is_not_called_missing(
         shown = shop.call("memory_show", id=id)
         assert shown["staleness_verdict"] == FRESH
         assert shown["paths"] == {f"{closed}/backup.sh": "unconfirmed: not_readable"}
-        assert shop.check(id)["verified_absent_paths"] == []
+        assert "verified_absent_paths" not in shop.check(id)
     finally:
         closed.chmod(0o700)
     (closed / "backup.sh").unlink()
@@ -556,3 +691,42 @@ def test_the_tenth_file_of_a_list_is_looked_at_too(shop: Shop) -> None:
     assert shop.check(checked)["verified_paths"] == names
     (shop.root / names[9]).unlink()
     assert FRESH not in (shop.verdict(id), shop.verdict(checked))
+
+
+# ---------------------------------------------------------------------------
+# A check makes a later warning no worse
+# ---------------------------------------------------------------------------
+
+
+def test_a_checked_claim_that_is_false_now_says_so(shop: Shop) -> None:
+    """After a check the reason counted the commits that touched the claims,
+    and never said that one of them no longer holds."""
+    shop.commit({"src/app.py": "PORT = 8080\n\n\ndef start():\n    pass\n"})
+    id = shop.checked(
+        "The app starts on 8080.", "src/app.py::PORT=8080", "src/app.py::start"
+    )
+    shop.put({"src/app.py": "PORT = 9000\n\n\ndef start():\n    pass\n"})
+    shown = shop.call("memory_show", id=id)
+    assert shown["staleness_verdict"] != FRESH, "a change not committed yet"
+    shop.commit(says="move the port")
+    for shown in (shop.call("memory_show", id=id), _hit(shop, id)):
+        reason = shown["reason"]
+        assert "No longer true in the code: src/app.py::PORT=8080" in reason
+        assert "is currently `9000`" in reason
+        assert reason.count("PORT=8080") == 1, reason
+
+    # And the check that is refused names the two calls that go through.
+    with pytest.raises(Exception, match="no longer hold") as refused:
+        shop.check(id)
+    assert "memory_update(id, content=" in str(refused.value)
+    assert "bettermemory memory verify <id> --claim" in str(refused.value)
+    text = "The app starts on 9000."
+    done = shop.call("memory_update", id=id, content=text, standing=0)
+    assert done["status"] == "committed" and shop.verdict(id) == FRESH
+
+
+def _hit(shop: Shop, id: str) -> dict[str, Any]:
+    found = asyncio.run(
+        call_tool(shop.server, "memory_search", {"query": "app starts"})
+    )
+    return next(row for row in found["result"] if row["id"] == id)

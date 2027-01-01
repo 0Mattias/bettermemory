@@ -274,14 +274,14 @@ fn build_pattern(family: &str, value: &str) -> Vec<u32> {
     let mut out = Vec::new();
     match family {
         "project_name" => {
-            out.extend(cps("(?<![A-Za-z0-9_.-])"));
+            out.extend(cps(r"(?<![A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff.-])"));
             for (i, seg) in value.split('-').enumerate() {
                 if i > 0 {
                     out.extend(cps("[-_.]"));
                 }
                 out.extend(escape(&cps(seg)));
             }
-            out.extend(cps(r"(?![A-Za-z0-9_-]|\.(?=\S))"));
+            out.extend(cps(r"(?![A-Za-z0-9_\u00c0-\u052f\u1e00-\u1fff-]|\.(?=\S))"));
         }
         "declared_root" => out.extend(escape(&cps(value))),
         "column" => {

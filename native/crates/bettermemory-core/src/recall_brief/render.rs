@@ -35,17 +35,21 @@ pub const KEPT: usize = 1_500;
 /// memory is shown by, and the longest its first two may be together.
 pub const OPENING_ONE: usize = 600;
 pub const OPENING_TWO: usize = 300;
-/// `_COUNT_ROOM`: room for the line that counts the rules left out.
-const COUNT_ROOM: usize = 80;
-/// `DISPUTED_MARK` and `CUT_MARK`.
+/// `_COUNT_ROOM` and `_NAMES_ROOM`: room for the line that counts the rules
+/// left out, and the most the one that names the current values left out
+/// takes.
+const COUNT_ROOM: usize = 130;
+const NAMES_ROOM: usize = 300;
+/// `DISPUTED_MARK`, `CHANGED_MARK`, `WAITS_MARK` and `CUT_MARK`.
 pub const DISPUTED_MARK: &str = "(disputed by another memory)";
+pub const CHANGED_MARK: &str = "(part of this changed since; memory_search finds the newer one)";
+pub const WAITS_MARK: &str =
+    "(a newer value waits for the user to confirm it; memory_search finds it)";
 pub const CUT_MARK: &str = "(cut here; memory_search finds the rest)";
 
 const INDENT: &str = "\n  ";
 /// `_RULE_LISTS`: the first two lists hold rules.
 const RULE_LISTS: usize = 2;
-/// What is kept for each list (`lay_out`'s table).
-const KEPT_FOR: [usize; 4] = [0, KEPT, KEPT, 0];
 
 /// `_STARTS_ITEM.pattern`, flags 0.
 pub const STARTS_ITEM_PATTERN: &str = r"[-*+•] |#+ |[|>]|[0-9]+[.)] ";
@@ -89,14 +93,22 @@ pub struct Item {
     pub disputed: bool,
     /// Who said a rule that is not the user's own statement; else empty.
     pub source: PyStr,
+    /// Whether a newer record says that a part of it changed.
+    pub changed: bool,
+    /// Whether a newer value of its slot waits for the user.
+    pub waits: bool,
+    /// What the files say against it; else empty.
+    pub untrue: PyStr,
 }
 
-/// `Layout`: each list's label and its printed items as `(id, text)`, and
-/// how many rules found no room.
+/// `Layout`: each list's label and its printed items as `(id, text)`, how
+/// many rules found no room, and the names of the current values that
+/// found none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub sections: Vec<(&'static str, Vec<(PyStr, PyStr)>)>,
     pub left_out: usize,
+    pub values_out: Vec<PyStr>,
 }
 
 impl Layout {
@@ -129,6 +141,9 @@ impl Layout {
             if at + 1 == RULE_LISTS && self.left_out > 0 {
                 lines.push(cps(&count_line(self.left_out, rules > 0)));
             }
+            if at == RULE_LISTS && !self.values_out.is_empty() {
+                lines.push(values_line(&self.values_out));
+            }
         }
         if lines.is_empty() {
             return PyStr::new();
@@ -145,10 +160,36 @@ impl Layout {
 /// `_count_line(count, after_others)`.
 fn count_line(count: usize, after_others: bool) -> String {
     let more = if after_others { " more" } else { "" };
-    if count == 1 {
-        return format!("1{more} rule did not fit; memory_search finds it.");
+    let noun = if count == 1 { "rule" } else { "rules" };
+    format!(
+        "{count}{more} {noun} did not fit. Before you change something, \
+         memory_search for it: that finds the ones about it."
+    )
+}
+
+/// `_values_line(names)`: names the current values that found no room, up
+/// to `NAMES_ROOM`.
+fn values_line(names: &[PyStr]) -> PyStr {
+    let noun = if names.len() == 1 { "value" } else { "values" };
+    let mut line = cps(&format!(
+        "{} current {noun} did not fit; memory_search finds each by name:",
+        names.len()
+    ));
+    let mut room = NAMES_ROOM - line.len() - 6;
+    let mut listed = 0;
+    for name in names {
+        let Some(left) = room.checked_sub(name.len() + 2) else {
+            break;
+        };
+        room = left;
+        line.extend(cps(if listed == 0 { " " } else { ", " }));
+        line.extend(name.clone());
+        listed += 1;
     }
-    format!("{count}{more} rules did not fit; memory_search finds them.")
+    if listed < names.len() {
+        line.extend(cps(if listed == 0 { " ..." } else { ", ..." }));
+    }
+    line
 }
 
 fn is_break(c: u32) -> bool {
@@ -299,23 +340,35 @@ fn printed(block: &Block<'_>, share: Option<usize>) -> Option<PyStr> {
         cut = true;
     }
     let item = block.item;
-    let mut marks: Vec<String> = Vec::new();
+    let mut marks: Vec<PyStr> = Vec::new();
     if cut {
-        marks.push(CUT_MARK.to_owned());
+        marks.push(cps(CUT_MARK));
     }
     if item.said > 1 {
-        marks.push(format!("(said {} times)", item.said));
+        marks.push(cps(&format!("(said {} times)", item.said)));
     }
     if item.disputed {
-        marks.push(DISPUTED_MARK.to_owned());
+        marks.push(cps(DISPUTED_MARK));
+    }
+    if item.changed {
+        marks.push(cps(CHANGED_MARK));
+    }
+    if item.waits {
+        marks.push(cps(WAITS_MARK));
+    }
+    if !item.untrue.is_empty() {
+        // `CHECK_MARK`.
+        marks.push(
+            [
+                cps("(check before you rely on it: "),
+                item.untrue.clone(),
+                cps(")"),
+            ]
+            .concat(),
+        );
     }
     if !item.source.is_empty() {
-        let source: String = item
-            .source
-            .iter()
-            .filter_map(|&c| char::from_u32(c))
-            .collect();
-        marks.push(format!("[source: {source}]"));
+        marks.push([cps("[source: "), item.source.clone(), cps("]")].concat());
     }
     let mut out = cps("- ");
     let name = join_words(&item.name);
@@ -326,7 +379,7 @@ fn printed(block: &Block<'_>, share: Option<usize>) -> Option<PyStr> {
     out.extend_from_slice(kept);
     for mark in marks {
         out.push(0x20);
-        out.extend(cps(&mark));
+        out.extend(mark);
     }
     Some(out)
 }
@@ -393,7 +446,7 @@ fn fitting(
         return done(lists, shown, true);
     }
     shown = all_printed(&value_blocks, Some(VALUE_SHARE));
-    let room = room - cost(LABELS[2], &shown).min(KEPT);
+    let room = room - kept_for_values(&shown, value_blocks.len());
     if costs(&lists) <= room {
         return done(lists, shown, true);
     }
@@ -421,41 +474,77 @@ fn fitting(
     done([last(&short[0]), last(&short[1])], shown, false)
 }
 
+/// `_kept_for_values(printed, asked)`: what the rules leave for the values.
+fn kept_for_values(printed: &[(PyStr, PyStr)], asked: usize) -> usize {
+    let takes = cost(LABELS[2], printed);
+    let kept = takes.min(KEPT) + NAMES_ROOM + 1;
+    if printed.len() == asked && takes <= kept {
+        return takes;
+    }
+    kept
+}
+
+/// `_that_fit(texts, left)`: the items of a list that fit `left`.
+fn that_fit(texts: &[(PyStr, PyStr)], mut left: usize) -> Printed {
+    let mut fits = Vec::new();
+    for (id, text) in texts {
+        if text.len() < left {
+            left -= text.len() + 1;
+            fits.push((id.clone(), text.clone()));
+        }
+    }
+    fits
+}
+
 /// `lay_out(rules, everywhere, values, recent)`: what of the four lists
 /// fits `CEILING`, in their order.
 pub fn lay_out(lists: [&[Item]; 4]) -> Result<Layout, BriefTextError> {
-    let [rules, everywhere, values, recent] = lists;
+    let [rules, everywhere, slots, recent] = lists;
     let mut room = CEILING - HEADER.len();
-    let ([rules, everywhere, values], asked, fit) = fitting([rules, everywhere], values, room)?;
+    let ([rules, everywhere, values], asked, fit) = fitting([rules, everywhere], slots, room)?;
     if !fit {
         room -= COUNT_ROOM;
     }
     let recent = all_printed(&blocks(recent, false)?, Some(VALUE_SHARE));
-    let texts = [rules, everywhere, values, recent];
-    let takes: Vec<usize> = LABELS
+    let named: Vec<(&PyStr, PyStr)> = blocks(slots, false)?
         .iter()
-        .zip(&texts)
-        .map(|(label, list)| cost(label, list))
+        .map(|block| (&block.item.id, join_words(&block.item.name)))
         .collect();
+    let texts = [rules, everywhere, values, recent];
+    // What the lists before each one leave for it.
+    let kept = [
+        0,
+        cost(LABELS[1], &texts[1]).min(KEPT),
+        kept_for_values(&texts[2], named.len()),
+        0,
+    ];
     let mut sections = Vec::with_capacity(LABELS.len());
-    for (at, list) in texts.into_iter().enumerate() {
-        let later: usize = (at + 1..LABELS.len())
-            .map(|after| takes[after].min(KEPT_FOR[after]))
-            .sum();
-        let mut left = room.saturating_sub(later + LABELS[at].len() + 1);
-        let mut fits = Vec::new();
-        for (id, text) in list {
-            if text.len() < left {
-                left -= text.len() + 1;
-                fits.push((id, text));
+    let mut values_out: Vec<PyStr> = Vec::new();
+    for (at, list) in texts.iter().enumerate() {
+        let later: usize = kept[at + 1..].iter().sum();
+        let left = room.saturating_sub(later + LABELS[at].len() + 1);
+        let (mut fits, mut names) = (that_fit(list, left), 0);
+        while at == RULE_LISTS && fits.len() < named.len() {
+            // The line that names the ones left out may cost another its room.
+            values_out = named
+                .iter()
+                .filter(|(id, _)| !fits.iter().any(|(found, _)| found == *id))
+                .map(|(_, name)| name.clone())
+                .collect();
+            let takes = values_line(&values_out).len() + 1;
+            if takes <= names {
+                break;
             }
+            names = takes;
+            fits = that_fit(list, left.saturating_sub(names));
         }
-        room -= cost(LABELS[at], &fits);
+        room -= cost(LABELS[at], &fits) + names;
         sections.push((LABELS[at], fits));
     }
     let shown: usize = sections[..RULE_LISTS].iter().map(|(_, i)| i.len()).sum();
     Ok(Layout {
         sections,
         left_out: asked - shown,
+        values_out,
     })
 }

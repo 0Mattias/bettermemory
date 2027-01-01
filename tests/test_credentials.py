@@ -104,6 +104,9 @@ def test_placeholder_values_do_not_fire() -> None:
         "password = dummy_password_123",
         "api_key = test_api_key_12345",
         "secret = example_secret_1234",
+        # Typed at full width, as a Japanese input method does.
+        "password = dummy_password_１２３",
+        "password = ｃｈａｎｇｅｍｅ１２３４５",
     ):
         assert find_credential_markers(body) == [], body
 

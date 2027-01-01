@@ -43,6 +43,7 @@ import unicodedata
 from collections.abc import Callable, Iterator
 from typing import Any
 
+from bettermemory import disk_answers
 from bettermemory import verify_candidates as vc
 
 from ._common import has_surrogate, jsonl
@@ -161,6 +162,22 @@ PATHS = [
     "/a/foo.py:1\n",
     "/a/foo.py:1\n.",
     "/a/foo.py:1\n\n",
+    "/a/foo.py::Name.method",
+    "/a/foo.py:1,3",
+    "/a/foo.py#L3",
+    "/a/foo.py#L3:5",
+    "/a/foo.py: what it does",
+    "/a/Makefile:all",
+    "/a/.env:KEY",
+    "C:\\a\\foo.py::f",
+    "/a/lib6:amd64.list",
+    "/a/lib3.11:amd64.list",
+    "/a/#foo.py#",
+    "/a/:foo.py#x",
+    "/a/foo.:x",
+    "/a/foo.abcdefghij:x",
+    "/a/foo.abcdefghijk:x",
+    "/a.d/foo:x",
     "/a/b:c:1",
     "/a/:1",
     "a\n/b:1",
@@ -1229,6 +1246,10 @@ class _KeysRun:
             patch.object(os, "lstat", traced["lstat"]),
             patch.object(os, "stat", traced["stat"]),
             patch.object(os, "readlink", traced["readlink"]),
+            # The disk is asked whether it answers before anything is read of
+            # it: a call the native side keeps out of what it traces.
+            patch.object(disk_answers, "answers", lambda _path: True),
+            patch.object(vc, "answers", lambda _path: True),
         ):
             try:
                 got = fn()

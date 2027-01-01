@@ -17,6 +17,7 @@ import re
 import sqlite3
 import sys
 import tempfile
+import threading
 import unicodedata
 import warnings
 from collections.abc import Callable
@@ -25,6 +26,8 @@ from pathlib import Path
 
 import pytest
 
+from bettermemory import location_reads
+from tests.contract import gen_location_reads
 from tests.contract._diff import _differing
 from tests.contract._sandbox import Scrubber
 from tests.contract.kinds import call_sites, writable_kinds
@@ -921,7 +924,9 @@ _FORWARDING = frozenset(
     {
         "events.py record_event(kind)",
         "handlers/_guard.py record(deps)",
+        "handlers/restore.py record(deps)",
         "handlers/standing_review.py record(deps)",
+        "handlers/update.py record(deps)",
         "handlers/write.py record(deps)",
         "key_lifecycle.py _append(kind)",
         "log.py _append(kind)",
@@ -993,3 +998,21 @@ def test_scrubber_keeps_what_the_run_did_not_mint() -> None:
     assert scrub.text("8081851b1353b84897f648a4c366460539280d68") == (
         "8081851b1353b84897f648a4c366460539280d68"
     )
+
+
+def test_a_read_still_running_is_not_left_in_flight_by_a_fresh_board() -> None:
+    """The cases of `gen_location_reads` each run on a board of their own. A
+    slow read of the generator before them that landed meanwhile stayed in
+    flight for the rest of the process."""
+    release = threading.Event()
+    waiting = location_reads.bounded_read("/slow", "x", release.wait, 0.01)
+    assert waiting is location_reads.UNANSWERED
+    threading.Timer(0.1, release.set).start()
+    gen_location_reads._run(
+        {
+            "calls": [gen_location_reads.one(["/a", "x", "h:k"], 0.5)],
+            "slots": 64,
+            "handoff": 0.01,
+        }
+    )
+    assert "/slow" not in location_reads._FLIGHTS

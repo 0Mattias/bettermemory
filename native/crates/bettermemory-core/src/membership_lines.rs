@@ -261,21 +261,26 @@ pub fn line_new(
         .q(root)
         .s(" is a new project ")
         .named(name, project_id);
+    // The last two are named and the rest counted.
+    let (more, previous) = previous.split_at(previous.len().saturating_sub(2));
     if !previous.is_empty() {
-        o.s("; ")
-            .join(", ", previous, |o, k| {
-                o.s("checkout ")
-                    .p(&k.checkout)
-                    .s(" of ")
-                    .named(&k.name, &k.id);
-            })
-            .s(
-                " was here before and this repository is not it (no token, commit or \
+        o.s("; ");
+        if !more.is_empty() {
+            o.s(&format!("{} earlier and ", more.len()));
+        }
+        o.join(", ", previous, |o, k| {
+            o.s("checkout ")
+                .p(&k.checkout)
+                .s(" of ")
+                .named(&k.name, &k.id);
+        })
+        .s(
+            " was here before and this repository is not it (no token, commit or \
                 file of it); if it is: ",
-            )
-            .join(" | ", previous, |o, k| {
-                o.s("bettermemory project join ").p(&k.id);
-            });
+        )
+        .join(" | ", previous, |o, k| {
+            o.s("bettermemory project join ").p(&k.id);
+        });
     }
     if let Some(u) = truthy(unwritten) {
         o.s("; could not write its token (").p(u).s(")");
@@ -629,17 +634,14 @@ pub fn line_unresolved(
 }
 
 /// `line_folder_project` (602-609).
-pub fn line_folder_project(folder: &[u32], name: &[u32], boundary: bool) -> PyStr {
-    let mut o = Out::new();
-    o.s("bettermemory: ")
+pub fn line_folder_project(folder: &[u32], name: &[u32]) -> PyStr {
+    Out::new()
+        .s("bettermemory: ")
         .q(folder)
         .s(" is a project of its own (")
         .q(name)
-        .s(", its file)");
-    if boundary {
-        o.s("; a boundary: nothing crosses it");
-    }
-    o.done()
+        .s(", its file)")
+        .done()
 }
 
 /// `line_new_folder` (612-617).
@@ -651,60 +653,6 @@ pub fn line_new_folder(root: &[u32], name: &[u32], project_id: &[u32]) -> PyStr 
         .named(name, project_id)
         .s(", its file")
         .done()
-}
-
-/// B12, `line_boundary_added` (620-625).
-pub fn line_boundary_added(path: &[u32], name: &[u32], project_id: &[u32]) -> PyStr {
-    Out::new()
-        .s("bettermemory: ")
-        .q(path)
-        .s(" now declares a boundary: ")
-        .named(name, project_id)
-        .s(" is a tenant from now on; nothing crosses it")
-        .done()
-}
-
-/// B12, `line_boundary_dropped` (628-639).
-pub fn line_boundary_dropped(
-    path: &[u32],
-    name: &[u32],
-    project_id: &[u32],
-    folder: &[u32],
-    file_id: &[u32],
-) -> PyStr {
-    Out::new()
-        .s("bettermemory: ")
-        .q(path)
-        .s(" no longer declares a boundary; ")
-        .named(name, project_id)
-        .s(" stays one until it is lifted: bettermemory project init --rebind (")
-        .run_in(Some(folder), Some(file_id))
-        .s(") binds a fresh file without it")
-        .done()
-}
-
-/// `line_across_boundary`: `named` are `_named` spellings, `joins` the ids
-/// where the boundary is the one the repository's own file declares.
-pub fn line_across_boundary(root: &[u32], named: &[PyStr], joins: &[PyStr]) -> PyStr {
-    let mut o = Out::new();
-    o.s("bettermemory: ")
-        .q(root)
-        .s(" matches ")
-        .join(", ", named, |o, n| {
-            o.p(n);
-        })
-        .s(" across a boundary; kept apart");
-    if !joins.is_empty() {
-        o.s(
-            ": its project file says boundary = true, so it starts empty, with no \
-            memory from there; if it is the same project, this brings them here, \
-            when the user says so: ",
-        )
-        .join(" | ", joins, |o, p| {
-            o.s("bettermemory project join ").p(p);
-        });
-    }
-    o.done()
 }
 
 /// `line_content_crowded` (652-660).
@@ -738,14 +686,13 @@ pub const IMPORT: &str = "import";
 
 /// `REASON_SAID` (416-475): the sentence a restated question says for
 /// each reason, in the reference's order.
-pub const REASON_SAID: [(&str, &str); 18] = [
+pub const REASON_SAID: [(&str, &str); 17] = [
     ("several_projects", "the evidence of more than one project holds here and none outranks the others"),
     ("one_witness", "one witness names it here, and one alone does not join"),
     ("content_only", "only the folder's name and files match it, which do not join alone"),
     ("a3_history_join", "this repository holds its history, and under membership.strict a join resting on history asks"),
     ("token_shared_no_commit", "this checkout carries the checkout token of a live checkout with which it has no commit in common (a template's sibling, or a planted token), so the token is not evidence of the project"),
     ("file_names_other_history", "its project file names one project while it holds the commits of another and none of the named one's"),
-    ("boundary", "its project file names a project of another boundary"),
     ("connected_later", "it now holds the commits and names the remote of a project it had nothing of when it was first seen"),
     ("file_contradiction", "its project file names another project than the checkout's own"),
     ("remote_diverged", "its remote changed while the project elsewhere still names another"),

@@ -142,7 +142,7 @@ impl<V: RecordView> Walk<'_, V> {
 
 /// `in_force(store, ids, admission)`: an `InForce` for each asked id, in
 /// the order of first occurrence (the reference's dict, keyed by `asked`).
-pub fn in_force<S: LinkReader, V: RecordView>(
+pub fn in_force<S: LinkReader + ?Sized, V: RecordView>(
     store: &mut S,
     ids: &[String],
     view: &mut V,

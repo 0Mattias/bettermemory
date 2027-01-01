@@ -9,7 +9,6 @@
 
 mod common;
 
-use bettermemory_core::datetime::DateTime;
 use bettermemory_core::handlers::show::ShowStore;
 use bettermemory_core::log::KeyRing;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
@@ -35,13 +34,9 @@ fn u(n: u32) -> String {
     format!("01J0000000000000000000000{n}")
 }
 
-fn no_zone(_: &DateTime) -> Option<i32> {
-    None
-}
-
 fn with<T>(conn: &Connection, f: impl FnOnce(&mut StoreReads<'_, '_>) -> T) -> T {
     let mut uses = UseReads::new();
-    let mut reads = StoreReads::new(conn, true, &mut uses, None, &no_zone);
+    let mut reads = StoreReads::new(conn, true, &mut uses, None);
     f(&mut reads)
 }
 
@@ -103,6 +98,7 @@ fn links_for_answers_links_for_many_of_the_one_id() {
         retired: Default::default(),
         head_file: None,
         origin_file: None,
+        pending: None,
     };
     let reader = Provenance::new(&source, &ring, false, false).unwrap();
     for id in [u(2), u(5), u(6), u(7), "absent".to_owned()] {
@@ -113,13 +109,13 @@ fn links_for_answers_links_for_many_of_the_one_id() {
     }
     // The trust half: a reader that does not verify answers no row.
     let mut uses = UseReads::new();
-    let mut reads = StoreReads::new(&conn, false, &mut uses, Some(&reader), &no_zone);
+    let mut reads = StoreReads::new(&conn, false, &mut uses, Some(&reader));
     assert_eq!(reads.links_with_status(&u(6)).unwrap().trust, None);
-    assert!(!reads.has_key());
+    assert!(!reads.can_verify());
 }
 
 #[test]
-fn a_text_that_is_not_utf8_is_sqlite3s_error_which_the_loads_skip() {
+fn a_record_that_is_not_utf8_and_stands_on_no_log_row_is_refused() {
     let conn = main_store();
     conn.execute_batch(&format!(
         "UPDATE memories SET body = CAST(X'ff' AS TEXT) WHERE id = '{}'",
@@ -129,16 +125,16 @@ fn a_text_that_is_not_utf8_is_sqlite3s_error_which_the_loads_skip() {
     with(&conn, |r| {
         assert!(matches!(
             ObjectionStore::load_one(r, &cps(&u(3))),
-            Err(Family::Sqlite)
+            Err(Family::Other(class)) if class == "ValidationError"
         ));
         assert!(matches!(
             r.records_linking_to(&[cps(&u(2))], None),
-            Err(Family::Sqlite)
+            Err(Family::Other(class)) if class == "ValidationError"
         ));
         assert_eq!(r.take_declined(), None);
         match ShowStore::load_one(r, &cps(&u(3))) {
             Err(BindError::Raised { class, text }) => {
-                assert_eq!((class.as_str(), text), ("OperationalError", None));
+                assert_eq!((class.as_str(), text), ("ValidationError", None));
             }
             other => panic!("{other:?}"),
         }

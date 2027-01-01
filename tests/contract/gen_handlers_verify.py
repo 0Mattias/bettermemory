@@ -231,7 +231,10 @@ def generate_args_unicode() -> dict[str, bytes]:
 def _anchor(spec: dict[str, Any] | None, at: Any) -> Any:
     if spec is None:
         return None
-    return types.SimpleNamespace(root=at(spec["root"]), convicting=spec["convicting"])
+    root, convicting = at(spec["root"]), spec["convicting"]
+    return types.SimpleNamespace(
+        root=root, convicting=convicting, declared_root=root if convicting else None
+    )
 
 
 A_LIVE = {"root": "@/tree", "convicting": True}
@@ -619,13 +622,15 @@ def _gate_lines(root: str, gated: bool) -> list[dict[str, Any]]:
                     for n in stored
                 ]
 
-            def check(claim: Any, r: Any) -> str | None:
+            def check(claim: Any, r: Any, *, annotated: bool) -> str | None:
+                assert annotated
                 calls.append([claim.name, back(str(r))])
                 return fail.get(claim.name)
 
             patches += [
                 mock.patch.object(hv, "load_claims", load),
                 mock.patch.object(hv, "check_claim", check),
+                mock.patch.object(hv, "refused_claim", lambda c, r: (c.render(), r)),
                 mock.patch.object(
                     hv, "claim_reason_is_indeterminate", lambda r: r.startswith("?")
                 ),
@@ -756,6 +761,7 @@ _STAMP_KW = (
     "verified_versions",
     "verified_absent_paths",
     "verified_path_targets",
+    "verified_blobs",
     "verified_absent_path_targets",
     "claims",
     "verified_head",
@@ -1480,7 +1486,11 @@ def _handler_lines() -> list[dict[str, Any]]:
             if site["anchor"] is None
             else types.SimpleNamespace(root=site["anchor"][0])
         )
-        snap = types.SimpleNamespace(body="the body", claims=case["stored_claims"])
+        snap = types.SimpleNamespace(
+            body="the body",
+            claims=case["stored_claims"],
+            model_copy=lambda *, update: "the checked record",
+        )
         deps = types.SimpleNamespace(
             sessions=types.SimpleNamespace(for_request=lambda ctx: "state"),
             recorder="recorder",
@@ -1543,7 +1553,9 @@ def _handler_lines() -> list[dict[str, Any]]:
             said("symbols", kw["worktree_root"])
             return "symbols"
 
-        def head(snapshot: Any, anchoring_: Any, anc: Any, origin_root: Any) -> Any:
+        def head(
+            snapshot: Any, anchoring_: Any, anc: Any, origin_root: Any, _all_here: Any
+        ) -> Any:
             assert snapshot is snap and anc is anchor
             said("head", anchoring_ is not None, origin_root)
             return case["head"]
@@ -1565,7 +1577,7 @@ def _handler_lines() -> list[dict[str, Any]]:
                 kw.pop("claims"),
                 kw.pop("verified_head"),
             ]
-            assert not kw
+            assert kw == {"verified_blobs": None}
             said("stamp", *given)
             if case["stale"]:
                 return None, {"status": "stale"}
@@ -1588,7 +1600,9 @@ def _handler_lines() -> list[dict[str, Any]]:
             "_refuse_evidence_free_stamp": evidence,
             "check_symbol_citations": symbols,
             # The caller's linked worktree has no native twin yet.
-            "_linked_worktree": lambda *_args: None,
+            "linked_worktree": lambda *_args: None,
+            # Nor have the ids of files that differ from the commit.
+            "_uncommitted": lambda *_args: None,
             "_verified_head": head,
             "_stamp_or_stale": stamp,
             "_verify_response": respond,

@@ -76,7 +76,7 @@ fn raw(v: &SqlValue) -> Owned {
         SqlValue::Integer(i) => Owned::Py(PyValue::int(i128::from(*i))),
         SqlValue::Real(f) => Owned::Py(PyValue::Float(*f)),
         SqlValue::Text(t) => Owned::Py(PyValue::str(t)),
-        SqlValue::Blob(b) => Owned::Bytes(b.clone()),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => Owned::Bytes(b.clone()),
     }
 }
 
@@ -87,7 +87,7 @@ fn dt(v: &SqlValue) -> Result<DateTime, RecordError> {
         SqlValue::Text(t) => {
             datetime::parse_record_dt(&unicode::cps(t)).map_err(|e| RecordError::Raised(e.name()))
         }
-        SqlValue::Blob(_) => Err(RecordError::Raised("TypeError")),
+        SqlValue::Blob(_) | SqlValue::NotText(_) => Err(RecordError::Raised("TypeError")),
         _ => Err(RecordError::Raised("AttributeError")),
     }
 }
@@ -232,7 +232,9 @@ fn utf32(b: &[u8], big: bool) -> Option<Vec<u32>> {
 fn json_loads(v: &SqlValue) -> Result<PyValue, RecordError> {
     match v {
         SqlValue::Text(t) => json::loads_detailed(&unicode::cps(t)).map_err(load_error),
-        SqlValue::Blob(b) => json::loads_detailed(&decode_json_bytes(b)?).map_err(load_error),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => {
+            json::loads_detailed(&decode_json_bytes(b)?).map_err(load_error)
+        }
         _ => Err(RecordError::Raised("TypeError")),
     }
 }
@@ -243,6 +245,15 @@ pub(crate) fn load_json(v: &SqlValue, default: PyValue) -> Result<PyValue, Recor
         SqlValue::Null => Ok(default),
         SqlValue::Text(t) if t == "[]" => Ok(PyValue::List(Vec::new())),
         other => json_loads(other),
+    }
+}
+
+/// `store_rows._load_scopes`: the scopes a row's `scopes_json` spells, None
+/// where it holds no list of them.
+pub(crate) fn load_scopes(v: &SqlValue) -> Option<Vec<PyValue>> {
+    match &mut load_json(v, PyValue::None).ok()? {
+        PyValue::List(items) => Some(std::mem::take(items)),
+        _ => None,
     }
 }
 
@@ -335,38 +346,40 @@ fn native_origin(row: &Row, attestation: &SqlValue) -> Result<Option<Origin>, Re
     }
 }
 
-/// `store_rows._path_targets`: the target maps the signed payload
-/// carries for this row's record.
-fn path_targets(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> {
-    let Some(attestation) = row.get("attestation_payload") else {
-        return Ok(Vec::new());
-    };
-    let payload = match attestation {
-        SqlValue::Null => return Ok(Vec::new()),
-        SqlValue::Integer(_) | SqlValue::Real(_) => return Err(RecordError::Raised("TypeError")),
-        other => match json_loads(other) {
-            Ok(p) => p,
-            Err(_) => return Ok(Vec::new()),
+/// `store_rows._signed_record`: `read` of the record the signed payload
+/// beside a row carries for it, None where there is none to read.
+fn signed_record<T>(row: &Row, read: impl FnOnce(&PyValue) -> T) -> Result<Option<T>, RecordError> {
+    let payload = match row.get("attestation_payload") {
+        None | Some(SqlValue::Null) => return Ok(None),
+        Some(column) => match json_loads(column) {
+            Ok(payload) => payload,
+            Err(_) => return Ok(None),
         },
     };
     if !matches!(payload, PyValue::Dict(_)) {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let record = dict_get(&payload, "memory")
         .or_else(|| dict_get(&payload, "tombstone"))
         .unwrap_or(&payload);
     if !matches!(record, PyValue::Dict(_)) {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let none = PyValue::None;
     let id = dict_get(record, "id").unwrap_or(&none);
-    if !py_eq(id, row.at("id")?) {
-        return Ok(Vec::new());
-    }
-    Ok(["verified_path_targets", "verified_absent_path_targets"]
-        .into_iter()
-        .filter_map(|name| dict_get(record, name).map(|v| (name, shallow(v))))
-        .collect())
+    Ok(py_eq(id, row.at("id")?).then(|| read(record)))
+}
+
+/// `store_rows._signed_only`: the [`super::SIGNED_ONLY_FIELDS`] the signed
+/// payload carries for this row's record.
+fn signed_only(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> {
+    let fields = signed_record(row, |record| {
+        super::SIGNED_ONLY_FIELDS
+            .into_iter()
+            .filter_map(|name| dict_get(record, name).map(|v| (name, shallow(v))))
+            .collect()
+    })?;
+    Ok(fields.unwrap_or_default())
 }
 
 /// A target map with every container below its values replaced by an
@@ -393,7 +406,7 @@ fn truthy(v: &SqlValue) -> bool {
         SqlValue::Integer(i) => *i != 0,
         SqlValue::Real(f) => *f != 0.0,
         SqlValue::Text(t) => !t.is_empty(),
-        SqlValue::Blob(b) => !b.is_empty(),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => !b.is_empty(),
     }
 }
 
@@ -405,7 +418,7 @@ fn py_int(v: &SqlValue) -> Result<PyValue, RecordError> {
         SqlValue::Integer(i) => Ok(PyValue::int(i128::from(*i))),
         SqlValue::Real(f) => pyvalue::py_int(&PyValue::Float(*f)).map_err(raised),
         SqlValue::Text(t) => pyvalue::int_from_str(&unicode::cps(t)).map_err(raised),
-        SqlValue::Blob(b) => {
+        SqlValue::Blob(b) | SqlValue::NotText(b) => {
             if !b.is_ascii() || b.iter().any(|c| (0x1C..=0x1F).contains(c)) {
                 return Err(RecordError::Raised("ValueError"));
             }
@@ -417,10 +430,14 @@ fn py_int(v: &SqlValue) -> Result<PyValue, RecordError> {
 
 /// `_anchor_or_none`: `str(value)` of a non-null column, kept only when it
 /// is a full commit hash (only text can be one).
-fn anchor_or_none(v: &SqlValue) -> PyValue {
+fn anchor_or_none(v: &SqlValue) -> Result<PyValue, RecordError> {
     match v {
-        SqlValue::Text(t) => commit_anchor(&unicode::cps(t)).map_or(PyValue::None, PyValue::Str),
-        _ => PyValue::None,
+        SqlValue::Text(t) => {
+            Ok(commit_anchor(&unicode::cps(t)).map_or(PyValue::None, PyValue::Str))
+        }
+        // `str` of it raises.
+        SqlValue::NotText(_) => Err(RecordError::Raised("OperationalError")),
+        _ => Ok(PyValue::None),
     }
 }
 
@@ -434,24 +451,6 @@ fn actor(row: &Row) -> Result<Owned, RecordError> {
             Ok(Owned::Py(value))
         }
     }
-}
-
-/// The links column: each entry through `MemoryLink.model_validate`, the
-/// first that fails raising its ValidationError; iterating a value that
-/// is not a container is TypeError.
-fn links(row: &Row) -> Result<Owned, RecordError> {
-    let mut value = load_json(row.at("links_json")?, PyValue::List(Vec::new()))?;
-    // Taken, not cloned: a deep value is never walked recursively.
-    let entries: Vec<PyValue> = match &mut value {
-        PyValue::List(items) => std::mem::take(items),
-        PyValue::Dict(items) => std::mem::take(items).into_iter().map(|(k, _)| k).collect(),
-        PyValue::Str(s) => s.iter().map(|&c| PyValue::Str(vec![c])).collect(),
-        _ => return Err(RecordError::Raised("TypeError")),
-    };
-    for entry in &entries {
-        super::MemoryLink::from_value(entry)?;
-    }
-    Ok(Owned::Py(PyValue::List(entries)))
 }
 
 fn origin_value(origin: Option<Origin>) -> PyValue {
@@ -501,7 +500,7 @@ fn record_kwargs(row: &Row, tombstone: bool) -> Result<Vec<(&'static str, Owned)
             Owned::Py(load_json(row.at(column)?, PyValue::List(Vec::new()))?),
         ));
     }
-    for (name, value) in path_targets(row)? {
+    for (name, value) in signed_only(row)? {
         kw.push((name, Owned::Py(value)));
     }
     kw.push((
@@ -513,7 +512,7 @@ fn record_kwargs(row: &Row, tombstone: bool) -> Result<Vec<(&'static str, Owned)
     ));
     kw.push((
         "verified_head",
-        Owned::Py(anchor_or_none(row.at("verified_head")?)),
+        Owned::Py(anchor_or_none(row.at("verified_head")?)?),
     ));
     if tombstone {
         kw.push((
@@ -523,7 +522,10 @@ fn record_kwargs(row: &Row, tombstone: bool) -> Result<Vec<(&'static str, Owned)
         kw.push(("removed_reason", raw(row.at("removed_reason")?)));
         kw.push(("removed_session", raw(row.at("removed_session")?)));
     } else {
-        kw.push(("links", links(row)?));
+        kw.push((
+            "links",
+            Owned::Py(load_json(row.at("links_json")?, PyValue::List(Vec::new()))?),
+        ));
         kw.push((
             "corroborations",
             Owned::Py(py_int(row.at("corroborations")?)?),
@@ -545,16 +547,33 @@ fn fields_of<'a>(kw: &'a [(&'static str, Owned)]) -> Fields<'a> {
     fields
 }
 
+/// `store_rows._as_signed`: the record of a row one column of which cannot be
+/// read, as the signed payload beside it has it, and `cause` where there is
+/// none beside it. The reference warns there; the native reads have no log.
+fn as_signed<T>(
+    row: &Row,
+    cause: RecordError,
+    read: impl FnOnce(&PyValue) -> Result<T, RecordError>,
+) -> Result<T, RecordError> {
+    // A column the statement did not select is no damage (`UNREADABLE`).
+    if matches!(cause.class(), "IndexError" | "AttributeError") {
+        return Err(cause);
+    }
+    signed_record(row, read)?.unwrap_or(Err(cause))
+}
+
 /// `store_rows._row_to_memory`.
 pub fn memory(row: &Row) -> Result<Memory, RecordError> {
-    let kw = record_kwargs(row, false)?;
-    Memory::validate(&fields_of(&kw))
+    record_kwargs(row, false)
+        .and_then(|kw| Memory::validate(&fields_of(&kw)))
+        .or_else(|cause| as_signed(row, cause, Memory::from_payload))
 }
 
 /// `store_rows._row_to_tombstone`.
 pub fn tombstone(row: &Row) -> Result<Tombstone, RecordError> {
-    let kw = record_kwargs(row, true)?;
-    Tombstone::validate(&fields_of(&kw))
+    record_kwargs(row, true)
+        .and_then(|kw| Tombstone::validate(&fields_of(&kw)))
+        .or_else(|cause| as_signed(row, cause, Tombstone::from_payload))
 }
 
 /// `store_rows._row_to_episode`.

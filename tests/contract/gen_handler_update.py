@@ -218,6 +218,7 @@ def _guarded(
             new_scopes=scopes,
             new_category=None if cat is None else Category(cat),
             new_links=_links(links),
+            new_until=None,
             standing_answer=None if p is None else StandingAnswer(p, "update", "x/y"),
         )
     return {
@@ -500,6 +501,7 @@ def _request_rows() -> Iterator[dict[str, Any]]:
                     category="fact" if given[2] else None,
                     links=[] if given[3] else None,
                     standing=_standing_value(st),
+                    until=None,
                 )
             out: Any = [
                 metadata_only,

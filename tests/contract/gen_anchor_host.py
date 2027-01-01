@@ -5,7 +5,7 @@ The native build reads them in
 the reference's own `verify_anchoring.detect_path_drift`, with its real
 module functions (`_claim_key`, `_path_exists`, `_absent_by_sparsity`,
 `_resolves_under`, `_worktree_root_is_live`, `_is_multi_segment_routelike`,
-``os.path.isdir`` and `_RELATIVE_CITATION_RE`), over a scratch tree the
+``os.path.isdir`` and `_CITED_FILE_RE`), over a scratch tree the
 first row describes (``@`` stands for its resolved root): plain files, a
 linked file, a dangling link, a linked root, a missing root and a sparse
 checkout. ``HOME`` is the row's (``home``), the working directory is the
@@ -24,8 +24,8 @@ them and not the git on PATH, and no git runs here.
 
 Each drift row's ``o`` is the report's dict (``unconfirmed`` as path and
 reason pairs), or ``{"raised": class}`` for what the call raised: an
-outcome row, the class without its message. ``~nosuchuser/x.py`` is
-ENG-283: `_path_exists` lets ``Path.expanduser``'s ``RuntimeError`` out.
+outcome row, the class without its message. ``~nosuchuser/x.py`` names a
+home nobody has: ``Path.expanduser`` refuses it, and the path is not there.
 
 POSIX only: links on disk, paths spelled by ``posixpath``, and discovery
 through ``os.path.realpath``. No row uses a linked common directory, a

@@ -15,6 +15,7 @@
 
 use crate::datetime::DateTime;
 use crate::pyvalue::{integer, PyError, PyStr, PyValue};
+use crate::recall_brief::HOOK_TIMEOUT_SECONDS;
 use crate::recall_prompt::PyException;
 use crate::recall_settle::{
     settle_unused, Key, Recorder, RecorderSpec, SegmentView, Sessions, SettleError, SettleState,
@@ -113,16 +114,20 @@ impl SettleState for Closed<'_> {
     fn note_review_roots(&mut self, _key: &Key, _roots: &[PyStr], _now: &DateTime) {}
 }
 
-/// `now - at >= timedelta(seconds=SUBAGENT_WAIT_SECONDS)`: by instant when
-/// both are aware, by wall clock when both are naive; a naive against an
-/// aware raises `TypeError`, as Python's subtraction does.
-fn waited(now: &DateTime, at: &DateTime) -> Result<bool, PyError> {
-    let wait = i128::from(SUBAGENT_WAIT_SECONDS) * 1_000_000;
+/// `now - at` in microseconds: by instant when both are aware, by wall
+/// clock when both are naive; a naive against an aware raises `TypeError`,
+/// as Python's subtraction does.
+fn since(now: &DateTime, at: &DateTime) -> Result<i128, PyError> {
     match (now.instant_us(), at.instant_us()) {
-        (Some(n), Some(a)) => Ok(n - a >= wait),
-        (None, None) => Ok(now.wall_micros() - at.wall_micros() >= wait),
+        (Some(n), Some(a)) => Ok(n - a),
+        (None, None) => Ok(now.wall_micros() - at.wall_micros()),
         _ => Err(PyError::TypeError),
     }
+}
+
+/// `timedelta(seconds=seconds)` in microseconds.
+fn micros(seconds: i64) -> i128 {
+    i128::from(seconds) * 1_000_000
 }
 
 fn text(value: &[u32]) -> PyValue {
@@ -181,13 +186,9 @@ fn record<R: Recorder>(
     recorder.try_record("segment_opened", fields)
 }
 
-/// `confirm_compaction`: the segment the session's pending compact signal
-/// opens when the transcript holds a marker within its window other than
-/// the one the segments last opened on, or None. Without such a marker,
-/// a session's signal (no `agent`) held for `SUBAGENT_WAIT_SECONDS` whose
-/// conversation went on is read against its subagents' transcripts and
-/// taken back for the one that compacted (`attribute_compaction`). With
-/// `agent`, `state` is that subagent's scope and nothing is settled.
+/// `confirm_compaction`: the segment the last of the session's pending
+/// compact signals to open one opens, each read in turn, oldest first
+/// (`confirm_signal`), or None.
 pub fn confirm_compaction<S, R>(
     store: &mut S,
     joins: &mut dyn Sessions,
@@ -199,13 +200,41 @@ where
     S: SessionEvents + SettleStore,
     R: Recorder,
 {
-    let key = c.key;
-    let Some(at) = state
-        .pending_compaction(store, key, c.now)
+    let mut opened = None;
+    let mut after = None;
+    while let Some(at) = state
+        .pending_compaction(store, c.key, c.now, after)
         .map_err(CompactError::State)?
-    else {
-        return Ok(None);
-    };
+    {
+        after = Some(at);
+        if !state.looks_for_marker(c.key, at) {
+            continue;
+        }
+        opened = confirm_signal(store, joins, state, fx, c, at)?.or(opened);
+    }
+    Ok(opened)
+}
+
+/// `_confirm_signal`: the segment the compact signal held since `at`
+/// opens when the transcript holds a marker within its window other than
+/// the one the segments last opened on, or None. Without such a marker,
+/// a session's signal (no `agent`) held for `SUBAGENT_WAIT_SECONDS` whose
+/// conversation went on is read against its subagents' transcripts and
+/// taken back for the one that compacted (`attribute_compaction`). With
+/// `agent`, `state` is that subagent's scope and nothing is settled.
+fn confirm_signal<S, R>(
+    store: &mut S,
+    joins: &mut dyn Sessions,
+    state: &RecallState,
+    fx: &mut Effects<'_, R>,
+    c: &Compaction<'_>,
+    at: DateTime,
+) -> Result<Option<SegmentView>, CompactError<S::Error>>
+where
+    S: SessionEvents + SettleStore,
+    R: Recorder,
+{
+    let key = c.key;
     let opened_on = state
         .segment(store, key, c.now)
         .map_err(CompactError::State)?
@@ -217,7 +246,8 @@ where
     let marker = found.filter(|m| Some(&m.key) != opened_on.as_ref());
     let Some(marker) = marker else {
         if c.agent.is_none()
-            && waited(&c.now, &at).map_err(|_| CompactError::TypeError)?
+            && since(&c.now, &at).map_err(|_| CompactError::TypeError)?
+                >= micros(SUBAGENT_WAIT_SECONDS)
             && fx
                 .leaves
                 .session_went_on(c.transcript_path, &at, opened_on.as_deref())
@@ -272,7 +302,8 @@ fn scope_segment(scope: &SegmentView, marker: &CompactMarker) -> PyValue {
 /// subagent whose transcript holds its marker, if one does. The
 /// subagent's scope is a fresh `RecallState(agent_id=...)` with the
 /// class's own bounds, read before the take-back; a take-back that finds
-/// no signal held since `at` records nothing.
+/// no signal held since `at` records nothing. With no such transcript, past
+/// the hooks' timeout, no later hook looks for the marker (`stop_looking`).
 fn attribute_compaction<S, R>(
     store: &mut S,
     state: &RecallState,
@@ -289,6 +320,9 @@ where
         .subagent_marker_near(c.transcript_path, &at)
         .map_err(CompactError::Raised)?
     else {
+        if since(&c.now, &at).map_err(|_| CompactError::TypeError)? > micros(HOOK_TIMEOUT_SECONDS) {
+            state.stop_looking(c.key, at);
+        }
         return Ok(());
     };
     let scope = RecallState::new(

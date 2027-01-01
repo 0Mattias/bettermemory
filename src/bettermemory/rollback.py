@@ -1,8 +1,8 @@
 """`bettermemory rollback` — targeted, reversible removal by actor.
 
-The identity resolver's third and last consumer. 7.10.0 stamped an
+The identity resolver's last consumer. 7.10.0 stamped an
 `actor` on every record, 7.12.0 let search and `memory_list` filter on
-it, 7.14.0 pivoted the store by it in `memory_health`. This removes by
+it. This removes by
 it: one agent's contributions leave the active set, everyone else's
 stay, and `tombstones restore` puts any of them back.
 
@@ -44,12 +44,13 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from ._printable import printable
 from .history import SlotValue, slot_values
 from .identity import actor_matches
 from .lifetimes import key_of
 from .models import PATH_TARGET_FIELDS, LinkType, Memory, snippet_for
 from .standing import (
-    bring_back,
+    bring_back_free,
     bring_back_undone,
     held_by_removal,
     held_ids,
@@ -383,7 +384,7 @@ def apply_rollback(
     bring_back_undone(store, gone)
     removed_exceptions(store, gone)
     for slot, targets in dropped.items():
-        bring_back(store, targets)
+        bring_back_free(store, targets)
         hold_again(store, slot, replaced_here_alone(store, slot, targets))
     let_go = list(dict.fromkeys(i for targets in dropped.values() for i in targets))
     held = held_ids(store, let_go) if let_go else set()
@@ -400,7 +401,9 @@ def _put_back(
     """Put a slot back to `candidate.back_to`, with the standing answer that
     value had; return the memories only the value taken away replaced. What
     was verified of the old value may have changed since, so its stamps are
-    not brought back. Raises when the memory changed after it was planned."""
+    not brought back, and the slot keeps the key it has now: the one it had may
+    be another memory's since a rename. Raises when the memory changed after it
+    was planned."""
     old = candidate.back_to
     assert old is not None and candidate.updated is not None
     current = store.load_one(candidate.memory_id)
@@ -409,8 +412,13 @@ def _put_back(
         old.model_copy(
             update={
                 "updated": candidate.updated,
+                "scopes": [
+                    *(s for s in current.scopes if key_of([s]) is not None),
+                    *(s for s in old.scopes if key_of([s]) is None),
+                ],
                 "last_verified_at": None,
                 "verified_head": None,
+                "verified_blobs": None,
                 "verified_paths": [],
                 "verified_commits": [],
                 "verified_versions": [],
@@ -525,7 +533,7 @@ def render_text(report: RollbackReport) -> str:
             "Dry run — nothing was removed. Re-run with --apply --yes to commit."
         )
     lines.extend(held_lines(report.held))
-    return "\n".join(lines) + "\n"
+    return "\n".join(printable(line) for line in lines) + "\n"
 
 
 def render_json(report: RollbackReport) -> str:

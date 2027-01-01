@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import errno
 import json
+import math
 import os
 import sys
 import tomllib
@@ -40,8 +41,6 @@ from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeAlias
 
-import platformdirs
-
 if TYPE_CHECKING:
     import logging
 
@@ -50,6 +49,8 @@ from ._fsutil import atomic_write_bytes
 from ._paths import (
     KEPT_THERE,
     PathRefusedError,
+    app_folder,
+    below_home,
     names_a_variable,
     refuse_a_variable,
 )
@@ -135,9 +136,8 @@ DEFAULT_CONFIG = """\
 # clear opens a new segment. "project" (default) delivers only memories of the project the
 # prompt comes from (inside a project only); "everywhere" delivers as an
 # unscoped search reaches: every project's memories and the ones written
-# outside any project, inside a project or outside one, never a memory
-# across a boundary (`boundary = true`) and never one whose location
-# could not be read; "off" returns to purely opt-in retrieval. Each delivery is recorded as
+# outside any project, inside a project or outside one, never one whose
+# location could not be read; "off" returns to purely opt-in retrieval. Each delivery is recorded as
 # a `prompt_recall` event, product state kept whatever [telemetry] says,
 # so nothing is injected off the books. true / false in an older config
 # read as "project" / "off".
@@ -173,23 +173,6 @@ DEFAULT_CONFIG = """\
 # name, so the exemption cannot be borrowed to plant an unallowed scope.
 # allowed = []
 
-# Decide which look-alike scopes are yours on purpose.
-# Singleton scopes the `fix_typo_scopes` health check must stop flagging.
-# That check looks for a one-memory scope that resembles a more common one
-# ("projct:foo" against "projects:foo") and recommends folding it with
-# `bettermemory rename-scope`. When two projects legitimately share
-# a name stem it
-# is a FALSE POSITIVE, and it had no off switch: the recommendation
-# re-fired on every curation pass, so every pass had to re-adjudicate the
-# same question, and the cost of getting it wrong is asymmetric. On
-# 2026-09-15 a client folded a scope this way that the memory it was
-# folding forbids in bold on the owner's confirmation, after several
-# earlier passes had each declined it. Its siblings (`dead_weight`,
-# `cold_endorsement`) already carry suppression flags; this is that.
-# Name the scope exactly as it appears; entries that are not currently
-# flagged are simply inert.
-# typo_exceptions = []
-
 [policy]
 # The write gates' escape hatches are parameters the agent sets itself:
 # `force` on memory_write skips the duplicate gates, and each
@@ -220,10 +203,9 @@ DEFAULT_CONFIG = """\
 # Decide whether usage is measured in your store's log.
 # Telemetry events are rows of the store's own signed log: one per tool
 # call (search queries redacted to a hash and a short preview, returned
-# ids, write, update and remove events). The health report and
-# `bettermemory eval` read them. Same file, same trust boundary, no new
-# permissions story. Set `enabled = false` to opt out of measurement:
-# the held recalls, grades and conflict scans are not recorded. The rows
+# ids, write, update and remove events). Same file, same trust boundary,
+# no new permissions story. Set `enabled = false` to opt out of
+# measurement: the held recalls and conflict scans are not recorded. The rows
 # the product reads back (the shows and searches, the writes, the uses,
 # the Stop's audit, the recall's and the review's rows) and the audit
 # trail are kept either way, with only the ids, statuses, counts and
@@ -351,8 +333,7 @@ class BehaviorConfig:
     # UserPromptSubmit hook): "project" (default) delivers pointers to
     # memories of the caller's project (the prompt recall's admission,
     # design 3.5), "everywhere" those an unscoped search admits (every
-    # project's and the global ones, never across a boundary, decision
-    # B21), "off" nothing. The loader reads a
+    # project's and the global ones, decision B21), "off" nothing. The loader reads a
     # legacy boolean as "project" / "off" (`_coerce_prompt_recall`).
     # Each delivery's `prompt_recall` row is product state, recorded with
     # telemetry off too (`events.STATE_FIELDS`, ENG-108), so no injection is
@@ -364,19 +345,6 @@ class BehaviorConfig:
     # eight recent memories (`brief_select`). Default ON; its `session_brief` row is product state,
     # like the prompt recall's.
     session_brief: bool = True
-    # FIXED (9.0.0rc20, code-only): floor on `applied_count` for the
-    # heavily_used report; at 1 the bucket is mostly noise. The CLI's
-    # `health --min-applied` overrides it per run.
-    heavily_used_min_applied: int = 3
-    # FIXED (9.0.0rc20, code-only): cold-endorsement ratio threshold
-    # (0.0-1.0). When > 0 (code only), the
-    # cold_endorsement_memories bucket also flags memories whose
-    # explicit/total-applied ratio falls below this fraction, catching
-    # the "1 explicit out of 50 auto" case the binary "explicit == 0"
-    # check misses. Default 0.0 preserves the original strict
-    # semantics (must have ZERO explicit endorsements to land in the
-    # bucket).
-    cold_endorsement_ratio_threshold: float = 0.0
     # Default --older-than (days) for `bettermemory tombstones prune`.
     # 0 means "no default" — the CLI requires the flag explicitly.
     # Tombstones are never auto-pruned at runtime; this only affects
@@ -394,14 +362,6 @@ class BehaviorConfig:
     # code only, disables it. Checked at the handler boundary; stored
     # memories are never re-validated.
     max_content_bytes: int = 1_000_000
-    # FIXED (9.0.0rc20, code-only): cap on an episode takeaway's UTF-8
-    # byte length at write time,
-    # checked at the handler boundary (`handlers.episode_write`). Separate
-    # from `max_content_bytes` because the takeaway is the one-line
-    # summary the handoff delivers ahead of any body. Default 4 KB, which
-    # also keeps an 8.x mirror's frontmatter inside the 64 KB cap
-    # `_frontmatter` holds it to. 0 (code only) disables the cap.
-    max_takeaway_bytes: int = 4_096
     # FIXED (9.0.0rc20, code-only): cap on the number of scopes accepted
     # by a single memory_write /
     # memory_update / episode write call, checked at the handler boundary
@@ -422,9 +382,6 @@ class BehaviorConfig:
 @dataclass
 class ScopesConfig:
     allowed: list[str] = field(default_factory=list)
-    # Singleton scopes that `memory_health`'s `fix_typo_scopes` check must
-    # stop flagging. See DEFAULT_CONFIG for why this exists.
-    typo_exceptions: list[str] = field(default_factory=list)
 
 
 #: The names `[policy] forbid_acknowledge` takes: each is an
@@ -547,12 +504,13 @@ class Config:
         env_override = os.environ.get(ENV_DIR_OVERRIDE)
         if env_override:
             refuse_a_variable(ENV_DIR_OVERRIDE, env_override)
-            resolved = Path(env_override).expanduser().resolve()
+            resolved = below_home(Path(env_override), ENV_DIR_OVERRIDE).resolve()
             _warn_on_system_dir(ENV_DIR_OVERRIDE, resolved)
             return resolved
 
         if self.storage.directory:
-            resolved = Path(self.storage.directory).expanduser().resolve()
+            directory = Path(self.storage.directory)
+            resolved = below_home(directory, "[storage] directory").resolve()
             _warn_on_system_dir("[storage] directory", resolved)
             return resolved
 
@@ -563,7 +521,7 @@ class Config:
         # this method (`_daemon_client.resolved_store_path`, `shim.py`), so
         # they follow the switch with no code of their own.
         if not self.storage.cwd_store:
-            return (Path.home() / GLOBAL_DIR_NAME).resolve()
+            return _home_default()
 
         # `Path.cwd()` raises FileNotFoundError when the process's working
         # directory has been deleted out from under it — a real failure mode
@@ -593,7 +551,12 @@ class Config:
             if os.path.isdir(project_dir):
                 return project_dir.resolve()
 
-        return (Path.home() / GLOBAL_DIR_NAME).resolve()
+        return _home_default()
+
+
+def _home_default() -> Path:
+    """The store's place where nothing names another."""
+    return below_home(Path("~") / GLOBAL_DIR_NAME, "the store's own place").resolve()
 
 
 # Path prefixes that almost certainly indicate a misconfigured env var
@@ -788,10 +751,13 @@ def _coerce_int(
     A boolean is refused, as a string that is no number is. Python's
     ``bool`` is an ``int``, so ``port = true`` loaded as 1, and ``false``
     as 0, without a word, and `bettermemory config check`, which reads a
-    line through this, found nothing (ENG-221)."""
+    line through this, found nothing (ENG-221). ``inf`` and ``nan`` are
+    refused too: `int` raises on them, naming no key."""
     if value is None:
         return default
-    if isinstance(value, bool):
+    if isinstance(value, bool) or (
+        isinstance(value, float) and not math.isfinite(value)
+    ):
         raise ValueError(_malformed_config_msg(label, value, config_path, "an integer"))
     if isinstance(value, int):
         return value
@@ -1012,7 +978,7 @@ def _coerce_acknowledge_names(
 
 
 def default_config_path() -> Path:
-    return Path(platformdirs.user_config_dir("bettermemory")) / CONFIG_FILENAME
+    return app_folder("config") / CONFIG_FILENAME
 
 
 # The one-shot guard of the config notices: (resolved config, key) pairs
@@ -1036,11 +1002,8 @@ FIXED_SETTINGS: dict[tuple[str, str], object] = {
     ("behavior", "recency_boost_half_life_days"): 30.0,
     ("behavior", "conversational"): True,
     ("behavior", "search_mode"): "hybrid",
-    ("behavior", "heavily_used_min_applied"): 3,
-    ("behavior", "cold_endorsement_ratio_threshold"): 0.0,
     ("behavior", "verification_stale_days"): 30,
     ("behavior", "max_content_bytes"): 1_000_000,
-    ("behavior", "max_takeaway_bytes"): 4_096,
     ("behavior", "max_scopes_per_write"): 64,
     ("behavior", "min_content_tokens"): 0,
 }
@@ -1098,7 +1061,6 @@ def fixed_line_restates(section: str, key: str, value: object) -> bool:
 #: administrator imposed, and lapsed (`posture`).
 FIXED_LIMITS: dict[tuple[str, str], str] = {
     ("behavior", "max_content_bytes"): "below",
-    ("behavior", "max_takeaway_bytes"): "below",
     ("behavior", "max_scopes_per_write"): "below",
     ("behavior", "min_content_tokens"): "above",
 }
@@ -1159,13 +1121,11 @@ _REMOVED_BEHAVIOR_KEYS: dict[str, tuple[str, str]] = {
     ),
     "curation_hint_threshold": (
         "9.0.0",
-        "the one-shot curation hint on memory_write left with the nine-tool "
-        "surface; `bettermemory health` carries the counts",
+        "the one-shot curation hint on memory_write left with the nine-tool surface",
     ),
     "curation_hint_enabled": (
         "9.0.0",
-        "the one-shot curation hint on memory_write left with the nine-tool "
-        "surface; `bettermemory health` carries the counts",
+        "the one-shot curation hint on memory_write left with the nine-tool surface",
     ),
     "recall_in_project": (
         "9.0.0",
@@ -1174,9 +1134,28 @@ _REMOVED_BEHAVIOR_KEYS: dict[str, tuple[str, str]] = {
     ),
     "endorsement_debt_ratio_threshold": (
         "9.0.0",
-        "it was renamed `cold_endorsement_ratio_threshold` in 3.2.0 and read "
-        "under that name until 9.0; that key is a fixed value (0.0) since "
-        "9.0.0rc20",
+        "it was renamed `cold_endorsement_ratio_threshold` in 3.2.0, and left "
+        "with the health report that read it",
+    ),
+    "cold_endorsement_ratio_threshold": (
+        "9.0.0",
+        "it left with the health report that read it",
+    ),
+    "heavily_used_min_applied": (
+        "9.0.0",
+        "it left with the health report that read it",
+    ),
+    "max_takeaway_bytes": (
+        "9.0.0",
+        "it bounded the notes a session wrote, and 9.0 writes none",
+    ),
+}
+
+# `[scopes]` keys removed the same way.
+_REMOVED_SCOPES_KEYS: dict[str, tuple[str, str]] = {
+    "typo_exceptions": (
+        "9.0.0",
+        "it left with the health report that read it",
     ),
 }
 
@@ -1217,8 +1196,7 @@ _REMOVED_CAPTURE_KEYS: dict[str, tuple[str, str]] = {
 _REMOVED_SECTIONS: dict[str, tuple[str, str]] = {
     "consolidate": (
         "9.0.0",
-        "unattended consolidation left with the nine-tool surface; "
-        "`bettermemory health` carries the counts it acted on",
+        "unattended consolidation left with the nine-tool surface",
     ),
     "proposals": (
         "9.0.0",
@@ -1240,6 +1218,10 @@ WRITTEN_BY_8X: dict[tuple[str, str], object] = {
     ("behavior", "curation_hint_threshold"): 5,
     ("behavior", "curation_hint_enabled"): True,
     ("behavior", "recall_in_project"): True,
+    ("behavior", "cold_endorsement_ratio_threshold"): 0.0,
+    ("behavior", "heavily_used_min_applied"): 3,
+    ("behavior", "max_takeaway_bytes"): 4_096,
+    ("scopes", "typo_exceptions"): [],
     ("telemetry", "log_queries_verbatim"): False,
     ("telemetry", "max_bytes"): 10_000_000,
     ("consolidate", "auto_apply"): False,
@@ -1390,6 +1372,11 @@ def read_config_file(path: Path) -> dict[str, Any]:
         raise ValueError(f"malformed config in {path}: {exc}") from exc
 
 
+class ConfigError(ValueError):
+    """The config does not load. Its text names the file and the line or the
+    key, so `_entry.main` ends a command with it and no traceback."""
+
+
 def _dangling_link_msg(path: Path) -> str:
     return (
         f"config {path} is a symlink to a file that does not exist; bettermemory "
@@ -1422,8 +1409,20 @@ def load_config(path: Path | None = None, *, create: bool = True) -> Config:
     with another branch checked out). The first-run write would replace the
     link itself, and the defaults would open another store than the user's,
     so it fails the load, as a dangling managed file does
-    (`managed.read_managed`)."""
-    config_path = path or default_config_path()
+    (`managed.read_managed`).
+
+    A file that says what no config says, this one or the managed one, is a
+    `ConfigError`; one that cannot be read is the OSError it met."""
+    try:
+        return _load(path or default_config_path(), create=create)
+    except PathRefusedError:
+        raise
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from exc
+
+
+def _load(config_path: Path, *, create: bool) -> Config:
+    """`load_config`'s own work."""
     if config_path.is_symlink() and not config_path.exists():
         raise PathRefusedError(_dangling_link_msg(config_path))
     if not create:
@@ -1837,6 +1836,12 @@ def _config_from_data(data: dict[str, Any], config_path: ConfigSource) -> Config
         behavior_raw,
         section="behavior",
         registry=_REMOVED_BEHAVIOR_KEYS,
+        config_path=config_path,
+    )
+    _drop_removed_keys(
+        scopes_raw,
+        section="scopes",
+        registry=_REMOVED_SCOPES_KEYS,
         config_path=config_path,
     )
     _drop_removed_keys(

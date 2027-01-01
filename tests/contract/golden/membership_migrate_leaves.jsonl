@@ -42,7 +42,7 @@
 {"k":"remote_keys","o":["github.com/22/acme/app","github.com/acme/app"],"origins":[{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"github.com:22/acme/app.git"}]]},{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"ssh://github.com:22/acme/app.git"}]]}],"root":"/w/app"}
 {"k":"remote_keys","o":["h.example/o/r"],"origins":[{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"  https://h.example/o/r  "}]]}],"root":"/w/app"}
 {"k":"remote_keys","o":["a.example/o/r"],"origins":[{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"https://a.example/o/r"}]]},{"t":"dict","v":[[{"t":"str","v":"branch"},{"t":"str","v":"main"}]]},{"t":"null"}],"root":"/w/app"}
-{"k":"remote_keys","o":["host/o/r","host2/o/r"],"origins":[{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"\u017fsh://host/o/r"}]]},{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"\u212ax://Host2/O/R"}]]}],"root":"/w/app"}
+{"k":"remote_keys","o":["kx/host2/o/r","\u017fsh/host/o/r"],"origins":[{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"\u017fsh://host/o/r"}]]},{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"\u212ax://Host2/O/R"}]]}],"root":"/w/app"}
 {"k":"remote_keys","o":["h\u00f6st/\u00f6/r.git"],"origins":[{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"https://H\u00d6ST/\u00d6/R.GIT"}]]}],"root":"/w/app"}
 {"k":"remote_keys","o":["b@host/x","host/path/to"],"origins":[{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"user@host:path/to.git"}]]},{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"a@b@host:x"}]]}],"root":"/w/app"}
 {"k":"remote_keys","o":["host/a/b"],"origins":[{"t":"dict","v":[[{"t":"str","v":"repo"},{"t":"str","v":"x+y.z-w://user@Host:8080/a/b/"}]]}],"root":"/w/app"}

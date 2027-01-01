@@ -76,7 +76,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import _caches, checkout_token, githead, gitdir_pin, gitobjects, project_file
+from . import _caches, checkout_token, githead, gitdir_pin, gitobjects
+from . import location_reftable, project_file
+from ._fsutil import held_elsewhere, read_leading
 from ._paths import inside
 from ._paths import norm as normalize_path
 from ._location_probe import (
@@ -91,9 +93,8 @@ from ._location_probe import (
 from .machine import _identity_from  # the client's machine as posted
 from .machine import identity_to_json as identity_to_json  # the hook client's
 from .gitfile_rule import (
-    _SF_DATALESS,
-    _WINDOWS_RECALL,
     _common_of,
+    _gitfile_target,
     _headref_content,
     _is_link,
     _recorded_reading,
@@ -169,6 +170,7 @@ from .location_git import (
 # What a capture reads of whether its git directory's file system keeps
 # FILETIME's ticks (ENG-235) lives in `location_stamps`.
 from .location_stamps import capture_ticks, stat_each
+from .origin_remote import one_spelling
 
 # The witness exchange's messages live in `location_witness`, which
 # imports nothing from here. The names both modules read are not patch
@@ -322,17 +324,11 @@ def object_key(path: str, st: os.stat_result | None = None) -> Key | None:
     return (str(st.st_dev), str(st.st_ino), None if birth is None else str(birth))
 
 
-def _evicted(st: os.stat_result) -> bool:
-    """Whether a file provider holds the file's data elsewhere (design 3.1,
-    D19): SF_DATALESS on macOS, the recall attributes on Windows."""
-    if getattr(st, "st_flags", 0) & _SF_DATALESS:
-        return True
-    return bool(getattr(st, "st_file_attributes", 0) & _WINDOWS_RECALL)
+_evicted = held_elsewhere
 
 
 def _read_one(path: str) -> None:
-    with open(path, "rb") as fh:
-        fh.read(1)
+    read_leading(path, 0)
 
 
 def _fetch(path: str, budget: float) -> bool:
@@ -381,8 +377,8 @@ _PATH = os.path
 
 def remote_key(url: str | None, base: str | None = None) -> str | None:
     """``host/owner/name``, lower case, without a ``.git`` suffix: the
-    spelling two URLs of one hosted repository share. A ``file://`` URL or
-    a path is ``local:<absolute path>``, a relative path taken from `base`
+    spelling two URLs of one hosted repository share, by whichever address
+    of the service's they go (`one_spelling`). A ``file://`` URL or a path is ``local:<absolute path>``, a relative path taken from `base`
     (the repository's top level), as the prototype keys them. A file URL
     names the path `_file_url_path` reads from it, so it keys the same as
     that path written plainly: ``file:///D:/a/repo`` and ``D:\\a\\repo`` on
@@ -394,7 +390,9 @@ def remote_key(url: str | None, base: str | None = None) -> str | None:
         return None
     if text.lower().startswith("file://"):
         return "local:" + _local(_file_url_path(text), base)
-    m = _SCHEME_URL.match(text)
+    # Four letters past ASCII fold onto i, k and s (`re.IGNORECASE`); git
+    # reads a scheme of ASCII letters only.
+    m = _SCHEME_URL.match(text) if text.partition("://")[0].isascii() else None
     if m:
         host, rest = m.group(1), m.group(2)
     else:
@@ -406,7 +404,9 @@ def remote_key(url: str | None, base: str | None = None) -> str | None:
     rest = rest.strip("/")
     if rest.endswith(".git"):
         rest = rest[:-4]
-    return f"{host.lower()}/{rest.lower()}"
+    web = m is not None and text.partition(":")[0].lower() in ("http", "https")
+    host, rest = one_spelling(host.lower(), rest.lower(), web=web)
+    return f"{host}/{rest}"
 
 
 def _local(path: str, base: str | None) -> str:
@@ -494,7 +494,6 @@ def _walk_files(
             name=f.name,
             dir=str(f.directory),
             path=str(f.path),
-            boundary=f.boundary,
             key=object_key(str(f.directory)),
         )
         for f in walk.files
@@ -577,6 +576,19 @@ def _capture_uncached(
         walk, files, errors = _walk_files(real, None)
         folder = walk.folder
         if folder is None:
+            lost = _lost_git_dir(real)
+            if lost is not None:
+                # git dies here too, and there is a repository: a linked
+                # worktree whose repository was moved, until `git worktree
+                # repair`. Read as a folder outside one, what was saved in
+                # it was global.
+                return _indeterminate(
+                    real,
+                    f"its .git names a git directory that {lost}; for a "
+                    "worktree whose repository moved, git worktree repair, run in "
+                    "that repository, mends it",
+                    cwd_key,
+                )
             return Capture(
                 cwd=real,
                 state=OUTSIDE,
@@ -643,6 +655,12 @@ def _capture_uncached(
             )
     head, branch = _resolve_head(git)
     tips = _ref_tips(git)
+    if head is None and branch is None and location_reftable.is_stub(git.git_dir):
+        asked = location_reftable.asked_head(git.git_dir)
+        listed = location_reftable.asked_tips(git.git_dir)
+        if asked is None or listed is None:
+            return _indeterminate(real, "git did not answer for its refs", cwd_key)
+        (head, branch), tips = asked, listed
     base = git.root or git.git_dir
     # Each remote as written and as its insteadOf rewrites it (ENG-160),
     # its alias keys and the config files read for it (ENG-207). Where the
@@ -697,6 +715,24 @@ def _capture_uncached(
         main_tree=has_main_tree(git),
         kept_apart=kept,
     )
+
+
+def _lost_git_dir(cwd: str) -> str | None:
+    """What became of the git directory a ``.git`` file names that git meets
+    first from `cwd` up, where the OS says that nothing is there
+    (`path_gone`) or cannot say (a dropped mount). A file that names another
+    folder's git directory, or one that names none, is none: discovery passed
+    over it (`gitfile_refusal`)."""
+    for d in githead.probed(cwd, None):
+        dotgit = os.path.join(d, ".git")
+        if os.path.isfile(dotgit):
+            named = _gitfile_target(dotgit)
+            state = "present" if named is None else _path_state(named)[0]
+            if state == "present":
+                return None
+            how = "is gone" if state == "gone" else "cannot be read"
+            return f"{how}, {named}"
+    return None
 
 
 def has_main_tree(found: _Git) -> bool:
@@ -817,8 +853,7 @@ def signature(cwd: str, *, read_head: bool = False) -> tuple[Any, ...] | None:
             cst = None
         if cst is not None and _evicted(cst):
             return None
-        with open(head_path, "rb") as fh:
-            head_bytes = fh.read(_HEAD_LIMIT)
+        head_bytes = read_leading(head_path, _HEAD_LIMIT)[:_HEAD_LIMIT]
     except OSError:
         return None
     if not read_head and not _headref_content(head_bytes):
@@ -833,7 +868,10 @@ def signature(cwd: str, *, read_head: bool = False) -> tuple[Any, ...] | None:
         )
         base = git.git_dir if per_worktree else git.common_dir
         ref_part = _stamp(os.path.join(base, *name.split("/")))
-        if ref_part is None:
+        if name == location_reftable.STUB:
+            lists = location_reftable.table_lists(git.git_dir, git.common_dir)
+            ref_part = tuple(map(_stamp, lists))
+        elif ref_part is None:
             # No loose file for the branch: packed, or unborn. A first
             # branch or remote-tracking ref elsewhere makes an unborn
             # repository born (design 2.1), and adds an entry here.
@@ -922,8 +960,7 @@ def _files_moved(cwd: str) -> bool:
     stamps the repository's own files, and the walk above a root is kept by
     time alone, so ``project init`` in a folder above would else go unseen
     by a running daemon for `CACHE_SECONDS`: what is saved below it
-    meanwhile would be filed outside the project, or outside its boundary,
-    for good. One stat for each folder up to the file system's root; the
+    meanwhile would be filed outside the project for good. One stat for each folder up to the file system's root; the
     folder is resolved here only while no capture of `cwd` is kept, which
     holds it resolved."""
     with _CACHE_LOCK:
@@ -1168,9 +1205,11 @@ def continuity(
 def _head_at(git_dir: str, common: str, root: str | None) -> str | None:
     """The commit HEAD names in the git directory at a view's path."""
     try:
-        head, _branch = _resolve_head(_Git(None, git_dir, common, root, PRIMARY))
+        head, branch = _resolve_head(_Git(None, git_dir, common, root, PRIMARY))
     except (OSError, ValueError):
         return None
+    if head is None and branch is None and location_reftable.is_stub(git_dir):
+        head, _branch = location_reftable.asked_head(git_dir) or (None, None)
     return head
 
 
@@ -1467,7 +1506,6 @@ def to_location(
                 name=f.name,
                 dir=f.dir,
                 path=f.path,
-                boundary=f.boundary,
                 object_key=key(f.key),
             )
             for f in cap.files

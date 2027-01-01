@@ -136,6 +136,13 @@ bettermemory status        # is it running, on which port, for which store
 bettermemory down          # stop it; returns once the store is released
 ```
 
+Run `down` before you delete or move a store's folder. A running daemon
+that finds its store gone takes that for an accident: within half a minute
+it writes the store it still has open to
+`memory.sqlite.orphaned-<stamp>.sqlite` in the same place, making the folder
+again when it is gone, and then stops. If that happened after you meant to
+delete everything, delete the folder once more; nothing writes it then.
+
 `up --json`, `status --json` and `down --json` print one object each and
 never the token. `down` asks only a daemon that proved itself (SECURITY.md,
 "A local process that reaches the daemon"); a state file whose daemon
@@ -179,6 +186,13 @@ replaced by running `bettermemory service install` again). A version
 key that does not read as a whole number refuses the open naming the
 key: set it back, or restore a bundle taken before the edit.
 
+Version 8 refuses nothing, since it doesn't know the store file. On a
+version 9 folder it starts with an empty memory, without your rules, and
+saves its own files beside the store, where version 9 doesn't look. So
+move every app and computer that uses a folder at the same time. If one
+was missed, `bettermemory doctor` names what it saved and `bettermemory
+migrate v8` brings it in.
+
 9.0.0rc15 runs schema step 2 (ENG-200) at the owner's first open: the
 `returned` table, and the writer minimum raised to 2. Going back to
 9.0.0rc14 or earlier after that serves the store for reading only, so
@@ -203,13 +217,15 @@ every other connection to the store has closed: stop the old daemon and
 its sessions first, and an open that finds one refuses, naming it,
 without running a step.
 
-9.0.0rc20 runs schema steps 7 and 8 at the owner's first open: the
-erased rows of forgotten memories, and the tables sync signs into, which
-stay empty until a device is paired. The revision is then 8 and the
+9.0.0rc20 runs schema steps 7, 8 and 9 at the owner's first open: the
+erased rows of forgotten memories, the tables sync signs into, which
+stay empty until a device is paired, and what a record says in its signed
+row alone. The revision is then 9 and the
 minimums stay 1 and 5, so 9.0.0rc19 still opens the store. The first
 `memory_remove` without `restorable=True`, or `tombstones prune`, raises
 both minimums to 7: 9.0.0rc19 and earlier then refuse the store, and the
-only way back is a backup taken before.
+only way back is a backup taken before. So does the first usage row older
+than 180 days, which is emptied at a start and raises them to 9.
 
 ### Running it as a service
 
@@ -352,7 +368,7 @@ job, an MDM script or a CI step can run it as is.
 | `bettermemory doctor` | every check ok | a check failed | warnings only | |
 | `bettermemory security audit` | nothing at warn or high | a high finding | warnings only | |
 | `bettermemory config check` | nothing above a note | an error | warnings only | |
-| `bettermemory log verify` | the log verifies | tampered, or cannot be verified | no store, or an `--anchor` file cannot be read | |
+| `bettermemory log verify` | the log verifies | tampered | no store, or an `--anchor` file cannot be read | cannot be told: a key that is not held here, no anchor of this store, a file that cannot be read |
 
 While a restore of the store runs, `log verify`, `log export`, `log
 anchor`, `stats` and `memory history` read nothing and exit 75
@@ -568,7 +584,7 @@ What the daemon's log and the clients say when something is wrong:
 
 ### Claim-drift latency
 
-A search, `memory show` or `health` reads the commit drift of each hit
+A search or `memory_show` reads the commit drift of each hit
 whose memory cites or claims a file in a git repository (the counts and
 their bases are in [api.md](api.md)). Every git that read runs reads the
 history as its objects hold it, past the repository's commit-graph, so
@@ -728,6 +744,14 @@ Beyond 10x, five things grow:
   once per process, for the ones that read as rules (`rules.py`). A first start's median grows 6.6 times from 10x to 100x. In
   the profiled start at 100x the standing records took 1.0 s, the
   brief's pools 1.0 s and the backlog line 0.5 s.
+- **A forget reads the whole log and the whole file.** With 15,000 memories
+  and 408,000 log rows (783 MB) one took 1.8 to 2.6 s on a cloud machine
+  with four cores that had other work, 1.7 s of it on the CPU, and the
+  process needed 20 MB for it. Both reads hold no lock: while another
+  process saved all the time, its longest save took 0.7 s. The search
+  index and the digest are written again now and then, half a second under
+  the lock. Seldom the whole file is (`VACUUM`), 2 to 4 s, when SQLite left
+  a copy of some row in another part of it.
 - **A write ranks every match of its body.** The related list of a
   request admitted to few of the best matches reads the index's whole
   ranking a batch at a time (`ranked_admitted_rows`), and a write's
@@ -762,21 +786,23 @@ Beyond 10x, five things grow:
   127 s, lock waits reached 5.5 s, and one CLI command of five failed
   on the lock after 14 s. A read that finds the digest behind the log
   applies the missing rows under the write lock (`digest_mark`), so
-  searches and hooks wait for it beside the writers. Session starts take
-  turns (`RecallState.one_start`): side by side, twelve at once took 12 s
-  on 4,400 memories and 24 took 22 s, past the hook's time; one after the
-  other they take 1.1 s and 2.1 s. At 16,000 memories and 408,000 log rows
-  one takes 0.46 s of CPU, so about 12 at once are the most a busy computer
-  answers in a hook's time; a session whose start got no answer has its
-  brief with its first prompt.
+  searches and hooks wait for it beside the writers. Session starts have
+  workers of their own, so no other session's prompt or stop hook queues
+  behind them, and take turns (`RecallState.one_start`): side by side, twelve
+  at once took 12 s on 4,400 memories, and take 1.1 s one after the other.
+  Of those that open together in one project the first few read its rules and
+  memories and the rest share that read (`RecallState.read_together`). At
+  15,000 memories, 3,500 of them rules, and 408,000 log rows, one start takes
+  0.5 s of CPU and 24 at once in one project are all answered within 4 s; 24
+  in as many projects took 11 to 14 s, near the end of the hook's time. A
+  session whose start got no answer has its brief with its first prompt.
 
 Membership resolution barely grows with the store: a first sight takes
 5 to 7 ms at p50 from 1x to 100x. ENG-159's arm at 400 projects (300
 commit-less repositories and 100 provisional projects) reads a
 commit-less first sight's content candidates in 4 store reads and
 20.4 ms at p50, against 1,201 reads and 73.4 ms on the tree before
-ENG-159's fix, and health in 5 reads and 10.2 ms, against 104 reads and
-26.5 ms.
+ENG-159's fix.
 
 ## Backup and restore
 
@@ -968,6 +994,48 @@ file under a clock set back after the restore. That row stays on the
 file, so the file is not placed again; the restore record keeps the
 restore either way.
 
+**What a restore left out.** Everything after the backup is missing from the
+restored store: what was saved and changed since is gone, and what was
+removed since is back. The plan and the result say only how many log rows that
+was (`head checkpoint: seq 1885 -> seq 1863`). The file set aside still holds
+it, and a damaged one mostly reads, one memory at a time. This prints the
+memories that differ and changes neither file; it needs Python alone:
+
+```sh
+cd ~/.claude-memory
+python3 - memory.sqlite.pre-restore-<stamp> memory.sqlite <<'EOF'
+import sqlite3, sys
+
+def memories(path):
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    found, unread = {}, 0
+    top = db.execute("SELECT rowid FROM memories ORDER BY rowid DESC LIMIT 1").fetchone()
+    for rowid in range(1, (top[0] if top else 0) + 1):
+        try:
+            found.update(db.execute("SELECT id, body FROM memories WHERE rowid = ?", (rowid,)))
+        except sqlite3.DatabaseError:
+            unread += 1
+    return found, unread
+
+(aside, unread), (now, _) = memories(sys.argv[1]), memories(sys.argv[2])
+for i, body in aside.items():
+    if now.get(i) != body:
+        print("CHANGED SINCE" if i in now else "MISSING", i, body, sep="\n", end="\n\n")
+for i in now.keys() - aside.keys():
+    print("NOT IN THE FILE SET ASIDE", i, now[i], sep="\n", end="\n\n")
+print(unread, "rows of the file set aside could not be read")
+EOF
+```
+
+Have your agent save the missing ones again, in the project they belong to.
+One under `NOT IN THE FILE SET ASIDE` was removed since the backup, or, in a
+damaged file, is one the damage hides, even where the last line says 0: remove
+again only what you know you removed. The reading may leave two small files
+ending in `-wal` and `-shm` beside the one set aside; they hold nothing.
+Where even this ends in `malformed`, the start of the file is damaged, and
+`sqlite3 FILE .recover` (the `sqlite3` program, from your system's packages)
+may still get the text out.
+
 A restore into another store directory, while the store the bundle was
 taken from is still there, would move the key ring's binding to the
 restored file: the old store then opens for reading only, and every
@@ -995,6 +1063,26 @@ without one, and the next writing open anchors it again, trust on first
 use. The plan and the result print the origin anchor and the key ring's
 binding, before and after, as `--json` and the restore record carry
 them, and where the log the restore replaces ended.
+
+### Moving to a new computer
+
+A bundle needs its key, and a new computer has none yet. On the old one:
+
+```sh
+bettermemory backup create --out /media/usb
+bettermemory key export --out /media/usb-keys/store-key   # kept apart
+```
+
+On the new one, close every app, run `bettermemory down` if one was open
+before, and name the bundle `backup create` printed:
+
+```sh
+bettermemory backup restore /media/usb/<bundle> --key-file /media/usb-keys/store-key --yes
+```
+
+A store that an app made there already is moved aside, never deleted. A
+bundle does not hold `config.toml`: copy it yourself. To use both
+computers from then on, [pair them](sync.md) instead.
 
 ### When a store's history was replaced
 
@@ -1027,7 +1115,7 @@ Which command follows which event:
 A schedule that holds up: `backup create --out <another disk>` daily
 from cron or the service manager, `backup verify` on the new bundle, and
 old bundles pruned by date once a newer one reads ok. Don't make the
-backup wait on `log verify`: it exits 1 for a store that reads
+backup wait on `log verify`: it exits 3 for a store that reads
 `unverifiable`, which would then never be backed up. A bundle verifies against
 the key, so a key rotated since (a `rekey`) keeps verifying as long as
 the retired key file is kept.
@@ -1039,11 +1127,13 @@ incrementally, without the memories themselves; [api.md](api.md#the-audit-line-s
 has the line schema. A cron job keeps a cursor:
 
 ```sh
+set -e   # a failed export ends the script with its exit code, the cursor kept
 dir=/var/lib/bettermemory-siem
 cursor=$(cat "$dir/cursor" 2>/dev/null || echo 0)
 bettermemory log export --since-seq "$cursor" --out "$dir/batch.jsonl" --json \
-  | python3 -c 'import json, sys; print(json.load(sys.stdin)["through_seq"])' \
-  > "$dir/cursor.next"
+  > "$dir/summary.json"
+python3 -c 'import json, sys; print(json.load(sys.stdin)["through_seq"])' \
+  < "$dir/summary.json" > "$dir/cursor.next"
 # ship "$dir/batch.jsonl" here; advance the cursor only once it is shipped,
 # and only when the batch's first prev_mac is the last mac shipped (below)
 mv "$dir/cursor.next" "$dir/cursor"
@@ -1181,8 +1271,9 @@ one table the writer and a pruning read).
 
 **State** is every kind a product module reads back to decide what it
 does next, and the audit trail. A state row is recorded whatever
-`[telemetry] enabled` says and is never pruned (`events.prunable`). With
-telemetry on it keeps its whole payload. With telemetry off it keeps only
+`[telemetry] enabled` says. The rows that say what was searched, shown and
+audited are emptied after 180 days, when nothing reads them any more
+([old rows of usage](api.md#old-rows-of-usage)). With telemetry on it keeps its whole payload. With telemetry off it keeps only
 the fields its readers read, listed below, and the stamps every state
 row keeps: the session column, the actor block, and `session_id`,
 `attribution`, `triggered_from`, `worktree_root` and `harness_session`
@@ -1191,20 +1282,21 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 
 | Kind | Kept with telemetry off | Read by |
 | --- | --- | --- |
-| `show` | `id`, `overtaken` | the recall's seen gate, the Stop's settlement, a segment's close, the lifetimes (`lifetimes.py`), an update's check for another session's change, `health` |
-| `search` | `returned`, `overtaken` | the seen gate, the Stop's settlement, the miss probe's shield, an update's check for another session's change, `health` |
-| `write` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `mismatch_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the override rate, the secret scan, the audit trail |
-| `update` | `id`, `status`, `fields` (the names of what it set), `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, `health`, the secret scan, the audit trail |
-| `verify` | `id`, `status`, `verified_head`, `verified_commits` | the membership migration, `health` |
-| `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, the lifetimes (`lifetimes.py`), `health` |
-| `turn_audited` | `verdict`, `repeat`, `no_signal_reason`, `prompt_id`, `settled_count`, `probe_query` (its `hash` and `len`) | the next turn's window, the interrupted-turn audit, the re-audit dedup, the miss rate |
-| `search_miss` | `event_id`, `top_hits` (each hit's `id`) | `health`'s silent misses, `bettermemory review misses` |
-| `miss_ack` | `event_id` | the same |
+| `show` | `id`, `overtaken` | the recall's seen gate, the Stop's settlement, a segment's close, the lifetimes (`lifetimes.py`), an update's check for another session's change |
+| `search` | `returned`, `whole`, `expanded_id`, `overtaken` | the seen gate, the Stop's settlement, the miss probe's shield, an update's check for another session's change |
+| `write` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `mismatch_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the secret scan, the audit trail |
+| `update` | `id`, `status`, `fields` (the names of what it set), `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the secret scan, the audit trail |
+| `verify` | `id`, `status`, `verified_head`, `verified_commits` | the membership migration |
+| `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, the lifetimes (`lifetimes.py`) |
+| `turn_audited` | `verdict`, `repeat`, `no_signal_reason`, `prompt_id`, `settled_count`, `probe_query` (its `hash` and `len`) | the next turn's window, the interrupted-turn audit, the re-audit dedup |
+| `search_miss` | `event_id`, `top_hits` (each hit's `id`) | nothing; kept for a reader of the log |
+| `miss_ack` | `event_id` | nothing; written by 8.x and by candidates through 9.0.0rc19, which could mark a miss as a false alarm |
 | `silent_miss_cutoff` | `cutoff_ts` | the same |
 | `session_brief` | `event_id`, `ids`, `segment`, `source`, `harness`, `marker`, `marker_absent`, `checkout`, `agent_id` | a session's recall state, the join after a clear, a resume or a fork |
 | `prompt_recall` | `event_id`, `shown_ids`, `segment`, `harness`, `checkout`, `agent_id` | the same |
 | `segment_opened` | `segment`, `source`, `harness`, `marker`, `marker_absent`, `opened_at`, `brief_event_id`, `withdrawn`, `agent_id` | a session's recall state, the join after a clear, a resume or a fork |
 | `review_unanswered` | `root_ids`, `harness` | a session's recall state |
+| `restore` | `id`, `status` | the lifetimes: a memory put back in force starts anew |
 | `review_issued` | `review_id`, `parent_review_id`, `related`, `roster`, `door`, `record`, `subject` | review chains |
 | `scope_disable`, `scope_enable` | `scope` | the hooks, for the scopes a session turned off; written by candidates through 9.0.0rc19, which had a tool for it |
 | `episode_handoff`, `episode_write` | the stamps alone | nothing since 9.0.0rc20; written by the `episode` tool of candidates through 9.0.0rc19 |
@@ -1255,24 +1347,22 @@ pointer can be shown again, and a hit is not counted. Every write still
 fails.
 
 **Measurement** is every kind no product module reads: `recall_held`,
-the grades (`recall_grade`, `review_grade`, `capture_grade`), the
+the grades (`recall_grade`, `review_grade`, `capture_grade`; candidates
+through 9.0.0rc19 had commands that wrote them), the
 conflict scans and verdicts (`conflict_scan`, `conflict_verdict`),
-`remove`, `restore`, `rename_scope`, `list_tombstones`,
+`remove`, `rename_scope`, `list_tombstones`,
 `answer_standing` and `use_token_expired`. `[telemetry] enabled = false`
 records none of them. A measurement row is best-effort (a failed write
 is logged at WARNING and the call goes on) and prunable at any age.
 
-So telemetry off strips what `health` and `eval` measure: queries and
-their previews, scores, snippets and timings, the held recalls and the
-grades. It refuses the grade commands. A memory's history loses its
-`remove` and `restore` events (the removal itself is a store row and
-stays). With no text kept, the search response's recent negative
-outcomes carry no note or claim excerpt, `health`'s silent misses no
-query preview and its resolution timeline no notes. It does not turn off
+So telemetry off strips what only a person counting would read: queries
+and their previews, scores, snippets and timings, and the held recalls.
+A memory's history loses its
+`remove` event (the removal itself is a store row and stays). With no text kept, the search response's recent negative
+outcomes carry no note or claim excerpt. It does not turn off
 the session brief, the prompt recall, the Stop's settlement of what a
 turn searched or was shown, the contradiction hold-back, review chains,
-scope toggles, the miss acknowledgements or the audit trail. `health`'s
-override rate reads the same either way: a refusal and the override
+scope toggles or the audit trail. A refusal and the override
 that answers it are both audit rows and keep their markers. A store
 open for reading only (its key is not held here, or a later build's
 writer revision) records no row of either class, with one warning per
@@ -1283,7 +1373,9 @@ row.
 An organisation pins settings with a managed config, which takes
 config.toml's sections and keys; every key it sets is pinned, so the
 user's own config cannot loosen it. `examples/managed.toml` is the
-starting point:
+starting point. It also turns telemetry off ([what that
+drops](#telemetry-and-product-state)); take that section out if you want
+the text of searches in the log:
 
 ```toml
 [storage]
@@ -1415,8 +1507,8 @@ in config.toml, saying the file's value is not used when it differs.
 `bettermemory security audit` names each such line as
 `config.managed_fixed`, with the fixed value in force and whether the
 managed value is not enforced: a warning where the line set a write
-limit stricter than the fixed one (`max_content_bytes`,
-`max_takeaway_bytes` or `max_scopes_per_write` below its cap,
+limit stricter than the fixed one (`max_content_bytes`
+or `max_scopes_per_write` below its cap,
 `min_content_tokens` above 0), since that limit no longer holds, and
 an info otherwise. `bettermemory config path` counts the lines that pin
 nothing. Nothing is logged on a start. After upgrading, run `config
@@ -1443,8 +1535,7 @@ store ahead of a pinned `[storage] directory`. SECURITY.md has the rest.
    it under a `/` only administrators can write, on a mount with access
    lists, or it is refused ([The managed config](#the-managed-config)). Decide telemetry on purpose:
    `[telemetry] enabled = false` drops the measurement rows (held
-   recalls, grades, conflict scans: the usage figures in `health` and
-   `eval`) and keeps of each state row only the fields its readers read:
+   recalls, conflict scans) and keeps of each state row only the fields its readers read:
    ids, statuses, counts and stamps, never a query, a prompt, a body
    snippet or the user's quoted words. The session brief, the prompt
    recall, the Stop's settlement and the audit rows work either way

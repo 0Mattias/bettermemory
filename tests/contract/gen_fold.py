@@ -1,7 +1,7 @@
 """Fixture N1e: the fold check, `refold` and `log_verify`.
 
-``fold.jsonl`` records the reference's `store_events.refold` and
-`store_events.log_verify` reports for store files the native build rebuilds
+``fold.jsonl`` records the reference's `store_fold.refold` and
+`store_fold.log_verify` reports for store files the native build rebuilds
 itself: every case of ``store_files.jsonl`` (its base from
 ``store_bases.json`` and its recipe), the committed ``store_real.sqlite``,
 and stores made from the intact base by a prelude and a recipe:
@@ -71,7 +71,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, cast
 
-from bettermemory import store_events
+from bettermemory import store_fold
 from bettermemory.log import KeyRing, compute_mac
 from bettermemory.store_rows import _apply_mutation, _known_columns
 from bettermemory.store_schema import (
@@ -879,10 +879,10 @@ class _Reader:
     """What `refold` and `log_verify` read from a `Store`."""
 
     def refold(self) -> dict[str, Any]:
-        return store_events.refold(cast(Any, self))
+        return store_fold.refold(cast(Any, self))
 
     def log_verify(self) -> dict[str, Any]:
-        return store_events.log_verify(cast(Any, self))
+        return store_fold.log_verify(cast(Any, self))
 
     def __init__(self, conn: sqlite3.Connection, keys: Path, meta: dict[str, str]):
         self._conn = conn
@@ -890,7 +890,8 @@ class _Reader:
         self._store_id = meta["store_id"]
         self.key_fingerprint = meta["key_fingerprint"]
         self._keyring = KeyRing(keys, self._store_id)
-        self._path = "<store>"
+        self._path = keys.parent / "memory.sqlite"
+        self._busy_timeout = 5.0
 
 
 def _run(call: Any) -> Any:
@@ -1242,7 +1243,7 @@ def _made() -> tuple[dict[str, Any], tuple[dict[str, Any], ...]]:
             lines.append({**line, **_compact(reports(case))})
     _no_edit_is_a_no_op(lines)
     header = {
-        "about": "store_events.refold and log_verify on fixture stores (N1e)",
+        "about": "store_fold.refold and log_verify on fixture stores (N1e)",
         "preludes": pre,
         "stamp": TS,
         "table_entry": "a table with nothing unaccounted or missing is its row count",

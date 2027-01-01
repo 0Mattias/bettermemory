@@ -293,10 +293,10 @@ fn every_reopen_opens_as_the_reference() {
 /// The reopens a RecursionError ends: an anchor, a rekey payload or an
 /// `index_rebuilt` payload nested past where `json.loads` stops.
 #[test]
-fn every_nested_reopen_raises_as_the_reference() {
+fn every_nested_reopen_answers_as_the_reference() {
     every_case(
         "store_reopen_python.jsonl",
-        "every_nested_reopen_raises_as_the_reference",
+        "every_nested_reopen_answers_as_the_reference",
     );
 }
 

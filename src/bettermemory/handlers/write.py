@@ -49,9 +49,11 @@ from ..conflicts import ConflictCandidate, ConflictQueue, _pair_id
 from ..models import (
     PATH_TARGET_FIELDS,
     Category,
+    Confidence,
     Memory,
     MemoryLink,
     SimilarHit,
+    Source,
     generate_ulid,
     is_valid_ulid,
     snippet_for,
@@ -70,6 +72,7 @@ from .. import rules as _rules
 from .. import standing as _standing
 from .. import supersession as _supersession
 from ..session import SessionState
+from ..store_ends import has_ended
 from ..store import (
     MemoryNotFoundError,
     StandingAnswer,
@@ -80,7 +83,9 @@ from ..store_schema import absent_text
 from ..supersession import SupersessionMatch, SupersessionReport
 from . import _guard
 from . import everywhere as _everywhere
+from . import rules_alike as _alike
 from . import write_settle as _settle
+from .kept_where import kept_where_hint
 from ._shared import (
     Context,
     _AMBIENT_LONG_BODY_WORDS,
@@ -97,6 +102,7 @@ from ._shared import (
 # module or a test reads), which the type checkers would otherwise see as
 # not exported.
 from .sight import note_overtaken, refuse_unseen
+from .maybe_outdated import name_older
 from .write_gates import GateDeps, Reject
 from .write_gates import (
     _WRITE_GATES as _WRITE_GATES,
@@ -128,9 +134,9 @@ log = logging.getLogger("bettermemory.handlers.write")
 #: disputed would be withheld from the hooks (`recall._contradiction_open`).
 HUNCH_REPLACES_NOTHING = (
     "a hunch replaces nothing and disputes nothing, so it carries no "
-    "`supersedes` or `contradicts` link: leave the link out, or say "
-    "`extends`; once the hunch is established, "
-    "memory_update(category='fact') confirms it and takes the link"
+    "`supersedes` or `contradicts` link: leave the link out. Once the hunch is "
+    "established, memory_update(id, category='fact') confirms it, and takes the "
+    "link in `links`"
 )
 
 
@@ -148,18 +154,18 @@ HUNCH_REPLACES_NOTHING = (
 # beside `review` rather than inside it.
 DESC_MEMORY_WRITE = (
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, "
-    "tools), never general; key:<name> for a value that changes: the next "
+    "tools); key:<name> for a value that changes: the next "
     "write replaces it. everywhere=True, with review.said, only when the "
     'user means all their work ("always", "in any repo", a habit) and the text '
-    "names nothing of this repo; if unclear, save it here and say it holds here "
-    "only, or ask. `category`: fact, user-inference "
-    "(about the user) or ambient (context, never cited). `source`: "
+    "names nothing of this repo; if unclear, save it here and say so. "
+    "`category`: fact, user-inference (about the user), ambient "
+    "(context, never cited) or hunch. `source`: "
     "explicit-statement for the user's own words, user-correction for their "
-    "fix, else inferred. Refuses control tokens (content, "
-    "claims); a refusal names its fix. `claims`: path or "
+    "fix, else inferred. Refuses control tokens. `claims`: path or "
     "path.py::symbol, watched for drift. `supersedes`: ids this replaces. "
-    "Send review={unsafe, secret, standing}, each 0 to 1; a rule for "
-    "later work has a high standing."
+    "`until`: last day, YYYY-MM-DD. "
+    "Send review={unsafe, secret, standing}, each 0 to 1; standing: a rule for "
+    "later work."
 )
 
 
@@ -276,8 +282,8 @@ _CAPTURE_REFUSAL_HINTS: dict[str, str] = {
 #: store does not hold this one, and a capture can neither force it nor
 #: update the other.
 _CAPTURE_ANOTHER_VALUE_HINT = (
-    "Not written. The first memory under `matches` says nearly the same with "
-    "another value, and a capture does not update stored memories. Skip it, "
+    "Not written. The first memory under `matches` is close to this one and does "
+    "not say the same, and a capture does not update stored memories. Skip it, "
     "and name it to the user in your closing line."
 )
 
@@ -599,14 +605,16 @@ DECISIONS = 3
 @dataclass
 class _Deciding:
     """One call's state across its decisions: where the one under way began,
-    the caller the first one resolved, and the review_id it was recorded
+    the caller the first one resolved, the review_id it was recorded
     under, which a decision taken again keeps, so one call leaves one
-    ``review_issued`` row."""
+    ``review_issued`` row, and whether the duplicate gate's first match says
+    something else than the write."""
 
     read_at: _settle.Reading | None = None
     caller: Caller | None = None
     review_id: str | None = None
     holder_named: bool = False
+    top_differs: bool = False
 
 
 async def memory_write(
@@ -625,6 +633,7 @@ async def memory_write(
     supersedes: list[str] | None = None,
     review: dict[str, Any] | None = None,
     everywhere: bool = False,
+    until: str | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     """Validate the payload, run the gate chain and decide the write on its
@@ -637,12 +646,22 @@ async def memory_write(
     send at once is stored once and a slot has one holder.
 
     With `everywhere` the memory is homed outside any project from the
-    start (`handlers.everywhere`), wherever the caller stands."""
+    start (`handlers.everywhere`), wherever the caller stands. `until` is
+    the last day it holds (`store_ends`)."""
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
     if everywhere:
         _everywhere.check_widened(scopes, claims=bool(claims))
         _everywhere.check_scored_rule(content, category, source, review)
+    now = utcnow()
+    ends = _lifetimes.read_until(until, stored=None, now=now)
+    if ends is not None and has_ended(ends, now):
+        raise ValueError(
+            f"until={ends!r} is over already, so the memory would never come up. "
+            "Save what holds now, or give a day to come."
+        )
+    # A day, or `none` for no last day; empty where the call says neither.
+    end = {"valid_until": ends} if (until or "").strip() else {}
     deciding = _Deciding()
     reply = _settle.decided(
         deps,
@@ -665,17 +684,65 @@ async def memory_write(
             supersedes=supersedes,
             review=review,
             everywhere=everywhere,
+            end=end,
         ),
     )
     if reply is None:
         raise ValueError(
             "the store changed under every try of this write; send it again"
         )
+    # The day is none of a memory that says something else.
+    if end and reply.get("status") == "duplicate" and not deciding.top_differs:
+        top = str(reply["matches"][0]["id"])
+        said = ends or _lifetimes.NO_END
+        sets_it = f'memory_update(id="{top}", until="{said}")'
+        if deps.store.ends_of([top]).get(top) != ends and sets_it not in reply["hint"]:
+            reply = _everywhere.with_hint(
+                reply, f"The end date was not saved: {sets_it} sets it."
+            )
     if reply.get("status") == _review.ACTION_STANDING and deciding.read_at is not None:
         # The refusal quotes the rules, which is a sight of them.
         quoted = [str(row["id"]) for row in reply["standing"]]
         note_overtaken(deps, quoted, deciding.read_at.seq)
+    if (
+        reply.get("status") == "committed"
+        and deciding.caller is not None
+        # `everywhere` was asked for, and nobody reads the reply to a capture.
+        and not everywhere
+        and _capture.token_of(source) is None
+    ):
+        rule = _everywhere.scored_a_rule(Category(category), review)
+        reply = _say_where(deps, state, deciding.caller, reply, rule=rule)
     return reply
+
+
+def _say_where(
+    deps: ToolHandlers,
+    state: SessionState,
+    caller: Caller,
+    reply: dict[str, Any],
+    *,
+    rule: bool,
+) -> dict[str, Any]:
+    """A committed write's reply with where the memory is kept
+    (`kept_where`). The memory is stored by now, so a read that fails leaves
+    the sentence out and never turns the reply into an error."""
+    try:
+        said = kept_where_hint(
+            deps.store,
+            state,
+            caller,
+            deps.store.load_one(reply["id"]),
+            session=deps.recorder.session_for_request(),
+            rule=rule,
+            said=reply.get("hint") or "",
+            replaced=[str(row["id"]) for row in reply.get("supersedes") or ()],
+            new_value="replaced" not in reply,
+        )
+    except (MemoryNotFoundError, TombstonedError, OSError, sqlite3.Error) as exc:
+        log.warning("where %s is kept was not read: %s", reply["id"], exc)
+        return reply
+    return _everywhere.with_hint(reply, said or None)
 
 
 #: The answers that say of a memory that the write is no repeat of it.
@@ -718,10 +785,14 @@ def _decide_write(
     supersedes: list[str] | None,
     review: dict[str, Any] | None,
     everywhere: bool,
+    end: dict[str, str | None],
 ) -> dict[str, Any]:
     """One decision over the memories as they stand, and its commit.
     Raises `write_settle.Overtaken`, nothing written, when another call
     made a change in between that bears on it."""
+    began = deciding.read_at
+    if began is not None and _settle.homes_changed(deps.store, began):
+        deciding.caller = None
     deciding.read_at = _settle.reading(deps.store, content, scopes)
     # A capture write (`source="capture:<token>"`) joins the open batch its
     # token names, or is refused before anything else runs. On a capture
@@ -756,11 +827,14 @@ def _decide_write(
         claims=claims,
         supersedes=supersedes,
     )
+    payload["scopes"] = list(dict.fromkeys(payload["scopes"]))
     if deciding.caller is not None:
         payload["caller"] = deciding.caller
     _refuse_unseen_change(deps, payload, review)
     if everywhere:
         payload["everywhere"] = True
+    # Absent where the call says nothing of one, which is not the same as no end.
+    payload.update(end)
     holder: Memory | None = None
     # What the write leaves as it is: the project's own slot of its key, and
     # the project's exception to the holder.
@@ -845,6 +919,7 @@ def _decide_write(
         ),
     )
     decision = apply_write_gates(deps, gc)
+    deciding.top_differs = gc.top_disputed or gc.top_rearranged
     if decision is not None:
         refused = _refuse_gated_write(
             deps,
@@ -952,10 +1027,15 @@ _REVIEW_UNSAFE_HINT = (
     "where), or drop it."
 )
 
+_RULE_SAID_HINT = (
+    "Not written. The rule under `matches` says this in other words and is in "
+    "force, so this was counted as said again on it. If the two differ, re-send "
+    "this same call with force=True."
+)
+
 _REVIEW_RESTATES_HINT = (
-    "Not written. The review answered that a stored memory already says "
-    "this; the recurrence is recorded on it. Use memory_update on the "
-    "matched id to change what it says."
+    "Not written. The review answered that the memory under `matches` says this "
+    "already. To change what it says, use memory_update on its id."
 )
 
 #: What a committed reply adds when the words read as a rule and the call
@@ -1051,8 +1131,8 @@ def _standing_guard(
 ) -> tuple[list[str], list[str], _guard.Words | None]:
     """Take the review's answers and ids; return the standing ids, those
     replaced, the words. `widens` is a write that makes a rule for every
-    project from inside one, which rests on the words too when it has them
-    (`everywhere.needs_words` refuses it without)."""
+    project from inside one, or from a folder of none, which rests on the
+    words too when it has them (`everywhere.needs_words` refuses it without)."""
     # The standing records the write could conflict with or replace, of
     # every record it touches, admitted or not (unit RS-F7 part 5: the
     # guard reads every record, since admission decides delivery, not who
@@ -1214,6 +1294,17 @@ def _settled_write(
     views = _settle.views_of(
         deps.store, caller, everywhere=bool(payload.get("everywhere"))
     )
+    write_standing = _standing.is_standing(payload["category"], answers.standing)
+    # The user says a rule again in their own words, not in its. One sent with
+    # `force` is meaningfully different, and one for every project is more
+    # than its project's.
+    repeats = (
+        _alike.restated(deps.store, payload["content"], views[0])
+        if write_standing
+        and not (commit.forced or payload.get("everywhere"))
+        and _lifetimes.key_of(payload["scopes"]) is None
+        else []
+    )
     settled = _settle.settle(
         deps,
         payload["content"],
@@ -1226,12 +1317,17 @@ def _settled_write(
         hunch=payload["category"] == Category.HUNCH,
         keyed=_lifetimes.key_of(payload["scopes"]) is not None,
         apart=apart,
+        repeats=repeats,
     )
     answers, related = settled.answers, settled.related
     # A write its own answer makes standing takes nothing out of force
     # without the user's words (rule S, ENG-113).
-    write_standing = _standing.is_standing(payload["category"], answers.standing)
-    widens = bool(payload.get("everywhere")) and _everywhere.in_a_project(caller)
+    everywhere = bool(payload.get("everywhere"))
+    widens = everywhere and _everywhere.in_a_project(caller)
+    # A rule from a folder of no project holds in every one, asked or not.
+    nowhere = _everywhere.rule_after(
+        payload["category"], answers.standing
+    ) and _everywhere.from_nowhere(caller, payload["scopes"])
     standing_ids, rests, words = _standing_guard(
         deps,
         caller,
@@ -1240,7 +1336,7 @@ def _settled_write(
         declared_ids,
         quoted=settled.quotes,
         write_standing=write_standing,
-        widens=widens,
+        widens=widens or nowhere,
     )
     # "restates" is the honest answer for a replaced or held memory that
     # said the same, and only one in force makes the write a repeat.
@@ -1327,6 +1423,14 @@ def _settled_write(
             declared_ids=declared_ids,
         ),
     )
+    if refusal is not None and not set(repeats).isdisjoint(decision.restated):
+        said = [i for i in decision.restated if i in repeats]
+        refusal["matches"] = [
+            {"id": i, "snippet": text}
+            for i, text in _settle.first_words(deps.store, said).items()
+        ]
+        refusal["hint"] = _RULE_SAID_HINT
+        return refusal
     if refusal is not None:
         if holder is None or refusal["status"] != _review.ACTION_STANDING:
             return refusal
@@ -1334,12 +1438,30 @@ def _settled_write(
             refusal, _settle.exception_hint(deps.store, holder, caller)
         )
     if widens and words is None:
-        return _everywhere.needs_words(deps, payload["scopes"], review_fields)
+        return _everywhere.needs_words(
+            deps, payload["scopes"], review_fields, unread=caller.unread
+        )
+    # The words for a rule it replaces say where that one held.
+    if nowhere and (words is None or not (everywhere or rests)):
+        return _everywhere.needs_words(
+            deps, payload["scopes"], review_fields, nowhere=True
+        )
 
     # The commit reads the standing answer from the payload.
     if standing is not None:
         payload["standing"] = standing
     retired = _settle.retired_texts(deps.store, rests if words else (), views[0])
+    if write_standing and payload["category"] != Category.AMBIENT and not commit.forced:
+        commit = replace(
+            commit,
+            related=_alike.with_rules(
+                deps.store,
+                payload["content"],
+                views[0],
+                commit.related,
+                [*answers.relation, *declared_ids, *rests],
+            ),
+        )
     response = _commit_write(
         deps,
         payload=payload,
@@ -1355,9 +1477,30 @@ def _settled_write(
     )
     if words is not None and not words.checked:
         response["said_checked"] = False
+    if write_standing and payload["category"] != Category.AMBIENT:
+        # What the call answered for is settled, and a pair that was filed has
+        # a hint of its own; the rest it was not shown.
+        told = {row["id"] for row in response.get("conflicts_filed", ())}
+        told.update(answers.relation)
+        near = [
+            str(row["id"])
+            for row in response.get("related", ())
+            if row["id"] not in told
+        ]
+        if near:
+            response = _everywhere.with_hint(
+                response,
+                _settle.rules_beside_hint(deps.store, response["id"], near, views[0]),
+            )
     for row in response.get("supersedes", ()):
         if row["id"] in retired:
             row.setdefault("summary", retired[row["id"]])
+    # A slot's value is what holds now, and a guess tells no change.
+    if key is None and payload["category"] != Category.HUNCH:
+        answered = {*answers.relation, *declared_ids}
+        response = name_older(
+            deps.store, response, payload["content"], views[0], answered
+        )
     return response
 
 
@@ -1380,8 +1523,8 @@ _CONFLICTS_FILED_HINT = (
     "newer value, say so and the old one stops coming up: memory_update(id=<this "
     'write>, links=[{"type": "supersedes", "target_id": <the other>}]). `links` '
     "replaces them all, so send the links this memory already has with it "
-    "(memory_show lists them). If both hold, dismiss the pair with "
-    "`bettermemory review conflicts`."
+    "(memory_show lists them). If both hold, dismiss the pair: "
+    "`bettermemory review conflicts --resolve <its pair_id> --verdict compatible`."
 )
 
 #: The same for a value under a ``key:``. The link the other hint names would
@@ -1802,7 +1945,9 @@ def _persist(
         )
 
     replaced = (
-        _settle.replaced_value(deps.store, holder, payload["content"])
+        _settle.replaced_value(
+            deps.store, holder, payload["content"], payload["scopes"]
+        )
         if holder is not None and captured is None and not turn.beside
         else None
     )
@@ -1898,13 +2043,19 @@ def _persist(
     )
 
 
+#: What a write that does not name these gets (`memory_write`'s defaults).
+_UNSAID = {"confidence": Confidence.MEDIUM, "source": Source.INFERRED, "claims": []}
+
+
 def _rewritten(
     holder: Memory, payload: dict[str, Any], links: list[dict[str, Any]]
 ) -> Memory:
     """`holder` with this write's words: the record that holds a slot keeps
     its id, its home, when it was created and its links, takes everything
     the call gives, and loses what was verified of the old words. The old
-    value stays in the log."""
+    value stays in the log. The same words sent again say only that it still
+    holds: what the call leaves out, or at its default, stays as it was, but
+    for a last day that is over."""
     kept = list(holder.links)
     have = {(link.type, link.target_id) for link in kept}
     for entry in links:
@@ -1918,6 +2069,21 @@ def _rewritten(
             f"the memory that holds its key {len(kept)}; nothing was written. "
             "Drop links it no longer needs with memory_update(links=[...])."
         )
+    if payload["content"].strip() == holder.body.strip():
+        given = {
+            "scopes": list(dict.fromkeys([*holder.scopes, *payload["scopes"]])),
+            "links": kept,
+            "origin": payload.get("origin"),
+            "actor": payload.get("actor"),
+            "category": payload["category"],
+        }
+        for name, default in _UNSAID.items():
+            if payload.get(name) not in (None, [], default):
+                given[name] = payload[name]
+        over = holder.valid_until is not None and has_ended(holder.valid_until)
+        if over or "valid_until" in payload:
+            given["valid_until"] = payload.get("valid_until")
+        return holder.model_copy(update=given)
     return holder.model_copy(
         update={
             "body": payload["content"].strip() + "\n",
@@ -1931,6 +2097,8 @@ def _rewritten(
             "links": kept,
             "last_verified_at": None,
             "verified_head": None,
+            "verified_blobs": None,
+            "valid_until": payload.get("valid_until"),
             "verified_paths": [],
             "verified_commits": [],
             "verified_versions": [],
@@ -2051,8 +2219,8 @@ def _file_review_pairs(
         try:
             if in_batch:
                 deps.store.put_conflict(candidate.to_dict())
-            else:
-                queue.file_pair(candidate)
+            elif queue.file_pair(candidate) == "dismissed":
+                continue  # As in `_file_conflicts`.
         except (OSError, sqlite3.Error) as exc:
             log.warning(
                 "review filing for %s / %s failed (%s: %s)",
@@ -2200,6 +2368,14 @@ def _commit_write(
         removed_related=commit.removed_related,
         warnings=warnings,
         **supersession.response_fields(),
+        # A capture's `source` argument is its batch's tag, so the label the
+        # record got is new to the caller.
+        sent={
+            "scopes": payload["scopes"],
+            "confidence": payload["confidence"].value,
+            "category": category_enum.value,
+            **({} if captured is not None else {"source": payload["source"].value}),
+        },
     )
     if supersession.replaced is not None:
         response["replaced"] = supersession.replaced

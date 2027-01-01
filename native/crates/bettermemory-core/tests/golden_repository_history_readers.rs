@@ -1,6 +1,5 @@
-//! Every case of `repository_history_readers.jsonl` (class i) and
-//! `repository_history_readers_platform.jsonl` (gated on the platform)
-//! against `RepositoryHistory` over the real object reader, asked through
+//! Every case of `repository_history_readers.jsonl` (class i) against
+//! `RepositoryHistory` over the real object reader, asked through
 //! `TallyHistory` (and `blobs` of the history itself): object stores
 //! written by hand, laid out in memory, git unavailable and its calls
 //! recorded. `golden_repository_history_readers_posix.rs` reads the POSIX
@@ -8,7 +7,6 @@
 
 mod common;
 
-use common::parity::Ledger;
 use common::repository_history_readers::run;
 use serde_json::Value;
 
@@ -39,19 +37,4 @@ fn repository_history_readers_every_case() {
     );
     common::assert_count(name, checked, rows[0]["cases"].as_u64().unwrap() as usize);
     common::assert_count(name, checked, rows.len() - 1);
-}
-
-#[test]
-fn repository_history_readers_platform_every_case() {
-    let name = "repository_history_readers_platform.jsonl";
-    let rows = common::jsonl(name);
-    let mut ledger = Ledger::new("golden_repository_history_readers", name);
-    for case in &rows[1..] {
-        ledger.case(case["name"].as_str().unwrap(), || {
-            let (got, calls) = run(case);
-            assert_eq!(Value::Array(got), case["a"], "case {}", case["name"]);
-            assert_eq!(Value::Array(calls), case["g"], "case {}: git", case["name"]);
-        });
-    }
-    ledger.finish(rows.len() - 1);
 }

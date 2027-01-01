@@ -235,7 +235,7 @@ fn nested(deep: usize) -> String {
 }
 
 #[test]
-fn nested_payloads_and_anchors_raise_recursion_and_never_panic() {
+fn nested_payloads_and_anchors_name_nothing_and_never_panic() {
     for deep in [100_000, 1_000_000] {
         // The last rekey row: `_close_foreign_tail`'s first read.
         let dir = scratch("upkeep-nested-tail");
@@ -245,15 +245,7 @@ fn nested_payloads_and_anchors_raise_recursion_and_never_panic() {
             9,
             &nested(deep),
         );
-        match open(&c) {
-            Err(OpenError::Recursion { text, .. }) => {
-                assert!(
-                    text.starts_with("maximum recursion depth exceeded"),
-                    "{text}"
-                )
-            }
-            other => panic!("{deep}: {:?}", other.map(|_| ())),
-        }
+        assert!(open(&c).is_ok(), "{deep}");
         // An earlier rekey row, with no anchor: `_settle_origin`'s segments.
         let dir = scratch("upkeep-nested-segments");
         let c = store(&dir.0, &[json!({"unlink": ".origin"})]);
@@ -265,7 +257,7 @@ fn nested_payloads_and_anchors_raise_recursion_and_never_panic() {
             &json!({"new_fingerprint": OWN, "old_fingerprint": OWN}).to_string(),
         );
         drop(conn);
-        assert!(matches!(open(&c), Err(OpenError::Recursion { .. })));
+        assert!(open(&c).is_ok(), "{deep}");
         // The anchor itself.
         let dir = scratch("upkeep-nested-origin");
         let c = store(&dir.0, &[]);
@@ -274,7 +266,7 @@ fn nested_payloads_and_anchors_raise_recursion_and_never_panic() {
             format!("{{\"seq\": {}}}", nested(deep)),
         )
         .expect("anchor");
-        assert!(matches!(open(&c), Err(OpenError::Recursion { .. })));
+        assert!(open(&c).is_ok(), "{deep}");
     }
 }
 

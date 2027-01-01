@@ -2,7 +2,7 @@
 //! units membership-1 and membership-2: the state of `Membership`, its
 //! store plumbing, its projects with their merges followed, the members
 //! index, the witness and file-binding reads, the checkout reads, and
-//! (`writes`) the evidence, boundary and checkout writes; (`touch`) the
+//! (`writes`) the evidence, file and checkout writes; (`touch`) the
 //! sightings of a known checkout and its token re-mints; (`why`) a
 //! record's home and the membership log rows that decided it.
 //!
@@ -74,10 +74,9 @@ pub struct Query {
 ///
 /// `batch` is atomic: when `f` returns an error, every put, delete and
 /// membership row written inside it is rolled back, and the error is
-/// returned. `Membership::call` relies on this: a call that fails outside
-/// a batch leaves no partial writes; one made while a batch is open takes
-/// no batch of its own (`_call` yields when `in_batch`), so what it wrote
-/// before it failed stays in the open batch and commits with it.
+/// returned. One opened inside another is a part of that one and takes back
+/// its own rows alone. `Membership::call` relies on this: a call that fails
+/// leaves nothing it wrote, also where the caller's batch goes on.
 pub trait MembershipStore {
     /// The store's own failure.
     type Error;
@@ -88,6 +87,10 @@ pub trait MembershipStore {
         &self,
         f: &mut dyn FnMut() -> Result<T, Error<Self::Error>>,
     ) -> Result<T, Error<Self::Error>>;
+    /// `Store.taken_back`: how many batches this store has rolled back.
+    fn taken_back(&self) -> u64 {
+        0
+    }
     /// `Store.put_membership(kind, row, session=session)`.
     fn put_membership(
         &self,
@@ -112,6 +115,11 @@ pub trait MembershipStore {
     /// `Store.membership_rows(table, **query)`: each row a dict of its
     /// columns, the `_json` ones decoded.
     fn membership_rows(&self, table: &str, query: &Query) -> Result<Vec<PyValue>, Self::Error>;
+    /// `Store.removed_among(record_ids)`: the removed memories among them.
+    /// None for a store that holds no records.
+    fn removed_among(&self, _record_ids: &[PyStr]) -> Result<BTreeSet<PyStr>, Self::Error> {
+        Ok(BTreeSet::new())
+    }
     /// `Store.next_membership_id(table, prefix)`.
     fn next_membership_id(&self, table: &str, prefix: &str) -> Result<PyStr, Self::Error>;
     /// `Store.next_membership_number(table, column)`.
@@ -200,6 +208,8 @@ pub struct Membership<S: MembershipStore> {
     pub(crate) now: Now,
     pub(crate) session: Option<PyStr>,
     projects: Option<ProjectMap>,
+    /// `MembershipStore::taken_back` when `projects` was read.
+    taken_back: u64,
     /// Bumped each time `all_projects` reads the projects anew, as the
     /// reference binds a new `_projects` dict: the members index is valid
     /// while it was built at the same generation. Keyed to the read itself,
@@ -237,6 +247,7 @@ impl<S: MembershipStore> Membership<S> {
             now: options.now,
             session: options.session,
             projects: None,
+            taken_back: 0,
             generation: 0,
             index: None,
             rows: Vec::new(),
@@ -303,8 +314,8 @@ impl<S: MembershipStore> Membership<S> {
         self.generation
     }
 
-    /// `_call()` (338-350): a fresh read of the projects, the rows
-    /// collected anew, and one store transaction unless one is open.
+    /// `_call()`: a fresh read of the projects, the rows collected anew,
+    /// and one store transaction, a part of the caller's where one is open.
     pub fn call<T>(
         &mut self,
         mut f: impl FnMut(&mut Self) -> Result2<T, S::Error>,
@@ -313,14 +324,16 @@ impl<S: MembershipStore> Membership<S> {
         self.rows = Vec::new();
         self.remint = None;
         let store = Rc::clone(&self.store);
-        if store.in_batch() {
-            return f(self);
-        }
         let mut once = Some(&mut f);
-        store.batch(&mut || match once.take() {
+        let out = store.batch(&mut || match once.take() {
             Some(f) => f(self),
             None => unreachable!("a batch runs its body once"),
-        })
+        });
+        if out.is_err() {
+            self.rows = Vec::new();
+            self.remint = None;
+        }
+        out
     }
 
     /// `_stamp()` (351-353): `now()` in UTC, `+00:00` spelled `Z`. A

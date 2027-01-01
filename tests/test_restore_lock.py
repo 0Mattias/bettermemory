@@ -258,7 +258,7 @@ def test_serve_and_a_writing_command_are_refused_while_a_restore_runs(
         assert "Traceback" not in server.text
 
         listed = subprocess.run(
-            _bettermemory("episodes", "list"),
+            _bettermemory("episodes", "prune"),
             env=child_env,
             capture_output=True,
             text=True,
@@ -273,7 +273,7 @@ def test_serve_and_a_writing_command_are_refused_while_a_restore_runs(
     assert result["status"] == "restored", result["detail"]
 
     listed = subprocess.run(
-        _bettermemory("episodes", "list"),
+        _bettermemory("episodes", "prune"),
         env=child_env,
         capture_output=True,
         text=True,
@@ -337,7 +337,7 @@ def test_a_restore_that_died_refuses_writers_until_backup_unlock(
     assert "bettermemory backup unlock --yes" in said
 
     listed = subprocess.run(
-        _bettermemory("episodes", "list"),
+        _bettermemory("episodes", "prune"),
         env=child_env,
         capture_output=True,
         text=True,
@@ -681,6 +681,114 @@ def test_doctor_warns_while_a_restore_runs(
     assert result["status"] == "restored", result["detail"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege")
+def test_a_store_reached_through_a_link_is_refused_as_the_file_is(
+    bundle: Path,
+    store_file: Path,
+    keys_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A store opened by a symbolic link in another folder is the one the
+    restore replaces: what was written through the link went into the file
+    being swapped away, and was lost."""
+    from bettermemory import restore_lock
+
+    linked = tmp_path / "elsewhere" / STORE_FILENAME
+    linked.parent.mkdir()
+    linked.symlink_to(store_file)
+    monkeypatch.setattr(restore_lock, "OPEN_WAIT_SECONDS", 0.2)
+    thread, go, result = _restore_paused_after_the_swap(bundle, store_file, monkeypatch)
+    try:
+        with pytest.raises(StoreRefusedError, match="a restore of it is running"):
+            Store.open(linked, keys_dir=keys_dir)
+    finally:
+        go.set()
+        thread.join(_CHILD_SECONDS)
+    assert result["status"] == "restored", result["detail"]
+
+    held = restore_lock.acquire(store_file)
+    assert held is not None
+    held.mark(bundle=str(bundle), stage="moving the store aside")
+    held.release(clear=False)
+    with pytest.raises(StoreRefusedError, match="did not finish"):
+        Store.open(linked, keys_dir=keys_dir)
+    assert restore_lock.state_finding(linked)[0] != "ok"
+    restore_lock.unlock(linked, apply=True)
+    assert not restore_lock.lock_path(store_file).exists()
+    with Store.open(linked, keys_dir=keys_dir) as store:
+        store.put_memory(_memory("gamma, through the link"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege")
+def test_unlock_through_a_link_puts_back_the_store_a_stopped_restore_moved(
+    store_file: Path, keys_dir: Path, tmp_path: Path
+) -> None:
+    """Between its two renames a restore leaves no store file, and the link
+    to it stands all the same. Unlocked by the link, the record was removed
+    and the store stayed under its other name: the next session through the
+    link made an empty one."""
+    from bettermemory import doctor_store, restore_lock
+    from bettermemory.restore_aside import unlock
+
+    linked = tmp_path / "elsewhere" / STORE_FILENAME
+    linked.parent.mkdir()
+    linked.symlink_to(store_file)
+    aside = store_file.with_name(f"{STORE_FILENAME}.pre-restore-20260101T000000Z")
+    held = restore_lock.acquire(store_file)
+    assert held is not None
+    held.mark(aside=aside.name, stage="moving the store aside")
+    store_file.rename(aside)
+    held.release(clear=False)
+
+    (store, _key) = doctor_store._missing_store_checks(linked.parent, linked, {})
+    assert str(aside) in store.summary
+    planned = unlock(linked, apply=False)
+    assert planned["put_back"] == [{"from": str(aside), "to": str(store_file)}]
+    assert unlock(linked, apply=True)["status"] == restore_lock.CLEARED
+    assert store_file.is_file() and not aside.exists()
+    with Store.open(linked, keys_dir=keys_dir) as opened:
+        assert len(list(opened.iter_memories())) == 2
+
+
+@pytest.mark.parametrize(
+    "record", ["[" * 200_000, "{", ""], ids=["deep", "torn", "empty"]
+)
+def test_a_record_nothing_can_be_read_from_never_raises_past_the_refusal(
+    store_file: Path, keys_dir: Path, record: str
+) -> None:
+    """A record nested deeper than the parser goes is one that does not
+    read: writers are refused in the store's own words. An empty one says
+    that no restore is unfinished."""
+    from bettermemory import restore_lock
+
+    restore_lock.lock_path(store_file).write_text(record, encoding="ascii")
+    if not record:
+        Store.open(store_file, keys_dir=keys_dir).close()
+        return
+    with pytest.raises(StoreRefusedError):
+        Store.open(store_file, keys_dir=keys_dir)
+    restore_lock.unlock(store_file, apply=True)
+    Store.open(store_file, keys_dir=keys_dir).close()
+
+
+def test_a_field_json_does_not_take_fails_one_mark_and_no_later_one(
+    store_file: Path,
+) -> None:
+    from bettermemory import restore_lock
+
+    held = restore_lock.acquire(store_file)
+    assert held is not None
+    try:
+        with pytest.raises(TypeError):
+            held.mark(stage={1})
+        held.mark(stage="moving the store aside")
+        marker = restore_lock.read_marker(store_file)
+        assert marker is not None and marker["stage"] == "moving the store aside"
+    finally:
+        held.release(clear=True)
+
+
 def test_a_read_only_command_is_refused_while_a_restore_runs(
     bundle: Path,
     store_file: Path,
@@ -710,6 +818,14 @@ def test_a_read_only_command_is_refused_while_a_restore_runs(
             text=True,
             timeout=_CHILD_SECONDS,
         )
+        out = store_file.parents[1] / "bundles-made-meanwhile"
+        backed_up = subprocess.run(
+            _bettermemory("backup", "create", "--out", str(out)),
+            env=child_env,
+            capture_output=True,
+            text=True,
+            timeout=_CHILD_SECONDS,
+        )
     finally:
         go.set()
         thread.join(_CHILD_SECONDS)
@@ -723,6 +839,9 @@ def test_a_read_only_command_is_refused_while_a_restore_runs(
     assert "tampered" not in verified.stderr and "Traceback" not in verified.stderr
     assert counted.returncode == 75, counted.stdout + counted.stderr
     assert said in counted.stderr
+    assert (backed_up.returncode, backed_up.stdout) == (1, ""), backed_up.stderr
+    assert said in backed_up.stderr
+    assert list(out.iterdir()) == []
     assert result["status"] == "restored", result["detail"]
 
     after = subprocess.run(

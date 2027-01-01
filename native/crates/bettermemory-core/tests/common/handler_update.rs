@@ -118,6 +118,8 @@ pub fn record(
             verified_absent_path_targets: None,
             claims: Vec::new(),
             verified_head: None,
+            verified_blobs: None,
+            valid_until: None,
         },
         links: l,
         corroborations: "0".to_owned(),

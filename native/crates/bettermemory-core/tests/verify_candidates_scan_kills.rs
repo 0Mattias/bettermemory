@@ -7,8 +7,8 @@
 #![cfg(unix)]
 
 use bettermemory_core::verify_candidates::scan::{
-    extract_candidates, getpwnam_refuses, normalize_for_compare, scan_candidates, Candidate,
-    CompareError, HomeError, ScanError, UserHome,
+    expanded_path, extract_candidates, getpwnam_refuses, normalize_for_compare, scan_candidates,
+    Candidate, CompareError, HomeError, UserHome,
 };
 
 fn cps(s: &str) -> Vec<u32> {
@@ -49,7 +49,6 @@ fn nfc(raw: &str, home: Option<&str>) -> Result<String, CompareError> {
 
 #[test]
 fn a_name_getpwnam_refuses_answers_the_raw_text() {
-    // Kills a lookup that cannot say "refused" and so raises RuntimeError.
     assert_eq!(nfc("~a\0b/x", Some("/h")), Ok("~a\0b/x".to_owned()));
     assert_eq!(nfc("./~a\0b//x", Some("/h")), Ok("./~a\0b//x".to_owned()));
     let home = cps("/h");
@@ -63,12 +62,9 @@ fn a_name_getpwnam_refuses_answers_the_raw_text() {
         let raw = vec![0x7E, name, 0x2F, 0x78];
         assert_eq!(getpwnam_refuses(&raw[1..2]), refused, "{name:X}");
         let got = normalize_for_compare(&raw, Some(&home), &mut alice);
-        let want = if refused {
-            Ok(raw.clone())
-        } else {
-            Err(CompareError::Home(HomeError))
-        };
-        assert_eq!(got, want, "{name:X}");
+        assert_eq!(got, Ok(raw.clone()), "{name:X}");
+        let path = expanded_path(&raw, Some(&home), &mut alice);
+        assert_eq!(path.is_ok(), refused, "{name:X}");
     }
 }
 
@@ -94,14 +90,13 @@ fn a_tilde_after_a_dot_part_expands() {
 }
 
 #[test]
-fn an_unknown_home_is_an_error_not_the_raw_text() {
-    // Kills a port that catches the RuntimeError as it catches OSError.
-    assert_eq!(nfc("~/x", None), Err(CompareError::Home(HomeError)));
-    assert_eq!(
-        nfc("~bob/x", Some("/h")),
-        Err(CompareError::Home(HomeError))
-    );
-    assert_eq!(nfc("~/x", Some("~h")), Err(CompareError::Home(HomeError)));
+fn an_unknown_home_answers_the_raw_text() {
+    for (raw, home) in [("~/x", None), ("~bob/x", Some("/h")), ("~/x", Some("~h"))] {
+        assert_eq!(nfc(raw, home), Ok(raw.to_owned()));
+        let home = home.map(cps);
+        let path = expanded_path(&cps(raw), home.as_deref(), &mut alice);
+        assert_eq!(path, Err(HomeError));
+    }
     assert_eq!(nfc("~/x", Some("")).unwrap(), "/x");
 }
 
@@ -113,18 +108,13 @@ fn a_root_home_keeps_one_slash() {
 
 #[test]
 fn the_cap_returns_inside_the_backtick_pass() {
-    // Kills a cap checked only after both passes: the ninth backtick would
-    // raise IndexError.
-    let body = "`/a/b` `/a/c` `/a/d` `/a/e` `/a/f` `/a/g` `/a/h` `/a/i` `\\ \\ .`";
+    let body = "`/a/b` `/a/c` `/a/d` `/a/e` `/a/f` `/a/g` `/a/h` `/a/i` `/a/j`";
     assert_eq!(scan(body).len(), 8);
-    let late = "/a/b `\\ \\ .`";
-    let home = cps("/h");
-    assert_eq!(
-        scan_candidates(&cps(late), Some(&home), &mut none),
-        Err(ScanError::Index(
-            bettermemory_core::verify_candidates::validate::IndexError
-        ))
-    );
+}
+
+#[test]
+fn escaped_blanks_alone_are_no_path() {
+    assert_eq!(scan("/a/b `\\ \\ .`").len(), 1);
 }
 
 #[test]

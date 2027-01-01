@@ -11,7 +11,8 @@ library. `tests/test_hook_client.py` holds each constant, reading and
 refusal equal to the module it copies. A refusal's text is written
 through `_printable`, itself a standard-library module, imported only
 when there is a refusal to write (`printable`). `_daemon_client.hook_main` calls
-`store_refusal`; the module lives apart from the client to keep each
+`store_refusal`, and `no_memory_said` for what a session is told when it
+starts without its memory; the module lives apart from the client to keep each
 under the package's 2,000-line bound (ENG-96), and every hook loads it.
 """
 
@@ -120,7 +121,7 @@ def _restore_marker(fd: int) -> dict[str, Any] | None:
         return None
     try:
         document = json.loads(data)
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     return document if isinstance(document, dict) else {}
 
@@ -163,6 +164,18 @@ def _record_lock_held(fd: int) -> bool:
     return False
 
 
+def _leads_to(store_path: Path) -> list[Path]:
+    """`restore_lock._leads_to`: the store file and each one it links to."""
+    files = [store_path]
+    for _ in range(40):
+        try:
+            target = os.readlink(files[-1])
+        except (OSError, ValueError):
+            break
+        files.append(files[-1].parent / target)
+    return files
+
+
 def restore_state(store_path: Path) -> tuple[str, dict[str, Any] | None]:
     """`restore_lock.restore_state(store_path)` for a process that holds no
     restore lock: ``("running", record)`` while a restore holds the lock,
@@ -192,7 +205,10 @@ def restore_state(store_path: Path) -> tuple[str, dict[str, Any] | None]:
             os.close(fd)
     try:
         fd = os.open(record, os.O_RDWR | getattr(os, "O_BINARY", 0))
-    except OSError:
+    except OSError as exc:
+        # A folder there is no record that reads (`restore_lock._NoRecordFile`).
+        if os.path.isdir(record):
+            return "unfinished", {"unreadable": str(exc)}
         return "clear", None
     try:
         held = _record_lock_held(fd)
@@ -225,10 +241,17 @@ def _describe_restore(marker: dict[str, Any]) -> str:
 def restore_refusal(store_path: Path) -> str | None:
     """The refusal a writing open of the store gets from its restore lock
     (`restore_lock.RestoreLockedError`), read without opening the store or
-    waiting (`restore_state`), or None."""
-    state, marker = restore_state(store_path)
-    if state == "clear":
-        return None
+    waiting (`restore_state`), or None. A store that is a link is refused
+    for a restore of any file it leads to, as `restore_lock.admit` does."""
+    for file in _leads_to(store_path):
+        state, marker = restore_state(file)
+        if state != "clear":
+            return _refused(file, state, marker)
+    return None
+
+
+def _refused(store_path: Path, state: str, marker: dict[str, Any] | None) -> str:
+    """`restore_refusal`'s words for the store file `store_path`."""
     record = store_path.with_name(store_path.name + RESTORE_LOCK_SUFFIX)
     if state == "running":
         why = (
@@ -251,6 +274,48 @@ def restore_refusal(store_path: Path) -> str | None:
     return f"{store_path} is not opened: {why}"
 
 
+#: The command the daemon names when it refuses an 8.x directory
+#: (`store_schema.refuse_unmigrated_v8`), and what a session is told of it.
+_MIGRATE = "`bettermemory migrate v8`"
+_NO_MEMORY = "[bettermemory] No memory is available in this session: "
+_NOT_IMPORTED = (
+    f"{_NO_MEMORY}the memories "
+    "bettermemory 8 kept are not imported into version 9 yet. Tell the user to "
+    f"close the other sessions and run {_MIGRATE} in a terminal (with the Claude "
+    "Code plugin: `uvx bettermemory@latest migrate v8`). Nothing is lost: the old "
+    "files are left as they are."
+)
+#: What `_entry.main` ends a daemon with whose config file does not load.
+_NO_CONFIG = "the config does not load: "
+
+
+def no_memory_said(exc: Exception) -> str | None:
+    """The line a session is told that starts without memory, by what failed
+    its hook: an 8.x store not imported yet, or a config file that does not
+    load, which the daemon met (`_daemon_client.DaemonExited`'s ``error``) or
+    the hook itself. None for anything else."""
+    said = str(getattr(exc, "error", None))
+    if _MIGRATE in said:
+        return _NOT_IMPORTED
+    why = said.partition(_NO_CONFIG)[2]
+    # Loaded only where the hook read the file.
+    config = sys.modules.get(f"{__package__}.config")
+    if config is not None and (
+        isinstance(exc, config.ConfigError)
+        or (
+            isinstance(exc, OSError)
+            and exc.filename == str(config.default_config_path())
+        )
+    ):
+        why = str(exc)
+    if not why:
+        return None
+    return printable(
+        f"{_NO_MEMORY}{_NO_CONFIG}{why}. Tell the user to correct that file; the "
+        "next session has its memory back."
+    )
+
+
 def store_refusal(store_path: Path) -> str | None:
     """Why a hook must not start a daemon for `store_path`, whose open would
     refuse it: a store inside a backup bundle (`bundle_refusal`), or one a
@@ -266,6 +331,7 @@ __all__ = [
     "RESTORE_LOCK_SUFFIX",
     "RESTORE_MARKER_CAP",
     "bundle_refusal",
+    "no_memory_said",
     "printable",
     "restore_refusal",
     "restore_state",

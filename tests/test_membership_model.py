@@ -10,6 +10,7 @@ named by the design section 7 row they decide where one applies.
 
 from __future__ import annotations
 
+import dataclasses
 import ast
 import hashlib
 import inspect
@@ -43,7 +44,6 @@ from bettermemory.membership import (
     LIVE_LEGACY,
     NEW,
     OTHER_PROJECT,
-    OTHER_TENANT,
     OUTSIDE,
     PRIMARY,
     R,
@@ -450,15 +450,12 @@ def world(tmp_path: Path) -> World:
     return World(tmp_path)
 
 
-def _file(
-    directory: str, *, name: str = "", boundary: bool = False, **extra: object
-) -> ProjectFileRef:
+def _file(directory: str, *, name: str = "", **extra: object) -> ProjectFileRef:
     return ProjectFileRef(
         id=_file_id(),
         name=name or directory.rsplit("/", 1)[-1],
         dir=directory,
         path=f"{directory}/bettermemory.toml",
-        boundary=boundary,
         **extra,  # type: ignore[arg-type]
     )
 
@@ -466,6 +463,16 @@ def _file(
 # ---------------------------------------------------------------------------
 # 7.1 Individual
 # ---------------------------------------------------------------------------
+
+
+def _unsettled(world: World) -> list[tuple[str, str | None]]:
+    """The projects of writes made where nothing could be read, that no
+    resolution has settled, each with why."""
+    return [
+        (p.id, p.provisional)
+        for p in world.model.projects()
+        if p.provisional in mb.UNRESOLVED_STATES and p.merged_into is None
+    ]
 
 
 def test_i01_move_on_one_filesystem_keeps_the_checkout(world: World) -> None:
@@ -1540,10 +1547,8 @@ def test_t17_a_shared_bare_repository_cloned_by_path(world: World) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _client(world: World, name: str, *, boundary: bool) -> ProjectFileRef:
-    return _file(
-        f"/clients/{name}", name=name, boundary=boundary, object_key=world.key()
-    )
+def _client(world: World, name: str) -> ProjectFileRef:
+    return _file(f"/clients/{name}", name=name, object_key=world.key())
 
 
 def test_x01_separate_clients_are_new_each_and_meet_only_in_an_unscoped_search(
@@ -1559,47 +1564,19 @@ def test_x01_separate_clients_are_new_each_and_meet_only_in_an_unscoped_search(
     assert world.brief(b, mb.SEARCH_UNSCOPED) == [rid]
 
 
-def test_x02_boundaries_keep_clients_apart_on_every_surface(world: World) -> None:
-    fa, fb = _client(world, "a", boundary=True), _client(world, "b", boundary=True)
-    ra = world.repo("/clients/a/app")
-    ra.files = (fa,)
-    a = world.see(ra)
-    rb = world.repo("/clients/b/app")
-    rb.files = (fb,)
-    b = world.see(rb)
-    rid = world.write(a)
-    home = world.model.home(rid)
-    assert home is not None and relation(home, b) == OTHER_TENANT
-    assert not any(admitted(s, home, b) for s in SURFACES)
-    outside = world.model.resolve(
-        Location(machine=world.machine, cwd="/tmp", state=OUTSIDE)
-    )
-    assert not any(admitted(s, home, outside) for s in SURFACES)
-
-
-def test_x03_one_library_under_two_clients_with_and_without_boundaries(
-    tmp_path: Path,
-) -> None:
-    plain = World(tmp_path / "plain")
-    lib = plain.repo("/clients/a/lib", remote="example.invalid/oss/lib")
-    first = plain.see(lib)
-    assert plain.see(plain.clone(lib, "/clients/b/lib")).project == first.project
-    bounded = World(tmp_path / "bounded")
-    fa, fb = _client(bounded, "a", boundary=True), _client(bounded, "b", boundary=True)
-    lib = bounded.repo("/clients/a/lib", remote="example.invalid/oss/lib")
-    lib.files = (fa,)
-    a = bounded.see(lib)
-    other = bounded.clone(lib, "/clients/b/lib")
-    other.files = (fb,)
-    b = bounded.see(other)
-    assert b.outcome == NEW and b.project != a.project
-    assert any("across a boundary; kept apart" in line for line in b.lines)
+def test_x03_one_library_under_two_clients_is_one_project(world: World) -> None:
+    lib = world.repo("/clients/a/lib", remote="example.invalid/oss/lib")
+    lib.files = (_client(world, "a"),)
+    first = world.see(lib)
+    other = world.clone(lib, "/clients/b/lib")
+    other.files = (_client(world, "b"),)
+    assert world.see(other).project == first.project
 
 
 def test_x04_a_note_in_a_clients_folder_reaches_only_that_clients_repositories(
     world: World,
 ) -> None:
-    fa = _client(world, "a", boundary=True)
+    fa = _client(world, "a")
     repo = world.repo("/clients/a/app")
     repo.files = (fa,)
     in_repo = world.see(repo)
@@ -1619,9 +1596,9 @@ def test_x04_a_note_in_a_clients_folder_reaches_only_that_clients_repositories(
     outside = world.model.resolve(
         Location(machine=world.machine, cwd="/tmp", state=OUTSIDE)
     )
-    assert world.brief(outside, mb.SEARCH_UNSCOPED) == []
+    assert note not in world.brief(outside)
     other = world.see(world.repo("/clients/b/app"))
-    assert note not in world.brief(other, mb.SEARCH_UNSCOPED)
+    assert note not in world.brief(other)
 
 
 def _monorepo(
@@ -1709,15 +1686,13 @@ def test_x07_a_policy_against_writes_leaves_no_token_and_says_so(
     assert world.model.checkout(res.checkout).token_status == "skipped:policy"  # type: ignore[arg-type]
 
 
-def test_x12_quiet_checkouts_are_retired_from_health_and_return(world: World) -> None:
+def test_x12_a_checkout_retired_as_quiet_returns(world: World) -> None:
     repo = world.repo("/w/app")
     first = world.see(repo)
-    world.delete(repo)
-    assert first.checkout in world.model.health().without_live_view
-    world.clock = _NOW + timedelta(days=181)
-    assert world.model.retire_quiet() == [first.checkout]
-    assert first.checkout not in world.model.health().without_live_view
-    world.disk[(repo.machine, repo.path)] = repo
+    with world.model._call():
+        world.model._put_checkout(
+            dataclasses.replace(world.model.checkout(str(first.checkout)), retired=True)
+        )
     again = world.see(repo)
     assert again.checkout == first.checkout
     assert world.model.checkout(str(first.checkout)).retired is False
@@ -1744,23 +1719,6 @@ def test_x13_why_names_the_project_checkout_rule_and_rows(world: World) -> None:
     assert why.project == world.see(upstream).project
     assert "rule ask:one_witness" in why.text
     assert world.model.why(generate_ulid()).project is None
-
-
-def test_x14_health_counts_every_uncertain_call(world: World) -> None:
-    upstream = world.repo("/w/app", remote="example.invalid/acme/app")
-    up = world.see(upstream)
-    world.write(up)
-    asked = world.see(world.clone(upstream, "/w/fork", remote="example.invalid/me/app"))
-    world.model.resolve(
-        Location(machine=world.machine, cwd="/x", state=UNREADABLE, detail="EACCES")
-    )
-    world.see(world.repo("/icloud/a", evicted=True))
-    world.model.admit_recall(asked, [list(world.records)[0]])
-    health = world.model.health()
-    assert [p.id for p in health.open_proposals] == [asked.proposal]
-    assert [p.id for p in health.provisional] == [asked.project]
-    assert health.suppressed_turns == {asked.checkout: 1}
-    assert (health.indeterminate, health.deferred) == (1, 1)
 
 
 # ---------------------------------------------------------------------------
@@ -2005,7 +1963,6 @@ def _home(
     project: str,
     *,
     chain: tuple[str, ...] = (),
-    tenant: str | None = None,
     named: frozenset[str] = frozenset(),
 ) -> Home:
     return Home(
@@ -2017,7 +1974,6 @@ def _home(
         decided="",
         recorded_project=project,
         chain=chain or ((project,) if project != GLOBAL else ()),
-        tenant=tenant,
         named=named,
     )
 
@@ -2041,7 +1997,6 @@ def test_every_relation_on_every_surface_follows_the_table(surface: str) -> None
             _home(GLOBAL, named=frozenset({"W1", "P2"})),
         ],
         OTHER_PROJECT: [_home("P2"), _home("S2", chain=("S2", "P2"))],
-        OTHER_TENANT: [_home("P3", tenant="T1")],
     }
     for rel, those in homes.items():
         for home in those:
@@ -2052,7 +2007,6 @@ def test_every_relation_on_every_surface_follows_the_table(surface: str) -> None
         (GLOBAL_RELATION, _home(GLOBAL)),
         (GLOBAL_RELATION, _home(GLOBAL, named=frozenset({"P1"}))),
         (OTHER_PROJECT, _home("P2")),
-        (OTHER_TENANT, _home("P3", tenant="T1")),
     ):
         assert relation(home, out) == rel
         assert admitted(surface, home, out) is (rel in outside)
@@ -2088,24 +2042,6 @@ def test_a_global_record_names_projects_by_its_scopes(world: World) -> None:
     assert relation(home, other) == relation(home, outside) == GLOBAL_RELATION
     assert world.model.admit_recall(mine, [rid]).delivered == (rid,)
     assert world.model.admit_recall(other, [rid]).delivered == ()
-
-
-def test_a_tenants_caller_meets_its_own_tenant_only(world: World) -> None:
-    fa = _client(world, "a", boundary=True)
-    one = world.repo("/clients/a/one")
-    one.files = (fa,)
-    two = world.repo("/clients/a/two")
-    two.files = (fa,)
-    r1, r2 = world.see(one), world.see(two)
-    assert r1.tenant == r2.tenant is not None and r1.project != r2.project
-    rid = world.write(r1)
-    home = world.model.home(rid)
-    assert home is not None and relation(home, r2) == OTHER_PROJECT
-    assert world.brief(r2, mb.SEARCH_UNSCOPED) == [rid]
-    outside = world.model.resolve(
-        Location(machine=world.machine, cwd="/tmp", state=OUTSIDE)
-    )
-    assert relation(home, outside) == OTHER_TENANT
 
 
 def test_a_records_home_follows_a_merge(world: World) -> None:
@@ -2458,7 +2394,6 @@ def test_b6_a_write_under_each_state_gets_a_provisional_home(world: World) -> No
         world.model.unresolved_home(world.repo("/w/read").location(), session="s1")
     elsewhere = world.see(world.repo("/w/other"))
     _invisible_everywhere(world, rid, elsewhere)
-    assert world.model.health().provisional == ()
 
 
 def test_b6_the_same_session_merges_the_writes_at_the_next_prompt(
@@ -2494,7 +2429,7 @@ def test_b6_the_same_session_merges_the_writes_at_the_next_prompt(
         "unresolved:indeterminate",
     )
     assert world.brief(res) == sorted([rid, episode])
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
     # The path unreadable again later: a new unresolved checkout.
     later = world.write_unresolved(_unreadable(world, "/w/app/src", "s9"), session="s9")
     fresh = world.model.home(later)
@@ -2547,13 +2482,7 @@ def test_b6_another_session_meets_one_legacy_question(
     assert world.model.first_output(again).count(expected) == 1
     assert len(world.model.pending()) == 1
     assert [r.kind for r in world.store.log_rows()].count("proposal_opened") == 1
-    health = world.model.health()
-    assert [(u.project, u.memories, u.episodes, u.path) for u in health.unresolved] == [
-        (home.project, 1, 1, "/w/app")
-    ]
-    assert [u.state for u in health.unresolved] == [INDETERMINATE]
-    assert health.provisional == ()
-    assert home.checkout not in health.without_live_view
+    assert _unsettled(world) == [(home.project, INDETERMINATE)]
 
 
 def test_b6_answering_join_merges_the_writes(world: World) -> None:
@@ -2567,7 +2496,7 @@ def test_b6_answering_join_merges_the_writes(world: World) -> None:
     assert world.brief(world.see(world.disk[(world.machine, "/w/app")])) == sorted(  # type: ignore[arg-type]
         [rid, episode]
     )
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
     settled = world.model.checkout(str(home.checkout))
     assert settled.replaced_by == res.checkout
 
@@ -2589,7 +2518,7 @@ def test_b6_answering_new_makes_the_writes_a_project_of_their_own(
     assert relation(home, later) == OTHER_PROJECT
     assert world.brief(later) == []
     assert world.brief(later, mb.SEARCH_UNSCOPED) == sorted([rid, episode])
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
     proposal = world.model.proposal(pr.id)
     assert (proposal.state, proposal.answer) == (mb.ANSWERED, "new")
 
@@ -2607,7 +2536,7 @@ def test_b6_another_machine_settles_the_writes_only_by_their_session(
     res = world.see(repo, model=there, session="s2")
     assert res.outcome == NEW
     assert world.model.pending() == []
-    assert len(world.model.health().unresolved) == 1
+    assert len(_unsettled(world)) == 1
     home = world.model.home(rid)
     assert home is not None and home.unresolved
     again = world.see(repo, model=there, session="s1")
@@ -2615,7 +2544,7 @@ def test_b6_another_machine_settles_the_writes_only_by_their_session(
     after = world.model.home(rid)
     assert after is not None and not after.unresolved
     assert after.project == res.project
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
 
 
 def _write_without_machine(world: World, cwd: str, session: str) -> str:
@@ -2660,7 +2589,7 @@ def test_b16_a_write_without_a_machine_merges_when_its_session_resolves_there(
     ]
     assert merged[-1]["project"] == before.project
     assert merged[-1]["into"] == res.project
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
 
 
 @pytest.mark.parametrize("answer", ["join", "new"])
@@ -2706,7 +2635,7 @@ def test_b16_a_write_without_a_machine_asks_another_session(
         later = world.see(repo, session="s3")
         assert world.brief(later) == []
         assert world.brief(later, mb.SEARCH_UNSCOPED) == [rid]
-    assert world.model.pending() == [] and world.model.health().unresolved == ()
+    assert world.model.pending() == [] and _unsettled(world) == []
 
 
 def test_b17_the_model_decides_where_an_init_was_made(world: World) -> None:

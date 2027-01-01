@@ -225,6 +225,18 @@ def _posix_cases() -> list[dict[str, Any]]:
         },
         {"n": "rec_dir_held_ignored", "steps": [mark, ["hold", "."], ["rec"]]},
         {"n": "unreadable_record", "steps": [["d", "s.db.restore-lock"]]},
+        {
+            "n": "store_link_to_an_unfinished_restore",
+            "steps": [
+                ["d", "real"],
+                ["w", "real/s.db.restore-lock", _j(_MARK)],
+                ["sym", "s.db", "real/s.db"],
+            ],
+        },
+        {
+            "n": "store_link_to_a_running_restore",
+            "steps": [["d", "real"], ["sym", "s.db", "real/s.db"], ["hold", "real"]],
+        },
         {"n": "manifest_fifo", "steps": [["fifo", "manifest.json"]]},
         {
             "n": "manifest_link_to_bundle",

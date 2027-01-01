@@ -76,13 +76,11 @@ fn a_long_hooked_chain_with_repeats_is_deduplicated_in_linear_time() {
                 _ => unreachable!(),
             })
             .collect();
-        prior.tenant = Some(c("T0"));
-        // No project X... exists: the tenant scan raises KeyError at the
-        // first one, after P2 (no boundary).
-        match m.session_resolution(&loc, &prior, &c("/w/r/sub")) {
-            Err(Error::Raised(r)) => assert_eq!(r.class, "KeyError"),
-            other => panic!("{other:?}"),
-        }
+        let res = m
+            .session_resolution(&loc, &prior, &c("/w/r/sub"))
+            .expect("ok")
+            .expect("held");
+        assert!(res.chain.len() <= n / 2 + 2, "{}", res.chain.len());
     };
     timing::grows_within(
         "session_resolution: chains of 2,000 and 20,000",

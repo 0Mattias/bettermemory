@@ -109,10 +109,6 @@ fn deep_combining_runs() {
 #[test]
 fn a_hundred_thousand_names() {
     let n = 100_000;
-    let names: Vec<PyStr> = (0..n).map(|i| cps(&format!("n{i:06}"))).collect();
-    let across = ml::line_across_boundary(&cps("/work/alpha"), &names, &[]);
-    let fixed = ml::line_across_boundary(&cps("/work/alpha"), &[], &[]).len();
-    assert_eq!(across.len(), fixed + n * 7 + (n - 1) * 2);
     let cands: Vec<Candidate> = (0..n)
         .map(|i| Candidate {
             name: cps(&format!("n{i:06}")),

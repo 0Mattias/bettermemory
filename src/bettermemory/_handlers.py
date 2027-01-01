@@ -472,10 +472,12 @@ class ToolHandlers:
         )
 
     @_refusals_as_tool_errors
-    async def memory_show(self, id: str, ctx: Context | None = None) -> dict[str, Any]:
+    async def memory_show(
+        self, id: str | list[str], start: int = 0, ctx: Context | None = None
+    ) -> dict[str, Any]:
         deps = self.for_request(ctx)
         return await deps._run(
-            lambda d: reading(_handlers_pkg.memory_show(d, id, ctx=ctx))
+            lambda d: reading(_handlers_pkg.memory_show(d, id, start=start, ctx=ctx))
         )
 
     @_refusals_as_tool_errors
@@ -499,6 +501,7 @@ class ToolHandlers:
         review: dict[str, Any] = Field(default_factory=dict),
         # The memory holds in every project (`handlers.everywhere`).
         everywhere: bool = False,
+        until: str | None = None,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
@@ -523,6 +526,7 @@ class ToolHandlers:
                 supersedes=supersedes,
                 review=review,
                 everywhere=everywhere,
+                until=until,
                 ctx=ctx,
             )
         )
@@ -549,6 +553,7 @@ class ToolHandlers:
         review: dict[str, Any] = Field(default_factory=dict),
         # True moves the memory to every project, False back into this one.
         everywhere: bool | None = None,
+        until: str | None = None,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
@@ -574,6 +579,7 @@ class ToolHandlers:
                 verified=verified,
                 review=review,
                 everywhere=everywhere,
+                until=until,
                 ctx=ctx,
             )
         )

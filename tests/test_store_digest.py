@@ -126,6 +126,27 @@ def test_the_bound_is_never_under_the_score(seed: int) -> None:
     assert search_dedup.similarity_bound(0, 5, 5) == 0.0
 
 
+@pytest.mark.parametrize("threshold", [0.5, 0.75, 0.9, 1.0])
+def test_a_scan_scores_every_pair_that_can_be_near(threshold: float) -> None:
+    """`near_pairs` leaves out only pairs that score under the threshold,
+    compounds included, and nearly all of them where the memories differ."""
+    rng = random.Random(31)
+    sets = [
+        frozenset(rng.choice(WORDS[:14] + WORDS[-6:]) for _ in range(rng.randint(0, 7)))
+        for _ in range(250)
+    ]
+    near = [
+        (i, j)
+        for i, a in enumerate(sets)
+        for j in range(i + 1, len(sets))
+        if search_dedup._pairwise_content_jaccard(a, sets[j]) >= threshold
+    ]
+    paired = list(store_digest.near_pairs(sets, threshold))
+    assert near and set(near) <= set(paired) and paired == sorted(set(paired))
+    apart = [frozenset({"service", "port", f"a{i}", f"b{i}"}) for i in range(400)]
+    assert not list(store_digest.near_pairs(apart, 0.75))
+
+
 @pytest.mark.parametrize("seed", [21, 22])
 def test_the_detector_scores_best_first_and_stops_with_its_lists(
     store: Store, seed: int, monkeypatch: pytest.MonkeyPatch

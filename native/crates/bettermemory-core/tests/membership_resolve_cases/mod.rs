@@ -135,7 +135,6 @@ pub fn resolution(r: &Resolution) -> PyValue {
             .map(|(p, c)| l(vec![st(p), strs(c)]))
             .collect()),
         strs(&r.chain),
-        opt(r.tenant.as_deref()),
         strs(&r.lines),
         l(r.rows
             .iter()
@@ -226,8 +225,8 @@ pub fn run_by(case: &PyValue, real: Attempt<'_, SightStore>) -> Ran {
         })
     };
     let rejoined = texts(case.get("rejoin"));
-    let mut rejoin = move |m: &mut Model, k: &Checkout, _: &Location, tenant: Option<&[u32]>| {
-        m.store().note(l(vec![s("rejoin"), st(&k.id), opt(tenant)]));
+    let mut rejoin = move |m: &mut Model, k: &Checkout, _: &Location| {
+        m.store().note(l(vec![s("rejoin"), st(&k.id)]));
         Ok(rejoined.clone())
     };
     let mut planned = |m: &mut Model, ps: &[PyStr], _: &Location, k: Option<&Checkout>| {
@@ -514,7 +513,6 @@ fn run_with(case: &PyValue, run_by: fn(&PyValue, Attempt<'_, SightStore>) -> Ran
             rule: &rule,
             outcome: &outcome,
             enclosing: &[],
-            tenant: None,
             lines: &[],
             proposal: proposal.as_deref(),
             candidates: &[],
@@ -689,7 +687,6 @@ fn capture_of(loc: &Location, common_dir: Option<PyStr>) -> Capture {
             name: f.name.clone(),
             dir: f.dir.clone(),
             path: f.path.clone(),
-            boundary: f.boundary,
             key: key(&f.object_key),
         })
         .collect();
@@ -996,24 +993,10 @@ pub fn drawn(rng: &mut Lcg, bases: &PyValue) -> PyValue {
     }
     let mut files = Vec::new();
     if rng.next(2) == 1 {
-        let b = rng.next(2) == 1;
-        files.push(l(vec![
-            s("F9"),
-            s("ws"),
-            s("/w"),
-            PyValue::Bool(b),
-            PyValue::None,
-        ]));
+        files.push(l(vec![s("F9"), s("ws"), s("/w"), PyValue::None]));
     }
     if rng.next(2) == 1 {
-        let b = rng.next(2) == 1;
-        files.push(l(vec![
-            s("F1"),
-            s("own"),
-            s("/w/r"),
-            PyValue::Bool(b),
-            PyValue::None,
-        ]));
+        files.push(l(vec![s("F1"), s("own"), s("/w/r"), PyValue::None]));
     }
     loc.push((s("files"), l(files)));
     let mut checkouts = Vec::new();

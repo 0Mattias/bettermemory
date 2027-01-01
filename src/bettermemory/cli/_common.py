@@ -16,6 +16,8 @@ from __future__ import annotations
 import argparse
 import contextlib
 import logging
+import os
+import select
 import sqlite3
 import stat
 import sys
@@ -33,6 +35,7 @@ from ..store import (
     Store,
     StoreRefusedError,
     UnmigratedV8DirectoryError,
+    refuse_unmigrated_v8,
 )
 
 if TYPE_CHECKING:
@@ -40,6 +43,82 @@ if TYPE_CHECKING:
     from ..membership_migrate import MigrationReport
 
 log = logging.getLogger("bettermemory.membership")
+
+
+#: The most days an option takes: a hundred years, inside what a date holds.
+MAX_DAYS = 36_500
+
+
+def whole_days(text: str) -> int:
+    """An option's number of days, 1 to `MAX_DAYS` (an argparse ``type``)."""
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"not a whole number of days: {text!r}"
+        ) from None
+    if not 1 <= value <= MAX_DAYS:
+        raise argparse.ArgumentTypeError(f"DAYS must be 1 to {MAX_DAYS}, got {value}")
+    return value
+
+
+def typed_id(text: str) -> str:
+    """The record id an argument gives (an argparse ``type``). One typed in
+    lower case, as a mirror's file names spell it, is the same id; what is no
+    id goes on as it is, for the command to refuse in its own words."""
+    from ..models import is_valid_ulid
+
+    upper = text.upper()
+    return upper if is_valid_ulid(upper) else text
+
+
+def blackhole_stdout() -> None:
+    """Point stdout's descriptor at /dev/null after the reader went away,
+    so the interpreter's own flush at exit does not fail again and
+    overrule the exit code (the recipe from the `signal` docs' SIGPIPE
+    note; the hook client points `sys.stdout` at a /dev/null file object
+    instead). Silent when stdout has no real descriptor (a capture object,
+    an embedding host)."""
+    try:
+        fd = sys.stdout.fileno()
+        devnull = os.open(os.devnull, os.O_WRONLY)
+    except (AttributeError, OSError, ValueError):
+        return
+    try:
+        os.dup2(devnull, fd)
+    except OSError:
+        pass
+    finally:
+        os.close(devnull)
+
+
+def end_quietly_without_a_reader(exc: BrokenPipeError) -> NoReturn:
+    """End the command with exit 1 and no traceback when what broke is its own
+    stdout, whose reader left early (``| head``); raise any other as it came."""
+    if not _reader_left():
+        raise exc
+    blackhole_stdout()
+    raise SystemExit(1) from None
+
+
+def _reader_left() -> bool:
+    """Whether stdout's reader is gone. A second write tells it only while
+    bytes are still buffered, and a long text passes the buffer by, so the
+    descriptor is asked as well."""
+    try:
+        sys.stdout.write("")
+        sys.stdout.flush()
+    except BrokenPipeError:
+        return True
+    if sys.platform == "win32":  # no `poll` there
+        return False
+    try:
+        poll = select.poll()
+        poll.register(sys.stdout.fileno(), select.POLLOUT)
+        met = poll.poll(0)
+    except (OSError, ValueError):
+        return False
+    return any(event & (select.POLLERR | select.POLLHUP) for _, event in met)
 
 
 # ---------------------------------------------------------------------------
@@ -82,7 +161,11 @@ def read_only_store_path(
 
 
 def open_read_only(
-    parser: argparse.ArgumentParser, path: Path, *, exit_code: int = 2
+    parser: argparse.ArgumentParser,
+    path: Path,
+    *,
+    exit_code: int = 2,
+    named: bool = False,
 ) -> Store:
     """The store at `path`, opened for reading: ``read_only=True``, so
     a missing key is reported, never replaced, no rekey row is written,
@@ -105,6 +188,8 @@ def open_read_only(
     the file out first), as every command refuses it: this open leaves
     the snapshot as it is, but a bundle is checked with `backup verify`,
     and a writing command's open would rewrite the snapshot's header.
+    `named` says the user gave the file on the command line, which chooses
+    the remedy for one with other names.
 
     A store a restore holds is not read: the open takes the restore lock
     shared, and keeps every restore off until the store closes
@@ -125,7 +210,7 @@ def open_read_only(
         _refuse(parser, f"cannot read the store at {path}: {exc}", exit_code)
     if not stat.S_ISREG(mode):
         parser.error(f"no bettermemory 9 store at {path}")
-    refusal = bundle_refusal(path)
+    refusal = bundle_refusal(path, named=named)
     if refusal is not None:
         _refuse(parser, refusal, exit_code)
     try:
@@ -268,6 +353,37 @@ def cli_context(*, migrate: bool = True) -> CliContext:
     return CliContext(config=config, directory=directory, store=store)
 
 
+def read_only_context(parser: argparse.ArgumentParser) -> CliContext:
+    """`cli_context` for a command that only reads: the same fixtures over
+    the store as `open_read_only` opens it, so a mistyped directory is
+    refused, not made into an empty store, and a key directory that is away
+    for a moment is not answered with a new key."""
+    path = read_only_store_path(parser)
+    # A folder that cannot be looked into is refused by the open.
+    with contextlib.suppress(OSError):
+        try:
+            refuse_unmigrated_v8(path)
+        except UnmigratedV8DirectoryError as exc:
+            _refuse(parser, str(exc), 2)
+    store = open_read_only(parser, path)
+    _reading.append(store)
+    return CliContext(
+        config=load_config(create=False), directory=path.parent, store=store
+    )
+
+
+#: The stores this process's commands read through `read_only_context`.
+_reading: list[Store] = []
+
+
+def close_what_was_read() -> None:
+    """Close them, at the command's end: where an open file keeps its name
+    (Windows), the private copy a closed store is read from goes with its
+    connection."""
+    while _reading:
+        _reading.pop().close()
+
+
 def migrate_at_open(store: Store, config: Config) -> None:
     """The migration's run at open (design 8.6): when a record has no
     home (the first open of an upgraded store, or a re-upgrade after a
@@ -358,15 +474,11 @@ def cli_recorder(
     product module reads back, so a CLI mutation that recorded nothing
     would be missing from every reader of the log.
 
-    `attribution` is required and must carry the admin prefix
-    `eval.is_admin_recorded_event` reads: a CLI run records under a
-    throwaway session id, often under kinds a live client session also
-    emits, and the attribution is what keeps it out of the client
-    session census and the tool-usage tallies. The prefix is not
-    checked here on purpose (that classification has exactly one
-    definition, in `eval`, and the parity scan there refuses a second
-    copy anywhere in `src/`); `tests/test_cli_smoke.py` scans every
-    call site against the real constant instead. `session_id` lets a
+    `attribution` is required and must start with ``cli_``: a CLI run
+    records under a throwaway session id, often under kinds a live client
+    session also emits, and the attribution is what tells a reader of the
+    log the two apart. The prefix is not checked here;
+    `tests/test_cli_smoke.py` scans every call site. `session_id` lets a
     command reuse an id it already stamped (8.x's `consolidate` did, on
     its tombstones); no command passes one now, and the default mints a
     fresh one. `triggered_from` marks an
@@ -397,7 +509,7 @@ def parse_iso_cutoff(
     --acknowledge-misses-before` shared it. It lives here rather than
     inline in its caller because the careful part is the edge cases: it
     accepts `Z` and explicit offsets, rejects naive input, and hints the
-    midnight-UTC spelling for a bare date. Returns the parsed aware datetime
+    same moment in UTC for one. Returns the parsed aware datetime
     plus its canonical UTC-`Z` rendering, so callers that persist the value all
     persist one representation.
 
@@ -422,22 +534,9 @@ def parse_iso_cutoff(
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
-        # Bare-date convenience hint: a tired oncall who types
-        # `2026-05-25` (legitimate intent: midnight UTC of that day)
-        # would otherwise just see "invalid ISO timestamp" and have to
-        # guess the format. fromisoformat() *does* accept bare dates
-        # since 3.11, so this branch only fires for genuinely malformed
-        # input — but pointing out the midnight-UTC spelling is the
-        # cheap-help.
-        import re as _re
-
-        bare_date_hint = ""
-        if _re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-            bare_date_hint = f" (or '{value}T00:00:00Z' if you meant midnight UTC)"
         sys.stderr.write(
             f"{flag}: invalid ISO timestamp "
-            f"{value!r}. Expected e.g. '2026-05-25T05:25:35Z'"
-            f"{bare_date_hint}.\n"
+            f"{value!r}. Expected e.g. '2026-05-25T05:25:35Z'.\n"
         )
         raise SystemExit(1) from None
 
@@ -448,15 +547,13 @@ def parse_iso_cutoff(
     # Forcing the user to spell out the offset (or write `Z`) makes the
     # assumption part of the input.
     if parsed.tzinfo is None:
-        # If the user typed a bare date, the parse SUCCEEDED (3.11+
-        # fromisoformat accepts it) but produced a naive midnight — so
-        # the hint here is the same as the parse-error branch above:
-        # spell out the offset.
+        # The value as parsed, so a bare date is offered as its midnight and
+        # a date with a time as that time.
         sys.stderr.write(
             f"{flag}: ISO timestamp {value!r} "
             f"is missing a UTC offset. Pass an explicit offset or "
-            f"trailing `Z` (e.g. '{value}T00:00:00Z' for midnight "
-            f"UTC, or '2026-05-25T01:25:35-04:00' for an explicit "
+            f"trailing `Z` (e.g. '{parsed.isoformat()}Z' for UTC, "
+            f"or '2026-05-25T01:25:35-04:00' for an explicit "
             f"offset) so the cutoff isn't silently interpreted as "
             f"your local zone.\n"
         )

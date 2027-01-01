@@ -87,6 +87,12 @@ dependencies = [
     "httpx2>=2.16,<3",
     "httpcore2>=2.16,<3",
     "h11>=0.16",
+    # The daemon's app is Starlette's and the shim waits on anyio: both come
+    # with mcp, and are named because the code imports them. The floors are
+    # the highest mcp and httpx2 set for any Python; the caps are the next
+    # majors, which nothing here has run on.
+    "starlette>=0.48,<2",
+    "anyio>=4.10,<5",
     # libuv accepts survive Windows connection resets; the stdlib
     # Proactor accept path can close the listening socket on WinError 64.
     "winloop>=0.8.2,<0.9; sys_platform == 'win32'",
@@ -272,7 +278,7 @@ reportMissingImports = "error"
 #
 # reportUnreachable stays off deliberately: the handlers carry
 # defense-in-depth `isinstance` / None guards at the MCP-JSON boundary
-# (e.g. verify.py, acknowledge_miss.py) that the static type system proves
+# (e.g. verify.py, update.py) that the static type system proves
 # "unreachable" but which validate runtime input the types can't enforce.
 # This matches the mypy config, which likewise does not enable
 # `warn_unreachable`.

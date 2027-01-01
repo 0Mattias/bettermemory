@@ -229,11 +229,8 @@ fn native(f: &str, a: &[PyValue]) -> PyStr {
             ml::line_import(&t(0), &t(1), &cands, o(&q(3)))
         }
         "line_unresolved" => ml::line_unresolved(&t(0), n(1), n(2), &t(3), &t(4), o(&q(5))),
-        "line_folder_project" => ml::line_folder_project(&t(0), &t(1), flag(&a[2])),
+        "line_folder_project" => ml::line_folder_project(&t(0), &t(1)),
         "line_new_folder" => ml::line_new_folder(&t(0), &t(1), &t(2)),
-        "line_boundary_added" => ml::line_boundary_added(&t(0), &t(1), &t(2)),
-        "line_boundary_dropped" => ml::line_boundary_dropped(&t(0), &t(1), &t(2), &t(3), &t(4)),
-        "line_across_boundary" => ml::line_across_boundary(&t(0), &texts(&a[1]), &texts(&a[2])),
         "line_content_crowded" => ml::line_content_crowded(&t(0), n(1), n(2)),
         "line_restated" => {
             let named: Vec<Named> = list(&a[3])

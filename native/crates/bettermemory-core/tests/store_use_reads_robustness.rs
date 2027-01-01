@@ -1,12 +1,10 @@
 //! Hostile input to `use_reads`: 200,000 `use` rows, payloads nested to
 //! SQLite's JSON depth and far past it, ids by the thousand, the seq's
 //! integer bounds. No panic in debug or release; the memo's read past its
-//! head costs the new rows, not the log, and its answer from the memo
-//! shares the held events instead of copying them.
+//! head costs the new rows, not the log.
 
 mod timing;
 
-use bettermemory_core::datetime::DateTime;
 use bettermemory_core::unicode;
 use bettermemory_core::use_reads::{ReadSpan, UseReads};
 use rusqlite::Connection;
@@ -41,14 +39,6 @@ fn store(n: usize, payload: impl Fn(usize) -> String) -> Connection {
     conn
 }
 
-fn utc(_: &DateTime) -> Option<i32> {
-    Some(0)
-}
-
-fn at(s: &str) -> DateTime {
-    DateTime::from_isoformat(&unicode::cps(s)).unwrap()
-}
-
 fn outcome(i: usize) -> String {
     let o = match i % 3 {
         0 => "contradicted",
@@ -68,25 +58,6 @@ fn two_hundred_thousand_use_rows() {
     let asked: Vec<Vec<u32>> = (0..5_000).map(|i| unicode::cps(&format!("m{i}"))).collect();
     let got = memo.contradicted_at(&conn, &asked).unwrap();
     assert_eq!(got.len(), 1_000);
-    let negative = memo
-        .negative_uses(&conn, &at("2026-01-02T00:00:00+00:00"), &utc)
-        .unwrap();
-    assert_eq!(negative.len(), 66_667);
-    let negative = memo
-        .negative_uses(&conn, &at("2026-01-01T00:00:00+00:00"), &utc)
-        .unwrap();
-    assert_eq!(negative.len(), 133_334);
-    // An answer from the memo shares the held events: no event is copied,
-    // as the reference's list copies only references.
-    let again = memo
-        .negative_uses(&conn, &at("2026-01-01T00:00:00+00:00"), &utc)
-        .unwrap();
-    assert_eq!(memo.last_read(), None);
-    assert_eq!(again.len(), negative.len());
-    assert!(again
-        .iter()
-        .zip(&negative)
-        .all(|(a, b)| std::sync::Arc::ptr_eq(a, b)));
 }
 
 #[test]
@@ -137,9 +108,6 @@ fn deep_payloads_do_not_panic() {
     let got = got.unwrap();
     assert_eq!(got.len(), 1);
     assert!(got.contains_key(&unicode::cps("a")));
-    let got = memo.negative_uses(&conn, &at("2000-01-01T00:00:00+00:00"), &utc);
-    assert_eq!(memo.last_read(), Some(ReadSpan { after: 0, rows: 2 }));
-    assert_eq!(got.unwrap().len(), 2);
 }
 
 #[test]
@@ -163,14 +131,4 @@ fn seq_bounds_and_a_wide_ask() {
         .map(|i| unicode::cps(&format!("x{i}")))
         .collect();
     assert!(memo.contradicted_at(&conn, &wide).unwrap().is_empty());
-    // The window's floor is the lowest seq, and the seq before it is past
-    // SQLite's integer: the reference's bind raises OverflowError.
-    let refused = memo
-        .negative_uses(&conn, &at("2000-01-01T00:00:00+00:00"), &utc)
-        .unwrap_err();
-    assert_eq!(refused.class(), "OverflowError");
-    let negative = memo
-        .negative_uses(&conn, &at("2026-01-02T00:00:00+00:00"), &utc)
-        .unwrap();
-    assert_eq!(negative.len(), 1);
 }

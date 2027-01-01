@@ -21,12 +21,12 @@ use super::{joined, lit};
 use crate::events::truthy;
 use crate::json;
 use crate::membership::shared_heal::{log_each, MembershipLog};
-use crate::membership::vocab::GLOBAL;
+use crate::membership::vocab::{GLOBAL, GONE, REPLACED};
 use crate::membership::{
     column, key_error, raise, str_of, Error, Membership, MembershipStore, Query, Result2,
 };
 use crate::membership_lines::Raised;
-use crate::membership_records::records::{Checkout, Project, UNRESOLVED};
+use crate::membership_records::records::{Checkout, Project, Proposal, LEGACY, UNRESOLVED};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::unicode::{cps, to_string};
 
@@ -86,6 +86,14 @@ impl<S: MembershipStore> Membership<S> {
             project: target.to_vec(),
             ..k.clone()
         })?;
+        for pr in self.open_proposals(Some(&k.id))? {
+            if pr.kind == cps(LEGACY) {
+                self.put_proposal(&Proposal {
+                    candidates: vec![target.to_vec()],
+                    ..pr
+                })?;
+            }
+        }
         let homes = self.read(
             "homes",
             &Query {
@@ -254,7 +262,8 @@ impl<S: MembershipLog> Membership<S> {
             );
         };
         let id = p.id.clone();
-        let meanwhile = self.written_meanwhile(&p)?;
+        let merge = self.last_merge(&id)?;
+        let meanwhile = self.written_meanwhile(&p, merge.as_ref())?;
         self.put_project(Project {
             merged_into: None,
             ..p
@@ -277,14 +286,10 @@ impl<S: MembershipLog> Membership<S> {
         Ok(id)
     }
 
-    /// `_written_meanwhile(p)`: what a declared merge of `p` filed under
-    /// the project it went into, by the checkouts of `p` it was written in.
-    #[allow(clippy::type_complexity)]
-    fn written_meanwhile(
-        &mut self,
-        p: &Project,
-    ) -> Result2<Vec<(Checkout, Vec<Part>, Vec<PyValue>)>, S::Error> {
-        let mut evidence: Option<PyStr> = None;
+    /// `_last_merge(project_id)`: the payload of the project's last
+    /// `project_merged` row.
+    fn last_merge(&mut self, id: &PyStr) -> Result2<Option<PyValue>, S::Error> {
+        let mut last = None;
         let store = Rc::clone(&self.store);
         log_each(&*store, Some(&["project_merged"]), None, |row| {
             let payload = json::loads_detailed(&cps(&row.payload)).map_err(|e| {
@@ -293,14 +298,26 @@ impl<S: MembershipLog> Membership<S> {
                     message: String::new(),
                 })
             })?;
-            if matches!(payload.get("project"), Some(PyValue::Str(x)) if *x == p.id) {
-                evidence = Some(match payload.get("evidence") {
-                    Some(v) => str_of(v)?,
-                    None => PyStr::new(),
-                });
+            if matches!(payload.get("project"), Some(PyValue::Str(x)) if x == id) {
+                last = Some(payload);
             }
             Ok(ControlFlow::Continue(()))
         })?;
+        Ok(last)
+    }
+
+    /// `_written_meanwhile(p, merge)`: what a declared merge of `p` filed under
+    /// the project it went into, by the checkouts of `p` it was written in.
+    #[allow(clippy::type_complexity)]
+    fn written_meanwhile(
+        &mut self,
+        p: &Project,
+        merge: Option<&PyValue>,
+    ) -> Result2<Vec<(Checkout, Vec<Part>, Vec<PyValue>)>, S::Error> {
+        let evidence = match merge.and_then(|m| m.get("evidence")) {
+            Some(v) => Some(str_of(v)?),
+            None => None,
+        };
         if !evidence.is_some_and(|e| e.starts_with(&lit("declaration:"))) {
             return Ok(Vec::new());
         }
@@ -366,10 +383,24 @@ impl<S: MembershipLog> Membership<S> {
         self.reparent_parts(k, &parts, &dst, by, "project join")
     }
 
+    /// `_left_there(k)`: whether a checkout of `k`'s project stays in it when
+    /// `k` leaves, every other but one that is gone from this machine.
+    fn left_there(&mut self, k: &Checkout) -> Result2<bool, S::Error> {
+        for x in self.checkouts_of(&k.project)? {
+            if x.id == k.id || x.retired {
+                continue;
+            }
+            let state = self.view_state(&x, None);
+            if state != cps(GONE) && state != cps(REPLACED) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// `_join_checkout(k, target, by)` (540-552): the checkout's project
-    /// merged into the target when every checkout of it is this one (none
-    /// included), or when only the boundary its own file declares kept the
-    /// two apart at first sight; else the checkout moved there.
+    /// merged into the target when no other checkout of it is left (none
+    /// included); else the checkout moved there.
     pub fn join_checkout(
         &mut self,
         k: &Checkout,
@@ -381,8 +412,7 @@ impl<S: MembershipLog> Membership<S> {
         if mine == dst {
             return Ok(dst);
         }
-        let alone = self.checkouts_of(&mine)?.iter().all(|x| x.id == k.id);
-        if alone || self.apart_from(&mine)?.contains(&dst) {
+        if !self.left_there(k)? {
             self.merge_in(&mine, &dst, by)?;
         } else {
             self.move_checkout(k, &dst, by)?;
@@ -391,23 +421,13 @@ impl<S: MembershipLog> Membership<S> {
     }
 
     /// `_split(k, name, by)` (592-606): a project of the checkout's own,
-    /// minted in the old project's tenant, the checkout, its homes and its
-    /// parts (read before the move) moved to it, a provisional old project
+    /// the checkout, its homes and its parts (read before the move) moved to it, a provisional old project
     /// left with no checkout merged into it, and a token given to the
     /// checkout as read anew.
     pub fn split(&mut self, k: &Checkout, name: &[u32], by: &[u32]) -> Result2<PyStr, S::Error> {
         let old = self.canon(&k.project)?;
         let parts = self.parts_in(&k.id)?;
-        let tenant = self.project(&old)?.tenant;
-        let p = self.mint_project(
-            name,
-            &cps("declared_split"),
-            None,
-            None,
-            tenant,
-            false,
-            false,
-        )?;
+        let p = self.mint_project(name, &cps("declared_split"), None, None, false)?;
         self.rehome_checkout(k, &p.id, by, &ids(&parts))?;
         self.reparent_parts(k, &parts, &p.id, by, "project new")?;
         let provisional = self.project(&old)?.provisional;

@@ -64,6 +64,7 @@ fn check(row: &Value) {
             log.borrow_mut().push(json!(["k", p]));
             table.get(p).cloned().unwrap_or_else(|| p.to_owned())
         },
+        &mut |_| None,
     );
     let mut seen: Vec<String> = b.seen.into_iter().collect();
     seen.sort();

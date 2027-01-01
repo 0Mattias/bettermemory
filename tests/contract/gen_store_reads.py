@@ -35,6 +35,7 @@ from typing import Any, Callable
 
 from bettermemory import store
 from bettermemory.store import Store
+from bettermemory.store_rows import text_or_bytes
 
 from ._common import jsonl
 
@@ -197,6 +198,7 @@ def _stores() -> dict[str, list[list[Any]]]:
 
 def _connect(statements: list[list[Any]]) -> sqlite3.Connection:
     conn = sqlite3.connect(":memory:")
+    conn.text_factory = text_or_bytes
     conn.row_factory = sqlite3.Row
     for sql in _SCHEMA:
         conn.execute(sql)
@@ -457,6 +459,7 @@ def _code_cases() -> list[dict[str, Any]]:
     ]
     for label, statements in live:
         conn = sqlite3.connect(":memory:")
+        conn.text_factory = text_or_bytes
         out: Any = None
         try:
             for sql in statements:
@@ -508,6 +511,7 @@ def _timeout_cases(values: list[float] | None = None) -> list[dict[str, Any]]:
         -1.0, -5e-324, math.nan, math.inf, -math.inf,
     ]:  # fmt: skip
         conn = sqlite3.connect(":memory:")
+        conn.text_factory = text_or_bytes
         conn.execute("PRAGMA busy_timeout = 4321")
         fake: Any = types.SimpleNamespace(_conn=conn, _busy_timeout=None)
         try:
@@ -556,6 +560,7 @@ def generate_python() -> dict[str, bytes]:
         ["SELECT zeroblob(2000000000)"],
     ]:
         conn = sqlite3.connect(":memory:")
+        conn.text_factory = text_or_bytes
         try:
             for sql in statements:
                 conn.execute(sql)

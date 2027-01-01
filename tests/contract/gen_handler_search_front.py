@@ -1,7 +1,7 @@
 """memory_search's ranking front and its search event.
 
 ``handler_search_front.jsonl`` (ungated) holds the ``prior`` rows: they
-run `health_stats.find_prior_session_boundary` over scripted events:
+run `sessions.find_prior_session_boundary` over scripted events:
 both session field names, the harness session, naive, offset and
 malformed timestamps, rows that are not dicts.
 
@@ -48,7 +48,7 @@ from bettermemory._response import ResponseBuilder
 from bettermemory.config import BehaviorConfig
 from bettermemory.handlers import search as hs
 from bettermemory.handlers._shared import _advance_turn
-from bettermemory.health_stats import find_prior_session_boundary
+from bettermemory.sessions import find_prior_session_boundary
 from bettermemory.membership import SEARCH_AUTO_SCOPE, SEARCH_UNSCOPED
 from bettermemory.models import validate_scope
 from bettermemory.session import SessionState
@@ -239,6 +239,42 @@ _PRIOR: tuple[tuple[str, list[Any], str | None, str | None], ...] = (
 )
 
 
+#: The rows with ``now``: one dated after it is no boundary.
+_PRIOR_NOW: tuple[tuple[str, list[Any], str, str], ...] = (
+    (
+        "dated after now",
+        [
+            {"ts": "2026-01-02T00:00:00Z", "session": "b"},
+            {"ts": "2026-02-09T00:00:00Z", "session": "c"},
+            {"ts": "2026-01-03T00:00:00Z", "session": "a"},
+        ],
+        "a",
+        "2026-01-04T00:00:00+00:00",
+    ),
+    (
+        "all dated after now",
+        [
+            {"ts": "2026-01-04T00:00:00.000001Z", "session": "b"},
+            {"ts": "2026-01-03T00:00:00Z", "session": "a"},
+        ],
+        "a",
+        "2026-01-04T00:00:00+00:00",
+    ),
+    (
+        "dated now",
+        [{"ts": "2026-01-04T02:00:00+02:00", "session": "b"}],
+        "a",
+        "2026-01-04T00:00:00+00:00",
+    ),
+    (
+        "own rows dated after now",
+        [{"ts": "2026-02-09T00:00:00Z", "session": "a"}],
+        "a",
+        "2026-01-04T00:00:00+00:00",
+    ),
+)
+
+
 def _prior_rows() -> Iterator[dict[str, Any]]:
     for label, events, current, harness in _PRIOR:
         found = find_prior_session_boundary(
@@ -250,6 +286,19 @@ def _prior_rows() -> Iterator[dict[str, Any]]:
             "events": events,
             "current": current,
             "harness": harness,
+            "boundary": None if found is None else found.isoformat(),
+        }
+    for label, events, asking, now in _PRIOR_NOW:
+        found = find_prior_session_boundary(
+            iter(events), asking, now=datetime.fromisoformat(now)
+        )
+        yield {
+            "kind": "prior",
+            "label": label,
+            "events": events,
+            "current": asking,
+            "harness": None,
+            "now": now,
             "boundary": None if found is None else found.isoformat(),
         }
 
@@ -589,6 +638,23 @@ _FRONT: tuple[tuple[str, str, str, dict[str, Any], dict[str, Any]], ...] = (
         {"query": "vault quill", "auto_scope": False, "max_results": 6},
         {},
     ),
+    (
+        "big: more than a pool",
+        "big",
+        "beta/unscoped",
+        {
+            "query": "ledger quill vault harbor cobalt",
+            "auto_scope": False,
+            "max_results": 6,
+        },
+        {
+            "sql": [
+                "INSERT INTO homes(record_id, kind, project, checkout, rule, decided) "
+                "SELECT id, 'memory', 'P001', 'K001', 'new', '2026-06-01T12:00:00Z' "
+                "FROM memories WHERE id NOT IN (SELECT record_id FROM homes)"
+            ],
+        },
+    ),
     ("big: newest", "big", "beta/unscoped", {"query": "", "auto_scope": False}, {}),
     (
         "big: excluded",
@@ -734,6 +800,7 @@ def _front(
         admission=admission,  # type: ignore[arg-type]
         since_prior_session=since,
         prior_boundary=prior_boundary,
+        whole=[],
     )
     out["event"] = recorder.rows
     return out

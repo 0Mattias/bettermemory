@@ -39,16 +39,7 @@ fn walk_row(row: &Value) -> (Vec<String>, Value) {
         .unwrap();
         let files: Vec<Value> = seen
             .iter()
-            .map(|f| {
-                json!([
-                    st(&f.id),
-                    st(&f.name),
-                    st(&f.dir),
-                    st(&f.path),
-                    f.boundary,
-                    kv(&f.key)
-                ])
-            })
+            .map(|f| json!([st(&f.id), st(&f.name), st(&f.dir), st(&f.path), kv(&f.key)]))
             .collect();
         let keys: Vec<String> = cache.keys().iter().map(|k| st(k)).collect();
         out.push(json!({

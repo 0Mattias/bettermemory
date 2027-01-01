@@ -4,16 +4,15 @@
 //!
 //! Text is a `str` as code points, indexed by code point as Python
 //! indexes it. `str.strip`, `str.lower`, `str.isalnum` and `re`'s `\s` and
-//! `\d` are the crate's `unicode` tables (Unicode 15.1.0). The three
-//! patterns of these lines (`_SLUG_RE`, `_LEADING_DATE_RE`,
-//! `_SENTENCE_END_RE`) are matched by hand. Integer parameters are Python
-//! ints the callers pass; the port takes them as `i64` and computes in
-//! `i128`, so no value of an `i64` overflows, and slices follow Python's
-//! rules for a negative bound.
+//! `\d` are the crate's `unicode` tables (Unicode 15.1.0). The two
+//! patterns of these lines (`_LEADING_DATE_RE`, `_SENTENCE_END_RE`) are
+//! matched by hand. Integer parameters are Python ints the callers pass; the
+//! port takes them as `i64` and computes in `i128`, so no value of an `i64`
+//! overflows, and slices follow Python's rules for a negative bound.
 
 use crate::datetime::{year_field, DateTime, STRFTIME_PADS_YEAR};
 use crate::pyvalue::PyStr;
-use crate::unicode;
+use crate::unicode::{self, Form};
 
 /// `_ABBREVIATIONS`.
 pub const ABBREVIATIONS: [&str; 24] = [
@@ -124,6 +123,43 @@ fn leading_date(text: &[u32]) -> Option<usize> {
     Some(i)
 }
 
+/// `_SLUG_LETTERS`.
+fn plain_letters(c: u32) -> Option<&'static str> {
+    Some(match char::from_u32(c)? {
+        'ß' => "ss",
+        'æ' => "ae",
+        'œ' => "oe",
+        'ø' => "o",
+        'ł' => "l",
+        'đ' | 'ð' => "d",
+        'þ' => "th",
+        _ => return None,
+    })
+}
+
+/// `" ".join(_slug_words(text))`, with every space that splits the words: its
+/// Latin letters plain, the letters of other scripts with their marks, in NFC.
+fn slug_letters(text: &[u32]) -> PyStr {
+    let mut plain = PyStr::new();
+    for c in unicode::normalize(Form::Nfkd, text) {
+        if let Some(letters) = plain_letters(c) {
+            plain.extend(letters.bytes().map(u32::from));
+        } else if unicode::category(c).starts_with('M') {
+            if plain.last().is_some_and(|&last| last >= 0x80) {
+                plain.push(c);
+            }
+        } else {
+            plain.push(if unicode::is_alnum(c) { c } else { 0x20 });
+        }
+    }
+    unicode::normalize(Form::Nfc, &plain)
+}
+
+/// How many bytes `c` takes in UTF-8.
+fn utf8_len(c: u32) -> usize {
+    char::from_u32(c).map_or(3, char::len_utf8)
+}
+
 /// `make_slug(content, max_words, max_chars)`.
 pub fn make_slug(content: &[u32], max_words: i64, max_chars: i64) -> PyStr {
     let lowered = unicode::lower(strip(content));
@@ -133,8 +169,9 @@ pub fn make_slug(content: &[u32], max_words: i64, max_chars: i64) -> PyStr {
         .unwrap_or(lowered.len());
     let line = &lowered[..line_end];
     let line = &line[leading_date(line).unwrap_or(0)..];
+    let line = slug_letters(line);
     let mut words: Vec<&[u32]> = line
-        .split(|&c| !(c < 0x80 && (c as u8).is_ascii_lowercase() || (0x30..=0x39).contains(&c)))
+        .split(|&c| c == 0x20)
         .filter(|w| !w.is_empty())
         .collect();
     let fallback = unicode::cps("memory");
@@ -144,6 +181,18 @@ pub fn make_slug(content: &[u32], max_words: i64, max_chars: i64) -> PyStr {
     let kept = &words[..stop_at(words.len(), i128::from(max_words))];
     let joined: PyStr = kept.join(&0x2D);
     let cut = &joined[..stop_at(joined.len(), i128::from(max_chars))];
+    // `encode()[:2 * max_chars].decode(errors="ignore")`.
+    let bytes: usize = cut.iter().map(|&c| utf8_len(c)).sum();
+    let bound = stop_at(bytes, 2 * i128::from(max_chars));
+    let fits = cut
+        .iter()
+        .scan(0, |taken, &c| {
+            *taken += utf8_len(c);
+            Some(*taken)
+        })
+        .take_while(|&taken| taken <= bound)
+        .count();
+    let cut = &cut[..fits];
     let start = cut.iter().position(|&c| c != 0x2D).unwrap_or(cut.len());
     let end = cut
         .iter()

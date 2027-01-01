@@ -183,13 +183,14 @@ _GRACE_POLL_SECONDS = 0.05
 #: it is the reply time of `/health` while the daemon's workers are busy.
 DAEMON_PROBE_TIMEOUT_SECONDS = 1.0
 
-#: The Claude Code hook events the plugin's hooks.json wires, and the
-#: `bettermemory hook` word each one runs.
-CLAUDE_HOOK_EVENTS: dict[str, str] = {
-    "SessionStart": "session-start",
-    "UserPromptSubmit": "prompt",
-    "Stop": "stop",
-}
+#: The Claude Code hook events the plugin's hooks.json wires.
+CLAUDE_HOOK_EVENTS = (
+    "SessionStart",
+    "SubagentStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "Stop",
+)
 #: The plugin's name in Claude Code's `enabledPlugins` keys
 #: (`<plugin>@<marketplace>`).
 PLUGIN_NAME = "bettermemory"
@@ -462,6 +463,7 @@ def removed_keys(data: Mapping[str, Any]) -> list[str]:
     found: list[str] = []
     registries: tuple[tuple[str, str], ...] = (
         ("behavior", "_REMOVED_BEHAVIOR_KEYS"),
+        ("scopes", "_REMOVED_SCOPES_KEYS"),
         ("telemetry", "_REMOVED_TELEMETRY_KEYS"),
         ("capture", "_REMOVED_CAPTURE_KEYS"),
     )
@@ -645,6 +647,7 @@ def check_store_location(ctx: _Context) -> Check:
     repository can ship that directory, and every session started in the
     checkout then reads and writes the repository's store."""
     from ._daemon_client import STATE_DIR_ENV
+    from ._paths import PathRefusedError
     from .config import ENV_DIR_OVERRIDE, KEYS_DIR_ENV, PROJECT_DIR_NAME, Config
 
     env_value = os.environ.get(ENV_DIR_OVERRIDE) or None
@@ -661,6 +664,8 @@ def check_store_location(ctx: _Context) -> Check:
         try:
             directory = config.resolved_directory(ctx.cwd)
         except ValueError as exc:
+            if isinstance(exc, PathRefusedError) and exc.fix is not None:
+                return Check("store_location", FAIL, exc.what, exc.fix)
             # The variable's value (`_paths.refuse_a_variable`): the config
             # file's own does not load.
             return Check(
@@ -669,13 +674,6 @@ def check_store_location(ctx: _Context) -> Check:
                 str(exc),
                 f"set {ENV_DIR_OVERRIDE} to the whole path where the client's "
                 "config sets it: no store opens until then",
-            )
-        except RuntimeError:
-            return Check(
-                "store_location",
-                FAIL,
-                f"{source} is {named}, and there is no such home folder",
-                "write the whole path, or ~ alone for your own home folder",
             )
     ctx.directory = directory
     rule = _store_rule(config, directory, ctx.cwd, env_value)
@@ -894,7 +892,7 @@ def check_daemon(ctx: _Context) -> Check:
         )
     served = answer.get("store")
     details["served_store"] = served
-    if not proven or served != str(store_path):
+    if not proven:
         # Nothing the listener sent is quoted: it is not this daemon, and
         # its reply is its own to make up.
         return Check(
@@ -1122,7 +1120,10 @@ def _read_json_object(path: Path, *, bounded: bool = True) -> dict[str, Any]:
         if bounded
         else path.read_text(encoding="utf-8")
     )
-    data = json.loads(text) if text.strip() else {}
+    try:
+        data = json.loads(text) if text.strip() else {}
+    except RecursionError as exc:
+        raise ValueError(f"{path} is nested too deep ({exc})") from exc
     return data if isinstance(data, dict) else {}
 
 
@@ -1314,7 +1315,7 @@ def check_claude_code(ctx: _Context) -> Check:
             Finding(
                 WARN,
                 "no bettermemory hooks in Claude Code: the session brief, the "
-                "prompt recall and the turn-end settlement are off",
+                "prompt recall, the rule check and the turn-end settlement are off",
                 f"install the plugin ({_PLUGIN_INSTALL}), or {_hooks_copy()}",
             )
         )
@@ -1617,13 +1618,19 @@ def check_orphan_keys(
 def _guarded(check_ids: Sequence[str], run: Callable[[], list[Check]]) -> list[Check]:
     """`run`'s checks, or one failure per id when it raised: a doctor that
     stopped at the first unexpected state would hide every later check.
-    Two kinds are the machine's answer, not doctor's fault, and are named
-    as such: an OSError (`Path.exists` and `is_file` re-raise EACCES on
-    3.11 to 3.13, so a store under a directory this user cannot search
-    lands here) and an ImportError (an install that lost a dependency,
-    which the install check reports too)."""
+    Three kinds are the machine's answer, not doctor's fault, and are named
+    as such: a path no store is opened on (`PathRefusedError`, as where no
+    home folder is known), an OSError (`Path.exists` and `is_file` re-raise
+    EACCES on 3.11 to 3.13, so a store under a directory this user cannot
+    search lands here) and an ImportError (an install that lost a
+    dependency, which the install check reports too)."""
+    from ._paths import PathRefusedError, home_folder
+
     try:
         return run()
+    except PathRefusedError as exc:
+        remedy = exc.fix or "set the path it names"
+        return [Check(check_id, FAIL, exc.what, remedy) for check_id in check_ids]
     except OSError as exc:
         if exc.filename:
             summary = f"the check could not read {exc.filename}"
@@ -1656,6 +1663,9 @@ def _guarded(check_ids: Sequence[str], run: Callable[[], list[Check]]) -> list[C
             for check_id in check_ids
         ]
     except Exception as exc:  # noqa: BLE001 - the report is the error path
+        if isinstance(exc, RuntimeError) and home_folder() is None:
+            why = "no home folder is known for this account"
+            return [_not_checked(each, why, "set HOME") for each in check_ids]
         return [
             Check(
                 check_id,

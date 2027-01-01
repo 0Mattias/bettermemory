@@ -108,7 +108,6 @@ fn relation_named(name: &str) -> Relation {
         Relation::Unknown,
         Relation::GlobalNamed,
         Relation::Global,
-        Relation::OtherTenant,
         Relation::SameProject,
         Relation::SubProject,
         Relation::OtherProject,
@@ -129,7 +128,6 @@ pub fn home_row(unresolved: bool) -> HomeRow {
         home: Home {
             project: Val::Text(cps("proj")),
             chain: vec![cps("proj")],
-            tenant: Val::Null,
             unresolved,
             named: Vec::new(),
         },
@@ -379,6 +377,9 @@ fn items(row: &Value) -> Vec<Item> {
             said: item["said"].as_i64().expect("said"),
             disputed: item["disputed"].as_bool().expect("disputed"),
             source: cps(item["source"].as_str().expect("source")),
+            changed: item["changed"].as_bool().expect("changed"),
+            waits: item["waits"].as_bool().expect("waits"),
+            untrue: text_field(item, "untrue"),
         })
         .collect()
 }
@@ -407,6 +408,12 @@ fn lay_out_row(row: &Value) {
         .collect();
     assert_eq!(sections, row["sections"], "{row}");
     assert_eq!(json!(layout.left_out), row["left_out"], "{row}");
+    let names: Vec<String> = layout
+        .values_out
+        .iter()
+        .map(|name| to_string(name).expect("a name"))
+        .collect();
+    assert_eq!(json!(names), row["values_out"], "{row}");
     let shown: Option<HashSet<PyStr>> = row["shown"].as_array().map(|ids| {
         ids.iter()
             .map(|id| cps(id.as_str().expect("an id")))

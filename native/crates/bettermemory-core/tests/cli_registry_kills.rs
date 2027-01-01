@@ -28,7 +28,7 @@ fn selection_stops_at_every_deferred_command() {
     for name in COMMANDS
         .iter()
         .copied()
-        .filter(|n| !matches!(*n, "log" | "index" | "eval" | "hook"))
+        .filter(|n| !matches!(*n, "log" | "index" | "hook"))
     {
         assert!(subparser(&parser, &cps(name)).is_none());
         for tail in [
@@ -62,8 +62,8 @@ fn first_exit_and_parser_ownership_follow_selection() {
     for width in [42, 78, 118] {
         let parser = build_product_parser("custom", width).unwrap();
         for (argv, page) in [
-            (vec!["--help", "health"], "bettermemory"),
-            (vec!["--version", "health"], "bettermemory custom\n"),
+            (vec!["--help", "doctor"], "bettermemory"),
+            (vec!["--version", "doctor"], "bettermemory custom\n"),
             (vec!["log", "--help", "export"], "bettermemory log"),
             (
                 vec!["log", "verify", "-h", "--anchor"],

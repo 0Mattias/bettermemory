@@ -31,8 +31,12 @@ pub fn same_path(a: &[u32], b: &[u32]) -> bool {
 
 /// `_flavour`: `ntpath` where the path holds a backslash or starts with
 /// a drive (`_DRIVE_PATH`, `^[A-Za-z]:`, matched by hand: one ASCII
-/// letter and a colon at the start), `posixpath` otherwise.
+/// letter and a colon at the start), `posixpath` otherwise and for every
+/// path that starts at `/`.
 pub fn flavour(path: &[u32]) -> Flavour {
+    if path.first() == Some(&u32::from(b'/')) {
+        return Flavour::Posix;
+    }
     let letter = |c: u32| matches!(c, 0x41..=0x5A | 0x61..=0x7A);
     let drive = path.len() >= 2 && letter(path[0]) && path[1] == u32::from(b':');
     if drive || path.contains(&BACKSLASH) {

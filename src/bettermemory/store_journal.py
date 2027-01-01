@@ -1,9 +1,9 @@
 """The `Store` methods of the episode journal.
 
 The episode puts and reads (`put_episode`, `write_episode`, `write_floor`,
-`episodes_by_session`, `episodes_by_swarm` ...), the TTL prune
+`episodes_by_session` ...), the TTL prune
 (`prunable_episode_sessions`, the predicate the prune and the CLI's dry
-run share, and `prune_episode_sessions`) and the health report's gauge
+run share, and `prune_episode_sessions`) and the journal's gauge
 (`episode_volume`). Each is a function of `self: Store` that `Store` binds
 by name. A test that patches `_row_to_episode` or `utcnow` for these
 readers patches this module; `store_records.utcnow` does not reach them.
@@ -149,17 +149,6 @@ def write_floor(
 def episodes_by_session(self: Store, session_id: str) -> list[Episode]:
     out = list(self.iter_episodes(session_id=session_id))
     out.sort(key=lambda e: e.created)
-    return out
-
-
-def episodes_by_swarm(self: Store, swarm_id: str) -> list[Episode]:
-    out = [
-        _row_to_episode(row)
-        for row in self._conn.execute(
-            _EPISODE_SELECT + " WHERE swarm_id = ? ORDER BY created, rowid",
-            (swarm_id,),
-        )
-    ]
     return out
 
 

@@ -221,7 +221,6 @@ pub fn result_out(got: Result<GateResult, GateError>) -> Value {
             "response": value(&r.response),
             "event": r.event_kwargs.iter().map(|(k, v)| json!([k, value(v)])).collect::<Vec<_>>(),
         }),
-        Err(GateError::Scope(ScopeError::Home(_))) => json!({"raise": "RuntimeError"}),
         Err(GateError::Scope(ScopeError::Index)) => json!({"raise": "IndexError"}),
         Err(GateError::Encode) => json!({"raise": "UnicodeEncodeError"}),
         Err(GateError::Dedup(e)) => json!({"raise": e.class()}),
@@ -308,6 +307,8 @@ pub fn memory(rec: &Value) -> Memory {
             verified_absent_path_targets: None,
             claims: Vec::new(),
             verified_head: None,
+            verified_blobs: None,
+            valid_until: None,
         },
         links: Vec::new(),
         corroborations: "0".to_owned(),
@@ -329,6 +330,8 @@ pub struct Deps {
     pub tombs: Vec<SimilarHit>,
     pub tombs_raises: Option<DedupError>,
     pub undone: BTreeSet<String>,
+    /// The body of the first match, for the refusal of a repeat.
+    pub held: Option<PyStr>,
 }
 
 fn recorded(
@@ -367,6 +370,10 @@ impl GateDeps for Deps {
             &self.similar,
             &self.similar_raises,
         )
+    }
+
+    fn body_of(&mut self, _id: &[u32]) -> Result<Option<PyStr>, GateError> {
+        Ok(self.held.clone())
     }
 
     fn find_similar_tombstones(&mut self, _body: &[u32]) -> Result<Vec<SimilarHit>, GateError> {
@@ -426,6 +433,7 @@ pub fn deps(row: &Value) -> Deps {
             .iter()
             .map(|h| h.as_str().expect("a hash").to_owned())
             .collect();
+        d.held = recorded.get("held").map(s);
     }
     d
 }

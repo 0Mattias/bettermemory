@@ -63,7 +63,7 @@ from .test_membership_cost import (
     make_repo,
     neutral_git,
 )
-from .test_membership_model import _OPEN_STORES, Repo, World, _client, _file
+from .test_membership_model import _OPEN_STORES, Repo, World, _file
 
 __all__ = ["counted", "lab", "neutral_git"]
 
@@ -605,38 +605,6 @@ def test_the_strict_switch_leaves_the_two_apart(world: World) -> None:
     _caught_up(full, alias)
     res = _alias_sighting(world, alias, {ALIAS: FULL}, strict=True)
     assert res.project == second.project
-    assert _merges(world) == []
-
-
-def test_projects_of_two_tenants_stay_apart(world: World) -> None:
-    """The full-URL clone lies under a client's boundary file, the alias
-    clone outside it: a sighting's evidence never merges across tenants."""
-    tenant = _client(world, "acme", boundary=True)
-    full = world.repo("/clients/acme/full", remote=FULL)
-    full.files = (tenant,)
-    alias = world.clone(full, _w("alias"), remote=ALIAS)
-    alias.files = ()
-    full.commit()
-    first = world.see(full)
-    second = world.see(alias)
-    assert first.tenant is not None and second.tenant is None
-    _caught_up(full, alias)
-    _stays_apart(world, alias, second)
-
-
-def test_an_alias_clones_project_of_another_tenant_stays_apart(world: World) -> None:
-    """The alias clone was first seen under a client's boundary file, so
-    its project is that client's; seen outside it now, in the full-URL
-    clone's tenant, its project is still the client's and is not merged
-    out of it."""
-    tenant = _client(world, "acme", boundary=True)
-    full, alias, first, _second = _split_pair_with(world, alias_files=(tenant,))
-    assert world.model.project(str(_second.project)).tenant is not None
-    alias.files = ()
-    _caught_up(full, alias)
-    for _ in range(2):
-        seen = _alias_sighting(world, alias, {ALIAS: FULL})
-        assert seen.project == _second.project
     assert _merges(world) == []
 
 

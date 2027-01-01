@@ -407,7 +407,7 @@ def test_errors_and_notices_in_the_text_name_the_registry_value(
     )
     with caplog.at_level(logging.WARNING, logger="bettermemory.config"):
         loaded = load_config(_user_config(tmp_path))
-    assert loaded.behavior.cold_endorsement_ratio_threshold == 0.0
+    assert loaded.behavior == _config.Config().behavior
     notices = _notices(caplog)
     assert any(removed in n and _LABEL in n for n in notices), notices
     assert any("endorsement_debt_ratio_threshold" in n and _LABEL in n for n in notices)

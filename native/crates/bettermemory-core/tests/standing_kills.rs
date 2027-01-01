@@ -7,8 +7,8 @@
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::identity::Actor;
 use bettermemory_core::pyvalue::{PyError, PyValue};
-use bettermemory_core::records::summaries::{summaries, MemoryHit};
-use bettermemory_core::records::{Confidence, Memory};
+use bettermemory_core::records::summaries::{tombstone_summaries, MemoryHit};
+use bettermemory_core::records::{Confidence, Tombstone};
 use bettermemory_core::standing::*;
 use bettermemory_core::{json, unicode};
 
@@ -185,25 +185,26 @@ fn question_keys_in_order() {
     );
 }
 
-fn memory(scopes: &[&str]) -> Memory {
+fn removed(scopes: &[&str]) -> Tombstone {
     let sc: Vec<String> = scopes.iter().map(|s| format!("\"{s}\"")).collect();
     let text = format!(
         "{{\"id\":\"01J00000000000000000000000\",\"created\":\"2026-01-01T00:00:00Z\",\
 \"updated\":\"2026-01-01T00:00:00Z\",\"scopes\":[{}],\"confidence\":\"high\",\
-\"source\":\"inferred\",\"body\":\"B. c\"}}",
+\"source\":\"inferred\",\"body\":\"B. c\",\"removed\":\"2026-01-02T00:00:00Z\",\
+\"removed_reason\":\"r\"}}",
         sc.join(",")
     );
-    Memory::from_payload(&json::loads(&cps(&text)).unwrap()).unwrap()
+    Tombstone::from_payload(&json::loads(&cps(&text)).unwrap()).unwrap()
 }
 
 #[test]
 fn an_empty_filter_keeps_all() {
-    let ms = vec![memory(&["a"]), memory(&["b"])];
-    assert_eq!(summaries(&ms, Some(&[])).len(), 2);
-    assert_eq!(summaries(&ms, None).len(), 2);
-    assert_eq!(summaries(&ms, Some(&[cps("b")])).len(), 1);
-    assert_eq!(summaries(&ms, Some(&[cps("A")])).len(), 0);
-    assert_eq!(summaries(&ms, None)[0].summary, cps("B"));
+    let ms = vec![removed(&["a"]), removed(&["b"])];
+    assert_eq!(tombstone_summaries(&ms, Some(&[])).len(), 2);
+    assert_eq!(tombstone_summaries(&ms, None).len(), 2);
+    assert_eq!(tombstone_summaries(&ms, Some(&[cps("b")])).len(), 1);
+    assert_eq!(tombstone_summaries(&ms, Some(&[cps("A")])).len(), 0);
+    assert_eq!(tombstone_summaries(&ms, None)[0].summary, cps("B"));
 }
 
 #[test]

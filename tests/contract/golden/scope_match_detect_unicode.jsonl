@@ -5,12 +5,12 @@
 {"body":"see vi\u0307m","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[],"suggested":[]},"roots":[],"scopes":["projects:vim"]}
 {"body":"see stra\u00dfe","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[],"suggested":[]},"roots":[],"scopes":["projects:strasse"]}
 {"body":"\u212afoo \u017ffoo \u0130foo \u0131foo","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[],"suggested":[]},"roots":[],"scopes":["projects:foo"]}
-{"body":"\u00e9foo","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[["project_name","\u00e9foo","projects:foo"]],"suggested":["projects:foo"]},"roots":[],"scopes":["projects:foo"]}
-{"body":"\u00c9foo","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[["project_name","\u00c9foo","projects:foo"]],"suggested":["projects:foo"]},"roots":[],"scopes":["projects:foo"]}
+{"body":"\u00e9foo","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[],"suggested":[]},"roots":[],"scopes":["projects:foo"]}
+{"body":"\u00c9foo","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[],"suggested":[]},"roots":[],"scopes":["projects:foo"]}
 {"body":"\u0663foo","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[["project_name","\u0663foo","projects:foo"]],"suggested":["projects:foo"]},"roots":[],"scopes":["projects:foo"]}
 {"body":"foo\u212a foo\u017f","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[],"suggested":[]},"roots":[],"scopes":["projects:foo"]}
-{"body":"foo\u00e9","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[["project_name","foo\u00e9","projects:foo"]],"suggested":["projects:foo"]},"roots":[],"scopes":["projects:foo"]}
-{"body":"foo\u03c2 and","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[["project_name","foo\u03c2 and","projects:foo"]],"suggested":["projects:foo"]},"roots":[],"scopes":["projects:foo"]}
+{"body":"foo\u00e9","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[],"suggested":[]},"roots":[],"scopes":["projects:foo"]}
+{"body":"foo\u03c2 and","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[],"suggested":[]},"roots":[],"scopes":["projects:foo"]}
 {"body":"foo\u0663","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[["project_name","foo\u0663","projects:foo"]],"suggested":["projects:foo"]},"roots":[],"scopes":["projects:foo"]}
 {"body":"foo.\u3000next","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[["project_name","foo. next","projects:foo"]],"suggested":["projects:foo"]},"roots":[],"scopes":["projects:foo"]}
 {"body":"foo.\u00a0next","declared":[],"f":"detect","folds":[],"home":"/hd/u","probes":[],"r":{"matches":[["project_name","foo. next","projects:foo"]],"suggested":["projects:foo"]},"roots":[],"scopes":["projects:foo"]}

@@ -401,6 +401,11 @@ pub trait Fs {
     }
     /// `os.stat(path)`: links followed.
     fn stat(&self, path: &[u8]) -> Result<StatResult, OsError>;
+    /// `disk_answers.answers(path)`: whether the disk that holds `path` says
+    /// anything about it in time. By default it does; `StdFs` asks.
+    fn answers(&self, _path: &[u8]) -> bool {
+        true
+    }
     /// [`Fs::stat`] with the errno's number ([`Numbered`]), for a reader
     /// that spells any errno's text. By default none: the error as
     /// [`Fs::stat`] names it; `StdFs` carries the number on POSIX.
@@ -630,6 +635,29 @@ fn open_options() -> std::fs::OpenOptions {
     options
 }
 
+/// `_fsutil.read_leading(path, limit)`: up to `limit + 1` leading bytes of
+/// the regular file at `path`, so a caller can tell a longer one apart.
+/// Opened without waiting; a FIFO, a device or a folder is an error and
+/// nothing is read from it.
+pub fn read_leading<F: Fs + ?Sized>(fs: &F, path: &[u8], limit: usize) -> Result<Vec<u8>, PyErr> {
+    let mut file = fs.open(path)?;
+    match fs.fstat(&mut file)?.kind {
+        Kind::Regular => {}
+        Kind::Directory => return Err(PyErr::IsADirectory),
+        _ => return Err(PyErr::Os),
+    }
+    let mut out = Vec::new();
+    while out.len() <= limit {
+        let room = (limit + 1 - out.len()).min(1 << 16);
+        let chunk = fs.read(&mut file, room)?;
+        if chunk.is_empty() {
+            break;
+        }
+        out.extend_from_slice(&chunk[..chunk.len().min(room)]);
+    }
+    Ok(out)
+}
+
 /// The open of [`Fs::open_waiting`]: no `O_NONBLOCK`.
 fn waiting_options() -> std::fs::OpenOptions {
     let mut options = std::fs::OpenOptions::new();
@@ -732,6 +760,10 @@ pub struct StdFile {
 
 impl Fs for StdFs {
     type File = StdFile;
+
+    fn answers(&self, path: &[u8]) -> bool {
+        crate::disk_answers::answers(path)
+    }
 
     fn open(&self, path: &[u8]) -> Result<StdFile, PyErr> {
         let path = native_path(path)?;

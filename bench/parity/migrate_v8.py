@@ -7,9 +7,7 @@ claims to carry a v8 directory into the store without loss, and
 back out byte for byte. This harness makes both claims a list of
 differing files and puts the numbers beside them: what the migration
 imported and how long it took, whether the per-kind event histogram is
-the same on both sides, whether `eval.compute_report` renders the same
-markdown over the v8 files and events as over the store, whether the
-store's rowid order is the v8 index's, what a second run imports
+the same on both sides, whether the store's rowid order is the v8 index's, what a second run imports
 (nothing), the store's size, and `log verify`.
 
 WHAT IS FIXED. The public input is the golden v8 directory under
@@ -48,7 +46,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path, PurePath
 from typing import Any
 
@@ -57,7 +55,6 @@ _ROOT = _HERE.parents[1]
 if str(_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(_ROOT / "src"))
 
-from bettermemory.eval import compute_report, render_report_markdown  # noqa: E402
 from bettermemory.migrate_v8 import inventory, migrate  # noqa: E402
 from bettermemory.mirror import write_mirror  # noqa: E402
 from bettermemory.mirror_format import (  # noqa: E402
@@ -68,10 +65,8 @@ from bettermemory.mirror_format import (  # noqa: E402
 from bettermemory.store import STORE_FILENAME, Store  # noqa: E402
 from bettermemory.v8 import (  # noqa: E402
     INDEX_FILENAME,
-    iter_active,
     iter_active_memory_paths,
     iter_all_events,
-    iter_tombstones,
 )
 
 FIXTURE = _ROOT / "tests" / "fixtures" / "v8" / "store"
@@ -238,34 +233,6 @@ def run_migration(scratch: Path, v8_root: Path) -> dict[str, Any]:
         v8_kinds = Counter(str(ev.get("kind")) for ev in iter_all_events(v8_root))
         v9_kinds = Counter(str(ev.get("kind")) for ev in store.iter_events())
 
-        before = compute_report(
-            memories=sorted(
-                (m for _, m in iter_active(v8_root)),
-                key=lambda m: m.created,
-                reverse=True,
-            ),
-            events=iter_all_events(v8_root),
-            now=PINNED_NOW,
-            since=timedelta(days=30),
-            tombstoned_ids={t.id for _, t in iter_tombstones(v8_root)},
-            version="parity",
-        )
-        after = compute_report(
-            memories=sorted(
-                store.iter_memories(), key=lambda m: m.created, reverse=True
-            ),
-            events=store.iter_events(),
-            now=PINNED_NOW,
-            since=timedelta(days=30),
-            tombstoned_ids={t.id for t in store.iter_tombstones()},
-            version="parity",
-        )
-        before_md = render_report_markdown(before)
-        after_md = render_report_markdown(after)
-        differing_lines = sum(
-            1 for a, b in zip(before_md.splitlines(), after_md.splitlines()) if a != b
-        ) + abs(len(before_md.splitlines()) - len(after_md.splitlines()))
-
         index_order = _index_order(v8_root)
         store_order = store.memory_ids()
         order = {
@@ -314,14 +281,6 @@ def run_migration(scratch: Path, v8_root: Path) -> dict[str, Any]:
             "v9_kinds": dict(sorted(v9_kinds.items())),
             "equal": v8_kinds == v9_kinds,
         },
-        "eval": {
-            "markdown_equal": before_md == after_md,
-            "alltime_equal": before.alltime_eval.to_dict()
-            == after.alltime_eval.to_dict(),
-            "window_equal": before.window_eval.to_dict() == after.window_eval.to_dict(),
-            "differing_lines": differing_lines,
-            "total_events": [before.total_events, after.total_events],
-        },
         "order": order,
         "verify": {
             "status": verify["status"],
@@ -354,8 +313,7 @@ def summary(artifact: dict[str, Any]) -> str:
         f"{artifact['migrate']['seconds']} s; mirror {artifact['mirror']['seconds']} s, "
         f"{compare['source_files']} files compared, {differing} differing, "
         f"{len(compare['tombstones']['renamed'])} renamed; histogram equal "
-        f"{artifact['events']['equal']}; eval markdown equal "
-        f"{artifact['eval']['markdown_equal']}; order equal {artifact['order']['equal']}"
+        f"{artifact['events']['equal']}; order equal {artifact['order']['equal']}"
         f"; second run appended {artifact['second_run']['log_rows']} rows; "
         f"verify {artifact['verify']['status']} in {artifact['verify']['seconds']} s; "
         f"{artifact['size']['sqlite_bytes']} bytes at {artifact['size']['page_size']} "
@@ -388,7 +346,6 @@ def main() -> int:
         and not compare["tombstones"]["differing"]
         and not compare["episodes"]["differing"]
         and artifact["events"]["equal"]
-        and artifact["eval"]["markdown_equal"]
         and artifact["verify"]["status"] == "ok"
     )
     return 0 if clean else 1

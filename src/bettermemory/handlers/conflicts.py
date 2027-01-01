@@ -41,6 +41,7 @@ removed that pass, and a scan is now a call to this action.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from ..conflicts import (
@@ -50,14 +51,18 @@ from ..conflicts import (
     split_judgeable,
 )
 from ..control_tokens import refuse_control_tokens
+from ..membership import GLOBAL, Membership
 from ..models import LinkType, Memory, MemoryLink
 from ..recall_admission import summarize
 from ..store import ConcurrentUpdateError, MemoryNotFoundError, TombstonedError
 from ..store_schema import absent_text
+from . import slots as _slots
 from ._shared import Context, _advance_turn
+from .write import MAX_LINKS
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
+    from ..store import Store
 
 
 async def memory_conflicts(
@@ -86,7 +91,9 @@ async def memory_conflicts(
             deps, queue, candidate_id=resolve, verdict=verdict, note=note
         )
     elif scan:
-        counters = scan_conflicts(deps.store, deps.store.load_all())
+        memories = deps.store.load_all()
+        claims, apart = _disagreeing(deps.store, memories)
+        counters = scan_conflicts(deps.store, memories, claims=claims, apart=apart)
         out["scan"] = counters
         deps.recorder.record("conflict_scan", **counters)
 
@@ -102,6 +109,34 @@ async def memory_conflicts(
     return out
 
 
+def _disagreeing(
+    store: Store, memories: Sequence[Memory]
+) -> tuple[frozenset[str], Callable[[str, str], bool]]:
+    """The ids of `memories` that a scan compares, and whether two of them
+    are no disagreement. One that another memory replaced, or that is held
+    out of force, claims nothing now. Two that no session is shown together
+    (another project's, or one across a boundary) are each right where they
+    stand, as a write reads them (`write_settle.in_sight`). A pending pair
+    marks both its memories disputed wherever a hook shows them, so a pair
+    that is none of these would cast doubt on a true one."""
+    model = Membership(store, "")
+    homes = model.homes([memory.id for memory in memories]) if memories else {}
+    forced = _slots.forced_at_home(store, model, memories, homes)
+    claims = frozenset(
+        i for i, read in forced.items() if not read.history and not read.held
+    )
+
+    def apart(a_id: str, b_id: str) -> bool:
+        if a_id not in claims or b_id not in claims:
+            return True
+        a, b = homes.get(a_id), homes.get(b_id)
+        if a is None or b is None or GLOBAL in (a.project, b.project):
+            return False
+        return not (a.project in b.chain or b.project in a.chain)
+
+    return claims, apart
+
+
 # The two numbers a `hint` has to hold apart, and the remedies for the
 # gap between them. Assembled rather than inlined per branch: the
 # omitted-row explanation is one fact and the mode only changes what to
@@ -110,8 +145,7 @@ async def memory_conflicts(
 _UNJUDGEABLE_ROWS = (
     "{n} queued candidate(s) name a memory that is no longer active, so "
     "they are omitted from `pending` and `pending_total` — a one-sided pair "
-    "cannot be judged. No count of arbitration work advertises them: "
-    "the health report runs the same rows through the same filter. A "
+    "cannot be judged. No count of arbitration work includes them. A "
     "scan's `pending_rows_on_disk` is the counter that does include them, "
     "because it counts the queue rather than judgeable work."
 )
@@ -474,6 +508,13 @@ def _resolve_verdict(
         link.type == LinkType.CONTRADICTS and link.target_id == candidate.b_id
         for link in source.links
     )
+    if not already and len(source.links) >= MAX_LINKS:
+        raise ValueError(
+            f"memory {candidate.a_id} holds {MAX_LINKS} links, the most a memory can, "
+            "so the pair cannot be linked. Leave out one it no longer needs with "
+            "memory_update(id, links=[...]), which takes the whole list, and give "
+            "the verdict again."
+        )
     link_written = False
 
     def _write_link_under_lock() -> None:

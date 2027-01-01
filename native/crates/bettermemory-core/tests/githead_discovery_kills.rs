@@ -66,14 +66,13 @@ fn a_ceiling_at_the_start_stops_nothing() {
     assert_eq!((f, l), (None, None));
 }
 
-/// A ceiling that does not resolve declines the whole of `find_gitdir`
-/// (`_real` in `_ceiling_offset`) and is dropped by `locate`
-/// (`_ceilings`).
+/// A ceiling that does not resolve is dropped, by `find_gitdir`
+/// (`_ceiling_offset`) and by `locate` (`_ceilings`).
 #[test]
-fn a_missing_ceiling_declines_discovery_but_not_locate() {
+fn a_missing_ceiling_is_dropped() {
     let fs = tree();
     let (f, l) = found_root(&fs, &ceilings("/w/nothere"), "/w/r/sub");
-    assert_eq!(f, None);
+    assert_eq!(f.as_deref(), Some(&b"/w/r"[..]));
     assert_eq!(l.as_deref(), Some(&b"/w/r"[..]));
 }
 

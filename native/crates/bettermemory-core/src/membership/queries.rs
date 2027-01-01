@@ -260,7 +260,6 @@ impl<S: MembershipStore> Membership<S> {
     pub fn home_from(&mut self, row: &PyValue, scopes: &[PyStr]) -> Result2<HomeRow, S::Error> {
         let recorded = str_of(column(row, "project")?)?;
         let mut chain = Vec::new();
-        let mut tenant = Val::Null;
         let mut unresolved = false;
         let mut named = Vec::new();
         let project = if is(&recorded, GLOBAL) {
@@ -270,7 +269,6 @@ impl<S: MembershipStore> Membership<S> {
             let project = self.canon(&recorded)?;
             chain = self.chain_of(Some(&project))?;
             if let Some(known) = self.all_projects()?.get(&project) {
-                tenant = known.tenant.clone().map_or(Val::Null, Val::Text);
                 unresolved = known
                     .provisional
                     .as_ref()
@@ -288,7 +286,6 @@ impl<S: MembershipStore> Membership<S> {
             home: Home {
                 project: Val::Text(project),
                 chain,
-                tenant,
                 unresolved,
                 named,
             },
@@ -370,9 +367,10 @@ impl<S: MembershipStore> Membership<S> {
             let path = str_of(item(ev, "path")?)?;
             let memories = int(item(ev, "memories")?)?;
             let episodes = int(item(ev, "episodes")?)?;
-            let name = self.project(cand)?.name;
+            let here = self.canon(cand)?;
+            let name = self.project(&here)?.name;
             return Ok(Some(line_unresolved(
-                &path, memories, episodes, &name, cand, q,
+                &path, memories, episodes, &name, &here, q,
             )));
         }
         if is(&pr.reason, LEGACY_NO_LIVE_CHECKOUT) {

@@ -6,7 +6,7 @@ mod common;
 use bettermemory_core::fsdata::{
     Access, Fs, Kind, MemFs, Node, OsError, PyErr, Refused, Stat, StatResult,
 };
-use bettermemory_core::gitobjects::files::reader::{Fault, MAX_OBJECT_BYTES};
+use bettermemory_core::gitobjects::files::reader::MAX_OBJECT_BYTES;
 use common::gitobjects_reader::{
     empty_repo, entry_head, index_of, loose_file, loose_path, name_of, reader_of, stored,
     unhex_text,
@@ -110,7 +110,7 @@ fn a_delta_header_states_the_target_size() {
 }
 
 #[test]
-fn an_offset_of_2_to_the_63_raises_out_of_header() {
+fn an_offset_of_2_to_the_63_reads_as_no_object() {
     let name = name_of("cc", '0', 20);
     let other = name_of("dd", '0', 20);
     let mut fs = empty_repo();
@@ -122,7 +122,7 @@ fn an_offset_of_2_to_the_63_raises_out_of_header() {
     );
     let mut reader = reader_of(&fs);
     assert!(reader.has(&name).unwrap());
-    assert_eq!(reader.header(&name), Err(Fault::Overflow));
+    assert_eq!(reader.header(&name), Ok(None));
     assert_eq!(reader.complete(), Ok(true));
 }
 

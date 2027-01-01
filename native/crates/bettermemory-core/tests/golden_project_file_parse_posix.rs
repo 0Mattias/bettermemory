@@ -91,7 +91,7 @@ fn every_real_parse_answers_as_the_reference() {
         };
         let path: PyStr = format!("{base}/{name}").chars().map(u32::from).collect();
         let got = match parse(&host, &path).expect("ported") {
-            Found::File(f) => json!({"id": s(&f.id), "name": s(&f.name), "b": f.boundary,
+            Found::File(f) => json!({"id": s(&f.id), "name": s(&f.name),
                 "p": s(&f.path)[base.len()..]}),
             Found::Error(e) => json!({"r": e.reason.name(), "d": s(&e.detail),
                 "p": s(&e.path)[base.len()..]}),

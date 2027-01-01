@@ -124,7 +124,10 @@ _EXCEPT = re.compile(r"\b(?:except|other\s+than|apart\s+from)\b", re.IGNORECASE)
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
 
 _MAX_LINE_CHARS = 400
-_MAX_LINES = 6
+#: The most lines one pause restates: as many as fit the 10,000 characters
+#: Claude Code takes of a hook, each at its longest. The repeated call is
+#: paused again for the ones left out.
+_MAX_LINES = 18
 
 #: The search the candidates beyond the standing ones are drawn with: the
 #: subject words of `_SUBJECT` and the places of `_PLACE` most rules name.
@@ -306,6 +309,8 @@ def find_rules(
     pooled = [memory.id for memory in pool.memories]
     admission.prime(pooled)
     ids += [i for i in pooled if i not in ids and admission.admits_id(i)]
+    ended = store.ended_ids(ids)
+    ids = [i for i in ids if i not in ended]
     if not ids:
         return []
     forced = in_force(store, ids, admission)
@@ -339,15 +344,20 @@ def find_rules(
 
 
 def _ledger_path(root: Path, session_id: str) -> Path:
+    # A directory per account: in one shared by all, only the account that
+    # made it could note what was shown, and every other one's calls would
+    # be paused again each time they are repeated.
+    getuid = getattr(os, "getuid", None)
+    own = "bettermemory-rule-check" + (f"-{getuid()}" if getuid else "")
     key = hashlib.sha256(f"{root}\0{session_id}".encode()).hexdigest()[:32]
-    return Path(tempfile.gettempdir()) / "bettermemory-rule-check" / f"{key}.json"
+    return Path(tempfile.gettempdir()) / own / f"{key}.json"
 
 
 def _ledger_dir_trusted(directory: Path) -> bool:
     """True when the ledger directory is a real directory this user owns
     and nobody else can write to. The ledger lives in the shared temp dir,
     so on a multi-user host another account could create
-    `bettermemory-rule-check` first and pre-mark targets as already shown,
+    this one's directory first and pre-mark targets as already shown,
     switching the rule check off. On Windows (no uid or POSIX mode bits)
     the per-user temp dir is the boundary."""
     getuid = getattr(os, "getuid", None)
@@ -448,7 +458,7 @@ def _opening(labels: Set[str]) -> str:
 
 def render_reason(rules: Sequence[RuleLine], targets: Iterable[str]) -> str:
     shown = list(rules[:_MAX_LINES])
-    labels = {r.provenance for r in rules}
+    labels = {r.provenance for r in shown}
     lines = [_opening(labels), ""]
     lines += [
         f"- {r.text} (memory {r.memory_id})"
@@ -456,16 +466,19 @@ def render_reason(rules: Sequence[RuleLine], targets: Iterable[str]) -> str:
         else f"- {r.text} (memory {r.memory_id}) [provenance: {r.provenance}]"
         for r in shown
     ]
-    if len(rules) > len(shown):
-        lines.append(f"- …and {len(rules) - len(shown)} more rule line(s).")
+    more = len(rules) - len(shown)
+    if more:
+        lines.append(
+            f"- …and {more} more rule line(s), shown when you repeat the call."
+        )
     lines += [
         "",
         "Target: " + ", ".join(targets),
         "",
         "If this write breaks a rule above, do not make it: put the content "
         "where the rule says instead. If it does not, repeat the identical "
-        "call and it will go through; these rules are shown once per target "
-        "per session.",
+        + ("call for the other lines; " if more else "call and it will go through; ")
+        + "these rules are shown once per target per session.",
     ]
     return "\n".join(lines)
 
@@ -533,14 +546,15 @@ def pre_tool_check(
     lines = {
         t: {r.text for r in rules if not _allows(r.text, t, worktree)} for t in targets
     }
-    unseen = [t for t in targets if not lines[t] <= set(ledger.get(t, []))]
+    unseen = {t: new for t in targets if (new := lines[t] - set(ledger.get(t, [])))}
     if not unseen:
         return _answer()
-    for target in unseen:
-        ledger[target] = sorted(set(ledger.get(target, [])) | lines[target])
-    _remember_shown(ledger_path, ledger)
-    rules = [r for r in rules if any(r.text in lines[t] for t in unseen)]
+    rules = [r for r in rules if any(r.text in new for new in unseen.values())]
     shown = rules[:_MAX_LINES]
+    said = {r.text for r in shown}
+    for target, new in unseen.items():
+        ledger[target] = sorted({*ledger.get(target, []), *(new & said)})
+    _remember_shown(ledger_path, ledger)
     return _answer(
         {
             "hookSpecificOutput": {

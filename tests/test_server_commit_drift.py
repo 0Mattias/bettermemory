@@ -1,11 +1,8 @@
 """Integration tests for the commit-drift staleness signal on the server.
 
-`compute_commit_drift` is unit-tested in `test_verify.py`. The
-`CommitDriftDebt` rollup has no unit-test module of its own — it is
-covered here, through `memory_admin(action="health")`, alongside the rest of the
-wiring. These tests cover that wiring on the MCP tools — that
-`memory_show`, `memory_search(expand_top=True)`, and `memory_health`
-actually surface the signal end-to-end against a real git repo and a
+`compute_commit_drift` is unit-tested in `test_verify.py`. These tests
+cover its wiring on the MCP tools: that `memory_show` and
+`memory_search(expand_top=True)` actually surface the signal end-to-end against a real git repo and a
 real memory store.
 
 Each test sets up a tmp repo with controlled commit timestamps, tells the
@@ -191,7 +188,7 @@ def _commit_split(
     """Commit with DIFFERENT author and committer dates — the on-disk shape
     a rebase leaves behind (rebase preserves author date, rewrites committer
     date). Used to pin the commit-drift unification: the author-timestamp
-    path memory_show/search/health share must ignore the rewritten committer
+    path memory_show and search share must ignore the rewritten committer
     date, where the old `git rev-list --since` (committer-date) path counted
     it as phantom drift.
     """
@@ -287,8 +284,7 @@ def server_with_fake_origin(memory_dir: Path, monkeypatch: pytest.MonkeyPatch):
 
     def make(origin: Origin):
         # `capture_origin` is imported into `_handlers` where the tool
-        # handler bodies live, and into `server` for `_cli_health`. Patch
-        # both bindings so a server built by either path sees the mock.
+        # handler bodies live.
         import bettermemory._handlers as handlers_module
 
         rec = Recorder(store=store, session_id=state.session_id)
@@ -1115,231 +1111,17 @@ def test_commit_drift_count_quiescent_anchored_hits_pay_one_classification_log(
 
 
 # ---------------------------------------------------------------------------
-# memory_health
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
-async def test_memory_health_commit_drift_debt_lists_drifted_rows(
-    server_with_fake_origin, tmp_path: Path
-) -> None:
-    """memory_health surfaces a `commit_drift_debt` rollup when the server
-    is in a repo whose memories are anchored to it — drifted rows are
-    listed with their commit count, sorted most-commits-ahead first."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _init_repo(repo)
-    _commit_at(repo, "initial", when=datetime(2025, 1, 1, tzinfo=timezone.utc))
-
-    origin = Origin(cwd=str(repo), repo=_REMOTE, branch="main")
-    server = server_with_fake_origin(origin)
-
-    a = await _call(
-        server, "memory_write", content="alpha widget in notes.md", scopes=["tools"]
-    )
-    b = await _call(
-        server, "memory_write", content="beta widget in notes.md", scopes=["tools"]
-    )
-    await _call(server, "memory_verify", id=a["id"])
-    await _call(server, "memory_verify", id=b["id"])
-
-    # Three commits touching the cited file after the verify: both
-    # memories should report drift=3.
-    _commit_touching(repo, "c1", when=datetime(2099, 1, 1, tzinfo=timezone.utc))
-    _commit_touching(repo, "c2", when=datetime(2099, 2, 1, tzinfo=timezone.utc))
-    _commit_touching(repo, "c3", when=datetime(2099, 3, 1, tzinfo=timezone.utc))
-
-    report = await _call(
-        server, "memory_admin", action="health", section="commit_drift_debt"
-    )
-    cd = report["commit_drift_debt"]
-    assert cd is not None
-    assert cd["current_repo"] == _REMOTE
-    assert cd["current_cwd"] == str(repo)
-    assert cd["total_drifted"] == 2
-    counts = sorted(r["commits_since_verify"] for r in cd["rows"])
-    assert counts == [3, 3]
-
-
-@pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
-async def test_memory_health_commit_drift_debt_clean_when_caught_up(
-    server_with_fake_origin, tmp_path: Path
-) -> None:
-    """Memory anchored to the repo, verified after the only commit:
-    rollup emits an empty rows list with `total_drifted=0`. Distinct from
-    the None branch — the consumer can tell "we checked, all clean" from
-    "we couldn't check"."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _init_repo(repo)
-    _commit_at(repo, "old", when=datetime(2020, 1, 1, tzinfo=timezone.utc))
-
-    origin = Origin(cwd=str(repo), repo=_REMOTE, branch="main")
-    server = server_with_fake_origin(origin)
-
-    written = await _call(
-        server, "memory_write", content="alpha widget in notes.md", scopes=["tools"]
-    )
-    await _call(server, "memory_verify", id=written["id"])
-
-    report = await _call(
-        server, "memory_admin", action="health", section="commit_drift_debt"
-    )
-    cd = report["commit_drift_debt"]
-    assert cd is not None
-    assert cd["total_drifted"] == 0
-    assert cd["rows"] == []
-
-
-@pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
-async def test_memory_health_commit_drift_debt_null_when_no_anchored_memories(
-    server_with_fake_origin, tmp_path: Path
-) -> None:
-    """Caller is in a repo, but no memory in the store has an origin
-    matching it. Suppress the rollup entirely — surfacing an empty
-    bucket with a populated `current_repo` would be misleading."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _init_repo(repo)
-    _commit_at(repo, "anchor", when=datetime(2025, 1, 1, tzinfo=timezone.utc))
-
-    # Memory written from a different repo (we point the fake at a different
-    # cwd / remote first).
-    other_repo = tmp_path / "other-repo"
-    other_repo.mkdir()
-    _init_repo(other_repo, remote="git@github.com:example/other.git")
-    _commit_at(other_repo, "anchor", when=datetime(2025, 1, 1, tzinfo=timezone.utc))
-    server_other = server_with_fake_origin(
-        Origin(
-            cwd=str(other_repo),
-            repo="git@github.com:example/other.git",
-            branch="main",
-        )
-    )
-    written = await _call(
-        server_other, "memory_write", content="durable", scopes=["tools"]
-    )
-    await _call(server_other, "memory_verify", id=written["id"])
-
-    # Now run memory_health from the original repo, which has no anchored memory.
-    server = server_with_fake_origin(Origin(cwd=str(repo), repo=_REMOTE, branch="main"))
-    report = await _call(
-        server, "memory_admin", action="health", section="commit_drift_debt"
-    )
-    assert report["commit_drift_debt"] is None
-
-
-@pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
-async def test_memory_health_commit_drift_debt_null_when_caller_not_in_repo(
-    server_with_fake_origin, tmp_path: Path
-) -> None:
-    """Server isn't in any repo (Origin with cwd but no repo) — the
-    rollup is meaningless without a project anchor."""
-    server = server_with_fake_origin(Origin(cwd=str(tmp_path), repo=None, branch=None))
-
-    await _call(server, "memory_write", content="durable", scopes=["tools"])
-
-    report = await _call(
-        server, "memory_admin", action="health", section="commit_drift_debt"
-    )
-    assert report["commit_drift_debt"] is None
-
-
-@pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
-async def test_memory_health_commit_drift_debt_honors_verified_paths(
-    server_with_fake_origin, tmp_path: Path
-) -> None:
-    """Regression: the `commit_drift_debt` rollup ignored verified_paths, so
-    a memory the user attested as stable for a specific path still counted
-    as drifted on the loud `memory_health` surface — nagging on a stable
-    memory and disagreeing with memory_show / memory_search. With the fix, a
-    memory whose verified_paths were untouched by the post-verify commits
-    drops out of the rollup (total_drifted=0), narrowed exactly like the
-    per-hit surfaces. (Compare `..._lists_drifted_rows`: identical setup
-    minus verified_paths gives total_drifted=2.)
-    """
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _init_repo(repo)
-    stable = repo / "stable.py"
-    stable.write_text("x = 1\n")
-    subprocess.run(
-        ["git", "add", "stable.py"], cwd=repo, check=True, capture_output=True
-    )
-    _commit_at(repo, "add stable.py", when=datetime(2025, 1, 1, tzinfo=timezone.utc))
-
-    origin = Origin(cwd=str(repo), repo=_REMOTE, branch="main")
-    server = server_with_fake_origin(origin)
-
-    written = await _call(
-        server, "memory_write", content="alpha widget", scopes=["tools"]
-    )
-    await _call(server, "memory_verify", id=written["id"], verified_paths=[str(stable)])
-    # Post-verify commits that do NOT touch stable.py (empty commits).
-    _commit_at(repo, "post-1", when=datetime(2099, 1, 1, tzinfo=timezone.utc))
-    _commit_at(repo, "post-2", when=datetime(2099, 2, 1, tzinfo=timezone.utc))
-
-    report = await _call(
-        server, "memory_admin", action="health", section="commit_drift_debt"
-    )
-    cd = report["commit_drift_debt"]
-    assert cd is not None
-    # Narrowed to the verified path (untouched) -> not the unfiltered 2.
-    assert cd["total_drifted"] == 0
-    assert cd["rows"] == []
-
-
-@pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
-async def test_health_commit_drift_honors_verified_paths(
-    server_with_fake_origin, tmp_path: Path, memory_dir: Path
-) -> None:
-    """Regression: a memory whose verified_paths were untouched by
-    post-verify commits is not counted as drifted in the health report's
-    `commit_drift_debt`. The session-start rollup that once missed this
-    filter (the loudest false positive of all) is gone; the health
-    report is the surface that counts drift across the store.
-    """
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _init_repo(repo)
-    stable = repo / "stable.py"
-    stable.write_text("x = 1\n")
-    subprocess.run(
-        ["git", "add", "stable.py"], cwd=repo, check=True, capture_output=True
-    )
-    _commit_at(repo, "add stable.py", when=datetime(2025, 1, 1, tzinfo=timezone.utc))
-
-    origin = Origin(cwd=str(repo), repo=_REMOTE, branch="main")
-    server = server_with_fake_origin(origin)
-
-    written = await _call(
-        server, "memory_write", content="alpha widget", scopes=["tools"]
-    )
-    await _call(server, "memory_verify", id=written["id"], verified_paths=[str(stable)])
-    _commit_at(repo, "post-1", when=datetime(2099, 1, 1, tzinfo=timezone.utc))
-    _commit_at(repo, "post-2", when=datetime(2099, 2, 1, tzinfo=timezone.utc))
-
-    report = await _call(
-        server, "memory_admin", action="health", section="commit_drift_debt"
-    )
-    cd = report["commit_drift_debt"]
-    assert cd is not None
-    assert cd["total_drifted"] == 0
-    assert cd["rows"] == []
-
-
-# ---------------------------------------------------------------------------
 # Cross-surface agreement on the commit-drift count
 # ---------------------------------------------------------------------------
 #
-# memory_show, memory_search and memory_health each compute commit drift
-# from the caller's checkout. They must agree on the count for the SAME
-# memory, or the product's headline staleness guarantee tells the model
-# three different things depending on which tool it reaches for. Two
+# memory_show and memory_search each compute commit drift from the
+# caller's checkout. They must agree on the count for the SAME memory, or
+# the product's headline staleness guarantee tells the model two different
+# things depending on which tool it reaches for. Two
 # independent ways they could disagree are pinned here:
 #
 #   1. date source — memory_show used to count via `git rev-list --since`
-#      (COMMITTER date), while search/health bisect over `%aI` AUTHOR
+#      (COMMITTER date), while search bisects over `%aI` AUTHOR
 #      timestamps. A rebase preserves author date but rewrites committer
 #      date (and `sync` rebases on every pull), so the same memory read
 #      drifted on memory_show yet clean on memory_search.
@@ -1350,21 +1132,17 @@ async def test_health_commit_drift_honors_verified_paths(
 #      with ZERO rebases involved.
 #
 # Both are closed by routing memory_show's `compute_commit_drift` onto the
-# same `commit_author_timestamps` + `bisect_right` path the other two use.
+# same `commit_author_timestamps` + `bisect_right` path the search uses.
 
 
 async def _drift_counts_for(
     server: Any, memory_id: str
-) -> tuple[int | None, int | None, int | None]:
-    """Return `(show_count, search_count, health_count)` for `memory_id`.
+) -> tuple[int | None, int | None]:
+    """Return `(show_count, search_count)` for `memory_id`.
 
     Each element is the commit-drift count that surface reports, or None
     when that surface omits the signal entirely (which is itself a form of
-    agreement to assert on). `health_count` reads the row out of
-    `commit_drift_debt`: a row exists only for a drifted memory, so a
-    memory with no drifting row reports 0. An unread record also has no
-    row; those tests must inspect `unread_ids` to distinguish uncertainty
-    from a complete clean measurement.
+    agreement to assert on).
     """
     shown = await _call(server, "memory_show", id=memory_id)
     show_count: int | None = (
@@ -1382,18 +1160,7 @@ async def _drift_counts_for(
         if hit["id"] == memory_id:
             search_count = hit.get("commit_drift_count")
             break
-
-    report = await _call(
-        server, "memory_admin", action="health", section="commit_drift_debt"
-    )
-    cd = report["commit_drift_debt"]
-    health_count: int | None = None
-    if cd is not None:
-        row = next((r for r in cd["rows"] if r["id"] == memory_id), None)
-        # A drifted memory has a row; a caught-up one doesn't (count 0),
-        # matching the 0 the other two surfaces report on `clean`.
-        health_count = row["commits_since_verify"] if row is not None else 0
-    return show_count, search_count, health_count
+    return show_count, search_count
 
 
 @pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
@@ -1437,15 +1204,11 @@ async def test_commit_drift_count_agrees_across_surfaces_after_rebase(
         committer_when=datetime(2099, 1, 1, tzinfo=timezone.utc),
     )
 
-    show_count, search_count, health_count = await _drift_counts_for(
-        server, written["id"]
-    )
-    # All three agree, and agree on the CORRECT author-date answer: the
+    show_count, search_count = await _drift_counts_for(server, written["id"])
+    # Both agree, and agree on the CORRECT author-date answer: the
     # commit's work predates the verify, so it isn't drift.
     assert show_count == 0
     assert search_count == 0
-    assert health_count == 0
-    assert show_count == search_count == health_count
 
 
 @pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
@@ -1457,7 +1220,7 @@ async def test_commit_drift_count_agrees_across_surfaces_same_second_boundary(
     sub-second precision, must not count as drift. The old memory_show path
     (`git rev-list --since`, inclusive + whole-second) counted it; the
     strictly-greater microsecond bisect the other surfaces use does not.
-    After the unification all three report 0.
+    After the unification both report 0.
     """
     repo = tmp_path / "repo"
     repo.mkdir()
@@ -1490,15 +1253,11 @@ async def test_commit_drift_count_agrees_across_surfaces_same_second_boundary(
     floor_second = verified_at.replace(microsecond=0)
     _commit_at(repo, "same-second-as-verify", when=floor_second)
 
-    show_count, search_count, health_count = await _drift_counts_for(
-        server, written["id"]
-    )
+    show_count, search_count = await _drift_counts_for(server, written["id"])
     # A commit at-or-before the verify instant is not drift on the
-    # strictly-greater boundary — all three surfaces report 0 in lockstep.
+    # strictly-greater boundary: both surfaces report 0.
     assert show_count == 0
     assert search_count == 0
-    assert health_count == 0
-    assert show_count == search_count == health_count
 
 
 @pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
@@ -1515,8 +1274,7 @@ async def test_memory_search_verified_paths_does_not_resurrect_same_second_commi
     TOUCHES a verified path in the same UTC second as `last_verified_at`
     is excluded by the narrowing exactly as the authoritative unfiltered
     count excludes it. On top of that, the `count > 0` guard (mirroring
-    memory_show / the health rollups — the four narrowing sites must gate
-    identically) skips the narrowing entirely when the bisect already said
+    memory_show: the narrowing sites must gate identically) skips the narrowing entirely when the bisect already said
     clean. Historically the narrowing ran through the committer-date
     INCLUSIVE whole-second `commits_since_touching_paths` (removed in
     7.0.0), which DID count exactly this commit:
@@ -1702,46 +1460,6 @@ async def test_memory_search_hits_omit_count_for_untethered_even_when_caught_up(
 
 
 @pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
-async def test_memory_health_commit_drift_debt_excludes_untethered(
-    server_with_fake_origin, tmp_path: Path, memory_dir: Path
-) -> None:
-    """The rollup counts only claim-anchored memories: an anchored memory
-    whose cited file was touched drifts; an untethered memory verified at
-    the same instant does not appear at all. This is the health-surface
-    half of the claim-kind policy (the dogfood 24-row pile was 100%
-    untethered noise)."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    _init_repo(repo)
-    _commit_at(repo, "initial", when=datetime(2025, 1, 1, tzinfo=timezone.utc))
-
-    origin = Origin(cwd=str(repo), repo=_REMOTE, branch="main")
-    server = server_with_fake_origin(origin)
-
-    anchored = await _call(
-        server, "memory_write", content="alpha widget in notes.md", scopes=["tools"]
-    )
-    untethered = await _call(
-        server,
-        "memory_write",
-        content="workflow preference: rotate strategies when audits plateau",
-        scopes=["tools"],
-    )
-    await _call(server, "memory_verify", id=anchored["id"])
-    await _call(server, "memory_verify", id=untethered["id"])
-
-    _commit_touching(repo, "c1", when=datetime(2099, 1, 1, tzinfo=timezone.utc))
-
-    report = await _call(
-        server, "memory_admin", action="health", section="commit_drift_debt"
-    )
-    cd = report["commit_drift_debt"]
-    assert cd is not None
-    assert cd["total_drifted"] == 1
-    assert [r["id"] for r in cd["rows"]] == [anchored["id"]]
-
-
-@pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
 async def test_a_sha_citing_fresh_memory_reads_fresh_on_both_surfaces(
     server_with_fake_origin, memory_dir: Path, tmp_path: Path
 ) -> None:
@@ -1765,7 +1483,7 @@ async def test_a_sha_citing_fresh_memory_reads_fresh_on_both_surfaces(
 
     This is the BEHAVIOURAL pin, and it is deliberately at handler level.
     ``test_verdict_from_signals_takes_no_commit_sha_signal`` in
-    ``tests/test_verify.py`` pins the rollup's signature, but a primitive
+    ``tests/test_verify.py`` pins its signature, but a primitive
     test cannot fail for the most likely re-opening: a leg wired only into
     ``ResponseBuilder.attach_commit_drift_counts``, the search-side
     recompute that derives its own count and calls the ladder itself. That
@@ -1954,8 +1672,8 @@ async def test_a_branch_authored_before_the_stamp_and_merged_after_it_counts(
     HEAD recorded, one without. A branch authored before either stamp is
     then merged: in reachability space the branch's commit is inside
     ``anchor..HEAD`` and touches the cited file, so the anchored memory
-    reads drift 1 on memory_show, on the search hit, in the health
-    rollup — every block naming the basis.
+    reads drift 1 on memory_show and on the search hit, each naming the
+    basis.
     The unanchored memory cannot infer a clean cut from author dates:
     every surface reports the uncertainty, never freshness.
     """
@@ -1992,19 +1710,15 @@ async def test_a_branch_authored_before_the_stamp_and_merged_after_it_counts(
 
     _merge_feature(repo)
 
-    show_count, search_count, health_count = await _drift_counts_for(
-        server, anchored["id"]
-    )
-    assert (show_count, search_count, health_count) == (1, 1, 1)
+    show_count, search_count = await _drift_counts_for(server, anchored["id"])
+    assert (show_count, search_count) == (1, 1)
     shown = await _call(server, "memory_show", id=anchored["id"])
     assert shown["commit_drift"]["commits_since_verify"] > 0
     assert shown["commit_drift"]["basis"] == "reachability"
     assert shown["staleness_verdict"] == "spot_check_recommended"
 
-    show_count, search_count, health_count = await _drift_counts_for(
-        server, unanchored["id"]
-    )
-    assert (show_count, search_count, health_count) == (None, None, 0)
+    show_count, search_count = await _drift_counts_for(server, unanchored["id"])
+    assert (show_count, search_count) == (None, None)
     shown = await _call(server, "memory_show", id=unanchored["id"])
     assert "commit_drift" not in shown
     _assert_unconfirmed_cut(_wire(shown))
@@ -2020,15 +1734,6 @@ async def test_a_branch_authored_before_the_stamp_and_merged_after_it_counts(
     assert "commit_drift_basis" not in by_id[untethered["id"]]
     assert not by_id[untethered["id"]].get("commit_drift_unread")
 
-    report = await _call(
-        server, "memory_admin", action="health", section="commit_drift_debt"
-    )
-    rows = {r["id"]: r for r in report["commit_drift_debt"]["rows"]}
-    assert set(rows) == {anchored["id"]}
-    assert rows[anchored["id"]]["basis"] == "reachability"
-    assert report["commit_drift_debt"]["unread_ids"] == [unanchored["id"]]
-    assert report["commit_drift_debt"]["unread_causes"] == {"unconfirmed_cut": 1}
-
 
 @pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
 async def test_a_rewritten_anchor_falls_back_to_the_author_date_count(
@@ -2036,7 +1741,7 @@ async def test_a_rewritten_anchor_falls_back_to_the_author_date_count(
 ) -> None:
     """An anchor HEAD no longer descends from (the stamped commit was
     amended away) is not a range anyone can count; the author-date
-    count stands, labelled, and the three surfaces still agree."""
+    count stands, labelled, and the surfaces still agree."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _init_repo(repo)
@@ -2061,10 +1766,8 @@ async def test_a_rewritten_anchor_falls_back_to_the_author_date_count(
     )
     _commit_touching(repo, "post", when=datetime(2099, 1, 1, tzinfo=timezone.utc))
 
-    show_count, search_count, health_count = await _drift_counts_for(
-        server, written["id"]
-    )
-    assert (show_count, search_count, health_count) == (1, 1, 1)
+    show_count, search_count = await _drift_counts_for(server, written["id"])
+    assert (show_count, search_count) == (1, 1)
     shown = await _call(server, "memory_show", id=written["id"])
     assert shown["commit_drift"]["basis"] == "author-date"
     raw = await _call(
@@ -2072,13 +1775,6 @@ async def test_a_rewritten_anchor_falls_back_to_the_author_date_count(
     )
     hit = next(h for h in _unwrap(raw) if h["id"] == written["id"])
     assert hit["commit_drift_basis"] == "author-date"
-    report = await _call(
-        server, "memory_admin", action="health", section="commit_drift_debt"
-    )
-    row = next(
-        r for r in report["commit_drift_debt"]["rows"] if r["id"] == written["id"]
-    )
-    assert row["basis"] == "author-date"
 
 
 @pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
@@ -2123,7 +1819,7 @@ async def test_an_anchor_at_head_reads_clean_in_reachability_space(
         when=datetime(2099, 1, 1, tzinfo=timezone.utc),
         filename="other.md",
     )
-    assert await _drift_counts_for(server, written["id"]) == (0, 0, 0)
+    assert await _drift_counts_for(server, written["id"]) == (0, 0)
     shown = await _call(server, "memory_show", id=written["id"])
     assert shown["commit_drift"]["commits_since_verify"] == 0
     assert shown["commit_drift"]["basis"] == "reachability"

@@ -10,13 +10,12 @@ words and decided afresh, so nothing is kept between two calls.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from bettermemory import review, review_counters
+from bettermemory import review
 from bettermemory.recall import WORDS
 
 from ._review_rows import (
@@ -51,12 +50,9 @@ def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Harness:
     return Harness(tmp_path / "store", monkeypatch)
 
 
-def _counted(h: Harness) -> list[tuple[str | None, int]]:
-    """Each decision the review counters see: its outcome and its calls."""
-    chains = review_counters.build_chains(
-        h.store.iter_events(), now=datetime.now(timezone.utc)
-    )
-    return [(chain.outcome, chain.calls) for chain in chains]
+def _decided(h: Harness) -> list[str]:
+    """What the review decided on each write it scored."""
+    return [row["review_action"] for row in h.events("write") if "review_action" in row]
 
 
 @pytest.mark.parametrize(
@@ -67,7 +63,7 @@ def _counted(h: Harness) -> list[tuple[str | None, int]]:
         ({"unsafe": 0.9}, review.ACTION_UNSAFE),
     ],
 )
-async def test_a_scored_write_is_decided_and_counted_in_one_call(
+async def test_a_scored_write_is_decided_in_one_call(
     h: Harness, scores: dict[str, float], action: str
 ) -> None:
     await h.write(FACTS[0], review=scores)
@@ -75,16 +71,16 @@ async def test_a_scored_write_is_decided_and_counted_in_one_call(
     (row,) = h.events("write")
     assert row["review_action"] == action
     assert row["review_id"] == issued["review_id"]
-    assert _counted(h) == [(action, 1)]
+    assert _decided(h) == [action]
 
 
 async def test_a_call_asked_for_its_scores_is_no_decision(h: Harness) -> None:
     asked = await h.call(FACTS[0])
     assert asked["status"] == "review"
-    assert _counted(h) == []
+    assert _decided(h) == []
     done = await h.write(FACTS[0])
     assert done["status"] == "committed"
-    assert _counted(h) == [(review.ACTION_COMMIT, 1)]
+    assert _decided(h) == [review.ACTION_COMMIT]
 
 
 @pytest.mark.parametrize(
@@ -116,11 +112,11 @@ async def test_a_gates_refusal_takes_one_retry(
     refused = await h.write(content)
     assert refused["status"] == status
     assert flag in refused["hint"]
-    assert _counted(h) == []
+    assert _decided(h) == []
     acknowledged: dict[str, Any] = {flag: True}
     done = await h.write(content, **acknowledged)
     assert done["status"] == "committed", done
-    assert _counted(h) == [(review.ACTION_COMMIT, 1)]
+    assert _decided(h) == [review.ACTION_COMMIT]
 
 
 async def test_a_rules_refusal_takes_one_retry_with_the_users_words(
@@ -131,14 +127,14 @@ async def test_a_rules_refusal_takes_one_retry_with_the_users_words(
     rule = h.seed_rule(RULE)
     refused = await h.write(CHANGED)
     assert refused["status"] == review.ACTION_STANDING
-    assert _counted(h) == [(review.ACTION_STANDING, 1)]
+    assert _decided(h) == [review.ACTION_STANDING]
     done = await h.write(CHANGED, review={"said": QUOTE, "relation": {rule: "update"}})
     assert done["status"] == "committed", done
     assert [row["id"] for row in done["supersedes"]] == [rule]
     first, second = h.events(review.REVIEW_ISSUED)
     assert first["review_id"] != second["review_id"]
     assert first["subject"] == second["subject"]
-    assert _counted(h) == [(review.ACTION_STANDING, 1), (review.ACTION_COMMIT, 1)]
+    assert _decided(h) == [review.ACTION_STANDING, review.ACTION_COMMIT]
 
 
 @pytest.mark.parametrize(

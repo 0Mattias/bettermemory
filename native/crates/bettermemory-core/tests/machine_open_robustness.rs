@@ -9,16 +9,15 @@ mod timing;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::fsdata::StdFs;
 use bettermemory_core::machine::facts::StdIdFileStat;
-use bettermemory_core::machine::open::{ioreg_text, open_machine, record_bytes, OpenError};
+use bettermemory_core::machine::open::{ioreg_text, open_machine, record_bytes};
 use bettermemory_core::machine::MachineFacts;
-use bettermemory_core::pyvalue::PyError;
 
 fn at() -> DateTime {
     DateTime::new(2026, 3, 4, 5, 6, 7, 0, Some(0)).expect("a time")
 }
 
 #[test]
-fn a_facts_file_a_million_deep_raises_recursion_error() {
+fn a_facts_file_a_million_deep_is_no_record() {
     let dir = std::env::temp_dir().join(format!("bm-machine-open-r-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("dir");
@@ -37,11 +36,8 @@ fn a_facts_file_a_million_deep_raises_recursion_error() {
         &at(),
         || [0; 17],
     );
-    assert!(
-        matches!(got, Err(OpenError::Raised(PyError::RecursionError))),
-        "{got:?}"
-    );
-    assert!(!dir.join("machine-id").exists());
+    assert!(got.expect("open").minted);
+    assert!(dir.join("machine-id").exists());
     std::fs::remove_dir_all(&dir).ok();
 }
 

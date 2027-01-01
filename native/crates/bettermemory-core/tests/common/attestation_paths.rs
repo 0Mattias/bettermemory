@@ -106,7 +106,6 @@ pub fn spell_targets(t: &Targets) -> PyStr {
 
 pub fn raised(e: Raised) -> PyStr {
     let name = match e {
-        Raised::Index => "IndexError".to_owned(),
         Raised::Value(_) => "ValueError".to_owned(),
         Raised::Os(c) => c.name().to_owned(),
         Raised::Other(c) => c,

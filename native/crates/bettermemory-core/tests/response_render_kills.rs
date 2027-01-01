@@ -274,14 +274,18 @@ fn the_unconfirmed_reasons_are_zipped_strictly() {
 }
 
 #[test]
-fn a_spelling_is_stripped_of_every_leading_dot_and_slash() {
-    // `lstrip("./")` strips characters, not the prefix `./`.
+fn a_spelling_is_joined_and_keeps_its_dots() {
+    // `./` and a doubled `/` go; a dot folder and `..` name other files.
     let d = PathDriftLists {
-        checked: strs(&["/r/a"]),
+        checked: strs(&["/r/.a/b"]),
         ..Default::default()
     };
-    let m = memory(&[("verified_paths", PyValue::List(vec![s("..//.a")]))]);
-    assert_eq!(ps(&m, &d, None), vec![("/r/a".into(), "present".into())]);
+    let one = |spelling: &str| {
+        let m = memory(&[("verified_paths", PyValue::List(vec![s(spelling)]))]);
+        ps(&m, &d, None).len()
+    };
+    assert_eq!((one("./.a//b"), one(".a/b")), (1, 1));
+    assert_eq!((one("a/b"), one("../.a/b")), (2, 2));
 }
 
 #[test]

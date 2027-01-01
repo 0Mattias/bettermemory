@@ -45,14 +45,16 @@ import functools
 import hashlib
 import json
 import logging
+import math
 import secrets
 import sqlite3
-from collections import OrderedDict
-from collections.abc import Callable, Iterable, Set as AbstractSet
+from collections import Counter, OrderedDict, defaultdict
+from collections.abc import Callable, Iterable, Iterator, Sequence, Set as AbstractSet
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple, ParamSpec
 
 from .search_dedup import (
+    _CONTAINMENT_CEILING,
     _CONTAINMENT_MIN_TOKENS,
     MEDIUM_SIMILARITY,
     raw_content_tokens,
@@ -66,8 +68,17 @@ from .search_lexicon import (
     tokenizer_fingerprint,
 )
 from .log import is_erased
+from .models import Confidence
 from .native_text import encoded_json, has_surrogates
-from .store_rows import _dt, _load_json, body_sha256
+from .store_rows import (
+    UNREADABLE,
+    _dt,
+    _load_scopes,
+    body_sha256,
+    readable,
+    text_of,
+    whole,
+)
 
 if TYPE_CHECKING:
     from .models import Memory, TombstonedMemory
@@ -174,6 +185,43 @@ def expanded(tokens: AbstractSet[str]) -> set[str]:
     return out
 
 
+def near_pairs(
+    token_sets: Sequence[AbstractSet[str]], threshold: float
+) -> Iterator[tuple[int, int]]:
+    """Every pair of indexes, in order, whose sets can score `threshold` or
+    more; the rest is left out unscored, since a store of 15,000 memories
+    has a hundred million pairs.
+
+    Above `_CONTAINMENT_CEILING` a score is a pure Jaccard, so two sets that
+    reach `threshold` share at least that part of either one's tokens. Each
+    set is read rarest token first: the first one they share then stands
+    before the last ``threshold * len(raw)`` of both, and only sets that
+    share such a token, and that many in all, are paired. Any other
+    threshold takes every pair."""
+    if not _CONTAINMENT_CEILING < threshold <= 1.0:
+        for i, one in enumerate(token_sets):
+            if one:
+                yield from (
+                    (i, j) for j in range(i + 1, len(token_sets)) if token_sets[j]
+                )
+        return
+    full = [expanded(raw) for raw in token_sets]
+    held_by = Counter(token for tokens in full for token in tokens)
+    least = [max(1, math.ceil(threshold * len(raw) - 1e-9)) for raw in token_sets]
+    holders: defaultdict[str, list[int]] = defaultdict(list)
+    near: list[tuple[int, int]] = []
+    for i, tokens in enumerate(full):
+        found: set[int] = set()
+        by_rarity = sorted(tokens, key=lambda token: (held_by[token], token))
+        for token in by_rarity[: max(0, len(tokens) - least[i] + 1)]:
+            found.update(holders[token])
+            holders[token].append(i)
+        near += [
+            (j, i) for j in found if len(tokens & full[j]) >= max(least[i], least[j])
+        ]
+    yield from sorted(near)
+
+
 _FINGERPRINT: str | None = None
 
 #: The tables' shape, named in the fingerprint: a digest built with other
@@ -271,8 +319,8 @@ def _built(conn: sqlite3.Connection, state: dict[str, str] | None) -> int | None
     if state is None or state.get("fingerprint") != fingerprint():
         return None
     seen = state.get("seq")
-    if seen is None or not seen.isdigit():
-        return None
+    if seen is None or not (seen.isascii() and seen.isdigit()) or len(seen) > 18:
+        return None  # none, or no number a row can have
     if _mac_at(conn, int(seen)) != state.get("mac", ""):
         return None
     return int(seen)
@@ -385,11 +433,11 @@ def _index_record(conn: sqlite3.Connection, removed: bool, record_id: str) -> No
         record_id=record.id,
         rid=int(key[0]),
         body=record.body,
-        scopes=str(row["scopes_json"]),
+        scopes=text_of(row["scopes_json"]) or "",
         cwd=_cwd_of(record),
-        client=row["actor_client"],
-        model=row["actor_model"],
-        category=row["category"],
+        client=readable(row["actor_client"]),
+        model=readable(row["actor_model"]),
+        category=readable(row["category"]),
     )
 
 
@@ -530,7 +578,7 @@ def digest_mark(self: Store, *, build: bool = True) -> str | None:
                 return None
             _ingest(conn, seen)
             return _mark(conn)
-    except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as exc:
+    except (sqlite3.Error, OSError, KeyError, *UNREADABLE) as exc:
         log.warning(
             "store %s: the digest could not be brought current (%s)", self._path, exc
         )
@@ -553,18 +601,21 @@ def keeps_digest(open_: Callable[_P, Store]) -> Callable[_P, Store]:
     records, 65 s at 150,000: bench/scale), as its schema steps are, so
     no search or hook waits for it. A reader's open leaves the digest as
     it is, and a store that cannot be written opens as it stands
-    (`digest_mark` answers None and says why once). After it the file is
+    (`digest_mark` answers None and says why once). After it a piece of
+    the usage rows nothing reads any more is emptied (`store_usage`), the file is
     cleared of what a forget had to leave (`store_forget.clear_left_residue`),
     and the copies of the store that stopped commands left are removed
     (`scratch`)."""
     from .scratch import sweep, sweep_restores
     from .store_forget import clear_left_residue
+    from .store_usage import empty_some
 
     @functools.wraps(open_)
     def opened(*args: _P.args, **kwargs: _P.kwargs) -> Store:
         store = open_(*args, **kwargs)
         if kwargs.get("allow_rekey") and _may_write(store):
             store.digest_mark()
+            empty_some(store)
             clear_left_residue(store)
             sweep()
             sweep_restores(store.path)
@@ -700,19 +751,19 @@ def digest_candidates(
             f"  OR (s.shared >= ? AND s.shared * 1000 >= ? * MIN(?, {size})))",
             (int(removed), floor_milli, n, contained, medium_milli, n),
         ).fetchall()
+        return [
+            DigestDoc(
+                id=str(row[0]),
+                n=int(row[1]),
+                claim=int(row[2]),
+                stamped=bool(row[3]),
+                tokens=frozenset(str(row[4]).split()),
+            )
+            for row in rows
+        ]
     except sqlite3.Error as exc:
         log.warning("store %s: the digest could not be read (%s)", self._path, exc)
         return None
-    return [
-        DigestDoc(
-            id=str(row[0]),
-            n=int(row[1]),
-            claim=int(row[2]),
-            stamped=bool(row[3]),
-            tokens=frozenset(str(row[4]).split()),
-        )
-        for row in rows
-    ]
 
 
 class DigestShare(NamedTuple):
@@ -761,19 +812,19 @@ def digest_shares(
             f"  OR (s.shared >= ? AND s.shared * 1000 >= ? * MIN(?, {size})))",
             (int(removed), floor_milli, n, contained, medium_milli, n),
         ).fetchall()
+        return [
+            DigestShare(
+                id=str(row[0]),
+                n=int(row[1]),
+                claim=int(row[2]),
+                stamped=bool(row[3]),
+                shared=int(row[4]),
+            )
+            for row in rows
+        ]
     except sqlite3.Error as exc:
         log.warning("store %s: the digest could not be read (%s)", self._path, exc)
         return None
-    return [
-        DigestShare(
-            id=str(row[0]),
-            n=int(row[1]),
-            claim=int(row[2]),
-            stamped=bool(row[3]),
-            shared=int(row[4]),
-        )
-        for row in rows
-    ]
 
 
 def digest_tokens_of(
@@ -807,13 +858,13 @@ def digest_scope_groups(self: Store) -> list[tuple[list[str], str, int]] | None:
             "SELECT scopes, cwd, COUNT(*), MIN(rid) FROM digest_records "
             "WHERE removed = 0 GROUP BY scopes, cwd ORDER BY MIN(rid)"
         ).fetchall()
+        return [
+            (_load_scopes(whole(row[0])) or [], _cwd_from(str(row[1])), int(row[2]))
+            for row in rows
+        ]
     except sqlite3.Error as exc:
         log.warning("store %s: the digest could not be read (%s)", self._path, exc)
         return None
-    return [
-        (list(_load_json(row[0], [])), _cwd_from(str(row[1])), int(row[2]))
-        for row in rows
-    ]
 
 
 def digest_admission_rows(
@@ -829,7 +880,7 @@ def digest_admission_rows(
         return None
     try:
         return [
-            (int(r[0]), str(r[1]), r[2], r[3], r[4], int(r[5]))
+            (int(r[0]), str(r[1]), whole(r[2]), whole(r[3]), whole(r[4]), int(r[5]))
             for r in self._conn.execute(
                 "SELECT d.rid, d.scopes, h.project, d.client, d.model, d.dl "
                 "FROM digest_records d LEFT JOIN homes h ON h.record_id = d.id "
@@ -919,7 +970,8 @@ def light_records(
 ) -> list[LightRecord]:
     """`LightRecord`s of the records among `ids`, in the order the full
     loaders give them: row order for active records (`load_all`), most
-    recently removed first for tombstones (`load_tombstones`)."""
+    recently removed first for tombstones (`load_tombstones`). One that
+    cannot be read is left out."""
     wanted = list(dict.fromkeys(ids))
     table = "tombstones" if removed else "memories"
     extra = ", removed, removed_reason" if removed else ""
@@ -940,19 +992,30 @@ def light_records(
         )
     else:
         found.sort(key=lambda row: int(row["rowid"]))
-    return [
-        LightRecord(
+    read = (_light_record(row, removed=removed) for row in found)
+    return [record for record in read if record is not None]
+
+
+def _light_record(row: sqlite3.Row, *, removed: bool) -> LightRecord | None:
+    """The row's fields, or None where one of them cannot be read: a record
+    damaged in the store's file is like no text, and keeps none from being
+    saved."""
+    scopes = _load_scopes(row["scopes_json"])
+    if scopes is None:
+        return None
+    try:
+        return LightRecord(
             id=str(row["id"]),
-            scopes=_load_json(row["scopes_json"], []),
-            confidence=str(row["confidence"]),
+            scopes=scopes,
+            confidence=Confidence(row["confidence"]).value,
             body=str(row["body"]),
             created=_dt(row["created"]),
             updated=_dt(row["updated"]),
             removed=_dt(row["removed"]) if removed else None,
-            removed_reason=row["removed_reason"] if removed else None,
+            removed_reason=readable(row["removed_reason"]) if removed else None,
         )
-        for row in found
-    ]
+    except UNREADABLE:
+        return None
 
 
 def bodies_of(self: Store, ids: Iterable[str]) -> dict[str, str]:
@@ -965,5 +1028,7 @@ def bodies_of(self: Store, ids: Iterable[str]) -> dict[str, str]:
         for row in self._conn.execute(
             f"SELECT id, body FROM memories WHERE id IN ({marks})", chunk
         ):
-            out[str(row[0])] = str(row[1])
+            body = text_of(row[1])
+            if body is not None:
+                out[str(row[0])] = body
     return out

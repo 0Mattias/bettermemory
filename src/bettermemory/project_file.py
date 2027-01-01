@@ -1,19 +1,19 @@
 """The project file, `bettermemory.toml`, and the walk that finds every one
 around a session's directory.
 
-Design 2.1, decisions D12, D13 and D17. The file holds one table:
+Design 2.1, decisions D12 and D13. The file holds one table:
 
     [project]
     id = "bmp_<26 Crockford base-32 characters>"
     name = "<display name>"
-    boundary = true            # optional
 
 The nearest file at the cwd or an ancestor names the session's project. At
 a repository's root it binds the repository's project and travels with
 every clone; below the root it names a sub-project (D13); above the root it
-is a workspace, a folder project around repositories; with `boundary =
-true` it is a tenant boundary that nothing crosses (D17). In a plain folder
-with no repository the nearest file makes the folder a project (E23).
+is a workspace, a folder project around repositories. In a plain folder
+with no repository the nearest file makes the folder a project (E23). A file
+a release candidate wrote can also say `boundary = true`; like any key but
+these two, it does nothing.
 
 `parse` never raises for a bad file: it returns a `ProjectFileError` naming
 what is wrong, for the caller to log and to say in a line. `find` walks from
@@ -86,7 +86,6 @@ class ProjectFile:
 
     id: str
     name: str
-    boundary: bool
     path: Path
 
     @property
@@ -198,8 +197,7 @@ class Walk:
     @property
     def enclosing(self) -> tuple[ProjectFile, ...]:
         """Files above the repository's root, or above a folder project's
-        own file, nearest first: workspaces, and tenant boundaries where
-        they say `boundary = true`."""
+        own file, nearest first: workspaces."""
         files = tuple(
             item for item in self.above.items if isinstance(item, ProjectFile)
         )
@@ -216,11 +214,6 @@ class Walk:
             return self.folder
         nested = self.nested
         return nested[0] if nested else self.root
-
-    @property
-    def boundaries(self) -> tuple[ProjectFile, ...]:
-        """The files that set `boundary = true`, nearest first."""
-        return tuple(item for item in self.files if item.boundary)
 
     def placement(self, file: ProjectFile) -> Placement:
         """Where `file`, one of `files`, sits on this walk."""
@@ -247,8 +240,7 @@ def parse(path: str | os.PathLike[str]) -> ProjectFile | ProjectFileError:
     evicted by a file provider (not read, design 3.1), not a regular file,
     too large, not TOML, without a `[project]` table, without an id or
     with one that is not `bmp_` and 26 Crockford base-32 characters, with
-    a name holding control characters, or with a value of the wrong type
-    (`name` must be a string, `boundary` a boolean). Without a name the
+    a name that is no string or holds control characters. Without a name the
     directory's name is shown; the id decides. Keys the file has beyond
     these are left alone.
     """
@@ -318,7 +310,6 @@ def write(
     directory: str | os.PathLike[str],
     *,
     name: str,
-    boundary: bool = False,
     rebind: bool = False,
 ) -> ProjectFile:
     """Mint an id and write `bettermemory.toml` into `directory`.
@@ -337,9 +328,7 @@ def write(
     folder = _absolute(directory)
     if not folder.is_dir():
         raise FileNotFoundError(f"no such directory: {folder}")
-    project = ProjectFile(
-        id=mint_id(), name=name, boundary=boundary, path=folder / PROJECT_FILE_NAME
-    )
+    project = ProjectFile(id=mint_id(), name=name, path=folder / PROJECT_FILE_NAME)
     body = render(project)
     if rebind:
         atomic_write_bytes(project.path, body, mode=_FILE_MODE)
@@ -371,8 +360,6 @@ def render(project: ProjectFile) -> bytes:
         f"id = {_toml_string(project.id)}",
         f"name = {_toml_string(project.name)}",
     ]
-    if project.boundary:
-        lines.append("boundary = true")
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 
@@ -491,12 +478,7 @@ def _from_table(path: Path, data: dict[str, object]) -> ProjectFile | ProjectFil
             "name_malformed",
             "[project] name holds control characters or line breaks",
         )
-    boundary = table.get("boundary", False)
-    if not isinstance(boundary, bool):
-        return ProjectFileError(
-            path, "wrong_type", "[project] boundary is not true or false"
-        )
-    return ProjectFile(id=project_id, name=name, boundary=boundary, path=path)
+    return ProjectFile(id=project_id, name=name, path=path)
 
 
 def _bad_name(name: str) -> bool:

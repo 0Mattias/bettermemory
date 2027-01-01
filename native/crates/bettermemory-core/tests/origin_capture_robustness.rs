@@ -15,7 +15,7 @@ use bettermemory_core::fsdata::{Flavour, MemFs, Node};
 use bettermemory_core::githead::signature::{First, Signature};
 use bettermemory_core::gitsystem::record::surrogateescape;
 use bettermemory_core::origin_cache::{CaptureSignature, OriginCache, ORIGIN_CACHE_CAP};
-use bettermemory_core::origin_capture::{capture, host_realpath, CaptureReads, Error, Registry};
+use bettermemory_core::origin_capture::{capture, host_realpath, CaptureReads, Error};
 use bettermemory_core::origin_git::{Remote, Root};
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::unicode::cps;
@@ -72,18 +72,13 @@ impl CaptureReads for Quick {
     fn probe_worktree_root(&mut self, cwd: &[u32]) -> Result<Root, Error> {
         Ok((Some(cwd.to_vec()), false, None))
     }
-    fn remote_url_and_alternates(&mut self, _: &[u32]) -> Result<Remote, Error> {
+    fn remote_url(&mut self, _: &[u32]) -> Result<Remote, Error> {
         let url = self.remote.then(|| cps("https://h/o/r"));
-        Ok((url, vec![cps("gh:o/r")], false))
+        Ok((url, false))
     }
     fn branch(&mut self, _: &[u32]) -> Result<Option<PyStr>, Error> {
         Ok(Some(cps("main")))
     }
-}
-
-struct Ignored;
-impl Registry for Ignored {
-    fn register(&self, _: PyStr, _: Vec<PyStr>) {}
 }
 
 /// A seeded walk over `dirs` directories, `n` captures, the clock moving
@@ -101,7 +96,7 @@ fn walk(n: u64, dirs: u64, cache: &Mutex<OriginCache>) -> Vec<PyStr> {
         state ^= state << 17;
         let key = &keys[(state % dirs) as usize];
         reads.now += 1.0;
-        let found = capture(Some(key), None, &mut reads, cache, &Ignored).unwrap();
+        let found = capture(Some(key), None, &mut reads, cache).unwrap();
         assert_eq!(found.origin.cwd.as_ref(), Some(key));
     }
     keys
@@ -147,15 +142,15 @@ fn long_and_surrogate_escaped_paths() {
             0x61 + i % 26
         });
     }
-    let found = capture(Some(&long), None, &mut reads, &cache, &Ignored).unwrap();
+    let found = capture(Some(&long), None, &mut reads, &cache).unwrap();
     assert_eq!(found.origin.cwd.as_ref(), Some(&long));
     assert!(cache.lock().unwrap().lookup(&long).is_some());
     let mut slashes: PyStr = vec![u32::from(b'/'); 200_000];
     slashes.extend(cps("w"));
-    let found = capture(Some(&slashes), None, &mut reads, &cache, &Ignored).unwrap();
+    let found = capture(Some(&slashes), None, &mut reads, &cache).unwrap();
     assert_eq!(found.origin.cwd, Some(cps("/w")));
     let lone = [cps("/w/"), vec![0xD800, 0xDFFF, 0x10_FFFF]].concat();
-    let found = capture(Some(&lone), None, &mut reads, &cache, &Ignored).unwrap();
+    let found = capture(Some(&lone), None, &mut reads, &cache).unwrap();
     assert_eq!(found.origin.cwd, Some(lone));
 }
 
@@ -165,8 +160,8 @@ fn clocks_at_their_bounds() {
         let cache = Mutex::new(OriginCache::default());
         let mut reads = Quick { now, remote: true };
         let key = cps("/w/r");
-        capture(Some(&key), None, &mut reads, &cache, &Ignored).unwrap();
-        capture(Some(&key), None, &mut reads, &cache, &Ignored).unwrap();
+        capture(Some(&key), None, &mut reads, &cache).unwrap();
+        capture(Some(&key), None, &mut reads, &cache).unwrap();
     }
 }
 
@@ -250,7 +245,6 @@ mod live {
     use bettermemory_core::origin_capture::{std_monotonic, std_wall, Live};
     use bettermemory_core::origin_git::{Context, Counts, OriginRunner, RepositoryFiles};
     use bettermemory_core::origin_gitfiles::root::{ConfigMemo, NotADirectorySeen};
-    use bettermemory_core::origin_match::OriginMatcher;
     use std::cell::Cell;
     use std::ffi::OsString;
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -454,18 +448,17 @@ mod live {
         let real = &folder.1;
         let cwd_text = text(real);
         let cache = Mutex::new(OriginCache::default());
-        let matcher = OriginMatcher::new();
         let (_, runs) = with_live(real, None, NULL, &std_monotonic, |live| {
             // The folder is spelled through a link where the system's
             // temporary folder is one (macOS's /var): realpath resolves it.
             let spelled = text(&folder.0);
-            let found = capture(Some(&spelled), None, live, &cache, &matcher).unwrap();
+            let found = capture(Some(&spelled), None, live, &cache).unwrap();
             assert_eq!(found.origin.cwd, Some(cwd_text.clone()));
             assert_eq!(found.origin.worktree_root, None, "no repository");
             assert_eq!((found.origin.repo, found.origin.branch), (None, None));
             assert!(!found.git_indeterminate);
             assert!(cache.lock().unwrap().lookup(&cwd_text).is_some(), "kept");
-            let again = capture(None, None, live, &cache, &matcher).unwrap();
+            let again = capture(None, None, live, &cache).unwrap();
             assert_eq!(again.origin.cwd, Some(cwd_text.clone()));
             assert_eq!(again.origin.source, Some(cps("process-cwd")));
         });
@@ -482,7 +475,7 @@ mod live {
         let declared = [text(real), cps("//sub/")].concat();
         let cache = Mutex::new(OriginCache::default());
         let (found, _) = with_live(real, Some(declared), NULL, &std_monotonic, |live| {
-            capture(None, None, live, &cache, &OriginMatcher::new())
+            capture(None, None, live, &cache)
         });
         let found = found.unwrap();
         assert_eq!(found.origin.cwd, Some(text(&real.join("sub"))));
@@ -501,7 +494,7 @@ mod live {
         let declared = [cps("/w/caf"), vec![0xDCE9]].concat();
         let cache = Mutex::new(OriginCache::default());
         let (found, runs) = with_live(&folder.1, Some(declared), NULL, &std_monotonic, |live| {
-            capture(None, None, live, &cache, &OriginMatcher::new())
+            capture(None, None, live, &cache)
         });
         match found {
             Err(Error::Declaration(raised)) => assert_eq!(raised.class, "NotPorted"),
@@ -535,7 +528,7 @@ mod live {
 
         let cache = Mutex::new(OriginCache::default());
         let (found, _) = with_live(real, None, NULL, &std_monotonic, |live| {
-            capture(Some(&escaped), None, live, &cache, &OriginMatcher::new())
+            capture(Some(&escaped), None, live, &cache)
         });
         let found = found.unwrap();
         assert_eq!(

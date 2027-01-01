@@ -31,7 +31,7 @@ pub fn tag(v: &SqlValue) -> Value {
         SqlValue::Integer(i) => json!(["i", i]),
         SqlValue::Real(f) => json!(["f", float_repr::repr(*f)]),
         SqlValue::Text(t) => json!(["s", t]),
-        SqlValue::Blob(b) => json!(["b", super::common::hex(b)]),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => json!(["b", super::common::hex(b)]),
     }
 }
 

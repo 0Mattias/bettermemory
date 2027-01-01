@@ -84,9 +84,8 @@ async def test_a_merge_that_changes_the_cited_file_counts_on_both_bases(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A merge commit that changes the cited file counts once on the
-    author-date basis and on the reachability basis: memory_show, the
-    search and health agree on the count (the search's from its working
-    rows), and the wire hit reads the show's verdict and reason."""
+    author-date basis and on the reachability basis: memory_show and the
+    search agree on the count (the search's from its working rows), and the wire hit reads the show's verdict and reason."""
     repo = tmp_path / "repo"
     repo.mkdir()
     _init_repo(repo)
@@ -154,7 +153,7 @@ async def test_a_merge_that_changes_the_cited_file_counts_on_both_bases(
     shown = await _call(server, "memory_show", id=unanchored["id"])
     assert shown["commit_drift"]["basis"] == "author-date"
     assert shown["commit_drift"]["commits_since_verify"] == 1
-    assert await _drift_counts_for(server, unanchored["id"]) == (1, 1, 1)
+    assert await _drift_counts_for(server, unanchored["id"]) == (1, 1)
 
     # Reachability basis (verified_head set): same memory text, same
     # history, so the same commit must count.
@@ -164,4 +163,4 @@ async def test_a_merge_that_changes_the_cited_file_counts_on_both_bases(
         shown["commit_drift"]["commits_since_verify"],
         shown["staleness_verdict"],
     ) == (1, "spot_check_recommended")
-    assert await _drift_counts_for(server, anchored["id"]) == (1, 1, 1)
+    assert await _drift_counts_for(server, anchored["id"]) == (1, 1)

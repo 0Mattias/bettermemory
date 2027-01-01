@@ -76,20 +76,22 @@ from typing import TYPE_CHECKING
 from . import claims as _claims
 from .attestation_paths import absent_paths, record_paths
 from .commit_legs import CommitLegs, CommitLegUnchecked, unchecked_verdict
+from .githead import locate
 from .models import Memory
 from .origin import Origin
 from .verify_basis import CommitDriftUnread
 from .verify import (
     Anchoring,
+    ClaimAnchor,
     CommitDriftStatus,
     PathDriftReport,
     VerificationStatus,
     commit_drift_status,
     staleness_verdict_from_report,
     compute_verification_status,
-    detect_path_drift,
+    path_drift_or_failed,
 )
-from .verify_anchoring import _worktree_root_is_live
+from .verify_anchoring import _absent_by_sparsity, _worktree_root_is_live
 
 if TYPE_CHECKING:
     from .admission import DriftScope
@@ -98,6 +100,7 @@ __all__ = [
     "MemoryVerdict",
     "UnresolvedVerdict",
     "claims_gone_false",
+    "linked_worktree",
     "memoised_verdicts",
     "memory_verdict",
     "resolve_verdicts",
@@ -110,30 +113,57 @@ _OBJECTED = "spot_check_recommended"
 
 def with_objection(verdict: str, objected: bool) -> str:
     """The verdict of a row something on record objects to: a
-    `contradicts` link in either direction, a claim of an unstamped record
-    that no longer holds (`claims_gone_false`), or a use recorded through
-    memory_record_use that rejected it (ignored or contradicted) inside
-    the window and was not followed by an applied use
-    (`_response.recent_rejections`). Never ``fresh``; a row already
+    `contradicts` link in either direction, a claim that no longer holds
+    (`claims_gone_false`), or a use that marked it wrong
+    (`recall_admission.marked_wrong`). Never ``fresh``; a row already
     asking for a check keeps its tier."""
     return _OBJECTED if objected and verdict == "fresh" else verdict
 
 
+def linked_worktree(memory: Memory, anchor: ClaimAnchor | None) -> str | None:
+    """The root of the caller's checkout where it is another working tree of
+    the home checkout's repository (``git worktree add``), or None.
+
+    That is the tree the caller looked at, and the one the commit leg counts
+    in for a caller who stands there (`commit_legs.counted_at_caller`, which
+    asks for a remote, as here). Checked and stamped at the home checkout, the
+    count ran from the home's HEAD to the caller's and held the branch's own
+    commit after every check, and the home read fresh on the word of a caller
+    who had looked at another version."""
+    if (
+        anchor is None
+        or not anchor.convicting
+        or anchor.root is None
+        or anchor.caller_root is None
+        or anchor.caller_root == anchor.root
+        or memory.origin is None
+        or memory.origin.repo is None
+    ):
+        return None
+    home = locate(Path(anchor.root), walk=False)
+    here = locate(Path(anchor.caller_root), walk=False)
+    if home is None or here is None or home.commondir != here.commondir:
+        return None
+    return anchor.caller_root
+
+
 def claims_gone_false(
     memories: Iterable[Memory], *, anchoring: Anchoring | None
-) -> dict[str, list[str]]:
-    """The claims on a name or a value that no longer hold, by id, of the
-    records of `memories` no verify has stamped (`claims.claims_gone_false`).
+) -> dict[str, list[_claims.FalseClaim]]:
+    """The claims that no longer hold, by id, of the records of `memories`
+    (`claims.claims_gone_false`).
 
     The commit leg counts from a stamp and answers None without one, so a
     record saved with ``app/limits.py::MAX=45.0`` read ``fresh`` after the
-    file said 30.0. Read where its path claims convict: at the home
+    file said 30.0. With a stamp it counts the commits that touched a claim
+    and does not say whether the claim still holds, and a change not
+    committed yet it never sees. Read where its path claims convict: at the home
     checkout's live view, or, for a record with no home row, at its recorded
     worktree while that is here. A stand-in's tree is no evidence about the
     home's (`ClaimAnchor.convicting`)."""
     asked: list[tuple[str, list[str], str | Path]] = []
     for memory in memories:
-        if memory.last_verified_at is not None or not memory.claims:
+        if not memory.claims:
             continue
         recorded = memory.origin.worktree_root if memory.origin is not None else None
         anchor = (
@@ -145,9 +175,12 @@ def claims_gone_false(
             root = anchor.root if anchor.convicting else None
         else:
             root = recorded
+        if memory.last_verified_at is not None:
+            # The tree a check made in a linked worktree looked at.
+            root = linked_worktree(memory, anchor) or root
         if root is not None and _worktree_root_is_live(root):
             asked.append((memory.id, list(memory.claims), os.path.expanduser(root)))
-    return _claims.claims_gone_false(asked)
+    return _claims.claims_gone_false(asked, left_out=_absent_by_sparsity)
 
 
 @dataclass(frozen=True)
@@ -347,7 +380,7 @@ def _verdict(
         if anchoring is not None
         else None
     )
-    path_drift = detect_path_drift(
+    path_drift = path_drift_or_failed(
         memory.body,
         verified_paths=record_paths(memory),
         absent_paths=absent_paths(memory),

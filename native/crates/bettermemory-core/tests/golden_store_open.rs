@@ -256,10 +256,10 @@ fn every_case_opens_or_refuses_as_the_reference() {
 }
 
 #[test]
-fn every_nested_case_raises_as_the_reference() {
+fn every_nested_case_answers_as_the_reference() {
     every_case(
         "store_open_python.jsonl",
-        "every_nested_case_raises_as_the_reference",
+        "every_nested_case_answers_as_the_reference",
     );
 }
 

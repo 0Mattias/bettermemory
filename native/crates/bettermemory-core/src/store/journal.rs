@@ -1,6 +1,6 @@
 //! The episode journal's reads (`store_journal.get_episode`,
 //! `iter_episodes`, `count_episodes`, `episodes_by_session`,
-//! `episodes_by_swarm`, `episode_session_ids`,
+//! `episode_session_ids`,
 //! `prunable_episode_sessions` and `episode_volume`) over a connection,
 //! and the chunked prune (`prune_episode_sessions`) on a writing store.
 //!
@@ -178,18 +178,6 @@ pub fn episodes_by_session(
     let mut out = iter_episodes(conn, Some(session_id))?;
     sort_by_created(&mut out)?;
     Ok(out)
-}
-
-/// `episodes_by_swarm(swarm_id)`: ordered by the `created` TEXT, then rowid.
-pub fn episodes_by_swarm(conn: &Connection, swarm_id: &str) -> Result<Vec<Episode>, JournalError> {
-    episodes(
-        conn,
-        concat!(
-            crate::episode_select_prefix!(),
-            " WHERE swarm_id = ? ORDER BY created, rowid"
-        ),
-        &[&swarm_id],
-    )
 }
 
 /// `str(value)` of a session id column: text as is, an integer in

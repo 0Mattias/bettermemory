@@ -267,8 +267,8 @@ fn search_every_query_every_mode() {
 }
 
 const RANKER_RECORDS: usize = 324;
-const RANKER_QUERIES: usize = 208;
-const RANKER_CASES: usize = 1510;
+const RANKER_QUERIES: usize = 212;
+const RANKER_CASES: usize = 1512;
 
 #[test]
 fn search_ranker_every_query_every_mode() {

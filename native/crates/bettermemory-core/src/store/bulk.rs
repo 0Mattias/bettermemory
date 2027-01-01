@@ -18,7 +18,7 @@ use super::paired;
 use super::provenance::decode_json_bytes;
 use super::tx::{Committed, Transaction};
 use super::write::{WriteBoundary, WriteError};
-use super::writers::{RecordWriteError, Relink, WriterNotPorted};
+use super::writers::{is_planted, refuse_unaccounted, RecordWriteError, Relink, WriterNotPorted};
 use super::{sql_value, SqlValue};
 use crate::datetime::DateTime;
 use crate::json;
@@ -95,7 +95,7 @@ fn py_value(v: &SqlValue, column: &'static str) -> Result<PyValue, RecordWriteEr
         SqlValue::Integer(i) => PyValue::int(i128::from(*i)),
         SqlValue::Real(f) => PyValue::Float(*f),
         SqlValue::Text(t) => PyValue::str(t),
-        SqlValue::Blob(_) => {
+        SqlValue::Blob(_) | SqlValue::NotText(_) => {
             return Err(RecordWriteError::NotPorted(WriterNotPorted::Blob(column)))
         }
     })
@@ -218,6 +218,7 @@ pub fn put_plain(
     let mut label: PyStr = Vec::new();
     let mut name = PyValue::None;
     if let Some(row) = &existing {
+        refuse_unaccounted(tx, &id)?;
         label = str_of(column(row, "provenance")?, "provenance")?;
         name = py_value(column(row, "filename")?, "filename")?;
     } else {
@@ -243,6 +244,7 @@ fn is_value_error(class: &str) -> bool {
     matches!(
         class,
         "ValueError"
+            | "UnaccountedError"
             | "UnknownFieldsError"
             | "ValidationError"
             | "UnicodeEncodeError"
@@ -448,9 +450,7 @@ fn still_due(conn: &Connection, id: &str, cutoff: &DateTime) -> Result<bool, Rec
     if !earlier(&dead.removed, cutoff)?.1 {
         return Ok(false);
     }
-    let unknown =
-        super::fold::unknown_record_fields_raising(conn, &PyValue::str(id))?.map_err(py_failed)?;
-    Ok(unknown.is_empty())
+    Ok(super::fold::unknown_record_fields(conn, &PyValue::str(id))?.is_empty())
 }
 
 fn text(id: &[u32]) -> Result<String, RecordWriteError> {
@@ -534,6 +534,11 @@ fn rename_removed(
     let Some(renamed) = scopes_after_rename(&dead.fields.scopes, old, new) else {
         return Ok(());
     };
+    if is_planted(tx, "tombstone_put", id, &raw)? {
+        let reason = unicode::cps("changed in the store's file, around bettermemory");
+        out.failed.push((dead.fields.id.clone(), Some(reason)));
+        return Ok(());
+    }
     let mut copy = dead.clone();
     copy.fields.scopes = renamed;
     check_targets(&copy.fields)?;

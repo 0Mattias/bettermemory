@@ -176,14 +176,7 @@ fn relations(
         })
         .collect();
     let got: Result<(), SearchError<(), ()>> = attach_hit_relations(
-        out,
-        &hits,
-        &memories,
-        &mut rel,
-        &mut links,
-        excluded,
-        disabled,
-        &now(),
+        out, &hits, &memories, &mut rel, &mut links, excluded, disabled,
     );
     if let Err(e) = got {
         panic!("relations: {e:?}");
@@ -279,7 +272,7 @@ fn the_passes_run_in_the_reference_order() {
     let opened = sf::open("main", &[]);
     let case = rows
         .iter()
-        .find(|r| r["label"] == "recent negative outcomes")
+        .find(|r| r["label"] == "marked wrong")
         .expect("the case");
     let ran = run(&opened, header, case, now());
     let kinds: Vec<&str> = ran
@@ -293,9 +286,10 @@ fn the_passes_run_in_the_reference_order() {
         kinds,
         [
             "trust_rows",
-            "negative_uses",
-            "events_of_kinds",
             "links_for_many",
+            "open_conflict_pairs",
+            "contradicted_at",
+            "standing_rows",
             "returned_rows"
         ]
     );
@@ -367,37 +361,6 @@ fn a_non_text_id_is_looked_up_as_the_reference_dicts_do() {
         reads.to_string().contains(r#"["standing_rows",["5"]]"#),
         "str(5) is asked for: {reads}"
     );
-}
-
-#[test]
-fn an_unhashable_id_raises_type_error_at_the_rejections() {
-    let opened = sf::open("main", &[]);
-    let conn = opened.store.connection();
-    let reads = Rc::new(RefCell::new(Vec::new()));
-    let mut objections = Scripted {
-        conn,
-        script: json!({}),
-        reads: Rc::clone(&reads),
-    };
-    let mut standing = Scripted {
-        conn,
-        script: json!({}),
-        reads: Rc::clone(&reads),
-    };
-    let mut rel = Relations {
-        objections: &mut objections,
-        standing: &mut standing,
-        tau_set: true,
-    };
-    let mut links = Links {
-        hidden: Rc::default(),
-        log: Rc::default(),
-    };
-    let mut out = vec![vec![(PyValue::str("id"), PyValue::List(vec![]))]];
-    let got: Result<(), SearchError<(), ()>> =
-        attach_hit_relations(&mut out, &[], &[], &mut rel, &mut links, &[], &[], &now());
-    assert!(matches!(got, Err(SearchError::Row(Raised::TypeError))));
-    assert_eq!(links.log.borrow().len(), 0, "no link read after the raise");
 }
 
 fn origin() -> Option<Origin> {

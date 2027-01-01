@@ -1,6 +1,6 @@
 """Fixtures: `history`'s first unit, the rows that name a record
 (``history_rows.jsonl``, ``history_rows_python.jsonl``), and its
-second, `_RowVerifier` and `_set` (``history_rows_mac.jsonl``).
+second, `log.RowCheck` and `_set` (``history_rows_mac.jsonl``).
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/history.rs``. This pins it to
@@ -47,11 +47,11 @@ read a dict: a value nested that deep has no `neutral` form),
 under ``*_cps``.
 
 A case goes in ``_python`` where a payload nests near what `json.loads`
-reads before RecursionError, which is the interpreter's. Each nests half
-``depth`` or less, or ten levels past it: the exact bound moves with the
-caller's own C stack (a nest of 9,997 objects raises inside this
-generator, and of 9,988 under pytest, and reads at the top level of an
-interpreter).
+reads before RecursionError, which is the interpreter's. Each nests
+``SHALLOW`` or less, which every system reads, or ten levels past
+``depth``: the exact bound moves with the caller's own C stack (a nest of
+9,997 objects raises inside this generator, and of 9,988 under pytest, and
+reads at the top level of an interpreter).
 """
 
 from __future__ import annotations
@@ -63,7 +63,13 @@ import types
 from typing import Any
 
 from bettermemory import history as h
-from bettermemory.log import LogRow, compute_mac, fingerprint, is_fingerprint
+from bettermemory.log import (
+    LogRow,
+    RowCheck,
+    compute_mac,
+    fingerprint,
+    is_fingerprint,
+)
 from bettermemory.store_schema import SCHEMA
 
 from ._common import has_surrogate, jsonl, neutral, text_field
@@ -77,6 +83,9 @@ B = "01BX5ZZKBKACTAV9WEVGEMMVRZ"
 C = "01CX5ZZKBKACTAV9WEVGEMMVS0"
 D = "01DX5ZZKBKACTAV9WEVGEMMVS1"
 DEPTH = 9998
+#: Below the least of the interpreter's C recursion limits: 10,000 on macOS and
+#: Linux, 3,000 on Windows and 1,000 on Windows ARM64.
+SHALLOW = 900
 
 
 def _cell(value: Any) -> Any:
@@ -180,7 +189,9 @@ def _call(store: Any, q: dict[str, Any], plain: dict[int, list[str | None]]) -> 
         found = [(r, h._payload(r)) for r in _pick(store, q["from"])]
         return [
             [_row(r, plain), int(p is not None)]
-            for r, p in h._with_restores(store, found)
+            for r, p in (
+                h._with_restores(store, found, found[0][0].seq) if found else []
+            )
         ]
     if do == "replaced":
         return [_row(r, plain) for r in h._replaced_rows(store, q["after"])]
@@ -521,7 +532,7 @@ def _table_cases() -> list[dict[str, Any]]:
 
 
 def _python_cases() -> list[dict[str, Any]]:
-    deep: dict[str, Any] = {"nest": ["[", DEPTH // 2, "", "]"]}
+    deep: dict[str, Any] = {"nest": ["[", SHALLOW, "", "]"]}
     deeper: dict[str, Any] = {"nest": ["[", DEPTH + 10, "", "]"]}
     inner = (
         '{"memory": {"id": "%s", "links": [{"type": "t", "target_id": "%s"}]}, "x": '
@@ -530,12 +541,10 @@ def _python_cases() -> list[dict[str, Any]]:
     return [
         _pure("parsed", "memory_put", deep),
         _pure("parsed", "memory_put", deeper),
-        _pure("parsed", "memory_put", {"nest": ['{"a":', DEPTH // 2, "1", "}"]}),
-        _pure("parsed", "memory_put", {"nest": ['{"a":', DEPTH // 3, "1", "}"]}),
+        _pure("parsed", "memory_put", {"nest": ['{"a":', SHALLOW, "1", "}"]}),
+        _pure("parsed", "memory_put", {"nest": ['{"a":', SHALLOW // 2, "1", "}"]}),
         _pure("parsed", "memory_put", {"nest": ['{"a":', DEPTH + 10, "1", "}"]}),
-        _pure(
-            "types", "memory_put", {"nest": ["[", DEPTH // 2, "", "]", inner, "}"]}, A
-        ),
+        _pure("types", "memory_put", {"nest": ["[", SHALLOW, "", "]", inner, "}"]}, A),
         _table_case(
             "deep",
             [
@@ -563,7 +572,7 @@ def _python_cases() -> list[dict[str, Any]]:
                 {
                     "s": 10,
                     "k": "tombstone_delete",
-                    "p": {"nest": ["[", DEPTH // 2, '"%s"' % D, "]"]},
+                    "p": {"nest": ["[", SHALLOW, '"%s"' % D, "]"]},
                 },
             ],
             [
@@ -598,7 +607,7 @@ def generate_python() -> dict[str, bytes]:
 
 
 # ---------------------------------------------------------------------------
-# `_RowVerifier` and `_set` (``history_rows_mac.jsonl``)
+# `log.RowCheck` and `_set` (``history_rows_mac.jsonl``)
 # ---------------------------------------------------------------------------
 #
 # Each case's ``t`` is a log table as above, with ``mk`` naming the key
@@ -607,7 +616,7 @@ def generate_python() -> dict[str, bytes]:
 # name's bytes. The store is duck-typed: ``conn``, ``key_fingerprint``
 # (``fp``: a key's fingerprint by name, or literal text under ``fp_text``)
 # and a ``keyring`` holding ``current`` and ``retired`` keys by name,
-# whose ``key_for_fingerprint`` is `KeyRing.key_for_fingerprint` without
+# whose ``key_named_by_log`` is `KeyRing.key_named_by_log` without
 # files: a fingerprint-shaped name, then the current key and the retired
 # key filed under the name's 16-character prefix, matched by fingerprint.
 # ``r`` is ``[[seq, verified], ...]`` for each row of ``check`` (every row
@@ -627,7 +636,14 @@ class _Ring:
         self.current = KEYS[current] if current else None
         self.retired = {_fp(n)[:16]: KEYS[n] for n in retired}
 
-    def key_for_fingerprint(self, name: str) -> bytes | None:
+    def read_origin(self) -> None:
+        return None
+
+    def held_keys(self) -> list[bytes]:
+        keys = [self.current, *(self.retired[p] for p in sorted(self.retired))]
+        return [key for key in keys if key is not None]
+
+    def key_named_by_log(self, name: str) -> bytes | None:
         if not is_fingerprint(name):
             return None
         for key in (self.current, self.retired.get(name[:16])):
@@ -664,13 +680,15 @@ def _mac_case(name: str, table: list[dict[str, Any]], **kw: Any) -> dict[str, An
     )
     store.keyring = _Ring(kw.get("current", "k1"), kw.get("retired", []))
     try:
-        verifier = h._RowVerifier(store)
+        check = RowCheck(
+            store.conn, keyring=store.keyring, current_fingerprint=store.key_fingerprint
+        )
     except (sqlite3.Error, RecursionError) as e:
         case.update(_raised(e))
         return case
     rows = {row.seq: row for row in h._rows_naming(store, "{")}
     seqs = kw.get("check", sorted(rows))
-    case["r"] = [[s, verifier.verified(rows[s])] for s in seqs]
+    case["r"] = [[s, check.stands(rows[s])] for s in seqs]
     return case
 
 

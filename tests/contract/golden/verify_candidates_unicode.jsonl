@@ -73,7 +73,7 @@
 {"a":["/a/b\u00a0x c/d"],"f":"normalize_candidate","r":null}
 {"a":["/a\u2028b c/d"],"f":"normalize_candidate","r":null}
 {"a":["\u3000/a/b\u3000"],"f":"normalize_candidate","r":"/a/b"}
-{"a":["\u2028\\ \\ ."],"f":"normalize_candidate","r":{"raise":"IndexError"}}
+{"a":["\u2028\\ \\ ."],"f":"normalize_candidate","r":null}
 {"a":["\u2160:\\x"],"f":"normalize_candidate","r":null}
 {"a":["\u00e9:/x"],"f":"normalize_candidate","r":"\u00e9:/x"}
 {"a":["\u4e2d:/x"],"f":"normalize_candidate","r":"\u4e2d:/x"}

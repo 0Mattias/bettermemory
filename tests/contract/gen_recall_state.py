@@ -145,6 +145,10 @@ def _entry_form(entry: Any) -> dict[str, Any]:
             "dl": signal.deliveries,
             "ev": signal.event_id,
         },
+        "early": [
+            [_iso(held.at), sorted(held.shown), held.deliveries, held.event_id]
+            for held in entry.earlier
+        ],
         "view": _view_form(rs._view(entry)),
         "closing": _view_form(rs._closing_view(entry)),
         "kept": None
@@ -448,6 +452,48 @@ _CASES: list[tuple[str, list[dict[str, Any]], dict[str, Any]]] = [
         {},
     ),
     (
+        "a compaction answered while a later one waits",
+        [
+            _brief(1, ["a"], event_id="E1"),
+            _brief(2, ["b"], event_id="E2", marker_absent=True),
+            _recall(3, shown_ids=["c"]),
+            _brief(4, ["d"], event_id="E4", marker_absent=True),
+            _recall(5, shown_ids=["e"]),
+            _opened(6, segment=1, marker="m1", opened_at=_ts(2)),
+            _recall(7, shown_ids=["f"], segment=1),
+        ],
+        {},
+    ),
+    (
+        "the later of two compactions answered first",
+        [
+            _brief(1, ["a"], event_id="E1", marker_absent=True),
+            _brief(2, ["b"], event_id="E2", marker_absent=True),
+            _opened(3, segment=1, marker="m1", opened_at=_ts(2)),
+        ],
+        {},
+    ),
+    (
+        "one of two signals taken back for a subagent",
+        [
+            _brief(1, ["a", "b"], event_id="E1", marker_absent=True),
+            _brief(2, ["c"], event_id="E2", marker_absent=True),
+            _opened(
+                4,
+                agent_id="A",
+                withdrawn=["b"],
+                brief_event_id="E1",
+                opened_at="2026-01-01T12:00:59.5Z",
+            ),
+        ],
+        {},
+    ),
+    (
+        "five signals keep the newest four",
+        [_brief(i, [f"i{i}"], marker_absent=True) for i in range(1, 6)],
+        {},
+    ),
+    (
         "a subagent's withdrawn ids",
         [
             _brief(1, ["a"], event_id="E1"),
@@ -703,6 +749,7 @@ def generate() -> dict[str, bytes]:
         "from_transcript": rs.AGENT_FROM_TRANSCRIPT,
         "withdrawn": rs.WITHDRAWN_FIELD,
         "review": rs.REVIEW_UNANSWERED,
+        "signals": rs.SIGNALS_HELD,
         "key": [HARNESS, SESSION],
         "now": NOW,
         "n": len(rows),
@@ -780,7 +827,8 @@ def _held_call(state: Any, store: Any, step: dict[str, Any]) -> Any:
             )
             return [_view_form(view), opened]
         if op == "pend":
-            pending = state.pending_compaction(store, key, now=now)
+            after = datetime.fromisoformat(step["after"]) if "after" in step else None
+            pending = state.pending_compaction(store, key, now=now, after=after)
             return None if pending is None else _iso(pending)
     except (TypeError, OverflowError, RecursionError, sqlite3.OperationalError) as exc:
         return {"err": type(exc).__name__}
@@ -937,6 +985,28 @@ _HELD_CASES: list[tuple[str, dict[str, Any], list[dict[str, Any]]]] = [
             _s("claim", ids=["p"], now=_t(1), ev="E2"),
             _s("open", source="compact", now=_t(2), marker="m1"),
             _s("pend", now=_t(3)),
+            _s("take"),
+        ],
+    ),
+    (
+        "three signals at once: the middle one a subagent's, the first resolved",
+        {},
+        [
+            _s("shown", ids=["a"], delivery=True, now=_t(0)),
+            _s("open", source="compact", now=_t(1)),
+            _s("brief", ids=["b"], work=[], now=_t(1), ev="E1"),
+            _s("open", source="compact", now=_t(2)),
+            _s("brief", ids=["c"], work=[], now=_t(2), ev="E2"),
+            _s("open", source="compact", now=_t(3)),
+            _s("pend", now=_t(4)),
+            _s("pend", now=_t(4), after=_t(1)),
+            _s("pend", now=_t(4), after=_t(3)),
+            _s("attr", at=_t(2)),
+            _s("attr", at=_t(2)),
+            _s("resolve", at=_t(1), marker="m1"),
+            _s("take"),
+            _s("pend", now=_t(5)),
+            _s("resolve", at=_t(3), marker="m3"),
             _s("take"),
         ],
     ),

@@ -39,13 +39,16 @@ real `commit_legs.CommitLegs`, with `commit_legs._DriftPass`, the
 admission and the anchoring replaced by the scripted ones of
 `gen_commit_legs` (``passes``, ``adm``, ``anc``, ``caller`` as that
 generator spells them; ``unstamped`` drops the record's stamp), and
-`verdict.detect_path_drift` by a script
+`verdict.path_drift_or_failed` by a script
 answering ``pd``. The loaded record is a record of `gen_commit_legs`
 (``rec``) with ``id``, its stamp ``SINCE``. ``o.log`` holds every call the
 scripted pass, admission and anchoring saw, and ``["pd", body, root,
 anchor rule]`` per path drift read. `now` is ``NOW`` and the stale days
 ``STALE_DAYS``. POSIX only,
 as `commit_legs_posix`: a pass is opened at ``str(Path(cwd))``.
+
+The claims read again with the hit (`claims_gone_false`) are the Python
+build's alone: both files answer that none is false, and leave out the key.
 """
 
 from __future__ import annotations
@@ -237,19 +240,24 @@ def _run(
             r["verification"] = dict(r["verification"])
     hits: Any = [SimpleNamespace(id=i) for i in case["ids"]]
     try:
-        te = hs._expand_top_hit(
-            deps,
-            out,
-            hits,
-            case["et"],
-            current_origin=origin,
-            now=NOW,
-            anchoring=anchoring,
-            links=links,
-        )
+        with mock.patch.object(hs, "claims_gone_false", lambda *_a, **_kw: {}):
+            te = hs._expand_top_hit(
+                deps,
+                out,
+                hits,
+                case["et"],
+                current_origin=origin,
+                now=NOW,
+                anchoring=anchoring,
+                links=links,
+            )
     except Exception as exc:  # noqa: BLE001 - the class is the answer
-        return {"out": out, "raise": type(exc).__name__}
-    return {"out": out, "te": list(te)}
+        answer: dict[str, Any] = {"raise": type(exc).__name__}
+    else:
+        answer = {"te": list(te)}
+    for row in out:
+        row.pop("_claims_false", None)
+    return {"out": out, **answer}
 
 
 def _scripted_case(case: dict[str, Any], texts: list[str]) -> dict[str, Any]:
@@ -294,7 +302,7 @@ def _legs_case(case: dict[str, Any], texts: list[str]) -> dict[str, Any]:
     with (
         mock.patch.dict(os.environ, env, clear=True),
         mock.patch.object(cl, "_DriftPass", _pass_class(world, admission)),
-        mock.patch.object(verdict_mod, "detect_path_drift", detect),
+        mock.patch.object(verdict_mod, "path_drift_or_failed", detect),
     ):
         o = _run(case, deps, origin, anchoring, admission)
     o["log"] = world.log

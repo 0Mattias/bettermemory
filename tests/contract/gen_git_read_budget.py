@@ -22,16 +22,12 @@ Every other line is one of:
   - ``["call", store, body]``: a `call` (and an `async_call`, in
     ``"acall"``) of a function named ``m.f`` whose first argument has the
     store (null: no first argument);
-  - ``["health", limit, body]``: `health_call` with ``estate_root_limit``
-    absent (``"-"``), None (null) or a number;
   - ``["read", root, home, body]``: `reading`;
   - ``["unread", first, body]`` and ``["hit", first, body]``: the
     decorated reader, its first argument ``[cwd, at_home]`` or null;
     ``out`` gets ``["unread", value]`` or ``["hit", [flag, value]]``;
   - ``["allow", timeout, cwd, git_dir]``: module `allowance`;
   - ``["expired"]``, ``["exh"]``: module `expired`, `exhausted`;
-  - ``["wait", body]``: `wait_for` over a lock that grants; ``out`` gets
-    ``["wait", acquired, timeouts asked]`` (``"-"`` for no timeout);
   - ``["raise", "D" or "V"]``: ReadDeadline or ValueError;
   - ``["resume", rows]``: `for_resume`, a row's root itself;
   - ``["set", field, value]``: a field of the current budget;
@@ -139,13 +135,6 @@ class _Run:
                     coro.send(None)
                 except StopIteration:
                     pass
-        elif kind == "health":
-
-            def h(**kw: Any) -> None:
-                self.body(op[2])
-
-            kw = {} if op[1] == "-" else {"estate_root_limit": op[1]}
-            grb.health_call(h)(**kw)
         elif kind == "read":
             with grb.reading(op[1], home=op[2]):
                 self.body(op[3])
@@ -171,20 +160,6 @@ class _Run:
             out.append(["expired", grb.expired()])
         elif kind == "exh":
             grb.exhausted()
-        elif kind == "wait":
-            asked: list[Any] = []
-
-            class Lock:
-                def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
-                    asked.append("-" if timeout == -1 else _f(timeout))
-                    return True
-
-                def release(self) -> None:
-                    asked.append("rel")
-
-            with grb.wait_for(Lock()) as held:  # type: ignore[arg-type]
-                self.body(op[1])
-            out.append(["wait", held, asked])
         elif kind == "raise":
             raise grb.ReadDeadline() if op[1] == "D" else ValueError("v")
         elif kind == "resume":
@@ -487,10 +462,6 @@ def _programs() -> list[tuple[list[str], list[Any]]]:
             ],
         )
     )
-    # health_call.
-    for limit in ["-", None, 3, 0]:
-        p.append(([], [["health", limit, [S]]]))
-    p.append(([], [["scope", "a", "z", [["health", None, [S]], ["health", "-", [S]]]]]))
     # expired before, at and past a deadline; none started; no budget.
     p.append(
         (
@@ -533,20 +504,6 @@ def _programs() -> list[tuple[list[str], list[Any]]]:
             ],
         )
     )
-    # wait_for: no owner, time left, none left, a reading alone.
-    p.append(([], [["wait", [S]]]))
-    p.append((["2.0"], [["scope", None, "", [["wait", [S]]]]]))
-    p.append(
-        (["9.0"], [["scope", None, "", [["set", "deadline", "9.0"], ["wait", [S]]]]])
-    )
-    p.append(
-        (["9.5"], [["scope", None, "", [["set", "deadline", "9.0"], ["wait", [S]]]]])
-    )
-    p.append(
-        (["nan"], [["scope", None, "", [["set", "deadline", "9.0"], ["wait", []]]]])
-    )
-    p.append(([], [["read", "/r", True, [["wait", []]]]]))
-    p.append((["1.0"], [["scope", None, "", [["wait", [["raise", "V"]]]]]]))
     # for_resume edges.
     rows = ["/a", None, "/b", "/a", "/c"]
     for resume in [None, ["/a", False], ["/a", True], ["/c", True], ["/x", False]]:

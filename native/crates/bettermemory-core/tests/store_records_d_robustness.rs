@@ -175,8 +175,9 @@ fn every_slot_deep() {
         )
         .expect("deep links");
     let before = log_len(&store);
+    // It comes back with the links the log has.
     let got = store.restore(&mut provider(), &ulid(3, "01K"), None, Relink::default());
-    assert!(!outcome(&store, before, got, &mut classes));
+    assert!(outcome(&store, before, got, &mut classes));
     store
         .put_memory(&mut provider(), &record(4), Put::default())
         .expect("put 4");
@@ -396,63 +397,6 @@ fn the_checks_before_the_transaction_come_before_the_lock() {
     holder.execute_batch("ROLLBACK").expect("release");
 }
 
-/// A linking record whose tombstone row points at a payload nested past
-/// the parser's limit: `_unknown_record_fields` raises RecursionError out
-/// of the relink, so the restore refuses with that class and writes
-/// nothing (on a 512 KiB thread).
-#[test]
-fn a_deep_payload_behind_a_linking_record_refuses_the_restore() {
-    std::thread::Builder::new()
-        .stack_size(512 * 1024)
-        .spawn(|| {
-            let dir = scratch("records-d-robust-unknown");
-            let mut store = fresh(&dir.0);
-            let linking = written::memory_payload(&ulid(2, "01K"), "linking", &["global"], &[]);
-            let mut linking = linking.get("memory").expect("memory").clone();
-            if let PyValue::Dict(items) = &mut linking {
-                for (k, v) in items.iter_mut() {
-                    if *k == PyValue::str("links") {
-                        *v = written::payload(&format!(
-                            "[{{\"type\": \"extends\", \"target_id\": \"{}\"}}]",
-                            ulid(1, "01K")
-                        ));
-                    }
-                }
-            }
-            let linking = Memory::from_payload(&linking).expect("valid");
-            store
-                .put_memory(&mut provider(), &linking, Put::default())
-                .expect("put 2");
-            store
-                .put_tombstone(&mut provider(), &dead(1), PutTombstone::default())
-                .expect("tombstone 1");
-            store
-                .put_tombstone(&mut provider(), &dead(3), PutTombstone::default())
-                .expect("tombstone 3");
-            let deep = format!("{{\"tombstone\": {}1{}}}", "[".repeat(100_000), "]".repeat(100_000));
-            let conn = store.connection();
-            conn.execute(
-                "UPDATE log SET payload = ? WHERE mac = (SELECT log_mac FROM tombstones WHERE id = ?)",
-                [deep.as_str(), ulid(3, "01K").as_str()],
-            )
-            .expect("deep payload");
-            conn.execute(
-                "UPDATE tombstones SET id = ? WHERE id = ?",
-                [ulid(2, "01K").as_str(), ulid(3, "01K").as_str()],
-            )
-            .expect("moved");
-            let before = log_len(&store);
-            let e = store
-                .restore(&mut provider(), &ulid(1, "01K"), None, Relink::default())
-                .expect_err("refused");
-            assert_eq!(e.class(), "RecursionError");
-            assert_eq!(log_len(&store), before);
-        })
-        .expect("thread")
-        .join()
-        .expect("no overflow, no panic");
-}
-
 /// Every file of the store's directory and its keys, by name.
 fn files_of(c: &Path) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
@@ -468,16 +412,17 @@ fn files_of(c: &Path) -> Vec<(String, Vec<u8>)> {
     out
 }
 
-/// The relink's RecursionError at the parser's limit: a payload behind a
-/// linking record nested 9,998 deep is read (the restore writes), 9,999
-/// and 100,000 deep refuse, and after a refusal every file of the store
-/// is byte for byte what it was before the call.
+/// The relink on both sides of the parser's limit: a payload behind a
+/// linking record's tombstone row nested 9,998 deep is read, 9,999 and
+/// 100,000 deep are passed over (on a 512 KiB thread), and each way the put
+/// of the linking record then refuses it as removed. After that refusal
+/// every file of the store is byte for byte what it was before the call.
 #[test]
-fn the_relink_recursion_limit_and_a_refusal_leaving_every_byte() {
+fn a_deep_payload_behind_a_linking_record_and_a_refusal_leaving_every_byte() {
     std::thread::Builder::new()
         .stack_size(512 * 1024)
         .spawn(|| {
-            for (depth, refused) in [(9_998usize, false), (9_999, true), (100_000, true)] {
+            for depth in [9_998usize, 9_999, 100_000] {
                 let dir = scratch("records-d-robust-limit");
                 let mut store = fresh(&dir.0);
                 let linking = written::memory_payload(&ulid(2, "01K"), "linking", &["global"], &[]);
@@ -523,20 +468,14 @@ fn the_relink_recursion_limit_and_a_refusal_leaving_every_byte() {
                 conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")
                     .expect("checkpoint");
                 let before = files_of(&dir.0.join("c"));
-                let got = store.restore(&mut provider(), &ulid(1, "01K"), None, Relink::default());
-                match (got, refused) {
-                    (Err(e), true) => {
-                        assert_eq!(e.class(), "RecursionError", "{depth}");
-                        assert!(
-                            files_of(&dir.0.join("c")) == before,
-                            "{depth}: a byte changed"
-                        );
-                    }
-                    // The linking record carries its tombstone row too: the
-                    // put refuses it as removed, after the payload was read.
-                    (Err(e), false) => assert_eq!(e.class(), "TombstonedError", "{depth}"),
-                    (Ok(_), r) => panic!("{depth}: restored, refusal expected {r}"),
-                }
+                let e = store
+                    .restore(&mut provider(), &ulid(1, "01K"), None, Relink::default())
+                    .expect_err("refused");
+                assert_eq!(e.class(), "TombstonedError", "{depth}");
+                assert!(
+                    files_of(&dir.0.join("c")) == before,
+                    "{depth}: a byte changed"
+                );
             }
         })
         .expect("thread")

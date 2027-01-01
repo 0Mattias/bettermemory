@@ -95,7 +95,6 @@ fn here_at(dir: &str, file_id: &str, file_name: &str) -> PyValue {
                 s(file_id),
                 s(file_name),
                 s(dir),
-                PyValue::Bool(false),
                 PyValue::None,
             ])]),
         ),

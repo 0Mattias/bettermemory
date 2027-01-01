@@ -1,41 +1,41 @@
-//! `handlers/show.py` whole (unit h_show-1): `memory_show` (34-77, under
-//! `git_read_budget.async_call`), `_apply_objection` (80-101),
+//! `handlers/show.py` (unit h_show-1): `memory_show` of one id (under
+//! `git_read_budget.async_call`; the list of ids is not here), `_apply_objection` (80-101),
 //! `_show_verdict` (104-141), `_show_response` (144-188),
 //! `_apply_show_trust_and_standing` (191-236) and `_links_payload`
 //! (239-291), with `DESC_MEMORY_SHOW`.
 //!
 //! Effects are arguments ([`Show`]): the store's reads through
 //! [`ShowStore`] and `standing::reads::StandingStore`, the objections
-//! (`_response.contradicting_ids` and `recent_rejections`) through
+//! (`_response.contradicting_ids` and the marks of a use) through
 //! [`ShowObjections`], the recorder as a `UseLog`, the session's clock and
 //! random source, the call's budget scope, the caller ([`ShowCaller`]:
 //! `caller_anchoring`, `Admission.of` and `capture_origin`, called once
 //! the record is loaded, as `_show_verdict` calls them), the commit legs'
 //! passes (built from the admission the caller resolved, so the legs, the
 //! passes and the objections read one object), the path-drift read, and
-//! the clock as two reads in the reference's order (the verdict's
-//! `utcnow`, then `recent_rejections`').
+//! the clock.
 
 use std::collections::BTreeSet;
 use std::hash::Hash;
 
 use crate::admission::DriftScope;
+use crate::answer_size::{OutOfText, Room};
 use crate::claims::literal::parse_claim;
 use crate::commit_legs::{unchecked_verdict, Bound, CommitLegs, LegAnchoring, LegError, Passes};
 use crate::datetime::DateTime;
 use crate::fsdata::Flavour;
 use crate::git_read_budget::{self, Progresses, Scope};
 use crate::in_force::RecordView;
+use crate::marked_wrong::marked_wrong;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, Origin};
 use crate::response_counts::{apply_commit_drift_unchecked, apply_commit_drift_unread};
 use crate::response_reason::{verdict_and_reason, Raised};
-use crate::response_rejections::settled_at;
 use crate::response_render::{render_show, ClaimRejected, Fault, PathDriftLists};
 use crate::response_trust::{
     apply_trust, apply_trust_unavailable, get, set, Row, TRUST_UNAVAILABLE_RECOMMENDATION,
 };
-use crate::response_write::{actor_to_dict, origin_to_dict, UnicodeEncodeError};
+use crate::response_write::{actor_to_dict, origin_to_dict};
 use crate::session::{Effects, SessionState};
 use crate::standing::{
     answers, asking, held_ids, out_of_force, question, recorded_everywhere, ReadError,
@@ -51,7 +51,7 @@ use crate::verify_anchoring::report::{DictField, PathDriftReport, ZipLengthError
 
 /// `DESC_MEMORY_SHOW`.
 pub const DESC_MEMORY_SHOW: &str =
-    "One memory in full: body, links both ways, verification and drift.";
+    "A memory in full, or several (`id`: a list). `start` reads on in a cut one.";
 
 /// The name `async_call` opens the call's budget scope under.
 pub const QUALIFIED: &str = "bettermemory.handlers.show.memory_show";
@@ -73,11 +73,11 @@ pub trait ShowStore {
     fn load_one(&mut self, id: &[u32]) -> Result<Memory, Self::Error>;
     /// `Store.links_with_status(id)`.
     fn links_with_status(&mut self, id: &str) -> Result<ShowLinks, Self::Error>;
-    /// `Store.has_key`.
-    fn has_key(&mut self) -> bool;
+    /// `Store.can_verify`.
+    fn can_verify(&mut self) -> bool;
 }
 
-/// `_response.contradicting_ids` and `recent_rejections` for one record.
+/// `_response.contradicting_ids` and what else objects to one record.
 pub trait ShowObjections<D> {
     type Error;
     /// `contradicting_ids(store, [id], admission=, excluded_scopes=)
@@ -88,15 +88,33 @@ pub trait ShowObjections<D> {
         admission: &mut D,
         excluded: &BTreeSet<PyStr>,
     ) -> Result<Vec<PyValue>, Self::Error>;
-    /// `recent_rejections(store, [memory], now=)`: the entries of `id`,
-    /// made or last verified at `settled` (`settled_at`), or None where
-    /// the dict is empty.
-    fn recent_rejections(
+    /// `superseding_ids(store, [id], admission=, excluded_scopes=)
+    /// .get(id, [])`, less those that hold only elsewhere
+    /// (`_response_objections.holding_here`).
+    fn superseding_ids(
         &mut self,
         id: &str,
-        settled: &DateTime,
-        now: &DateTime,
-    ) -> Result<Option<PyValue>, Self::Error>;
+        admission: &mut D,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, Self::Error>;
+    /// `disputing(store, [id], admission=, excluded_scopes=).get(id, [])`:
+    /// the open pairs, each the other id and the pair's.
+    fn disputing(
+        &mut self,
+        id: &str,
+        admission: &mut D,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, Self::Error>;
+    /// `partly_superseding(store, id, admission, excluded)`: the record that
+    /// says a value of this one changed.
+    fn partly_superseding(
+        &mut self,
+        id: &str,
+        admission: &mut D,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, Self::Error>;
+    /// `store.contradicted_at([id]).get(id)`: when a use last marked it wrong.
+    fn contradicted_at(&mut self, id: &str) -> Result<Option<DateTime>, Self::Error>;
 }
 
 /// The caller `_show_verdict` resolves once the record is loaded: its
@@ -129,10 +147,10 @@ pub enum ShowError<S, O, L> {
     Verdict(VerdictError),
     /// `PathDriftReport.to_dict`'s `zip(strict=True)`.
     Drift(ZipLengthError),
-    /// `origin_to_dict` of an origin holding a lone surrogate (ENG-305).
-    Origin(UnicodeEncodeError),
     Standing(ReadError),
     Objections(O),
+    /// The `ValueError` of a `start` that is no place in the text.
+    Start(OutOfText),
     /// What a response applier or `render_show` raises.
     Render(Fault),
     /// What `recorder.record("show", ...)` raised, as it was raised.
@@ -167,12 +185,14 @@ pub struct Show<'c, C, P> {
     pub passes: P,
     pub flavour: Flavour,
     pub path_drift: &'c mut PathDriftFn<'c, ClaimAnchor>,
-    /// `models.utcnow`, read twice: the verdict's, then the rejections'.
+    /// `models.utcnow`, the verdict's.
     pub now: &'c mut dyn FnMut() -> DateTime,
     /// `config.behavior.verification_stale_days`, also the builder's.
     pub stale_after_days: i64,
     /// `review.current_tau() is not None`.
     pub tau_set: bool,
+    /// `start`: the character the text is read from.
+    pub start: i64,
 }
 
 /// What `memory_show` answers.
@@ -224,6 +244,7 @@ pub fn verdict_memory(memory: &Memory) -> VerdictMemory {
         origin_repo: origin.and_then(|o| o.repo.clone()),
         claims: f.claims.clone(),
         verified_head: f.verified_head.clone(),
+        verified_blobs: f.verified_blobs.clone(),
     }
 }
 
@@ -270,6 +291,7 @@ pub fn drift_lists(report: &PathDriftReport) -> PathDriftLists {
         dropped_as_route: c(&report.dropped_as_route),
         checked: c(&report.checked),
         anchor: report.anchor.as_deref().map(cps),
+        root: report.root.as_deref().map(cps),
     }
 }
 
@@ -285,7 +307,7 @@ pub struct IndexReads {
 }
 
 /// `_links_payload(deps, memory)`: the record's own links, then
-/// `links_with_status` and `has_key`, a self link left out of the reverse.
+/// `links_with_status` and `can_verify`, a self link left out of the reverse.
 pub fn links_payload<S: ShowStore>(store: &mut S, memory: &Memory) -> Result<IndexReads, S::Error> {
     let links = (!memory.links.is_empty()).then(|| {
         let entry = |l: &crate::records::MemoryLink| {
@@ -301,7 +323,7 @@ pub fn links_payload<S: ShowStore>(store: &mut S, memory: &Memory) -> Result<Ind
         PyValue::List(memory.links.iter().map(entry).collect())
     });
     let found = store.links_with_status(&text(&memory.fields.id))?;
-    let trust_unavailable = !store.has_key();
+    let trust_unavailable = !store.can_verify();
     let own = PyValue::Str(memory.fields.id.clone());
     let reverse: Vec<PyValue> = found
         .inbound
@@ -399,9 +421,13 @@ where
         now,
         stale_after_days,
         tau_set,
+        start,
     } = call;
     advance_turn(state, log, None, fx).map_err(ShowError::UseToken)?;
     let memory = store.load_one(id).map_err(ShowError::Store)?;
+    let (body, part) = Room::default()
+        .take(&memory.fields.id, &memory.fields.body, start)
+        .map_err(ShowError::Start)?;
     let record_id = text(&memory.fields.id);
     // `_show_verdict`: the caller resolved once, its origin, the clock,
     // then the caller's legs over the one record.
@@ -486,9 +512,12 @@ where
             PyValue::str("provenance"),
             opt_str(index_reads.provenance.as_deref()),
         ),
-        (PyValue::str("body"), PyValue::Str(f.body.clone())),
+        (PyValue::str("body"), PyValue::Str(body)),
     ];
-    let origin = origin_to_dict(f.origin.as_ref()).map_err(ShowError::Origin)?;
+    if let Some(part) = part {
+        set(&mut row, "part", part);
+    }
+    let origin = origin_to_dict(f.origin.as_ref());
     set(&mut row, "origin", origin.unwrap_or(PyValue::None));
     let actor = actor_to_dict(f.actor.as_ref()).unwrap_or(PyValue::None);
     set(&mut row, "actor", actor);
@@ -551,20 +580,29 @@ where
     }
     // `_apply_objection`.
     let excluded = state.lock().disabled_scopes.clone();
+    let superseded = objections
+        .superseding_ids(&record_id, &mut admission, &excluded)
+        .map_err(ShowError::Objections)?;
+    set(&mut row, "_superseded_by", PyValue::List(superseded));
+    let changed = objections
+        .partly_superseding(&record_id, &mut admission, &excluded)
+        .map_err(ShowError::Objections)?;
+    set(&mut row, "partly_superseded_by", PyValue::List(changed));
+    let disputed = objections
+        .disputing(&record_id, &mut admission, &excluded)
+        .map_err(ShowError::Objections)?;
+    set(&mut row, "_disputed_by", PyValue::List(disputed));
     let contradicted = objections
         .contradicting_ids(&record_id, &mut admission, &excluded)
         .map_err(ShowError::Objections)?;
     set(&mut row, "_contradicted_by", PyValue::List(contradicted));
-    let later = (now)();
-    let rejections = objections
-        .recent_rejections(
-            &record_id,
-            &settled_at(&f.created, f.last_verified_at.as_ref()),
-            &later,
-        )
+    let at = objections
+        .contradicted_at(&record_id)
         .map_err(ShowError::Objections)?;
-    if let Some(entries) = rejections {
-        set(&mut row, "recent_negative_outcomes", entries);
+    let marks: Vec<_> = at.into_iter().map(|at| (f.id.clone(), at)).collect();
+    let marked = marked_wrong(store, marks, std::slice::from_ref(&memory));
+    if let Some((_, at)) = marked.map_err(ShowError::Standing)?.pop() {
+        set(&mut row, "_marked_wrong", at);
     }
     // The show event, its keywords in the reference's order.
     let count = |v: &Vec<String>| PyValue::Int(v.len().to_string());

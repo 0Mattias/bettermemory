@@ -272,6 +272,9 @@ def _run(case: dict[str, Any]) -> list[dict[str, Any]]:
         return read
 
     out = []
+    # A read an earlier caller left running lands on the board it finds. On
+    # this case's it would stay on its own for good, once that is put back.
+    _settle(lr._FLIGHTS, None)
     with (
         mock.patch.object(lr, "READ_SLOTS", case["slots"]),
         mock.patch.object(lr, "READ_HANDOFF", case["handoff"]),

@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 import bettermemory.search as search_module
+import bettermemory.search_bm25 as search_bm25
 import bettermemory.search_lexicon as search_lexicon
 from bettermemory.models import Confidence, Memory, Source, generate_ulid
 from bettermemory.search import (
@@ -304,6 +305,68 @@ def test_a_hit_equals_the_recompute_token_for_token() -> None:
             assert plain == threaded, (query, memory.body)
 
 
+def test_only_the_querys_words_a_memory_holds_are_scored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A session's start asks with the words of its transcript, and both
+    scorers walked all of them for each candidate. The ones a memory holds
+    are walked in the query's order, and every score, sum and list of matched
+    terms is the one the whole walk gave: joined words, whose parts a body
+    holds, counts of nought and the scaffold's pricing included."""
+    corpus = [_memory(body, scopes) for body, scopes in CORPUS]
+    long = tokenize(" ".join([*QUERIES, *(f"w{n} x-{n}" for n in range(400))]))
+    asked = [_strip_stopwords(tokenize(q)) or tokenize(q) for q in QUERIES]
+    body_idf, scope_idf, avgdl = compute_idf(corpus)
+    walked: list[int] = []
+
+    def scores() -> list[Any]:
+        out: list[Any] = []
+        for query in (*asked, long, long[::-1]):
+            for memory in corpus:
+                entry = search_module._memory_tokens(memory)
+                absent = {**(entry.body_tf or {}), "w1": 0, "x-2": 0}
+                for tokens in (entry, entry._replace(body_tf=absent)):
+                    for terms in (None, frozenset(query[:2])):
+                        out.append(
+                            score_memory(
+                                memory,
+                                query,
+                                now=NOW,
+                                tokens=tokens,
+                                scaffold_terms=terms if len(query) > 9 else None,
+                                scaffold_weight=0.5,
+                            )
+                        )
+                    for fallback in (False, True):
+                        out.append(
+                            score_memory_bm25(
+                                memory,
+                                query,
+                                body_idf_map=body_idf,
+                                scope_idf_map=scope_idf,
+                                avgdl=avgdl,
+                                now=NOW,
+                                tokens=tokens,
+                                stopword_fallback=fallback,
+                            )
+                        )
+        return out
+
+    held = search_bm25._words_held
+
+    def counted(words: Any, *streams: Any) -> list[str]:
+        found = held(words, *streams)
+        walked.append(len(found) - len(words.joined))
+        return found
+
+    monkeypatch.setattr(search_bm25, "_words_held", counted)
+    found = scores()
+    assert max(walked) < 40 < len(set(long)) / 20
+    monkeypatch.setattr(search_bm25, "_words_held", lambda words, *_: list(words.place))
+    assert found == scores()
+    assert any(score for score, _terms in found)
+
+
 def test_searches_never_mutate_a_cached_entry() -> None:
     """Entries are shared by every search after the one that built them,
     so a consumer that mutated a list or the set would change the next
@@ -335,7 +398,7 @@ def test_a_warm_search_tokenizes_only_the_query(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The cold property is `test_search_tokenizes_each_candidate_once`'s
-    one call per body, per scope and for the query; warm, the candidates
+    one call per body and scope and two for the query; warm, the candidates
     come from the cache, including for records loaded again as new
     objects, and the hits are equal."""
     memories = [
@@ -354,7 +417,8 @@ def test_a_warm_search_tokenizes_only_the_query(
     monkeypatch.setattr(search_lexicon, "_tokenize_impl", counting)
     reloaded = [_reloaded(m) for m in memories]
     warm = search(reloaded, "docker redis caches", mode="hybrid", now=NOW)
-    assert calls["n"] == 1
+    # The query alone: its tokens, and its words as typed (`word_forms`).
+    assert calls["n"] == 2
     assert [h.model_dump() for h in warm] == [h.model_dump() for h in cold]
 
 

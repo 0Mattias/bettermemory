@@ -26,6 +26,7 @@ import pytest
 
 from bettermemory import _daemon_client
 from bettermemory import key_lifecycle as lifecycle
+from bettermemory.backup import create_backup, restore_bundle
 from bettermemory.cli import main as cli_main
 from bettermemory.log import KEY_ADOPTED, KEY_IMPORTED, REKEY, KeyRing, fingerprint
 from bettermemory.store import STORE_FILENAME, Store
@@ -296,8 +297,32 @@ def test_import_refuses_another_stores_key(tmp_path: Path, keys_dir: Path) -> No
     report = lifecycle.import_keys(path, out)
     assert report["status"] == "refused"
     assert "import it into that store" in report["detail"]
+    assert "backup restore BUNDLE --key-file FILE" in report["detail"]
     assert _ring_files(keys_dir, store_id) == before
     assert _rows(path, KEY_IMPORTED) == []
+
+
+def test_a_restore_with_the_key_file_takes_the_place_of_a_new_computers_store(
+    tmp_path: Path, keys_dir: Path
+) -> None:
+    """The steps of docs/operations.md, "Moving to a new computer", where an
+    app was opened first and made a store of its own."""
+    old, store_id = _store(tmp_path / "old")
+    bundle = create_backup(old, out_dir=tmp_path / "usb", keys_dir=keys_dir)["bundle"]
+    out = tmp_path / "store-key"
+    assert lifecycle.export_keys(old, out)["status"] == "done"
+
+    keys = tmp_path / "new-keys"
+    path = tmp_path / "new" / STORE_FILENAME
+    path.parent.mkdir()
+    Store.open_or_create(path, keys_dir=keys).close()
+    done = restore_bundle(
+        Path(bundle), path, apply=True, keys_dir=keys, key_files=[out]
+    )
+    assert done["status"] == "restored", done
+    with Store.open_or_create(path, keys_dir=keys) as store:
+        assert store.store_id == store_id and len(store.load_all()) == 2
+        assert store.key_state.state == "present"
 
 
 def test_import_refuses_a_key_that_signs_nothing_here(
@@ -339,6 +364,7 @@ def test_import_refuses_when_nothing_could_sign_its_record(
     report = lifecycle.import_keys(path, kept)
     assert report["status"] == "refused"
     assert "nothing could sign" in report["detail"]
+    assert report["keys"] == [{"fingerprint": fingerprint(old), "action": "not_filed"}]
     assert _ring_files(keys_dir, store_id) == before
 
 
@@ -442,6 +468,23 @@ def test_adopt_binds_the_ring_to_a_copy_on_the_record(
     with Store.open_or_create(path) as original:
         assert original.has_key is False
     assert _verify(copy) == "ok"
+
+
+def test_a_failed_adopt_leaves_an_unbound_ring_unbound(
+    tmp_path: Path, keys_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, store_id = _store(tmp_path / "home")
+    ring = _ring(keys_dir, store_id)
+    ring.binding_path().unlink()
+
+    def no_row(*_: object) -> int:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(lifecycle, "_append_row", no_row)
+    report = lifecycle.adopt_ring(path, apply=True)
+    assert report["status"] == "failed"
+    assert "the binding was put back" in report["detail"]
+    assert ring.read_binding() is None
 
 
 def test_adopt_of_a_ring_bound_here_already_changes_nothing(

@@ -2,11 +2,12 @@
 mod common;
 
 use bettermemory_core::fsdata::Flavour;
-use bettermemory_core::log::ring::binding_path::{BindingError, BindingPath};
-use bettermemory_core::log::ring::{KeyFiles, RingError};
-use bettermemory_core::pyvalue::{PyError, PyValue};
+use bettermemory_core::log::ring::binding_path::BindingPath;
+use bettermemory_core::log::ring::KeyFiles;
+use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::unicode::cps;
 use std::fs;
+use std::path::PathBuf;
 
 #[test]
 fn lexical_values_do_not_collapse_to_a_host_spelling() {
@@ -28,29 +29,28 @@ fn lexical_values_do_not_collapse_to_a_host_spelling() {
 }
 
 #[test]
-fn recursion_is_neither_a_malformed_document_nor_an_io_error() {
+fn a_document_nested_too_deep_is_no_binding_and_is_written_over() {
     let dir = common::stores::scratch("binding-depth");
     let files = KeyFiles::new(&dir.0, &PyValue::str(&"b".repeat(32))).unwrap();
-    for (opening, context) in [("[", "array"), (r#"{"x":"#, "object")] {
+    let target = dir.0.join("ordinary");
+    // The binding holds the path as `Path.resolve` spells it, without the
+    // prefix Windows' `canonicalize` gave the scratch folder.
+    let text = target.to_str().expect("a scratch path in UTF-8");
+    let bound = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(text));
+    for opening in ["[", r#"{"x":"#] {
         let original = opening.repeat(bettermemory_core::json::MAX_DEPTH + 2);
         fs::write(files.binding_path(), &original).unwrap();
-        let error = files.read_binding_exact().unwrap_err();
-        assert!(matches!(error, BindingError::Recursion(message) if message.contains(context)));
-        assert!(matches!(
-            files.read_binding(),
-            Err(RingError::Py(PyError::RecursionError))
-        ));
-        assert!(matches!(
-            files.rebind_store_exact(&dir.0.join("ordinary"), b"/"),
-            Err(BindingError::Recursion(_))
-        ));
-        assert_eq!(fs::read_to_string(files.binding_path()).unwrap(), original);
+        assert_eq!(files.read_binding_exact().unwrap(), None);
+        assert_eq!(files.read_binding().unwrap(), None);
+        assert_eq!(files.rebind_store_exact(&target, b"/").unwrap(), None);
+        assert_eq!(files.read_binding().unwrap().as_ref(), Some(&bound));
     }
 }
 
 #[cfg(unix)]
 #[test]
 fn exact_previous_and_unrepresentable_compatibility_result() {
+    use bettermemory_core::log::ring::RingError;
     use std::io::ErrorKind;
     use std::os::unix::ffi::OsStrExt;
 

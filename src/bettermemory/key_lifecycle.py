@@ -523,7 +523,9 @@ def import_keys(
         return _refused(
             report,
             f"{source} holds a key of store {claimed}, and the store at "
-            f"{store_file} is store {store_id}: import it into that store",
+            f"{store_file} is store {store_id}: import it into that store. To "
+            "bring a backup of that store back here, give the file to the restore: "
+            "`bettermemory backup restore BUNDLE --key-file FILE`",
         )
     if state.state in (KEY_UNREADABLE, KEY_BOUND_ELSEWHERE, KEY_UNCLAIMED):
         return _refused(report, _state_refusal(state))
@@ -563,6 +565,8 @@ def import_keys(
         entry["action"] == "current" for entry, _ in installs
     )
     if not present_after:
+        for entry, _ in installs:
+            entry["action"] = "not_filed"
         return _refused(
             report,
             f"{_state_refusal(state)}. None of these keys is the store's own "
@@ -595,6 +599,10 @@ def import_keys(
         report["detail"] = (
             f"the key ring under {ring.keys_dir} cannot be written: {exc}"
         )
+        filed = {fp for fp, _, _ in _held_keys(ring)[0]}
+        for entry, _ in installs:
+            if entry["fingerprint"] not in filed:
+                entry["action"] = "not_filed"
         return report
     installed = [
         {"fingerprint": e["fingerprint"], "as": e["action"]}
@@ -757,9 +765,7 @@ def adopt_ring(
                 )
         except (ValueError, sqlite3.Error, OSError, RuntimeError) as exc:
             # Nothing is on the record, so the binding goes back as it was.
-            if previous is not None:
-                with contextlib.suppress(OSError):
-                    ring.rebind_store(previous)
+            _restore_binding(ring, previous)
             report["status"] = FAILED
             report["detail"] = f"the binding was put back; the record failed: {exc}"
             return report
@@ -839,9 +845,9 @@ def _meta_fingerprint(store: Store) -> str | None:
         row = store.conn.execute(
             "SELECT value FROM meta WHERE key = 'key_fingerprint'"
         ).fetchone()
+        return None if row is None else str(row[0])
     except sqlite3.Error:
         return None
-    return None if row is None else str(row[0])
 
 
 def _take_back(path: Path, key: bytes) -> None:

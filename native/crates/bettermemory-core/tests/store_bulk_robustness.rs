@@ -104,12 +104,13 @@ fn on_small_stack(f: impl FnOnce() + Send + 'static) {
 }
 
 #[test]
-fn deep_stored_values_are_typed_errors_on_a_small_stack() {
+fn deep_stored_values_keep_no_other_record_from_the_rename() {
     for depth in [9_998usize, 100_000] {
         on_small_stack(move || {
             let dir = scratch("bulk-robust-deep");
             let mut store = fresh(&dir.0, 5, 2);
             let deep = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+            let id = |n: u64| unicode::cps(&ulid(n, "01J"));
             // A removed record's links: read by the rename of removed ones.
             store
                 .connection()
@@ -126,17 +127,23 @@ fn deep_stored_values_are_typed_errors_on_a_small_stack() {
                 true,
                 None,
             );
-            // The active chunks commit; the removed record raises or is
-            // renamed with its links as read: either way no panic.
-            let after = log_len(&store);
-            assert!(
-                after >= before + 5,
-                "the active chunks: {after} after {before}"
+            // The removed record does not stand as the log has it, so it is
+            // left and named; the others are renamed, a row each.
+            let got = got.expect("the rename").value;
+            assert_eq!(got.active, (1..=5).map(id).collect::<Vec<_>>());
+            assert_eq!(got.tombstoned, [id(101)]);
+            assert_eq!(
+                got.failed,
+                [(
+                    id(100),
+                    Some(unicode::cps(
+                        "changed in the store's file, around bettermemory"
+                    ))
+                )]
             );
-            if let Err(e) = &got {
-                assert!(!e.class().is_empty());
-            }
-            // An active record's scopes: read by the listing, before any lock.
+            assert_eq!(log_len(&store), before + 6);
+            // An active record's scopes: the listing reads them as the
+            // signed log has them, and the write is refused.
             store
                 .connection()
                 .execute(
@@ -152,12 +159,19 @@ fn deep_stored_values_are_typed_errors_on_a_small_stack() {
                 true,
                 None,
             );
-            assert!(got.is_err(), "a record whose scopes do not read");
-            assert_eq!(
-                log_len(&store),
-                before,
-                "the listing failed before any chunk"
+            let got = got.expect("the rename").value;
+            assert_eq!(got.active, (2..=5).map(id).collect::<Vec<_>>());
+            assert_eq!(got.tombstoned, [id(101)]);
+            let [(refused, Some(reason))] = got.failed.as_slice() else {
+                panic!("{:?}", got.failed);
+            };
+            assert_eq!(*refused, id(1));
+            let reason = unicode::to_string(reason).expect("text");
+            assert!(
+                reason.contains("does not stand as the store's log has it"),
+                "{reason}"
             );
+            assert_eq!(log_len(&store), before + 5);
             // The prune reads every tombstone (the deep links among them
             // are not parsed): it prunes the two.
             let pruned = store
@@ -165,6 +179,39 @@ fn deep_stored_values_are_typed_errors_on_a_small_stack() {
                 .expect("the prune")
                 .value;
             assert_eq!(pruned.len(), 2);
+        });
+    }
+}
+
+/// The signed row of a removed record nested past the parser's limit says
+/// nothing of fields a later build added: the prune takes that record with
+/// the others.
+#[test]
+fn a_deep_payload_keeps_no_tombstone_from_the_prune() {
+    for depth in [9_998usize, 9_999, 100_000] {
+        on_small_stack(move || {
+            let dir = scratch("bulk-robust-deep-prune");
+            let mut store = fresh(&dir.0, 0, 3);
+            // `depth` levels in all: the object, then lists.
+            let deep = format!(
+                "{{\"tombstone\": {}1{}}}",
+                "[".repeat(depth - 1),
+                "]".repeat(depth - 1)
+            );
+            store
+                .connection()
+                .execute(
+                    "UPDATE log SET payload = ? WHERE mac = \
+                     (SELECT log_mac FROM tombstones WHERE id = ?)",
+                    rusqlite::params![deep, ulid(100, "01J")],
+                )
+                .expect("payload");
+            let pruned = store
+                .prune_tombstones(&mut steady(), 0, None, Relink::default(), None)
+                .expect("the prune")
+                .value;
+            let all: Vec<_> = (100..103).map(|n| unicode::cps(&ulid(n, "01J"))).collect();
+            assert_eq!(pruned, all, "{depth}");
         });
     }
 }
@@ -351,7 +398,7 @@ fn put_plain_answers_as_put_memory() {
         }
         assert_eq!(answers[0], answers[1], "{label}");
     }
-    // The blob label: the reference's `str(bytes)`, which the apply refuses.
+    // A blob label: the row is not what the log has.
     let dir = scratch("bulk-plain");
     let mut store = fresh(&dir.0, 1, 0);
     store
@@ -361,21 +408,14 @@ fn put_plain_answers_as_put_memory() {
     let mut p = written::clock(&[instant("2001-02-03T06:00:00.000001Z")]);
     let got = store.batch(&mut p, None, |tx| put_plain(tx, &memory, Some("s1")));
     let e = got.expect_err("refused");
-    assert_eq!(e.class(), "ValueError");
-    assert_eq!(
-        e.text().and_then(|t| unicode::to_string(&t)).as_deref(),
-        Some("unknown provenance \"b'a'\"")
-    );
+    assert_eq!(e.class(), "UnaccountedError");
 }
 
-/// A label's bytes no codec reads, `X'ff'`: `str(bytes)` is `b'\xff'`, and
-/// the apply's refusal quotes it with `repr` (the reference's text, read
-/// from it at 5522b983; not in `store_bulk.jsonl`, whose host-fact check
-/// takes its four backslashes in a row for a UNC path). Caught into
-/// `failed` for an active record, raised for a removed one.
+/// A label's bytes no codec reads, `X'ff'`, put there in the store's file:
+/// the memory and the removed one are named under `failed`, with why, and
+/// neither is signed.
 #[test]
 fn an_undecodable_blob_label() {
-    let want = "unknown provenance \"b'\\\\xff'\"";
     let dir = scratch("bulk-label");
     let mut store = fresh(&dir.0, 2, 0);
     store
@@ -395,9 +435,14 @@ fn an_undecodable_blob_label() {
         )
         .expect("renamed");
     assert_eq!(got.value.active, vec![unicode::cps(&ulid(2, "01J"))]);
-    assert_eq!(
-        got.value.failed,
-        vec![(unicode::cps(&ulid(1, "01J")), Some(unicode::cps(want)))]
+    let [(id, Some(why))] = &got.value.failed[..] else {
+        panic!("one fails: {:?}", got.value.failed);
+    };
+    assert_eq!(*id, unicode::cps(&ulid(1, "01J")));
+    let why = unicode::to_string(why).expect("text");
+    assert!(
+        why.contains("in the store's file around bettermemory"),
+        "{why}"
     );
     let dir = scratch("bulk-label");
     let mut store = fresh(&dir.0, 0, 1);
@@ -406,7 +451,7 @@ fn an_undecodable_blob_label() {
         .execute_batch("UPDATE tombstones SET provenance = X'ff'")
         .expect("sql");
     let before = log_len(&store);
-    let e = store
+    let got = store
         .rename_scope(
             &mut steady(),
             &unicode::cps("project:a"),
@@ -414,11 +459,7 @@ fn an_undecodable_blob_label() {
             true,
             Some("s1"),
         )
-        .expect_err("raised");
-    assert_eq!(e.class(), "ValueError");
-    assert_eq!(
-        e.text().and_then(|t| unicode::to_string(&t)).as_deref(),
-        Some(want)
-    );
+        .expect("renamed");
+    assert_eq!(got.value.failed.len(), 1);
     assert_eq!(log_len(&store), before);
 }

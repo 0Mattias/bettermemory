@@ -28,9 +28,10 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use rusqlite::config::DbConfig;
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension};
 use zeroize::Zeroizing;
 
 use super::admission::{self, AdmitError};
@@ -47,7 +48,7 @@ use super::schema;
 use super::steps;
 use super::versions::{self, DiagnosticError, VersionDiagnostic};
 use super::write::WriteError;
-use super::{keys, log_row, meta_get, sql_value, SqlValue, StoreError};
+use super::{keys, log_row_any, meta_get, sql_value, SqlValue, StoreError};
 use super::{StoreVersionError, BUSY_TIMEOUT, LOG_SELECT, SCHEMA_REVISION};
 use crate::json;
 use crate::lexicon;
@@ -224,11 +225,6 @@ pub enum OpenError {
     RestoreRunning,
     /// `RestoreLockedError` (`restore_lock.admit`, `confirm`): its text.
     RestoreLocked(String),
-    /// RecursionError out of reading a restore's marker nested past the
-    /// decoder's depth (`restore_lock.admit` lets it through).
-    MarkerRecursion,
-    /// Exception raised by the JSON decoder reading the ring binding.
-    BindingRecursion(&'static str),
     /// `StoreRefusedError` / `LaterStoreError` (`admit_store`).
     Admission(admission::Refusal),
     /// `ValueError` from `_open_connected`'s opening checks: the message.
@@ -250,15 +246,6 @@ pub enum OpenError {
     /// SQLite INTEGER. Raised after `_connect`'s writes, the engine's and
     /// the binding, as the reference raises it.
     Overflow,
-    /// RecursionError out of the upkeep: a rekey payload or the origin
-    /// anchor nested past the JSON depth limit (`last_rekey_name`,
-    /// `chain_segments`, `read_origin`, which no `except` there catches),
-    /// after the binding; `json.loads`'s text for the text that raised, and
-    /// what the upkeep logged before it (a closed tail).
-    Recursion {
-        text: &'static str,
-        logged: Vec<UpkeepWarning>,
-    },
     /// What the foreign tail's transaction raised that
     /// `_close_foreign_tail` does not catch (neither `sqlite3.Error` nor
     /// `OSError`: a writer check, a callback's exception).
@@ -290,10 +277,10 @@ pub enum OpenError {
 }
 
 impl OpenError {
-    /// What the upkeep logged before the open raised (`Recursion`).
+    /// What the upkeep logged before the open raised.
     pub fn upkeep(&self) -> &[UpkeepWarning] {
         match self {
-            OpenError::Recursion { logged, .. } | OpenError::Logged { logged, .. } => logged,
+            OpenError::Logged { logged, .. } => logged,
             OpenError::SchemaLogged { error, .. } => error.upkeep(),
             _ => &[],
         }
@@ -324,13 +311,12 @@ impl OpenError {
 
     /// `self` with what the upkeep logged before it was raised.
     fn after(self, logged: Vec<UpkeepWarning>) -> OpenError {
-        match self {
-            _ if logged.is_empty() => self,
-            OpenError::Recursion { text, .. } => OpenError::Recursion { text, logged },
-            error => OpenError::Logged {
-                error: Box::new(error),
-                logged,
-            },
+        if logged.is_empty() {
+            return self;
+        }
+        OpenError::Logged {
+            error: Box::new(self),
+            logged,
         }
     }
 
@@ -352,7 +338,6 @@ impl OpenError {
             OpenError::NotFound(_) => "FileNotFoundError",
             OpenError::RestoreRunning => "RestoreRunningError",
             OpenError::RestoreLocked(_) => "RestoreLockedError",
-            OpenError::MarkerRecursion | OpenError::BindingRecursion(_) => "RecursionError",
             OpenError::Admission(r) => {
                 if r.later.is_some() {
                     "LaterStoreError"
@@ -378,7 +363,6 @@ impl OpenError {
             },
             OpenError::NotPorted(_) => "NotPorted",
             OpenError::Overflow => "OverflowError",
-            OpenError::Recursion { .. } => "RecursionError",
             OpenError::Decode(_) => "OperationalError",
             OpenError::Raised { class, .. } => class,
             OpenError::Logged { error, .. } | OpenError::SchemaLogged { error, .. } => {
@@ -404,8 +388,6 @@ impl std::fmt::Display for OpenError {
             OpenError::NotFound(p) => write!(f, "no store at {}", p.display()),
             OpenError::RestoreRunning => write!(f, "{}", restore_lock::RESTORE_RUNNING_WHY),
             OpenError::RestoreLocked(m) | OpenError::Refused(m) => write!(f, "{m}"),
-            OpenError::BindingRecursion(message) => f.write_str(message),
-            OpenError::MarkerRecursion => write!(f, "{}", restore_lock::RECURSION_TEXT),
             OpenError::Admission(r) => write!(f, "is not opened: {}", r.why),
             OpenError::Version(e) => write!(f, "{}", e.message),
             OpenError::KeyUnreadable { path, error } => write!(
@@ -417,7 +399,6 @@ impl std::fmt::Display for OpenError {
             OpenError::Io { step, error } => write!(f, "{step}: {error}"),
             OpenError::NotPorted(n) => write!(f, "not ported: {}.{}", n.what(), n.remedy()),
             OpenError::Overflow => write!(f, "{}", digest::OVERFLOW_TEXT),
-            OpenError::Recursion { text, .. } => f.write_str(text),
             OpenError::Decode(text) => f.write_str(text),
             OpenError::Raised { message, .. } => f.write_str(&json::utf8_text(message)),
             OpenError::Logged { error, .. } | OpenError::SchemaLogged { error, .. } => {
@@ -457,7 +438,6 @@ impl From<restore_lock::AdmitError> for OpenError {
     fn from(e: restore_lock::AdmitError) -> Self {
         match e {
             restore_lock::AdmitError::Locked(l) => OpenError::RestoreLocked(l.to_string()),
-            restore_lock::AdmitError::Recursion => OpenError::MarkerRecursion,
         }
     }
 }
@@ -1243,6 +1223,9 @@ fn written(
     if let DigestOutcome::Left(text) = &outcome {
         digest_reason.get_or_insert_with(|| unicode::cps(text));
     }
+    if let (true, Some(clock)) = (may_write, provider.clock()) {
+        store.empty_some(clock);
+    }
     store.head = store
         .conn
         .query_row(
@@ -1305,9 +1288,8 @@ struct Plan {
     /// meta as the open read it, for the schema steps.
     meta: Vec<(String, String)>,
     /// What the reference raises once the steps, `engine_version` and the
-    /// membership step have written (`key_state`'s `KeyUnreadableError`,
-    /// or RecursionError out of a binding nested past the JSON reader's
-    /// depth): raised there, before the binding.
+    /// membership step have written (`key_state`'s `KeyUnreadableError`):
+    /// raised there, before the binding.
     stop: Option<OpenError>,
 }
 
@@ -1427,9 +1409,7 @@ fn decide(
         });
     }
     // What `key_state` raises once `check_versions` and the membership
-    // step have written: `KeyUnreadableError` out of `load_current`, then
-    // RecursionError out of the binding's read (`_unclaimed_fit` and
-    // `_claim_key_ring` read it with `json.loads`, ValueError caught).
+    // step have written: `KeyUnreadableError` out of `load_current`.
     let stopped = |stop| Plan {
         store_id: store_id.clone(),
         meta_fingerprint: expected.clone(),
@@ -1452,21 +1432,14 @@ fn decide(
         error,
     })?;
     let planned = planned_binding(keys_dir, &store_id, &resolved, || {
-        let origin = ring
-            .read_origin()
-            .map_err(|_| not_ported(NotPorted::Unreadable("the origin anchor")))?;
-        let head = ring
-            .read_head()
-            .map_err(|_| not_ported(NotPorted::Unreadable("the head")))?;
-        if (origin.is_some() || head.is_some()) && !fits(conn, &ring, origin.as_ref())? {
+        let origin = ring.read_origin();
+        if (origin.is_some() || ring.read_head().is_some()) && !fits(conn, &ring, origin.as_ref())?
+        {
             return Err(not_ported(NotPorted::Unclaimed));
         }
         Ok(())
     });
-    let bind = match planned {
-        Err(stop @ OpenError::BindingRecursion(_)) => return Ok(stopped(stop)),
-        planned => planned?,
-    };
+    let bind = planned?;
     let key = match key {
         Some(key) if fingerprint(key.bytes()) == expected => key,
         // KEY_MISSING, KEY_FOREIGN: the dispatch (`chain_segments`, then
@@ -1507,28 +1480,16 @@ fn decide(
     };
     // KEY_PRESENT, with ``allow_rekey``: `_close_foreign_tail`,
     // `_settle_origin` (both performed after the binding: open/upkeep.rs),
-    // `restore_rows.settle`. A refusal of the later steps is held back
-    // when the upkeep raises RecursionError first: the last rekey payload,
-    // the anchor or (with no anchor) a rekey payload nests past the JSON
-    // limit.
-    let named = upkeep::last_rekey_name(conn);
-    match &named {
-        Ok(Some(named)) if *named != unicode::cps(&expected) && !may_draw => {
-            return Err(not_ported(NotPorted::ForeignTail));
+    // `restore_rows.settle`.
+    if !may_draw {
+        if let Ok(Some(named)) = upkeep::last_rekey_name(conn) {
+            if named != unicode::cps(&expected) {
+                return Err(not_ported(NotPorted::ForeignTail));
+            }
         }
-        Err(upkeep::NameError::Store(_)) => {
-            return Err(not_ported(NotPorted::Unreadable("a rekey row")))
-        }
-        _ => {}
     }
     let later = match after_upkeep(conn, keys_dir, &store_id, may_draw) {
-        Err(e)
-            if named.is_ok()
-                && !raised_after_writes(&e)
-                && !upkeep::settle_raises(conn, keys_dir, &store_id, &ring, &key) =>
-        {
-            return Err(e)
-        }
+        Err(e) if !raised_after_writes(&e) => return Err(e),
         later => later,
     };
     Ok(Plan {
@@ -1574,15 +1535,12 @@ fn after_upkeep(
 }
 
 /// Whether `error` is the reference's own exception out of
-/// `reconciles_tokenizer` (the tokenizer's read: RecursionError,
-/// TypeError), which the reference raises after `_open_connected`'s
+/// `reconciles_tokenizer` (the tokenizer's read: TypeError), which the
+/// reference raises after `_open_connected`'s
 /// writes (the engine's, the binding, the upkeep, a restore's rows) and
 /// before `keeps_digest`: held back to that point, not refused first.
 fn raised_after_writes(error: &OpenError) -> bool {
-    matches!(
-        error,
-        OpenError::Recursion { .. } | OpenError::Raised { .. }
-    )
+    matches!(error, OpenError::Raised { .. })
 }
 
 /// `store_keys.finish_rotation`'s question: whether it would rename a
@@ -1736,7 +1694,7 @@ fn newer_engine(stored: Option<&str>, version: &str) -> bool {
 /// dangling link (itself or the keys directory).
 fn load_current(keys_dir: &Path, store_id: &str) -> Result<Option<Key>, OpenError> {
     let path = keys_dir.join(format!("{store_id}.key"));
-    match fs::read(&path) {
+    match crate::fsutil::read_bytes_retrying(&path) {
         Ok(bytes) => {
             let mut bytes = Zeroizing::new(bytes);
             Ok(Some(Key::new(std::mem::take(&mut *bytes))))
@@ -1760,7 +1718,7 @@ fn row_at(conn: &Connection, seq: i64) -> Result<Option<LogRow>, OpenError> {
     let mut rows = statement.query([seq])?;
     match rows.next()? {
         None => Ok(None),
-        Some(row) => log_row(row)
+        Some(row) => log_row_any(row)
             .map(Some)
             .map_err(|_| not_ported(NotPorted::Unreadable("a log row"))),
     }
@@ -1771,7 +1729,7 @@ fn last_row(conn: &Connection) -> Result<Option<LogRow>, OpenError> {
     let mut rows = statement.query([])?;
     match rows.next()? {
         None => Ok(None),
-        Some(row) => log_row(row)
+        Some(row) => log_row_any(row)
             .map(Some)
             .map_err(|_| not_ported(NotPorted::Unreadable("a log row"))),
     }
@@ -1791,10 +1749,7 @@ fn fits(
     if log::origin_status(origin, anchored.as_ref(), ring) == "mismatch" {
         return Ok(false);
     }
-    let head = ring
-        .read_head()
-        .map_err(|_| not_ported(NotPorted::Unreadable("the head")))?;
-    let Some(head) = head else {
+    let Some(head) = ring.read_head() else {
         return Ok(true);
     };
     let seq = match &head.seq {
@@ -1822,7 +1777,7 @@ fn fits(
     let named = match rows.next()? {
         None => None,
         Some(row) => {
-            Some(log_row(row).map_err(|_| not_ported(NotPorted::Unreadable("a log row")))?)
+            Some(log_row_any(row).map_err(|_| not_ported(NotPorted::Unreadable("a log row")))?)
         }
     };
     Ok(named.is_some_and(|n| n.seq == seq && log::same_mac(&head.mac, &unicode::cps(&n.mac))))
@@ -1831,19 +1786,16 @@ fn fits(
 /// `store_index.stored_fingerprint` as the open reads it
 /// (`store::stored_tokenizer`): the tokenizer the newest `index_rebuilt`
 /// row (`new_fingerprint`) or the `store_created` row names, whichever is
-/// later; meta's copy for a log that names none. What the read raises
-/// (`_load_json` catches only ValueError) fails the open, worded as the
-/// reference's exception: RecursionError for a payload nested past the
-/// JSON limit, TypeError for a number. A text column that is not UTF-8
-/// is a state this unit does not port.
+/// later; meta's copy for a log that names none. A number in the
+/// payload's place fails the open, worded as the reference's TypeError. A
+/// text column that is not UTF-8 is a state this unit does not port.
 pub(super) fn stored_tokenizer(conn: &Connection) -> Result<Option<PyStr>, OpenError> {
     super::stored_tokenizer(conn).map_err(|e| match e {
-        StoreError::Py(PyError::RecursionError) => upkeep::recursion(tokenizer_raised(conn).0),
         StoreError::Py(PyError::TypeError) => OpenError::Raised {
             class: "TypeError",
             message: unicode::cps(&format!(
                 "the JSON object must be str, bytes or bytearray, not {}",
-                tokenizer_raised(conn).1
+                number_for_a_payload(conn)
             )),
         },
         StoreError::Sqlite(e) => OpenError::Sqlite(e),
@@ -1851,13 +1803,10 @@ pub(super) fn stored_tokenizer(conn: &Connection) -> Result<Option<PyStr>, OpenE
     })
 }
 
-/// Which payload `stored_fingerprint` raised for, read again in its
-/// order (the newest `index_rebuilt` row, then `store_created`): the
-/// RecursionError's text for the first that nests past the limit, and
-/// the type name of the first that is a number.
-fn tokenizer_raised(conn: &Connection) -> (&'static str, &'static str) {
-    let mut nested = None;
-    let mut number = None;
+/// The type name of the first payload `stored_fingerprint` met that is a
+/// number, read again in its order (the newest `index_rebuilt` row, then
+/// `store_created`).
+fn number_for_a_payload(conn: &Connection) -> &'static str {
     for kind in ["index_rebuilt", "store_created"] {
         let payload = conn
             .query_row(
@@ -1866,41 +1815,51 @@ fn tokenizer_raised(conn: &Connection) -> (&'static str, &'static str) {
                 |r| Ok(sql_value(r.get_ref(0)?)),
             )
             .optional();
-        let points = match payload {
-            Ok(Some(Ok(SqlValue::Text(t)))) => Some(unicode::cps(&t)),
-            Ok(Some(Ok(SqlValue::Blob(b)))) => super::provenance::decode_json_bytes(&b),
-            Ok(Some(Ok(SqlValue::Integer(_)))) => {
-                number.get_or_insert("int");
-                None
-            }
-            Ok(Some(Ok(SqlValue::Real(_)))) => {
-                number.get_or_insert("float");
-                None
-            }
-            _ => None,
-        };
-        if let Some(points) = points {
-            if nested.is_none() && matches!(json::loads(&points), Err(PyError::RecursionError)) {
-                nested = Some(json::reading_recursion_message(&points));
-            }
+        match payload {
+            Ok(Some(Ok(SqlValue::Integer(_)))) => return "int",
+            Ok(Some(Ok(SqlValue::Real(_)))) => return "float",
+            _ => {}
         }
     }
-    (
-        nested.unwrap_or("maximum recursion depth exceeded"),
-        number.unwrap_or("int"),
-    )
+    "int"
 }
+
+/// `_switch_to_wal` and the setting that goes with the mode it left the
+/// file in. SQLite refuses the switch at once, its busy timeout not used,
+/// while another connection writes: it is tried again for as long as any
+/// other statement waits. FULL: every COMMIT syncs the WAL before the head
+/// that names it is written (ENG-328); NORMAL left the WAL to the next
+/// checkpoint. A file system without WAL keeps the rollback journal, which
+/// needs EXTRA for the same: FULL does not sync the journal's directory.
+pub(super) fn synced_wal(conn: &Connection) -> rusqlite::Result<()> {
+    let until = Instant::now() + BUSY_TIMEOUT;
+    let mode: String = loop {
+        match conn.query_row("PRAGMA journal_mode = WAL", [], |r| r.get(0)) {
+            Err(e)
+                if matches!(
+                    e.sqlite_error_code(),
+                    Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+                ) && Instant::now() < until =>
+            {
+                std::thread::sleep(WAL_POLL);
+            }
+            mode => break mode?,
+        }
+    };
+    conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
+    let level = if mode == "wal" { "FULL" } else { "EXTRA" };
+    conn.execute_batch(&format!("PRAGMA synchronous = {level}"))
+}
+
+/// How often a switch to WAL another writer keeps out is tried.
+const WAL_POLL: Duration = Duration::from_millis(50);
 
 /// `_connect`'s pragmas, in its order, then owner-only modes on the file
 /// and its WAL siblings.
 fn connect_pragmas(conn: &Connection, file: &Path) -> Result<(), OpenError> {
     conn.execute_batch(&format!("PRAGMA page_size = {PAGE_SIZE}"))?;
     conn.execute_batch("PRAGMA foreign_keys = ON")?;
-    conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
-    conn.query_row("PRAGMA schema_version", [], |_| Ok(()))?;
-    // FULL: every COMMIT syncs the WAL before the head that names it is
-    // written (ENG-328); NORMAL left the WAL to the next checkpoint.
-    conn.execute_batch("PRAGMA synchronous = FULL")?;
+    synced_wal(conn)?;
     // What a delete frees is overwritten, so a forgotten memory's words do
     // not wait in a free page for the next write to need it.
     conn.execute_batch("PRAGMA secure_delete = ON")?;
@@ -2022,7 +1981,6 @@ fn bind(keys_dir: &Path, store_id: &str, resolved: &Path) -> Result<bool, OpenEr
 
 fn binding_failure(error: BindingError) -> OpenError {
     match error {
-        BindingError::Recursion(message) => OpenError::BindingRecursion(message),
         BindingError::Value => OpenError::Refused("invalid binding path".to_owned()),
         BindingError::Os(error) => OpenError::Io {
             step: "read the binding",
@@ -2344,7 +2302,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn binding_reads_preserve_decoder_errors_at_both_stages() {
+    fn a_binding_that_cannot_be_read_is_written_anew_and_a_folder_stays() {
         let mut nonce = [0; 12];
         getrandom::fill(&mut nonce).unwrap();
         let dir = std::env::temp_dir().join(format!("bm-binding-{nonce:x?}"));
@@ -2352,30 +2310,6 @@ mod tests {
         let dir = dir.canonicalize().unwrap();
         let document = dir.join("test.path");
         let resolved = dir.join("file");
-        let beyond_decoder_limit = crate::json::MAX_DEPTH + 2;
-        for raw in [
-            b"[".repeat(beyond_decoder_limit),
-            br#"{"x":"#.repeat(beyond_decoder_limit),
-        ] {
-            fs::write(&document, &raw).unwrap();
-            let error = planned_binding(&dir, "test", &resolved, || {
-                panic!("unexpected history read")
-            })
-            .unwrap_err();
-            assert_eq!(error.class(), "RecursionError");
-            let locked_error = bind(&dir, "test", &resolved).unwrap_err();
-            assert_eq!(locked_error.class(), error.class());
-            assert_eq!(locked_error.to_string(), error.to_string());
-            assert_eq!(fs::read(&document).unwrap(), raw);
-            // Returning from the locked read releases its guard.
-            let lock = fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(dir.join("test.path.lock"))
-                .unwrap();
-            lock.try_lock().unwrap();
-        }
-        fs::remove_file(&document).unwrap();
         fs::create_dir(&document).unwrap();
         assert!(planned_binding(&dir, "test", &resolved, || panic!(
             "unexpected history read"
@@ -2385,7 +2319,9 @@ mod tests {
         assert!(!bind(&dir, "test", &resolved).unwrap());
         assert!(document.is_dir());
         fs::remove_dir(&document).unwrap();
-        for malformed in [None, Some(b"not json".as_slice())] {
+        let deep = "[".repeat(crate::json::MAX_DEPTH + 2);
+        let nested = r#"{"x":"#.repeat(crate::json::MAX_DEPTH + 2);
+        for malformed in [None, Some("not json"), Some(&*deep), Some(&*nested)] {
             if let Some(raw) = malformed {
                 fs::write(&document, raw).unwrap();
             }

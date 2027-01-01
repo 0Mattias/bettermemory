@@ -219,7 +219,7 @@ fn sql_cell(v: &SqlValue) -> Value {
         SqlValue::Integer(i) => json!(i),
         SqlValue::Real(f) => json!({ "$float": float_repr::repr(*f) }),
         SqlValue::Text(t) => json!(t),
-        SqlValue::Blob(b) => json!({ "$bytes": hex(b) }),
+        SqlValue::Blob(b) | SqlValue::NotText(b) => json!({ "$bytes": hex(b) }),
     }
 }
 
@@ -548,6 +548,13 @@ pub fn want_warnings(want: &Value) -> Value {
         want.as_array()
             .expect("warnings")
             .iter()
+            // A record's own read logs here in the reference; the native
+            // reads have no log (`records::rows`).
+            .filter(|w| {
+                !w[1]
+                    .as_str()
+                    .is_some_and(|format| format.starts_with("memory %s: its row in the store"))
+            })
             .map(|w| {
                 let format = w[1].as_str().expect("format");
                 let mut args = w[4].as_array().expect("args").iter();

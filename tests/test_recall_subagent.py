@@ -49,6 +49,7 @@ import pytest
 
 from bettermemory import hook as hook_module
 from bettermemory import log as bm_log
+from bettermemory import recall as recall_module
 from bettermemory.config import BehaviorConfig, Config, StorageConfig, TelemetryConfig
 from bettermemory.events import Recorder
 from bettermemory.hook import audit_transcript
@@ -61,7 +62,7 @@ from bettermemory.recall import (
     prompt_recall,
     session_brief,
 )
-from bettermemory.recall_counters import compute_surface_report
+from bettermemory.recall_brief import SUBAGENT_TRANSCRIPTS_READ
 from bettermemory.store import StandingAnswer
 from bettermemory.time_utils import isoformat_utc
 
@@ -608,6 +609,64 @@ def test_a_subagent_marker_outside_the_window_takes_nothing(
     assert parent.rebuilt() == view
 
 
+def test_a_marker_that_can_no_longer_come_is_looked_for_once(
+    parent: Parent,
+    world: PromptWorld,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each look reads the session's transcript and its subagents'. Before the
+    conversation has gone on, and while a hook that holds the marker back may
+    still run, every hook looks. The first look past both is the last."""
+    memory = _memory(world, clock)
+    assert parent.start("startup").ids == (memory,)
+    parent.start("compact")
+    signal = clock.now
+    parent.subagent_boundary(AGENT, signal - timedelta(minutes=5))
+    looks: list[str] = []
+    for name in ("_marker_near", "_session_went_on", "_subagent_marker_near"):
+        real = getattr(recall_module, name)
+
+        def look(*args: Any, name: str = name, real: Any = real) -> Any:
+            looks.append(name)
+            return real(*args)
+
+        monkeypatch.setattr(recall_module, name, look)
+    for _ in range(2):
+        clock.advance(seconds=100)
+        parent.prompt()
+    assert looks == ["_marker_near", "_session_went_on"] * 2
+
+    parent.goes_on()
+    del looks[:]
+    once = ["_marker_near", "_session_went_on", "_subagent_marker_near"]
+    for _ in range(2):
+        clock.advance(seconds=30)
+        parent.prompt()
+    assert looks == once * 2
+    clock.advance(seconds=HOOK_TIMEOUT_SECONDS)
+    del looks[:]
+    for hook in (parent.prompt, parent.stop, parent.prompt):
+        clock.advance(seconds=30)
+        hook()
+    # Without a daemon each hook builds its state from the log, which holds
+    # the signal still.
+    assert looks == (once if parent.held is not None else once * 3)
+    assert parent.pending() == signal
+    assert parent.segment() == parent.rebuilt()
+
+    # The next compaction is a signal of its own, and its marker is found.
+    del looks[:]
+    clock.advance(seconds=30)
+    parent.start("compact")
+    tr.append(parent.transcript, tr.boundary(clock.now, "own-2"))
+    clock.advance(seconds=5)
+    parent.prompt()
+    assert looks[0] == "_marker_near"
+    assert parent.segment().segment == 1
+    assert parent.segment() == parent.rebuilt()
+
+
 def test_a_subagent_compacting_after_the_sessions_own_compaction_is_taken_back(
     parent: Parent, world: PromptWorld, clock: Clock
 ) -> None:
@@ -896,47 +955,6 @@ def test_held_and_rebuilt_agree_through_a_subagents_compactions(
 
 
 # ---------------------------------------------------------------------------
-# The counters
-# ---------------------------------------------------------------------------
-
-
-def test_the_surfaces_count_a_subagents_segment_apart_from_the_sessions(
-    parent: Parent, world: PromptWorld, clock: Clock
-) -> None:
-    """The subagent's compaction, taken back, opened the subagent's
-    segment 1; the session's own compaction opened the session's segment
-    1. Eval's surfaces count two segments opened, not one, and read the
-    shows as before: the startup's brief, and a prompt recall in each of
-    the session's segments (neither compaction shows a brief, rs-v8)."""
-    first, second, _signal = _subagent_compacts(parent, world, clock)
-    clock.advance(seconds=300)
-    parent.stop()
-    assert parent.prompt(OTHER_QUERY).ids == (second,)
-    signal = clock.now
-    parent.start("compact")
-    tr.append(parent.transcript, tr.boundary(signal + timedelta(seconds=1)))
-    clock.advance(seconds=120)
-    parent.stop()
-    assert parent.segment().segment == 1
-    assert parent.prompt().ids == (first,)
-    assert [
-        (r.get("agent_id"), r["segment"]) for r in parent.rows("segment_opened")
-    ] == [
-        (None, 0),
-        (AGENT, 1),
-        (None, 0),
-        (None, 1),
-    ]
-    surfaces = compute_surface_report(
-        list(world.store.iter_events()), start=None, end=None
-    )
-    assert surfaces is not None
-    assert surfaces["segments"] == {"sessions": 1, "opened": 2}
-    assert surfaces["brief"]["deliveries"] == 1
-    assert surfaces["recall"]["deliveries"] == 2
-
-
-# ---------------------------------------------------------------------------
 # The identity reaches the brief
 # ---------------------------------------------------------------------------
 
@@ -982,3 +1000,79 @@ async def test_the_daemon_passes_the_payloads_subagent_to_the_brief(
     named, unnamed = seen
     assert (named["agent_id"], named["agent_type"]) == (AGENT, "Explore")
     assert (unnamed["agent_id"], unnamed["agent_type"]) == (None, None)
+
+
+def test_two_subagents_that_compact_while_one_waits_are_both_taken_back(
+    world: PromptWorld, parent: Parent, clock: Clock
+) -> None:
+    """The session held one signal, and the second took the first one's
+    place: what the first compaction printed into its subagent stayed the
+    session's, and no prompt was pointed at it again."""
+    rule = world.write(BODY)
+    world.store.put_standing(rule.id, StandingAnswer(0.9, "asked", "test/test"))
+    clock.advance(seconds=1)
+    first = clock.now
+    assert parent.start("compact").ids == (rule.id,)
+    parent.subagent_boundary(AGENT, first, "sub-1")
+    clock.advance(seconds=70)
+    second = clock.now
+    assert parent.start("compact").ids == (rule.id,)
+    parent.subagent_boundary(OTHER_AGENT, second, "sub-2")
+    clock.advance(seconds=SUBAGENT_WAIT_SECONDS * 2)
+    parent.goes_on()
+
+    parent.stop()
+
+    taken = {row["agent_id"]: row for row in parent.taken()}
+    assert set(taken) == {AGENT, OTHER_AGENT}
+    assert taken[AGENT]["withdrawn"] == [rule.id]
+    assert parent.pending() is None
+    assert parent.segment() == parent.rebuilt()
+    assert parent.segment().segment == 0
+    assert parent.prompt().ids == (rule.id,)
+
+
+def test_a_subagents_compaction_does_not_hide_the_sessions_own(
+    world: PromptWorld, parent: Parent, clock: Clock
+) -> None:
+    """The session compacts and its marker comes late; a subagent compacts
+    before any hook has read it."""
+    memory = _memory(world, clock)
+    assert parent.prompt().ids == (memory,)
+    clock.advance(seconds=1)
+    own = clock.now
+    parent.start("compact")
+    clock.advance(seconds=100)
+    parent.start("compact")
+    parent.subagent_boundary(AGENT, clock.now)
+    tr.append(parent.transcript, tr.boundary(own, "own-1"))
+    clock.advance(seconds=SUBAGENT_WAIT_SECONDS * 2)
+    parent.goes_on()
+
+    # The compaction took the pointer away with the text: it comes again.
+    assert parent.prompt().ids == (memory,)
+    view = parent.segment()
+    assert (view.segment, view.marker) == (1, "own-1")
+    assert view == parent.rebuilt()
+    assert parent.pending() is None
+    assert [row["agent_id"] for row in parent.taken()] == [AGENT]
+
+
+def test_the_subagent_that_compacted_is_found_among_many(
+    world: PromptWorld, parent: Parent, clock: Clock
+) -> None:
+    """Of more transcripts than one read opens, the largest are read: one
+    whose name came late was never found."""
+    _memory(world, clock)
+    parent.start("compact")
+    parent.subagents.mkdir(parents=True)
+    written = clock.now.timestamp()
+    for n in range(SUBAGENT_TRANSCRIPTS_READ + 5):
+        path = parent.subagents / f"agent-a{n:03}.jsonl"
+        tr.write(path, {**tr.user("a task", "p0"), "agentId": f"a{n:03}"})
+        os.utime(path, (written, written))
+    parent.subagent_boundary("zz9", clock.now)
+    clock.advance(seconds=SUBAGENT_WAIT_SECONDS * 2)
+    parent.goes_on()
+    parent.stop()
+    assert [row["agent_id"] for row in parent.taken()] == ["zz9"]

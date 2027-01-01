@@ -10,8 +10,8 @@ use bettermemory_core::log::replaced::{
     history_replaced_kind, history_replaced_row, replaced_payload,
 };
 use bettermemory_core::log::segments::{chain_segments, chain_trust_with};
-use bettermemory_core::log::{self, Key, KeyRing, LogRow, VerifyError, GENESIS_MAC, REKEY};
-use bettermemory_core::pyvalue::{PyError, PyValue};
+use bettermemory_core::log::{self, Key, KeyRing, LogRow, GENESIS_MAC, REKEY};
+use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::unicode;
 
 fn row(seq: i64, kind: &str, payload: String, key: &Key) -> LogRow {
@@ -66,7 +66,7 @@ fn twenty_thousand_rekey_rows_grow_linearly() {
 }
 
 #[test]
-fn a_rekey_payload_nested_deep_is_a_recursion_error() {
+fn a_rekey_payload_nested_deep_names_no_segment() {
     let key = Key::new(vec![7; 32]);
     let deep = format!(
         "{{\"old_fingerprint\": {}1{}}}",
@@ -78,7 +78,7 @@ fn a_rekey_payload_nested_deep_is_a_recursion_error() {
         row(2, REKEY, deep, &key),
     ];
     let got = chain_trust_with(rows.as_slice(), &ring(&key), &[], Some(&key));
-    assert!(matches!(got, Err(VerifyError::Py(PyError::RecursionError))));
+    assert!(got.is_ok());
 }
 
 #[test]

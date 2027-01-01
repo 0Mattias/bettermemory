@@ -90,6 +90,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .claims import module_text
+
 if TYPE_CHECKING:
     from .verify import ClaimAnchor
 
@@ -299,9 +301,8 @@ def check_symbol_citations(
     process can confirm, or when the body cites nothing parseable.
 
     **The fail-open on an unconfirmable root is a decision, not an
-    oversight.** `origin._worktree_root_is_gone` records the opposite
-    bias for the auto-scope filter, and `verify_candidates._path_exists`
-    again for the path leg: there, an indeterminate stat folds toward
+    oversight.** `verify_candidates._path_exists` records the opposite
+    bias for the path leg: there, an indeterminate stat folds toward
     MORE signal, because over-reporting drift is that surface's safe
     direction. It is not this one's. A store synced from another machine
     carries roots that machine has and this one does not; resolving
@@ -436,7 +437,7 @@ def _module_bindings(
     try:
         if path.stat().st_size > _MAX_MODULE_BYTES:
             return None
-        source = path.read_text(encoding="utf-8", errors="replace")
+        source = module_text(path.read_bytes())
     except (OSError, ValueError):
         return None
     try:

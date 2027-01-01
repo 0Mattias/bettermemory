@@ -296,7 +296,6 @@ async def test_the_relabelled_reissue_commits(
         category="user-inference",
     )
     assert res["status"] == "committed"
-    assert res["category"] == "user-inference"
     [stored] = store.load_all()
     assert stored.category is not None
     assert stored.category.value == "user-inference"

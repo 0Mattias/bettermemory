@@ -1,11 +1,11 @@
 //! Every case of `builder_schema.jsonl` (not gated) against `builder`:
-//! each hand-written tree after `strip_titles`, after `fold_nullable` and
+//! each hand-written tree after `strip_titles`, after `fold_types` and
 //! after both, compared as values with every object's key order
 //! (`tests/contract/gen_builder_schema.py`).
 
 mod common;
 
-use bettermemory_core::builder::{fold_nullable, strip_titles};
+use bettermemory_core::builder::{fold_types, strip_titles};
 use bettermemory_core::json;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::unicode;
@@ -26,11 +26,11 @@ fn check(row: &Value, label: &str) {
     strip_titles(&mut strip);
     assert_eq!(strip, load(row, "strip", "tree"), "{label}: strip");
     let mut fold = tree.clone();
-    fold_nullable(&mut fold);
+    fold_types(&mut fold);
     assert_eq!(fold, load(row, "fold", "tree"), "{label}: fold");
     let mut both = tree;
     strip_titles(&mut both);
-    fold_nullable(&mut both);
+    fold_types(&mut both);
     let after_strip = if row.get("strip").is_some() {
         "strip"
     } else {

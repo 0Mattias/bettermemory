@@ -14,7 +14,7 @@ use bettermemory_core::log::ring::KeyFiles;
 use bettermemory_core::log::{fingerprint, LogRow};
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::rotation::{
-    finish_rotation, keys_dir_unreadable, signs_a_segment, Declined, SegmentStart,
+    finish_rotation, keys_dir_unreadable, signs_a_segment, SegmentStart,
 };
 
 const ID: &str = "0123456789abcdef0123456789abcdef";
@@ -52,11 +52,14 @@ fn a_huge_pending_file_is_left_alone() {
     fs::remove_dir_all(&root).unwrap();
 }
 
+/// A binding nested past the JSON limit is no binding, so the ring is bound
+/// to no file and the rotation is finished.
 #[test]
-fn a_deep_binding_raises_recursion_error() {
+fn a_deep_binding_binds_nothing() {
     let root = scratch("deep");
     let key: Vec<u8> = (32u8..64).collect();
-    fs::write(root.join(format!("keys/{ID}.key.pending")), &key).unwrap();
+    let pending = root.join(format!("keys/{ID}.key.pending"));
+    fs::write(&pending, &key).unwrap();
     let n = 100_000;
     fs::write(
         root.join(format!("keys/{ID}.path")),
@@ -70,11 +73,11 @@ fn a_deep_binding_raises_recursion_error() {
         b"/",
         false,
         &mut |_| {},
-    );
-    match got {
-        Err(Declined::Py(e)) => assert_eq!(e.name(), "RecursionError"),
-        other => panic!("{other:?}"),
-    }
+    )
+    .unwrap();
+    assert!(got.key.is_some_and(|k| k.bytes() == key));
+    assert_eq!(fs::read(root.join(format!("keys/{ID}.key"))).unwrap(), key);
+    assert!(!pending.exists());
     fs::remove_dir_all(&root).unwrap();
 }
 

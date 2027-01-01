@@ -232,11 +232,8 @@ _CALLS: dict[str, Callable[..., str]] = {
     "line_unresolved": lambda path, m, e, n, p, q: ml.line_unresolved(
         path, m, e, n, p, question=q
     ),
-    "line_folder_project": lambda f, n, b: ml.line_folder_project(f, n, boundary=b),
+    "line_folder_project": ml.line_folder_project,
     "line_new_folder": ml.line_new_folder,
-    "line_boundary_added": ml.line_boundary_added,
-    "line_boundary_dropped": ml.line_boundary_dropped,
-    "line_across_boundary": ml.line_across_boundary,
     "line_content_crowded": ml.line_content_crowded,
     "line_restated": lambda q, kind, reason, cands, filed, folder, at: ml.line_restated(
         q,
@@ -596,41 +593,16 @@ def _lines() -> Iterator[dict[str, Any]]:
         ["/work/alpha", 3, 4, "alpha", "P001", "Q01"],
         {0: px(), 1: _INTS_SHORT, 2: _INTS_SHORT, 3: nx(), 4: _IDS_SHORT, 5: Q},
     )
-    yield from _varied(
-        "line_folder_project", ["/work/ws", "ws", False], {0: px(), 1: nx(), 2: [True]}
-    )
+    yield from _varied("line_folder_project", ["/work/ws", "ws"], {0: px(), 1: nx()})
     yield from _varied(
         "line_new_folder",
         ["/work/alpha", "alpha", "P001"],
         {0: px(), 1: nx(), 2: _IDS_SHORT},
     )
     yield from _varied(
-        "line_boundary_added",
-        ["/work/alpha/.bettermemory", "alpha", "P001"],
-        {0: px(), 1: nx(), 2: _IDS_SHORT},
-    )
-    yield from _varied(
-        "line_boundary_dropped",
-        ["/work/alpha/.bettermemory", "alpha", "P001", "/work/alpha", "F01"],
-        {0: px(), 1: nx(), 2: _IDS_SHORT, 3: px(), 4: _REFS[1:]},
-    )
-    spelled = [ml._named(n, p) for n, p in (_cands(i) for i in range(3))]
-    yield from _varied(
-        "line_across_boundary",
-        ["/work/alpha", [spelled[0]], []],
-        {
-            0: px(),
-            1: [[], spelled[:2], spelled, [*_ROTATION, "\x1b"]],
-            2: [["P001"], ["P001", "P002"], [*_ROTATION, "\x1b"]],
-        },
-    )
-    yield from _varied(
         "line_content_crowded",
         ["/work/alpha", 9, 8],
         {0: px(), 1: _INTS_SHORT, 2: _INTS_SHORT},
-    )
-    yield _case(
-        "line_across_boundary", ["/work/alpha", [f"n{i}" for i in range(200)], []]
     )
     yield _case(
         "line_first_sight",

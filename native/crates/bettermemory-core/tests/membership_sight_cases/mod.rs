@@ -339,7 +339,6 @@ fn resolution(
         candidates: Vec::new(),
         witnesses: Vec::new(),
         chain: Vec::new(),
-        tenant: None,
         lines: Vec::new(),
         rows: Vec::new(),
         remint_token: false,
@@ -363,7 +362,6 @@ impl SightRungs<SightStore> for Stubs {
             st(a.reason),
             st(a.evidence),
             strs_of(a.enclosing),
-            opt(a.tenant),
             strs_of(a.lines),
         ]));
         let mut rule = cps("ask:");
@@ -375,26 +373,14 @@ impl SightRungs<SightStore> for Stubs {
         m: &mut Model,
         _: &Location,
         enclosing: &[PyStr],
-        tenant: Option<&[u32]>,
         lines: &[PyStr],
-        apart: &[PyStr],
     ) -> R<Resolution> {
-        m.store().note(l(vec![
-            s("new"),
-            strs_of(enclosing),
-            opt(tenant),
-            strs_of(lines),
-            strs_of(apart),
-        ]));
+        m.store()
+            .note(l(vec![s("new"), strs_of(enclosing), strs_of(lines)]));
         Ok(resolution("new", None, None, &cps("new")))
     }
-    fn content_candidates(
-        &mut self,
-        m: &mut Model,
-        _: &Location,
-        tenant: Option<&[u32]>,
-    ) -> R<Vec<PyStr>> {
-        m.store().note(l(vec![s("content"), opt(tenant)]));
+    fn content_candidates(&mut self, m: &mut Model, _: &Location) -> R<Vec<PyStr>> {
+        m.store().note(l(vec![s("content")]));
         Ok(self.content.clone())
     }
     fn observe(
@@ -402,14 +388,12 @@ impl SightRungs<SightStore> for Stubs {
         m: &mut Model,
         k: Checkout,
         _: &Location,
-        tenant: Option<&[u32]>,
         first: bool,
         strict: bool,
     ) -> R<(Checkout, Vec<PyStr>)> {
         m.store().note(l(vec![
             s("observe"),
             kv(&k),
-            opt(tenant),
             PyValue::Bool(first),
             PyValue::Bool(strict),
         ]));
@@ -424,7 +408,6 @@ impl SightRungs<SightStore> for Stubs {
             st(c.rule),
             s(c.outcome),
             strs_of(c.enclosing),
-            opt(c.tenant),
             strs_of(c.lines),
             opt(c.proposal),
             strs_of(c.candidates),
@@ -589,10 +572,9 @@ pub fn answer_with(
         order: &order,
     };
     let enclosing = texts(case.get("enclosing"));
-    let tenant = opt_text(case.get("tenant"));
     let got = if name(field(case, "f")) == "first" {
         let strict = case.get("strict") == Some(&PyValue::Bool(true));
-        m.first_sight(rungs, &loc, &enclosing, tenant.as_deref(), strict, reads)
+        m.first_sight(rungs, &loc, &enclosing, strict, reads)
             .map(|(r, sup)| (r, PyValue::Bool(sup)))
     } else {
         let t = Tally {
@@ -617,7 +599,6 @@ pub fn answer_with(
             &t,
             &witnesses,
             &enclosing,
-            tenant.as_deref(),
             &lines,
         )
         .map(|r| (r, PyValue::None))
@@ -757,13 +738,7 @@ pub fn drawn(rng: &mut Lcg, bases: &PyValue) -> PyValue {
     if here_file {
         loc.push((
             s("files"),
-            l(vec![l(vec![
-                s("F1"),
-                s("n"),
-                s("/w/r"),
-                PyValue::Bool(false),
-                PyValue::None,
-            ])]),
+            l(vec![l(vec![s("F1"), s("n"), s("/w/r"), PyValue::None])]),
         ));
     }
     let n = rng.next(6);

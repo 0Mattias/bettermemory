@@ -15,7 +15,7 @@ fn the_writing_open_fixture_has_no_case_here() {
     for (test, file) in [
         ("golden_store_open", "store_open.jsonl"),
         (
-            "every_nested_case_raises_as_the_reference",
+            "every_nested_case_answers_as_the_reference",
             "store_open_python.jsonl",
         ),
     ] {

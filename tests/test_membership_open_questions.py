@@ -384,6 +384,36 @@ def test_one_answer_settles_a_moved_repository_for_every_clone(
         assert (res.outcome, res.lines, brief) == (SILENT, (), ["c", "shop"])
 
 
+@pytest.mark.parametrize(
+    ("url", "ssh"),
+    [
+        (
+            "https://acme@dev.azure.com/acme/web/_git/shop",
+            "git@ssh.dev.azure.com:v3/acme/web/shop",
+        ),
+        (
+            "https://bitbucket.h.invalid/scm/web/shop.git",
+            "ssh://git@bitbucket.h.invalid:7999/web/shop.git",
+        ),
+    ],
+)
+def test_a_store_that_keyed_an_address_otherwise_asks_nothing(
+    tmp_path: Path, lab: Lab, monkeypatch: pytest.MonkeyPatch, url: str, ssh: str
+) -> None:
+    """Every checkout known before the two addresses of a host were read as
+    one was asked whether its repository had moved."""
+    shop = make_repo(tmp_path / "shop", commits=2, remote=url)
+    twin = clone(shop, tmp_path / "twin", url=url)
+    with monkeypatch.context() as before:
+        before.setattr(location, "one_spelling", lambda host, path, web: (host, path))
+        lab.write("shop", shop)
+        lab.view(twin)
+    location.forget()
+    for path in shop, twin, clone(shop, tmp_path / "ssh", url=ssh):
+        res, brief = lab.view(path)
+        assert (res.outcome, res.lines, brief) == (SILENT, (), ["shop"])
+
+
 def test_a_clone_kept_apart_leaves_the_others_their_question(
     tmp_path: Path, lab: Lab
 ) -> None:

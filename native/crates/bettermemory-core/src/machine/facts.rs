@@ -146,15 +146,14 @@ pub fn read_id<F: Fs + ?Sized>(fs: &F, path: &[u8]) -> Result<Option<String>, Py
     ))
 }
 
-/// `_read_record(path)`: the file's JSON object, or None. RecursionError
-/// from `json.loads` is not caught by the reference and is returned.
+/// `_read_record(path)`: the file's JSON object, or None.
 pub fn read_record<F: Fs + ?Sized>(fs: &F, path: &[u8]) -> Result<Option<PyValue>, PyError> {
     let Ok(text) = read_text(fs, path, false) else {
         return Ok(None);
     };
     match crate::json::loads(&text) {
         Ok(value @ PyValue::Dict(_)) => Ok(Some(value)),
-        Ok(_) | Err(PyError::ValueError) => Ok(None),
+        Ok(_) | Err(PyError::ValueError | PyError::RecursionError) => Ok(None),
         Err(e) => Err(e),
     }
 }

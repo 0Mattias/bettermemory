@@ -163,7 +163,6 @@ pub fn location(spec: &PyValue) -> Location {
                         name: cps("n"),
                         dir,
                         path,
-                        boundary: false,
                         object_key: None,
                     }
                 })

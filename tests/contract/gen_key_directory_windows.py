@@ -17,7 +17,7 @@ from unittest.mock import patch
 import platformdirs
 from platformdirs import windows
 
-from bettermemory import log, store_open, store_schema
+from bettermemory import _paths, log, store_open, store_schema
 from bettermemory.store import Store
 from tests.contract._common import jsonl
 from tests.contract.gen_key_directory import in_fresh_process
@@ -74,7 +74,7 @@ def _observe(
         st.enter_context(patch.object(ntpath, "os", view))
         st.enter_context(patch.dict(Path.expanduser.__globals__, {"os": view}))
         st.enter_context(patch.object(store_schema, "os", view))
-        for module in (store_open, store_schema, log):
+        for module in (store_open, store_schema, log, _paths):
             st.enter_context(patch.object(module, "Path", _WindowsPath))
         st.enter_context(patch.object(store_open, "KeyRing", reached))
         selected: Path | None = None

@@ -264,7 +264,6 @@ RELATIONS = [
     "unknown",
     "global_named",
     "global",
-    "other_tenant",
     "same_project",
     "sub_project",
     "other_project",
@@ -510,6 +509,9 @@ def _item(
     source: str = "",
     short: str = "",
     more: bool = False,
+    changed: bool = False,
+    waits: bool = False,
+    untrue: str = "",
 ) -> Item:
     return Item(
         id=item_id,
@@ -520,6 +522,9 @@ def _item(
         said=said,
         disputed=disputed,
         source=source,
+        changed=changed,
+        waits=waits,
+        untrue=untrue,
     )
 
 
@@ -539,6 +544,9 @@ def _lay_out(*lists: list[Item], shown: list[str] | None = None) -> dict[str, An
                     "said": item.said,
                     "disputed": item.disputed,
                     "source": item.source,
+                    "changed": item.changed,
+                    "waits": item.waits,
+                    **text_field("untrue", item.untrue),
                 }
                 for item in items
             ]
@@ -549,6 +557,7 @@ def _lay_out(*lists: list[Item], shown: list[str] | None = None) -> dict[str, An
             for label, items in layout.sections
         ],
         "left_out": layout.left_out,
+        "values_out": list(layout.values_out),
         "shown": shown,
         **text_field("o", layout.text(None if shown is None else set(shown))),
     }
@@ -631,6 +640,19 @@ def _lay_out_rows() -> list[dict[str, Any]]:
                 _item("c", "Disputed.", disputed=True),
                 _item("d", "Guessed.", said=2, disputed=True, source="inferred"),
                 _item("d", "Never said?", said=0),
+                _item("h", "Changed.", changed=True),
+                _item("i", "Waits.", waits=True),
+                _item("j", "Checked.", untrue="src/a.py is gone"),
+                _item(
+                    "k",
+                    "All.",
+                    said=2,
+                    disputed=True,
+                    source="inferred",
+                    changed=True,
+                    waits=True,
+                    untrue="b\ud800.py is gone",
+                ),
             ],
             [],
             [_item("e", "Named.", " a\nb ", said=3), _item("f", "Not.", " ")],
@@ -659,6 +681,18 @@ def _lay_out_rows() -> list[dict[str, Any]]:
         # The values give way before a rule loses anything.
         _lay_out([_item("a", sentence * 60)], short, [_item("v", sentence * 90)], note),
         _lay_out(ten[:9], [], [_item(f"v{i}", sentence * 40) for i in range(4)], note),
+        # What is kept for the values ends at what they take: at that, one
+        # under it and one over, beside rules that fill the rest.
+        *(
+            _lay_out(
+                [_item("a", "z" * 1_000 + "."), _item("b", "y" * (rest - 1_005))],
+                [],
+                [_item("v", "x" * (size - len(brief_text.VALUES_LABEL) - 4))],
+                [],
+            )
+            for size in (1_800, 1_801, 1_802)
+            for rest in (alone - size, alone - size + 1)
+        ),
         # Then the rules lose their reasons, then their length.
         *(
             _lay_out(
@@ -680,6 +714,15 @@ def _lay_out_rows() -> list[dict[str, Any]]:
                 (30, sentence * 30),
             )
         ),
+        # The values that find no room are named, as far as the names' room.
+        _lay_out(
+            [], [], [_item(f"v{i}", sentence * 15, f"part-{i}") for i in range(15)], []
+        ),
+        _lay_out(
+            short, [], [_item(f"v{i}", "x" * 5_900, f"k{i}") for i in range(99)], note
+        ),
+        _lay_out([], [], [_item("v", "x" * 5_900, "n" * 300)], note),
+        _lay_out(ten, [], [_item("v", "x" * 1_300, " a\nb ")], note),
         # A short text that is the text, none, or blank; and no text at all.
         _lay_out(
             [

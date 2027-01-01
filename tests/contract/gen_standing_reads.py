@@ -125,6 +125,10 @@ class _World:
         got: list[str] | None = self.c["candidates"]
         return got
 
+    def ended_ids(self, ids: Iterable[str]) -> set[str]:
+        """None: no memory of a case names its last day."""
+        return set()
+
     def get_many(self, ids: Sequence[str]) -> list[Memory]:
         self.calls.append(["g", list(ids)])
         found = {m[0]: m for m in self.c["mems"]}

@@ -1,17 +1,22 @@
-"""The four tools version 9 no longer serves, for the tests of their bodies.
+"""The bodies only the command line runs, for the tests that reach them as
+a call over a server.
 
-A client is served five tools (`tests/test_tool_surface.py`). The bodies of
-the other four stay in the package: the command line runs the ones that
-curate (`bettermemory memory verify`, `review conflicts`, `review misses`,
-`review standing`, `project answer`, `tombstones restore`), and the native
-port still compares itself with all of them. `call` reaches a body as the
-served tool did, over the dependencies of the server the test built:
-arguments checked by the SDK, refusals worded at the tool boundary.
+A client is served five tools (`tests/test_tool_surface.py`). `memory
+verify`, `review conflicts`, `review standing`, `project
+answer`, `project merge`, `project unjoin` and `tombstones restore` run
+bodies under `handlers/` that no client is served. `call` reaches one over
+the dependencies of the server the test built, its arguments checked by the
+SDK and its refusals worded at the tool boundary, under the name of the tool
+that once served it. Some calls have no body in the package:
+`memory_record_use` writes the `use` row an earlier version's tool wrote,
+which every store that version served still holds; `disable_scope` and
+`enable_scope` set the scopes the session keeps out; `rename_scope` checks
+and renames as `bettermemory rename-scope` does.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 from pydantic.fields import FieldInfo
@@ -20,14 +25,34 @@ from bettermemory import handlers as _handlers_pkg
 from bettermemory._handlers import Context, ToolHandlers, _refusals_as_tool_errors
 from bettermemory.attestation_paths import PathMode
 from bettermemory.builder import _Served, _strip_schema_titles
-from bettermemory.handlers.admin import AdminAction
-from bettermemory.handlers.episode import EpisodeAction
+from bettermemory.handlers._shared import _advance_turn, caller_anchoring
+from bettermemory.handlers.conflicts import memory_conflicts
+from bettermemory.handlers.questions import (
+    answer_question,
+    join_project,
+    unjoin_project,
+)
+from bettermemory.handlers.restore import memory_restore
+from bettermemory.handlers.slots import check_rename
+from bettermemory.handlers.standing import answer_standing
 
-UNSERVED = ("memory_verify", "memory_record_use", "episode", "memory_admin")
+UNSERVED = ("memory_verify", "memory_record_use", "memory_admin")
+
+AdminAction = Literal[
+    "restore",
+    "conflicts",
+    "answer_question",
+    "join_project",
+    "unjoin_project",
+    "answer_standing",
+    "disable_scope",
+    "enable_scope",
+    "rename_scope",
+]
 
 
 class Unserved(ToolHandlers):
-    """The served bundle with the four methods the served one lost."""
+    """The served bundle with a method for each of `UNSERVED`."""
 
     @_refusals_as_tool_errors
     async def memory_verify(
@@ -68,103 +93,76 @@ class Unserved(ToolHandlers):
         ctx: Context | None = None,
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
-        return await deps._run(
-            lambda d: _handlers_pkg.memory_record_use(
-                d,
-                memory_ids,
-                outcome,
-                note=note,
-                claim_excerpts=claim_excerpts,
-                ctx=ctx,
-            )
-        )
-
-    @_refusals_as_tool_errors
-    async def episode(
-        self,
-        action: EpisodeAction,
-        body: str | None = None,
-        takeaway: str | None = None,
-        scopes: list[str] | None = None,
-        swarm_id: str | None = None,
-        prior_session_id: str | None = None,
-        max_episodes: int | None = None,
-        include_bodies: bool = False,
-        ctx: Context | None = None,
-    ) -> dict[str, Any]:
-        deps = self.for_request(ctx)
-        return await deps._run(
-            lambda d: _handlers_pkg.episode(
-                d,
-                action,
-                body=body,
-                takeaway=takeaway,
-                scopes=scopes,
-                swarm_id=swarm_id,
-                prior_session_id=prior_session_id,
-                max_episodes=max_episodes,
-                include_bodies=include_bodies,
-                ctx=ctx,
-            )
-        )
+        state = deps.sessions.for_request(ctx)
+        _advance_turn(state, deps.recorder, override_ids=set(memory_ids))
+        for memory_id in memory_ids:
+            state.purge_use_token(memory_id)
+        fields: dict[str, Any] = {
+            "ids": list(memory_ids),
+            "outcome": outcome,
+            "note": note,
+            "attribution": "model",
+        }
+        if claim_excerpts is not None:
+            fields["claim_excerpts"] = claim_excerpts
+        deps.recorder.record("use", **fields)
+        return {"recorded": list(memory_ids), "outcome": outcome}
 
     @_refusals_as_tool_errors
     async def memory_admin(
         self,
         action: AdminAction,
         id: str | None = None,
-        scope: str | None = None,
-        scopes: list[str] | None = None,
-        old_scope: str | None = None,
-        new_scope: str | None = None,
+        scope: str = "",
+        old_scope: str = "",
+        new_scope: str = "",
         scan: bool = False,
         verdict: str | None = None,
         note: str | None = None,
-        reason: str | None = None,
-        before: str | None = None,
-        # The membership declarations (`handlers/questions.py`).
         answer: str | None = None,
         target: str | None = None,
         said: str | None = None,
-        # answer_standing: record id -> probability. Served as a plain
-        # object, as `review` is.
+        # answer_standing: record id -> probability.
         standing: dict[str, Any] = Field(default_factory=dict),
-        # health: one section in full instead of the summary.
-        section: str | None = None,
-        # tombstones: the rows whose id or summary holds this text.
-        query: str | None = None,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
-        if isinstance(standing, FieldInfo):
-            standing = {}
-        return await deps._run(
-            lambda d: _handlers_pkg.memory_admin(
-                d,
-                action,
-                id=id,
-                scope=scope,
-                scopes=scopes,
-                old_scope=old_scope,
-                new_scope=new_scope,
-                scan=scan,
-                verdict=verdict,
-                note=note,
-                reason=reason,
-                before=before,
-                answer=answer,
-                target=target,
-                said=said,
-                standing=standing,
-                section=section,
-                query=query,
-                ctx=ctx,
-            )
-        )
+        if action in ("disable_scope", "enable_scope"):
+            state = deps.sessions.for_request(ctx)
+            _advance_turn(state, deps.recorder)
+            (state.disable if action == "disable_scope" else state.enable)(scope)
+            kind = "scope_disable" if action == "disable_scope" else "scope_enable"
+            deps.recorder.record(kind, scope=scope)
+            return {"disabled_scopes": sorted(state.disabled_scopes)}
+        if action == "rename_scope":
+            _, caller = caller_anchoring(deps.store, deps.config)
+            check_rename(deps.store, caller.model, old_scope, new_scope)
+            deps.recorder.record("rename_scope", old=old_scope, new=new_scope)
+            return dict(deps.store.rename_scope(old_scope, new_scope))
+        answers = {} if isinstance(standing, FieldInfo) else standing
+
+        def body(d: ToolHandlers) -> Any:
+            if action == "restore":
+                return memory_restore(d, id or "", said=said, ctx=ctx)
+            if action == "conflicts":
+                return memory_conflicts(
+                    d, scan=scan, resolve=id, verdict=verdict, note=note, ctx=ctx
+                )
+            if action == "answer_standing":
+                return answer_standing(d, answers, said=said, ctx=ctx)
+            if action == "answer_question":
+                return answer_question(
+                    d, id=id, answer=answer, target=target, said=said, ctx=ctx
+                )
+            if action == "join_project":
+                return join_project(d, id=id, said=said, ctx=ctx)
+            return unjoin_project(d, id=id, ctx=ctx)
+
+        return await deps._run(body)
 
 
 def server_of(server: Any) -> Any:
-    """A server of the four tools over the dependencies of `server`."""
+    """A server of `UNSERVED` over the dependencies of `server`."""
     served = server._tool_manager._tools["memory_show"].fn.__self__
     mine = object.__new__(Unserved)
     mine.__dict__.update(served.__dict__)

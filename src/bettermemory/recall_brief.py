@@ -28,12 +28,13 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from ._paths import home_folder
 from .admission import Admission
 from .config import Config
 from .membership import UNRESOLVED
 from .models import Memory
 from .recall_state import _DELIVERED_PROVENANCE, AGENT_FROM_TRANSCRIPT, Subagent
-from .search import SearchMode
+from .search import SearchMode, browse_order
 from .search import search as rank_search
 from .store import Store
 from .store_keys import KEY_BOUND_ELSEWHERE, KEY_UNCLAIMED
@@ -58,7 +59,8 @@ if TYPE_CHECKING:
 # read: the signal waits for whichever later read finds its marker. A
 # deadline on the read would be applied by reads that record nothing (a
 # prompt nothing is delivered for), which the log, and so the rebuilt
-# state, never sees.
+# state, never sees. `RecallState.stop_looking` ends the search, not the
+# signal.
 COMPACT_MARKER_WINDOW_SECONDS = 60
 
 
@@ -109,8 +111,8 @@ def _ranked(
     """The top `limit` of `memories` by `probe` under production's ranker
     (`search.search`, the configured mode and half-life, the pool's
     corpus statistics), the newest by ``updated`` filling the places the
-    ranker leaves (the ranker's browse order; every place when `probe` is
-    empty): Stage C's ranking. Only the hits' ids are read, so the
+    ranker leaves (the ranker's browse order, `search.browse_order`; every
+    place when `probe` is empty): Stage C's ranking. Only the hits' ids are read, so the
     ranker reads no path claims (`path_drift=False`): the browse fill
     alone would stat every delivered record's paths (ENG-169 G2)."""
     if not memories:
@@ -136,20 +138,8 @@ def _ranked(
             )
         ]
     if len(picked) < limit:
-        for hit in rank_search(
-            rows,
-            "",
-            admission=admission,
-            max_results=len(rows),
-            now=now,
-            half_life_days=cfg.behavior.recency_boost_half_life_days,
-            mode=mode,
-            allow_empty_query=True,
-            conversational=cfg.behavior.conversational,
-            path_drift=False,
-        ):
-            if hit.id not in picked:
-                picked.append(hit.id)
+        browsed = browse_order(rows, admission, mode=mode)
+        picked = list(dict.fromkeys([*picked, *(memory.id for memory in browsed)]))
     return [by_id[memory_id] for memory_id in picked[:limit]]
 
 
@@ -302,10 +292,11 @@ def _subagent_transcript(transcript_path: str | None, agent_id: str) -> str | No
 # back past this wait; the evidence, not the wait, keeps such a
 # compaction the session's.
 SUBAGENT_WAIT_SECONDS = 60
-# The most subagent transcripts one read searches for a marker: those last
-# written since the window opened and begun before it closed, the first by
-# name. Every transcript written since the window opened is opened once
-# for its first row.
+# The most subagent transcripts one read searches for a marker: of those last
+# written since the window opened and begun before it closed, the largest,
+# since a subagent compacts when its conversation has grown long. Every
+# transcript written since the window opened is opened once for its first
+# row.
 SUBAGENT_TRANSCRIPTS_READ = 64
 # What is read of a transcript's first row and of its ``.meta.json``.
 _HEAD_BYTES = 64 * 1024
@@ -362,23 +353,26 @@ def _subagent_marker_near(
         return None
     window = timedelta(seconds=COMPACT_MARKER_WINDOW_SECONDS)
     earliest = (at - window).timestamp()
-    alive: list[Path] = []
+    alive: list[tuple[int, Path]] = []
     for path in sorted(
         [*folder.glob("agent-*.jsonl"), *folder.glob("workflows/*/agent-*.jsonl")]
     ):
         try:
-            if not path.is_file() or path.stat().st_mtime < earliest:
+            if not path.is_file():
+                continue
+            read = path.stat()
+            if read.st_mtime < earliest:
                 continue
         except OSError:
             continue
         begun = _first_stamp(path)
         if begun is not None and begun > at + window:
             continue
-        alive.append(path)
-        if len(alive) >= SUBAGENT_TRANSCRIPTS_READ:
-            break
+        alive.append((read.st_size, path))
+    # By name between two of one size: `alive` is in that order.
+    alive.sort(key=lambda found: -found[0])
     best: tuple[timedelta, Path, CompactMarker] | None = None
-    for path in alive:
+    for _size, path in alive[:SUBAGENT_TRANSCRIPTS_READ]:
         agent_id = path.stem[len("agent-") :]
         if _AGENT_ID.fullmatch(agent_id) is None:
             continue
@@ -407,7 +401,7 @@ _NOTICE_PATH_CHARS = 200
 def _home_as_tilde(path: Path) -> str:
     """`path` with the home directory as ``~``."""
     shown = str(path)
-    home = str(Path.home())
+    home = home_folder() or ""
     if home not in ("", os.sep) and (
         shown == home or shown.startswith(home.rstrip(os.sep) + os.sep)
     ):

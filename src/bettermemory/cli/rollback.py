@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from ._common import cli_context, parse_iso_cutoff
+from ._common import cli_context, parse_iso_cutoff, read_only_context
 
 
 def add_subparser(
@@ -72,7 +72,7 @@ def add_subparser(
     return parser
 
 
-def run(args: argparse.Namespace) -> None:
+def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> None:
     """Plan (and with --apply --yes, commit) a by-actor rollback."""
     from ..rollback import (
         apply_rollback,
@@ -83,8 +83,8 @@ def run(args: argparse.Namespace) -> None:
     )
     from ..session import SessionState
 
-    ctx = cli_context()
-    store = ctx.store
+    commits = args.apply and args.yes
+    store = (cli_context() if commits else read_only_context(sub_parser)).store
 
     since = None
     if args.since is not None:
@@ -123,7 +123,7 @@ def run(args: argparse.Namespace) -> None:
         sys.stdout.write(render_json(report) if args.json else render_text(report))
         raise SystemExit(1)
 
-    if args.apply and args.yes:
+    if commits:
         apply_rollback(
             store,
             report,

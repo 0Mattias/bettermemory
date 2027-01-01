@@ -19,6 +19,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::{fingerprint, HistoryOrigin, Key, KeyRing, RETIRED_PREFIX_CHARS};
+use crate::fsutil::read_bytes_retrying;
 use crate::json::{self, DumpOptions};
 use crate::pyvalue::{py_str, repr_str, PyError, PyValue};
 use crate::store::create::{owner_only_dir, KEY_BYTES};
@@ -66,8 +67,8 @@ impl std::fmt::Display for KeyUnreadable {
 }
 
 /// What a ring operation raised: `KeyUnreadableError`, another OSError,
-/// or the reference's own exception (RecursionError from an anchor or a
-/// binding nested past `json::MAX_DEPTH`, which no `except` catches).
+/// or the reference's own exception (ValueError from a store path that does
+/// not resolve, which no `except` catches).
 #[derive(Debug)]
 pub enum RingError {
     KeyUnreadable(KeyUnreadable),
@@ -449,7 +450,7 @@ impl<L: RingLock> KeyFiles<L> {
 
     pub(crate) fn load_current_exact(&self) -> Result<Option<Key>, CurrentReadError> {
         let path = self.current_path();
-        match fs::read(&path) {
+        match read_bytes_retrying(&path) {
             Ok(bytes) => Ok(Some(Key::new(bytes))),
             Err(cause) if key_not_found(&cause) => {
                 match dangling_reason(&path).or_else(|| dangling_reason(&self.keys_dir)) {
@@ -516,11 +517,9 @@ impl<L: RingLock> KeyFiles<L> {
     }
 
     /// `KeyRing.read_origin`: None when the file cannot be read or does
-    /// not read as an anchor; Err(RecursionError) passes through.
-    pub fn read_origin(&self) -> Result<Option<HistoryOrigin>, PyError> {
-        let Ok(bytes) = fs::read(self.origin_path()) else {
-            return Ok(None);
-        };
+    /// not read as an anchor.
+    pub fn read_origin(&self) -> Option<HistoryOrigin> {
+        let bytes = read_bytes_retrying(&self.origin_path()).ok()?;
         KeyRing {
             origin_file: Some(bytes),
             ..KeyRing::default()
@@ -544,11 +543,13 @@ impl<L: RingLock> KeyFiles<L> {
         self.ensure_dir()?;
         let path = self.origin_path();
         let _guard = self.hold(&path)?;
-        if self.read_origin()?.is_some() {
+        if self.read_origin().is_some() {
             return Ok(false);
         }
-        match fs::read(&path) {
+        match read_bytes_retrying(&path) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+            // A link to a volume that is not mounted right now is there.
+            Err(e) if dangling_reason(&path).is_some() => return Err(e.into()),
             _ => {}
         }
         self.write_origin_file(&HistoryOrigin {
@@ -568,7 +569,7 @@ impl<L: RingLock> KeyFiles<L> {
     ) -> Result<bool, RingError> {
         self.ensure_dir()?;
         let _guard = self.hold(&self.origin_path())?;
-        let Some(current) = self.read_origin()? else {
+        let Some(current) = self.read_origin() else {
             return Ok(false);
         };
         if current.key_fingerprint.is_some()
@@ -592,7 +593,7 @@ impl<L: RingLock> KeyFiles<L> {
         self.ensure_dir()?;
         let path = self.origin_path();
         let _guard = self.hold(&path)?;
-        let before = self.read_origin()?;
+        let before = self.read_origin();
         match origin {
             None => match fs::remove_file(&path) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
@@ -606,7 +607,7 @@ impl<L: RingLock> KeyFiles<L> {
     /// `KeyRing.read_binding`: the bound store file, None when there is
     /// none or it does not read as one (a non-empty absolute string `path`
     /// with no NUL, the last `path` key winning as in a dict); an OSError
-    /// other than not-found, and RecursionError, raise.
+    /// other than not-found raises.
     pub fn read_binding(&self) -> Result<Option<PathBuf>, RingError> {
         Ok(self
             .read_binding_exact()?

@@ -102,7 +102,17 @@ fn run_row(row: &Value) -> (Value, Value, Value) {
     let ran = run(&top.0, &here, &cwd, Some(state), write_token, remotes);
     let calls = scrub(&PyValue::List(ran.log), &b);
     let answer = match ran.got {
-        Ok((_, res)) => json!({ "o": scrub(&resolution(&res), &b), "calls": calls }),
+        Ok((_, res)) => {
+            let mut o = scrub(&resolution(&res), &b);
+            // `resolution` keeps a digest of a long text, and a line names
+            // the scratch folder.
+            o[8] = json!(res
+                .lines
+                .iter()
+                .map(|line| st(line).replace(&b, "@"))
+                .collect::<Vec<_>>());
+            json!({ "o": o, "calls": calls })
+        }
         Err(Stop::Capture(Stopped::Capture(CaptureError::Uncached(Declined(why))))) => {
             json!({ "raise": why, "calls": calls })
         }

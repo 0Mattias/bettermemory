@@ -1,19 +1,18 @@
 """The delivery rows under rule rs-v5 (design 8.11): what the `session_brief`
-and `prompt_recall` rows carry, and how `bettermemory eval` reads them.
+and `prompt_recall` rows carry.
 
 From rs-v5 each row carries the caller's ``checkout`` (None where its
-resolution names none), ``membership_rule`` (the resolution's rule, or the
-outcome that admitted the caller nothing) and ``rc3_admitted``: the ids
-rc3's rule, read from the origin columns, would have delivered. The rows
-are written by the production surfaces against real repositories under
-``tmp_path``; the eval reads them back and reports the split on the rule
-with the membership delta.
+resolution names none) and ``membership_rule`` (the resolution's rule, or the
+outcome that admitted the caller nothing). The rows are written by the
+production surfaces against real repositories under ``tmp_path``.
 """
 
 from __future__ import annotations
 
-import json
+import os
 import shutil
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -21,15 +20,13 @@ import pytest
 
 from bettermemory import location
 from bettermemory.admission import NO_RESOLUTION
-from bettermemory.eval import EARLIER_RULES, compute_eval
-from bettermemory.membership import INDETERMINATE, SEARCH_UNSCOPED
+from bettermemory.membership import INDETERMINATE
 from bettermemory.origin import Origin
 from bettermemory.recall import RULE, RecallState, session_brief
 
-from .test_eval import _run_eval_cli
 from .test_membership_security import _git
 from .test_recall_brief import _World
-from .test_recall_prompt import OTHER_REPO, REPO, PromptWorld, config
+from .test_recall_prompt import REPO, PromptWorld
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not on PATH")
 
@@ -54,7 +51,7 @@ def test_the_rule_is_rs_v9() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_a_brief_row_carries_the_checkout_the_rule_and_rc3_admitted(
+def test_a_brief_row_carries_the_checkout_and_the_rule(
     tmp_path: Path,
 ) -> None:
     world = _World(tmp_path)
@@ -69,14 +66,11 @@ def test_a_brief_row_carries_the_checkout_the_rule_and_rc3_admitted(
     assert row["rule"] == "rs-v9"
     assert row["checkout"] == world.home.checkout == resolution.checkout
     assert row["membership_rule"] == resolution.rule
-    # Written in the caller's own checkout: rc3 delivered them too.
-    assert row["rc3_admitted"] == [second.id, first.id]
 
 
 def test_a_brief_row_of_a_caller_nothing_was_read_for(tmp_path: Path) -> None:
     """A caller nothing could be read for is admitted nothing: its row
-    names no checkout, the outcome stands for the rule, and no candidate
-    was asked about."""
+    names no checkout, and the outcome stands for the rule."""
     world = _World(tmp_path)
     world.fresh("prefer short release notes in this project")
 
@@ -88,7 +82,6 @@ def test_a_brief_row_of_a_caller_nothing_was_read_for(tmp_path: Path) -> None:
     assert row["ids"] == []
     assert row["checkout"] is None
     assert row["membership_rule"] == INDETERMINATE
-    assert row["rc3_admitted"] == []
 
 
 def test_a_brief_row_of_a_resolution_that_raised(
@@ -111,7 +104,6 @@ def test_a_brief_row_of_a_resolution_that_raised(
     (row,) = _rows(world, "session_brief")
     assert row["checkout"] is None
     assert row["membership_rule"] == NO_RESOLUTION
-    assert row["rc3_admitted"] == []
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +111,7 @@ def test_a_brief_row_of_a_resolution_that_raised(
 # ---------------------------------------------------------------------------
 
 
-def test_a_recall_row_carries_the_checkout_the_rule_and_rc3_admitted(
+def test_a_recall_row_carries_the_checkout_and_the_rule(
     tmp_path: Path,
 ) -> None:
     world = PromptWorld(tmp_path)
@@ -133,17 +125,14 @@ def test_a_recall_row_carries_the_checkout_the_rule_and_rc3_admitted(
     assert row["rule"] == "rs-v9"
     assert row["checkout"] == world.home.checkout == resolution.checkout
     assert row["membership_rule"] == resolution.rule
-    assert row["rc3_admitted"] == [memory.id]
 
 
-def test_a_cross_worktree_record_is_delivered_by_membership_not_by_rc3(
+def test_a_cross_worktree_record_is_delivered(
     tmp_path: Path,
 ) -> None:
     """A record written in a linked worktree of the caller's repository is
     the caller's project's (design 2.1), so the brief and the recall
-    deliver it; rc3's worktree test kept a sibling worktree's notes apart,
-    so its id is not in the row's rc3_admitted, and the eval counts it in
-    the membership delta."""
+    deliver it."""
     world = PromptWorld(tmp_path)
     linked = _linked_worktree(world.worktree, tmp_path / "foo-side")
     there = Origin(cwd=str(linked), repo=REPO, worktree_root=str(linked))
@@ -157,73 +146,31 @@ def test_a_cross_worktree_record_is_delivered_by_membership_not_by_rc3(
     assert result.ids == (memory.id,)
     (row,) = _rows(world, "prompt_recall")
     assert row["shown_ids"] == [memory.id]
-    assert row["rc3_admitted"] == []
-
-    report = compute_eval(world.store.load_all(), list(world.store.iter_events()))
-    assert report.surfaces is not None
-    assert report.surfaces["membership_delta"] == {
-        "rows": 1,
-        "rows_differing": 1,
-        "delivered_not_rc3": 1,
-        "rc3_not_delivered": 0,
-    }
-    split = report.surfaces["by_rule"]
-    assert split["rs-v9"]["recall"]["deliveries"] == 1
-    assert split[EARLIER_RULES]["recall"]["deliveries"] == 0
 
 
-def test_under_everywhere_rc3_admitted_reads_rc3s_auto_scope(tmp_path: Path) -> None:
-    """Under ``prompt_recall = "everywhere"`` rc3 delivered what its
-    search's auto-scope admitted: a record of another repository's remote
-    was not, while the unscoped admission delivers it now."""
-    world = PromptWorld(tmp_path)
-    everywhere = config(world.store_dir, mode="everywhere")
-    elsewhere = Origin(
-        cwd=str(tmp_path / "bar"), repo=OTHER_REPO, worktree_root=str(tmp_path / "bar")
-    )
-    other = world.write(origin=elsewhere)
-
-    result = world.recall(config=everywhere)
-
-    assert result.ids == (other.id,)
-    (row,) = _rows(world, "prompt_recall")
-    assert row["admission"] == SEARCH_UNSCOPED
-    assert row["rc3_admitted"] == []
-    assert row["checkout"] == world.home.checkout
-
-
-# ---------------------------------------------------------------------------
-# `bettermemory eval` over the rows
-# ---------------------------------------------------------------------------
-
-
-def test_bettermemory_eval_prints_the_split_and_the_delta(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_a_worktree_on_a_share_that_is_down_holds_no_prompt_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The folder a memory was written in is asked about within the bound of
+    every read of a recorded path, never by a stat the hook waits on."""
     world = PromptWorld(tmp_path)
     linked = _linked_worktree(world.worktree, tmp_path / "foo-side")
     there = Origin(cwd=str(linked), repo=REPO, worktree_root=str(linked))
     memory = world.write(origin=there, home=world.resolve(linked).home())
-    assert world.recall().ids == (memory.id,)
+    back = threading.Event()
+    real = os.stat
 
-    _run_eval_cli(world.store_dir, "--since", "all")
-    text = capsys.readouterr().out
-    assert "Recall surfaces (rule rs-v9):" in text
-    assert "  By rule:" in text
-    assert (
-        "    rs-v9 recall: deliveries=1 shown=1 opened=0 used=0 ignored=0 helped=0"
-        in text
-    )
-    assert (
-        "    earlier (none) recall: deliveries=0 shown=0 opened=0 used=0 "
-        "ignored=0 helped=0" in text
-    )
-    assert (
-        "  membership_delta rows=1 differing=1 delivered_not_rc3=1 "
-        "rc3_not_delivered=0" in text
-    )
+    def stat(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+        if not isinstance(path, int) and os.fsdecode(path).startswith(str(linked)):
+            back.wait(30)
+        return real(path, *args, **kwargs)
 
-    _run_eval_cli(world.store_dir, "--json", "--since", "all")
-    parsed = json.loads(capsys.readouterr().out)
-    assert parsed["surfaces"]["membership_delta"]["delivered_not_rc3"] == 1
-    assert parsed["surfaces"]["by_rule"]["rs-v9"]["rules"] == ["rs-v9"]
+    monkeypatch.setattr(os, "stat", stat)
+    began = time.monotonic()
+    try:
+        result = world.recall()
+        took = time.monotonic() - began
+    finally:
+        back.set()
+    assert result.ids == (memory.id,)
+    assert took < 15

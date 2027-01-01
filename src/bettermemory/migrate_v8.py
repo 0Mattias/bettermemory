@@ -722,6 +722,13 @@ class MigrationReport:
         )
         if self.unfollowed:
             lines.append(f"    {way_back(self.unfollowed)}")
+        if notes := self.episodes.get("imported", 0):
+            lines.append(
+                f"  journal     {notes} episode{'' if notes == 1 else 's'} kept, but no "
+                "session is shown one and no search finds one now: `bettermemory "
+                "episodes list` prints them, so have what is still open saved as a "
+                "memory"
+            )
         if self.scoped_global:
             lines.append(
                 f"  global      {self.scoped_global} scoped `{EVERYWHERE}`: a search in "

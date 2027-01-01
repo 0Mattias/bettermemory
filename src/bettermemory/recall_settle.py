@@ -419,11 +419,10 @@ def previous_audit_at(
     idle window; None when it has none there. Read before the Stop
     records its own."""
     latest: datetime | None = None
-    for event in store.events_of_kinds(
-        ("turn_audited",), since=now - timedelta(seconds=STATE_IDLE_SECONDS)
+    since = now - timedelta(seconds=STATE_IDLE_SECONDS)
+    for event in store.session_events_of_kinds(
+        session_id, ("turn_audited",), since=since
     ):
-        if (event.get("session") or event.get("session_id")) != session_id:
-            continue
         stamp = parse_event_ts(event.get("ts"))
         if stamp is not None and (latest is None or stamp > latest):
             latest = stamp
@@ -474,9 +473,9 @@ def settle_interrupted(
     if since is None:
         since = now - timedelta(seconds=STATE_IDLE_SECONDS)
     audited: set[str] = set()
-    for event in store.events_of_kinds(("turn_audited",), since=since):
-        if (event.get("session") or event.get("session_id")) != session_id:
-            continue
+    for event in store.session_events_of_kinds(
+        session_id, ("turn_audited",), since=since
+    ):
         named = event.get("prompt_id")
         if isinstance(named, str):
             audited.add(named)

@@ -60,8 +60,14 @@ pub struct ChoiceMemory {
 
 /// The store's reads this unit makes, past `in_force`'s.
 pub trait ChooseStore: LinkReader {
-    /// `store.events_of_kinds(kinds, since=since)`; the kinds are a set.
-    fn events_of_kinds(&mut self, kinds: &[&str], since: &DateTime) -> Vec<PyValue>;
+    /// `store.events_of_kinds(kinds, since=since, naming=naming)`; the kinds
+    /// are a set.
+    fn events_of_kinds(
+        &mut self,
+        kinds: &[&str],
+        since: &DateTime,
+        naming: &[PyStr],
+    ) -> Vec<PyValue>;
     fn load_many(&mut self, ids: &[PyStr]) -> Vec<ChoiceMemory>;
     /// `store.trust_rows(ids)`; None where the reference's is None.
     fn trust_rows(&mut self, ids: &[PyStr]) -> Option<HashMap<PyStr, TrustRow>>;
@@ -166,7 +172,6 @@ pub struct Held {
 pub struct Choice {
     pub chosen: Vec<Chosen>,
     pub suppressed: Vec<Held>,
-    pub rc3_candidates: Vec<ChoiceMemory>,
 }
 
 /// What `_record_delivery` is handed.
@@ -311,7 +316,8 @@ pub fn seen_in_log(
     Ok(seen)
 }
 
-/// `_seen_in_segment`: the segment's shown ids and what the log saw.
+/// `_seen_in_segment`: the segment's shown ids and what the log saw of the
+/// `asked` ones.
 /// `shown` and `started_at` are the `SegmentView`'s.
 pub fn seen_in_segment<T: PromptTurnView, J: Sessions>(
     turn: &mut T,
@@ -320,6 +326,7 @@ pub fn seen_in_segment<T: PromptTurnView, J: Sessions>(
     started_at: &DateTime,
     own_since: &DateTime,
     recent: &[PyValue],
+    asked: &[PyStr],
 ) -> Result<BTreeSet<PyStr>, ChooseError> {
     let key = turn.key().clone();
     let root = turn.worktree_root().map(<[u32]>::to_vec);
@@ -334,7 +341,7 @@ pub fn seen_in_segment<T: PromptTurnView, J: Sessions>(
         .into_iter()
         .chain(SHOWN_FIELDS.map(|(kind, _)| kind))
         .collect();
-    let events = turn.parts().0.events_of_kinds(&kinds, since);
+    let events = turn.parts().0.events_of_kinds(&kinds, since, asked);
     seen_in_log(
         &events,
         started_at,
@@ -349,17 +356,26 @@ pub fn seen_in_segment<T: PromptTurnView, J: Sessions>(
 
 /// `_contradiction_open`.
 pub fn contradiction_open(memory: &ChoiceMemory, contradicted: &HashMap<PyStr, DateTime>) -> bool {
-    let Some(stamp) = contradicted.get(&memory.id) else {
-        return false;
-    };
-    let mut answered = memory.updated.map(DateTime::assume_utc);
-    let verified = memory.last_verified_at.map(DateTime::assume_utc);
-    if let Some(v) = verified {
-        if answered.as_ref().is_none_or(|a| at(&v) > at(a)) {
-            answered = Some(v);
-        }
-    }
-    answered.is_none_or(|a| at(stamp) > at(&a))
+    contradicted.get(&memory.id).is_some_and(|stamp| {
+        open_since(
+            stamp,
+            memory.updated.as_ref(),
+            memory.last_verified_at.as_ref(),
+        )
+    })
+}
+
+/// Whether a mark made at `stamp` came after the later of the memory's last
+/// change and its last check.
+pub fn open_since(
+    stamp: &DateTime,
+    updated: Option<&DateTime>,
+    verified: Option<&DateTime>,
+) -> bool {
+    [updated, verified]
+        .into_iter()
+        .flatten()
+        .all(|answered| at(stamp) > at(&answered.assume_utc()))
 }
 
 /// `_unless_standing`: `contradicted` less the standing records'.
@@ -433,14 +449,6 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
     let (delivered, suppressed_by) = admit(&hit_ids, &surface)?;
     let admitted_here: HashSet<PyStr> = delivered.into_iter().collect();
     let withheld: HashMap<PyStr, PyStr> = suppressed_by.into_iter().collect();
-    let seen = seen_in_segment(
-        turn,
-        joined,
-        window.shown,
-        window.started_at,
-        window.own_since,
-        window.recent,
-    )?;
     let asked: Vec<String> = hit_ids
         .iter()
         .filter(|id| admitted_here.contains(*id))
@@ -449,7 +457,6 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
         .ok_or(ChooseError::NotUnicode)?;
     let now = *turn.now();
     let forced_list = turn.in_force(&asked);
-    let (store, admission) = turn.parts();
     let forced: HashMap<PyStr, InForce> = forced_list
         .iter()
         .map(|e| (cps(&e.asked), e.clone()))
@@ -470,6 +477,16 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
             wanted.push(id);
         }
     }
+    let seen = seen_in_segment(
+        turn,
+        joined,
+        window.shown,
+        window.started_at,
+        window.own_since,
+        window.recent,
+        &wanted,
+    )?;
+    let (store, admission) = turn.parts();
     let memories: HashMap<PyStr, ChoiceMemory> = store
         .load_many(&wanted)
         .into_iter()
@@ -494,7 +511,6 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
     let mut choice = Choice {
         chosen: Vec::new(),
         suppressed: Vec::new(),
-        rc3_candidates: Vec::new(),
     };
     for hit in &report.top_hits {
         let Some(mut memory) = memories.get(&hit.id) else {
@@ -502,9 +518,6 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
         };
         let mut row = trust_of(&hit.id);
         let mut held = gate(memory, row, &outside, &contradicted, &seen, &lapsed);
-        if held.is_none() && choice.rc3_candidates.len() < RECALL_MAX_POINTERS {
-            choice.rc3_candidates.push(memory.clone());
-        }
         let forced_entry = forced.get(&hit.id);
         match forced_entry {
             Some(entry) if entry.held => held = Some("held"),

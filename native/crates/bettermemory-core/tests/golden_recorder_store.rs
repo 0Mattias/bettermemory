@@ -380,7 +380,7 @@ mod posix {
             &id,
         )
         .unwrap();
-        let got = ring.read_head().unwrap().map(|h| {
+        let got = ring.read_head().map(|h| {
             let bettermemory_core::pyvalue::PyValue::Int(s) = &h.seq else {
                 panic!("head seq")
             };

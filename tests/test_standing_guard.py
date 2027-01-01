@@ -225,14 +225,14 @@ async def test_a_link_from_a_memory_made_standing_in_the_call_rests_on_words(
 async def test_a_rulings_link_to_a_memory_the_store_lacks_is_not_rule_s(
     h: Harness,
 ) -> None:
-    """A link to a removed memory takes nothing out of force, so rule S
-    names nothing and no refusal lists an empty roster."""
+    """A link to a removed memory would take nothing out of force, so rule S
+    names nothing: the call is told that there is no such memory."""
     ruling = _ruling(h, UPDATING)
     gone = h.seed(RULE)
     h.store.tombstone(gone, reason="test")
     link = [{"type": "supersedes", "target_id": gone}]
-    res = await _update(h, id=ruling, links=link)
-    assert res["status"] != review.ACTION_STANDING, res
+    with pytest.raises(ToolError, match="not an active memory.*was removed"):
+        await _update(h, id=ruling, links=link)
 
 
 async def test_a_link_from_a_memory_that_is_not_standing_needs_no_words(

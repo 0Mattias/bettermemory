@@ -253,6 +253,15 @@ def _handler(case: dict[str, Any]) -> dict[str, Any]:
     out = []
     with (
         _heard() as warns,
+        # The port reads no links and no homes in a scan yet, so here every
+        # memory claims something and no two are apart (`_disagreeing`).
+        mock.patch(
+            "bettermemory.handlers.conflicts._disagreeing",
+            lambda _store, memories: (
+                frozenset(m.id for m in memories),
+                lambda _a, _b: False,
+            ),
+        ),
         mock.patch("bettermemory.session.time.time", fx.time),
         mock.patch("bettermemory.session.secrets.token_hex", fx.token_hex),
     ):

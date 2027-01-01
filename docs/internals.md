@@ -37,7 +37,11 @@ after `last_verified_at` (`basis: "author-date"`). Beside either count
 `verify_trees.py` compares the cited files in the tree of `verified_head`
 with HEAD's, read from the object files: a file that differs without a
 counted commit is drift, and files that are the same in both are none
-(`basis: "content"`). The difference between the two counts is a
+(`basis: "content"`). A file that was not committed when it was checked is
+compared as it was then: the stamp keeps the id git gives its text
+(`verified_blobs`), so the usual order, edit, check, commit, leaves the
+memory fresh, also while only some of its files are committed yet. A filter of the repository's own is not run for that id;
+such a file asks for one more check. The difference between the two counts is a
 merge: a branch authored before the stamp and merged after it is inside
 the range and outside the author-date window, so the author-date count
 reads zero on exactly the work that landed. `bench/rot`'s two basis
@@ -57,24 +61,24 @@ memory verify --claim`.
   stays on `memory_show`. The session brief prints text whole and no id,
   since a rule has to be read before the model acts, and a session that
   was given an id did not open it (ENG-430). On a SessionStart that begins
-  a conversation (a startup or a clear; a resume shows none, and a
-  compaction the rules alone:
-  [eval.md](eval.md#rule-rs-v8-no-brief-at-a-resume-the-rules-alone-at-a-compaction))
+  a conversation (a startup or a clear; a resume and a compaction show
+  the rules alone:
+  [eval.md](eval.md#rule-rs-v8-the-rules-alone-at-a-resume-and-at-a-compaction))
   inside a project it shows (`brief_select`; one outside any project shows
   only the rules written outside any whose scopes name no project, and
   nothing when there is none):
   - the rules (`rules.rule_ids`: the standing records in force, and the
     records with no standing answer whose words read as a rule), first the
     ones of the caller's project, then the ones written outside any
-    project; a sub-project's, another project's and another tenant's are
-    not shown, nor is one written outside any whose scopes name only other
+    project; a sub-project's and another project's are not shown, nor is one written outside any whose scopes name only other
     projects. In each group the ones an agent answered for come first, then
     the ones the user repeated, which say how often
     (`Memory.corroborations`), and one rule prints once, marked as cut
     where another record holds it with other reasons;
   - the current values: the project's records in a `key:` slot, the newest
     of each slot and the caller's own project's before any other's, by
-    their whole bodies under the slot's name;
+    their whole bodies under the slot's name, marked where a newer value
+    waits for the user after an outside call;
   - up to eight recent memories: the project's other records the
     conversation so far bears on, drawn from the hooks' pool over a probe
     of the newest 12,000 characters of owner words in the session's
@@ -96,8 +100,9 @@ memory verify --claim`.
   or 600 characters each, cut after a whole sentence, its first at the
   least. What is cut is marked. When they do not fit even so, room is kept
   for the rules from outside the project and for the values, a rule whose
-  first sentence is over 600 characters comes after the others, and a line
-  counts the rules left out. The recent memories take what is left. No sentence is cut. A session whose SessionStart hook got no
+  first sentence is over 600 characters comes after the others, a line
+  counts the rules left out, and one names the values left out. The recent
+  memories take what is left. No sentence is cut. A session whose SessionStart hook got no
   answer in its time (a slow or busy daemon) has no `session_brief` or
   `segment_opened` row, so its first prompt is answered with that brief
   (`recall_opening.py`). A hook's time runs from its arrival at the daemon,
@@ -121,10 +126,11 @@ memory verify --claim`.
   from the last pointer back, a snippet that would fall under a dozen
   characters dropped, and then trailing pointers go. A disputed record
   carries a `[disputed: cf-…]` mark there, and `(disputed by another
-  memory)` in the brief. The mark comes from pending conflict pairs
-  (`recall_admission.disputed_marks`) whose two sides are active and neither
-  of which replaced the other, not from `contradicts` links or
-  recorded rejections, so a record a search hit asks a check for can
+  memory)` in the brief. The mark comes from the conflict pairs
+  (`recall_admission.disputed_marks`) that are pending, or that the user ruled
+  a contradiction and that both still say what was judged, whose two sides are
+  active and neither
+  of which replaced the other, not from other `contradicts` links, so a record a search hit asks a check for can
   reach a hook without a mark. A recall pointer to a record that is not
   the user's own statement ends its marks with `[source: inferred]` or
   `[source: user-correction]` (`RecallPointer.source`), and so does a
@@ -168,12 +174,12 @@ memory verify --claim`.
   the harness composed and no human typed (a task notification, a
   message from another session, an interrupt line, any other harness
   tag, reminder blocks alone) is not probed and records nothing. The
-  Stop, capture and the recall review judge a transcript row by the
+  Stop and capture judge a transcript row by the
   same definition, its marks first (`isMeta`, `isCompactSummary`, a
   `turnOrigin` other than `human`), so the recall and the Stop hash a
   prompt alike. A per-session cooldown shows no id twice in a segment,
-  by the brief or the recall, save the rules a compaction
-  prints again, and the recall holds back what the
+  by the brief or the recall, save the rules a compaction or a
+  resume prints again, and the recall holds back what the
   conversation searched, opened, wrote or updated in it. One thing lifts
   the hold: another session's update of the memory's text after this one
   last saw it (`recall._seen_in_log`, which reads the sights and the
@@ -181,16 +187,21 @@ memory verify --claim`.
   own update is a sight of the text, and a change of scopes, links or
   standing alone is no change of it.
   A clear opens a new segment. A resume or a fork stays in its segment
-  and leaves a `segment_opened` row that names it, which the join of the
-  hooks to the server's rows reads. A compact opens one only on the
+  and leaves a row that names it (the brief's, or a `segment_opened` when it
+  showed none), which the join of the hooks to the server's rows reads. A compact opens one only on the
   compaction marker its transcript holds, a `compact_boundary` row newer
   than the one the segments last opened on; without it the compact is a
   resume until a later hook, however late, finds a marker stamped within
   60 seconds of it, which opens the segment at the compact
   (`recall.confirm_compaction`). That segment starts without the rules
   the compaction printed again and the one before it had shown, so the
-  recall may point at one of them once more. A resume keeps the segment.
-  Claude Code raises a
+  recall may point at one of them once more. A session holds up to four such
+  compacts at once, each answered by itself, since a subagent may compact
+  while another compaction waits for its marker. A resume keeps the segment.
+  A subagent is given the rules that apply where it starts
+  (`recall_opening.subagent_rules`, on Claude Code's SubagentStart), in a
+  `session_brief` row of its own scope with the source `subagent`, which the
+  counters leave out. Claude Code raises a
   subagent's compaction as a SessionStart under the session's id and
   transcript path; one whose payload names the subagent (`agent_id`) is
   the subagent's, kept in a scope of its own (its rows carry `agent_id`,
@@ -260,6 +271,19 @@ memory verify --claim`.
   synced, so two devices may differ on what has lapsed. When lapsed
   memories fill the pool, one wider draw of 800 rows is read for the live
   ones below them, and no more.
+- What the log says of old usage is emptied (`store_usage.py`): a payload of
+  `USAGE_KINDS` past 180 days, and a put that only repeats the one before
+  it. The rows stay, as a forget leaves them, and an `emptied` control row
+  signs for them in blocks (`log.py`, "Emptied rows"). A product module that
+  comes to read one of those kinds further back than that needs it taken out
+  of the list first.
+- A memory can say the last day it holds (`Memory.valid_until`,
+  `store_ends.py`), which then stands in for its lifetime. After that
+  day, by this machine's clock, it has lapsed whatever used it, a rule
+  is no longer standing (`standing.standing_ids`, `rules.rule_ids`), and
+  a search says `ended`. The day is in the record's signed row and in no
+  column; meta's `valid_until_since` names the first row that holds one,
+  so a store without any reads nothing for it.
 - A record written or updated in a session that called an outside tool
   (WebFetch, WebSearch, an MCP resource or another server's MCP tool)
   carries the outside-input label: an `outside_input` state row on the
@@ -284,10 +308,12 @@ memory verify --claim`.
   before it shipped.
 - Usage telemetry: the Stop hook logs which retrieved memory shaped a
   reply, and the sentence that did; a turn-end probe flags retrievals the
-  model should have made but did not; `bettermemory health` reports the
-  resulting rot.
+  model should have made but did not.
 - Hybrid search (keyword plus BM25 fused via RRF), with plural-folding
-  and CJK-capable tokenization. Every ranker is deterministic lexical
+  and CJK-capable tokenization. A query's words are also looked for in
+  their other forms and as the parts of a name written in one word
+  (`word_forms.py`), read from the query so that the index keeps its
+  spelling. Every ranker is deterministic lexical
   code; the project ships no embedding models, and the store's FTS5
   table draws each search's pool: the 200 records it ranks best among
   those the caller is admitted to.
@@ -314,8 +340,6 @@ memory verify --claim`.
   exists is dropped, the stamp with it).
 - Provenance: every record points at the signed log row that produced
   it, and the pointer is verified on every read; the section below.
-- An eval CLI (`memory_helped_rate` / `endorsement_rate` /
-  `silent_miss_rate`, see [eval.md](eval.md)).
 
 ## Provenance
 
@@ -339,13 +363,15 @@ read at every search and show:
 - `unaccounted`: the pointer fails. The log row is missing, is of
   another kind, names another record, or fails its MAC. A row inserted
   around the store reads this way, and so does a row whose log row was
-  forged without the key.
+  forged without the key. So does a memory's row that differs from what its
+  log row put (`store_provenance._row_stands`): it was changed in the file.
+  A write that keeps what such a row says is refused
+  (`store_records._refuse_unaccounted`), since it would sign it.
 
 Nothing relabels a record: a memory you recognise is re-admitted
 through the store (remove, then restore, which writes a fresh signed
 row and stamps `local`), and the rest are removed. The label rides
-search hits, `memory_show`, the recall pointer and the health report's
-`provenance` census. Episodes carry the same label, read the same way.
+search hits, `memory_show` and the recall pointer. Episodes carry the same label, read the same way.
 
 A server that opens a store whose key is not on this machine writes a
 new key and appends a `rekey` row: it opens through `Store.open_or_create`,
@@ -356,7 +382,11 @@ daemon under the wrong key directory never splits the chain by accident.
 `bettermemory log verify` is the whole-chain audit: it walks every row
 from seq 1, checks every MAC and every link to the row before, compares
 the head checkpoint and the origin anchor, and refolds the log to compare
-every table against it. A store whose meta carries a store id other than
+every table against it. It does all of that in one pass and one read
+transaction (`store_fold.py`), since a log and tables read one after the
+other are two moments of a store somebody writes to and look tampered
+with; the head, which is a file, is read before that transaction begins, so
+a row it names was committed by then (`log.ChainWalk`). A store whose meta carries a store id other than
 the 32 lowercase hex characters `create` writes is refused at open,
 since the key ring names its files after that id.
 
@@ -377,8 +407,7 @@ key the ring holds, by its first row's MAC (`log.chain_segments`).
 - A *foreign* segment is not held and comes after this machine's
   history began: rows put into history this machine signed by a writer
   without its key, who wrote a `rekey` row naming a key of their own.
-  Its records read `unaccounted` on every read surface and in the health
-  census, save a row this connection's own current key verifies (one a
+  Its records read `unaccounted` on every read surface, save a row this connection's own current key verifies (one a
   daemon appended while the forged row went in), and `log verify`
   reports `foreign_segment` with the segment's seq range: `tampered`.
   The owner's opener keeps a key that signs a segment of the log current
@@ -453,7 +482,7 @@ row sits below seq 1 reads `unaccounted`. No store writes such a row.
 **Moves.** A store moved from this host (A) to another (B) and back, or
 opened once under another `BETTERMEMORY_KEYS_DIR`, carries B's segment
 after A's anchored history: foreign, so B's rows read `unaccounted` and
-`log verify` exits 1. Filing B's key in A's keys directory as a retired
+`log verify` reads `tampered`. Filing B's key in A's keys directory as a retired
 key (`bettermemory key import` of a `key export` taken on B) restores
 `ok`. A store file copied over this host's copy again from the machine
 it came from, with the same store id, changes the history at the anchor
@@ -919,7 +948,11 @@ absolute or relative to the git directory as git takes it, makes git
 read that folder as the toplevel, and git writes no pointer back from
 it, so a planted config could move a checkout's root to any folder; one
 naming nothing and a `core.bare` of true (git reads no working tree)
-are refused with it. A walk started inside a git directory reads it as
+are refused with it. One layout is read, not refused: a `.git` file
+naming a bare repository inside its own folder, as `git clone --bare URL
+.bare` with worktrees beside it is set up. That folder is read as the bare
+repository, as a session inside it is, so its memories are the project's
+and not every project's. A walk started inside a git directory reads it as
 its parent's `.git`, or as a bare repository, only where its config
 names no working tree or names that parent
 (`gitfile_rule.inside_reading`); otherwise (a submodule's git directory
@@ -1119,8 +1152,8 @@ project P into one other project Q where all of these hold:
   alias expanded, is no such split, and its remote re-spelled with an
   alias later merges nothing, as it would re-pointed at the URL: a
   remote's spelling decides no merge.
-- P and Q are settled: neither provisional, a part, a folder project or
-  a boundary, both in the location's tenant; no question is open on a
+- P and Q are settled: neither provisional, a part nor a folder project;
+  no question is open on a
   checkout of either where a sighting shows it, and no project file is
   bound to either. A question on a retired checkout, on one of this
   machine's whose folder is gone, or on another machine's none of whose
@@ -1205,8 +1238,6 @@ nothing more than any checkout's (E16).
 - `token_superseded`: both sides have commits and share none; history
   outranks the token, the token leaves the tally, a row says so, and the
   checkout gets a token of its own at its next sighting. Not a question.
-- Across a tenant boundary a witness is dropped and the line says "kept
-  apart".
 
 A question (a proposal) is opened once per checkout and question, with
 its kind (`first_sight`, `file_contradiction`, `remote_diverged`,
@@ -1220,7 +1251,8 @@ and its exact line. Until it is
 answered the checkout's project is provisional, nothing of another
 project is delivered there, and the line leads every session's first
 output there. `bettermemory project join <id>` and `project new` answer
-it; so does evidence arriving. The lines (`line_*` in `membership_lines.py`):
+one about the checkout's own project (`_question_of`); so does evidence
+arriving. The lines (`line_*` in `membership_lines.py`):
 L1 a checkout that may be a known project, L2 a new project, L3 a project
 file naming another project, L4 joined, L5 a remote that diverged, L6 the
 records of a gone folder that may belong here, L7 a sub-project file
@@ -1235,21 +1267,19 @@ names `bettermemory project folder ID`, whose JSON supplies a tool's
 working-directory argument. Line breaks and filesystem bytes survive
 the lookup; a displayed path is never pasted into a shell. The command
 reads a question's local checkout view and, for a subproject, its recorded
-part folder. A boundary line uses its project file's id instead, found
-at or above the caller's directory. Question lookups open the store
-read-only and resolve no caller. Previously stored question lines that
-offer project-file commands are restated with these instructions even
-when their values were already JSON-quoted; the stored log is unchanged.
+part folder. The lookups open the store read-only and resolve no caller.
+Previously stored question lines that offer project-file commands are
+restated with these instructions even when their values were already
+JSON-quoted; the stored log is unchanged.
 
 ### The surfaces
 
 `relation(home, caller)` answers `same_project` (the home's project is on
 the caller's chain: its project, the projects it is a part of, the
 workspaces around it), `sub_project` (the home is a part of the caller's
-project), `other_tenant` (the two sit on different sides of a boundary),
-`global_named` (a record homed outside any project whose `projects:<name>`
+project), `global_named` (a record homed outside any project whose `projects:<name>`
 scopes name a project on the caller's chain, the names compared
-case-folded), `global`, `other_project`, or `unknown` (nothing could be
+case-folded, with a hyphen for each run of marks a scope cannot hold), `global`, `other_project`, or `unknown` (nothing could be
 read where the caller is, or it was deferred). `admitted(surface, home, caller)` applies
 one fixed table (`IN_PROJECT_POLICY` and `OUTSIDE_POLICY`), and nothing
 else decides delivery (`admission.py` caches its answers for a request):
@@ -1283,9 +1313,13 @@ supersedes it (`write_settle.check_no_circle`).
 
 A search lists a sub-project's memories, and names one under `superseded_by`
 only for a hit of that sub-project: elsewhere in the project the hit is in
-force (`handlers.search._leave_out_exceptions`).
+force (`_response_objections.holding_here`). A search with
+``auto_scope=False`` and a `memory_show` of another project's memory look for
+replacements and disputes on that wider surface, and count a replacement the
+caller's own project does not hold only where it covers the memory
+(`admission.covers`).
 
-`unknown` and `other_tenant` are admitted nowhere. A record with no home
+`unknown` is admitted nowhere. A record with no home
 row is admitted nowhere. A record written where nothing could be read
 (below) is admitted only to a caller resolved to its provisional project,
 which no caller is until a merge or a declaration settles it.
@@ -1646,7 +1680,7 @@ while that project had no live checkout, a checkout retired since, into
 a record of another project or as quiet), on one of this machine's
 whose views hold it no longer (its folder gone), or on another
 machine's none of whose views was sighted for `RETIRE_AFTER` (180 days,
-the quiet after which health retires a checkout, decision D15: a
+decision D15: a
 container removed, or its folder gone there). So the container's
 checkout, brought back by its next sighting, or a checkout joined to
 that project since asks it at its next sighting, its candidates,
@@ -1674,9 +1708,7 @@ the views the ladder reads (`membership_resolve._liveness_plan`,
 held, and the witness exchange asks a container for them all in one
 round. A question whose project has no live checkout anywhere, and
 one on another machine's checkout whose folder is gone there, until
-`RETIRE_AFTER` has passed since its last sighting, are named by `bettermemory
-health` (its open questions, with each one's checkout and path) and by
-`project pending`, and `project show` names those of each project; one
+`RETIRE_AFTER` has passed since its last sighting, are named by `project pending`, and `project show` names those of each project; one
 that holds an alias clone's join (ENG-207) each sighting of the alias
 clone shows too.
 
@@ -1932,7 +1964,6 @@ else (`project_file.write`), for the user to commit:
 [project]
 id = "bmp_0XNK4RY1ZCMBN31P1J2EN2STQP"
 name = "app"
-boundary = true            # optional
 ```
 
 The id is `bmp_` and 26 random Crockford base-32 characters and decides;
@@ -1965,23 +1996,8 @@ repository's, not a workspace (`Location.main_file`, ENG-441):
   which every checkout known has left, and after it one that `project new`
   made. Where there is none, it stays with those known: after a join of the
   only checkout known, the whole repository is in the other project.
-- A repository whose own file is the first to declare a boundary joins no
-  project outside its folder. Its first line names what matched and, unless
-  that has a wall of its own, the `project join` that brings it here
-  (`_first_sight`). That join takes the whole project, so no worktree is
-  left behind and no checkout ends up outside the wall its file asks for
-  (`_join_checkout`). A project last seen in that very folder is matched as
-  any other is (`_seen_in`): a repository deleted and cloned again at its
-  old path goes on with its memories. Where that was only ever used from a
-  worktree beside it, the clone starts empty like any other: a recorded git
-  directory does not count, since it is the one of the first sight and that
-  clone may have moved.
-- What a checkout reads is decided by its project and the folders around
-  it. After `project join` out of a boundary, the file at its root still
-  names the boundary, and no longer decides (`_caller`).
 - A path, or an inode number, that a deleted repository left behind makes
-  none of its projects this one's (`_of_store`). A worktree split off
-  behind a boundary stays behind that one (`_passed_wall`).
+  none of its projects this one's (`_of_store`).
 - A store that an earlier client split in two over this file keeps its two
   projects, and the worktree goes on reading the main checkout's
   (`_split_before`).
@@ -1995,8 +2011,7 @@ repository's, not a workspace (`Location.main_file`, ENG-441):
 - Another repository nested in the main checkout takes that file for its
   workspace, as it does any file above it, so it reads the memories of the
   main checkout and of the repository's worktrees alike. Which folder is
-  first used does not change this. `boundary = true` in the nested
-  repository's own file keeps it out. Where the nested repository comes
+  first used does not change this. Where the nested repository comes
   first, the main checkout is known as a folder project only: its own
   first sight turns that folder checkout into the repository's
   (`_folder_became_repository`), and a worktree inside it seen before that
@@ -2008,25 +2023,23 @@ A file that cannot be used is an error with a reason
 `no_project_table`, `id_missing`, `id_malformed`, `name_malformed`,
 `wrong_type`) and a line in the first output. At the root or below, such
 a file names no project and the other witnesses decide; above the root it
-is treated as a tenant boundary until it is fixed.
+makes no workspace until it is fixed.
 
-`boundary = true` is honoured at every placement: the project the file
-binds becomes a tenant, nothing crosses it in either direction, and a
-boundary outranks a sub-project's sharing with its parent. The flag is
-read before a repository's first match: with a file that declares it and
-is bound to no project yet, at the root or at the main checkout's root
-around a linked worktree, no known project is a candidate
-(`_declares_boundary`), so another clone is not joined and then walled in
-with it. That holds for a file the first folder used can show. A flag that
-only a folder used later shows is one added to a bound file: it makes the
-project a tenant with everything already in it. A flag added
-to a bound file is applied at the next sighting, logged and said in the
-first output. A flag removed from the file does not lift the boundary:
-the first output says the file no longer declares it, and `bettermemory
-project init --rebind` in that folder lifts it by binding a fresh file
-without the flag.
+An older file may say `boundary = true`, which a release candidate read as
+a wall around the project. The word does nothing any more: the file names
+its project as any other does, and a key that is not known is not read. A
+store from then opens as it is. Its rows of `projects` may hold a value in
+`tenant` and `boundary`, and older log rows name them. They still verify
+and fold, nothing reads them, and a row written now leaves them empty. What
+was walled off is a project like any other. The one trace: an import, a
+sync or a clone that could be either of two projects of one repository, of
+which one had been walled off, asks or keeps them two.
 
 ### Locations nothing could be read for
+
+A folder whose `.git` file names a git directory that is gone or cannot be
+read is one of them: a linked worktree whose repository was moved or
+renamed, until `git worktree repair`, or is on a mount that dropped. Its first output says so (`location._lost_git_dir`).
 
 A write at a location nothing could be read for, or deferred, is never
 refused and never global. It is homed in a provisional project of its
@@ -2040,7 +2053,7 @@ home rows). When another session resolves there, or records remain at a
 later sighting, a `legacy` question (reason `unresolved_location`) opens
 in that checkout; `join` merges, `new` keeps the records as a project of
 their own with no live checkout. Until then no surface delivers them, and
-health lists them. A process with no machine id homes its writes the same
+`project list` names the project. A process with no machine id homes its writes the same
 way, under the machine `<no machine>`, and a later resolution at that
 path on any machine finds them.
 
@@ -2077,7 +2090,7 @@ unaccounted.
 | Table | Rows |
 | --- | --- |
 | `machines` | id, facts, predecessor |
-| `projects` | id, name, merged_into, provisional reason, parent, tenant, folder, boundary |
+| `projects` | id, name, merged_into, provisional reason, parent, folder; `tenant` and `boundary` are left from a release candidate and not read |
 | `project_witnesses` | project, commit, arrival order, source, fingerprint; at most 64 per project, the 16 oldest kept |
 | `project_blobs` | project, blob, witness; at most 8 per witness |
 | `project_remotes` | project, remote key |
@@ -2095,9 +2108,8 @@ unaccounted.
 
 `checkouts.unresolved_json` is the one column added to an existing
 membership table, by `ALTER TABLE` at open where it is missing. A checkout
-unseen for 180 days is retired from health; no rule reads the flag (rung
-2 passes over one retired into another record of its git directory, read
-from its `checkout_retired` rows, ENG-215). Homes
+is retired into another record of its git directory, and rung 2 then
+passes over it, as its `checkout_retired` rows say (ENG-215). Homes
 are indexed by project, so a session's selection is one indexed join and
 a merge is one project row.
 
@@ -2128,8 +2140,7 @@ Each is a control row of its own, written whatever the telemetry setting
   inode number with another birth time (a restore that got the number
   back, decision B20): the stored key takes the birth time read now, so
   the view is live by it afterwards.
-- `checkout_retired`: a checkout unseen for 180 days, out of health; or
-  one retired into another record of its git directory (`into`, the
+- `checkout_retired`: a checkout retired into another record of its git directory (`into`, the
   record kept, and `evidence`, the heal or the declaration: ENG-215).
 - `token_superseded`: a token history disagrees with, left out of the
   tally.
@@ -2295,7 +2306,7 @@ only: a capture with the token write off.
   resolution leaves the folder as a session's first sight there leaves
   it: a provisional project, a checkout with a view at that folder, and
   an open `one_witness` question naming the part, which `project
-  pending`, the health report and `project show` of the part list, and
+  pending` and `project show` of the part list, and
   which only sessions at that folder are asked, each that one question,
   without birth time too (ENG-219, ladder rung 2). The records after it
   find that view as their root and keep the home it replaced
@@ -2318,8 +2329,7 @@ only: a capture with the token write off.
   A store migrated before this rule keeps its homes, since the migration
   homes only records with none: a record `cwd_in_root` homed in what is
   now a part's folder stays with the enclosing project, whose records a
-  part's sessions receive unless the part has a boundary. `project why
-  <record>` shows the rule, and `memory move <record> --project <part>`
+  part's sessions receive. `project why <record>` shows the rule, and `memory move <record> --project <part>`
   moves it.
 
 Every rule is stored with the prefix `migration:`. The run is one store
@@ -2495,17 +2505,12 @@ down a pool it did not prove.
 verified=True)`, and `bettermemory memory verify` runs it with evidence
 named. Other bodies in the package are the command line's
 (`cli/_curate.py`, which builds one `ToolHandlers` for the call and turns
-a refusal into one line and exit 2): `handlers/conflicts.py`,
-`handlers/acknowledge_miss.py` and `handlers/standing.py` behind
+a refusal into one line and exit 2): `handlers/conflicts.py`
+and `handlers/standing.py` behind
 `bettermemory review`, `handlers/questions.py` (an answer to a membership
 question, a merge undone) behind `bettermemory project`, and
 `handlers/restore.py`, whose trust check `tombstones restore` runs.
-`handlers/admin.py`, `handlers/episode.py`, `handlers/episode_write.py`,
-`handlers/episode_handoff.py`, `handlers/record_use.py`,
-`handlers/scope_toggle.py`, `handlers/tombstones.py`, `handlers/health.py`
-and `handlers/rename_scope.py` served the tools the cut to five retired
-and are not reached any more; they stay until the native port, which is
-compared with them, drops its copies. `handlers/_guard.py` is the guard on a
+`handlers/_guard.py` is the guard on a
 change to a standing memory, which reads the user's words for it
 (`said`) for every door that makes one. `handlers/_shared.py` holds
 what all of them reach for (payload validation, use-token settlement,
@@ -2549,6 +2554,11 @@ caller's repo), and duplicate and tombstone dedup.
 whose `key:` slot it takes, what it replaces or disagrees with on a value
 (`supersession.py`), and the rules it is the opposite of
 (`opposition.py`), among the memories that apply where the caller stands.
+A rule that says one of them in other words is counted on it
+(`restating.py`), and what a change told in free words may be about is
+named (`told_change.py`). An edit is read against the rules by the same
+check (`standing_review.py`), and so are a restore and a move
+(`rules_broken.py`).
 `review.py` decides on that and the three scores the call carries. The
 commit checks under the write lock that nothing changed since the decision
 was read that bears on it, and the write is decided again when something did
@@ -2574,8 +2584,8 @@ makes and the key ring's binding, `store_records.py` the record,
 standing-answer and tombstone methods, `store_journal.py` the
 episode journal, `store_tables.py` verifications, conflicts, imports
 and quarantine, `store_membership.py` the membership tables' rows,
-`store_events.py` the telemetry rows, the event reads and the log's
-refold and verification, `store_provenance.py` the provenance labels
+`store_events.py` the telemetry rows and the event reads,
+`store_fold.py` the check of the log and the tables, `store_provenance.py` the provenance labels
 and the trust reads, and `store_index.py` the reads behind search
 and the document frequency memo.
 `origin.py` stamps where the write happened, in an `Origin`
@@ -2621,15 +2631,16 @@ whose origin follows a `.git` file to a git directory kept apart that no
 record names the folder for resolves its caller, whose capture makes
 the record, and captures the origin again (`origin.follow_unsettled`).
 No capture of such a follow is kept, so where the state directory
-refuses the record every capture there runs git: four processes, 37 ms
-against 0.6 ms for a kept capture on the author's machine.
+refuses the record every capture there runs git, in three processes, where
+a kept capture takes 0.6 ms on the author's machine.
 
 **Read path.** `handlers/search.py` and `handlers/show.py` read the
 pool the store's FTS5 index draws (`handlers.search.resolve_search_pool`),
 each noting in the log when another session changed what it showed while
 it ran (`handlers/sight.py`), into `search.py`, the ranker, with `expansion.py` kept for the retrieval
 bench's expansion arm. `search.py` re-exports its family: the tokenizer
-and the text the index stores (`search_lexicon.py`), the keyword and
+and the text the index stores (`search_lexicon.py`), the other spellings
+of a query's words (`word_forms.py`), the keyword and
 BM25 scorers it fuses (`search_bm25.py`), the conversational lane's
 temporal reading and the per-hit labels (`search_lane.py`), write-time
 dedup (`search_dedup.py`) and the query-side steps (`search_steps.py`).
@@ -2680,14 +2691,11 @@ its clearer with `_caches.py`, and `_caches.clear_all` empties them.
 
 **Telemetry.** `events.py` is the recorder every handler records
 through; each event is a row of the store's log. `audit.py` and
-`attribution.py` turn the rows into silent-miss and use telemetry;
-`eval.py` computes the effectiveness rates (`cli/eval.py`), with its
-model in `eval_model.py`, the walk and the counts behind the rates in
-`eval_rates.py` and its renderers in `eval_render.py`; `health.py` is
-the rollup `bettermemory health` prints (`cli/health_cmd.py`),
-with its report model in `health_model.py`, the event-log arithmetic in
-`health_stats.py`, the recommendations it distills in
-`health_recommend.py` and its renderers in `health_render.py`.
+`attribution.py` turn the rows into silent-miss and use telemetry.
+`sessions.py` tells from the rows which sessions belong together and
+where the one before this ended. Nothing in the package reports rates
+over the log: `bench/surface_use.py` counts how much of what the hooks
+showed was used ([eval.md](eval.md)).
 
 **Hooks.** `bettermemory hook session-start|stop|prompt|pre-tool` runs the
 standard-library client in `_daemon_client.py`, which posts the hook's
@@ -2725,6 +2733,8 @@ what the brief shows (`brief_select.py`) and how it prints
 (`brief_text.py`), the pieces of its selection, the compact signal's
 reads and the orphan notice (`recall_brief.py`), the prompt recall's
 steps that read the log, probe and record its rows (`recall_prompt.py`),
+what the log says a session has seen (`recall_seen.py`), what the files say
+against a memory about to be shown (`recall_checked.py`),
 the opening a session missed (`recall_opening.py`),
 the probe both hooks run with the Stop's settlement
 (`recall_settle.py`) and what a hook endpoint answers
@@ -2747,7 +2757,7 @@ server as this window's own: the SessionStart's `source` says so, on its
 `session_brief` row or, when it showed no brief, on a `segment_opened`
 row, which a resume and a fork leave for this alone. The other id's
 hooks must have gone quiet before that start (`sessions.runs_beside`,
-which the eval's surfaces section reads a stamp by too), and what the
+which `bench/surface_use.py` reads a stamp by too), and what the
 server did before it is the older conversation's and counts as nothing
 seen here. A hook's log window is led by that row when it is older
 (`sessions.join_window`). Its costs: when another window in the same
@@ -2756,24 +2766,19 @@ alike until that window's next hook row, so the bridge sets both aside
 once both have written since the clear (a missed join) and takes the
 other window's while it alone has (a foreign join); and a server that
 stamps no id is still joined by its checkout.
-`recall_counters.py` and `recall_review.py` are the surface's
-measurement: the eval's surfaces section and `bettermemory recall
-review` and `recall grade` (`cli/recall_cmd.py`).
 
 **The write's decision and session capture.** `review.py` holds the three
 questions, the thresholds, the answers' parser and the pure decision, with
 `handlers/write.py` as the daemon's side of it (the `review_issued` row,
 the refusals and the commit), `handlers/write_settle.py` as what the
 store settles by itself, `handlers/standing_review.py` as the same check
-on an update that makes a rule, and
-`review_samples.py` and `review_counters.py` as its grading surface
-(`cli/review_cmd.py`, which also carries `review conflicts`, `misses` and
-`standing`). `capture.py` is session capture's bar, its
+on an update that makes a rule. `cli/review_cmd.py` carries `review
+conflicts` and `review standing`. `capture.py` is session capture's bar, its
 instruction and its batches on the log; `capture_hook.py` is the Stop
 endpoint's capture half, when a turn end asks the chat model to save
 the stretch since its last capture and how the batch settles;
 `capture_review.py` is `bettermemory
-capture` (`cli/capture_cmd.py`): review, undo, sample and grade.
+capture` (`cli/capture_cmd.py`): review and undo.
 
 **Membership.** `membership.py` is the model: the `Membership` class
 over the store, with `why`, and its family, whose records, lines and
@@ -2782,8 +2787,8 @@ rows it re-exports and whose method groups it binds by name:
 declarations and the writes made where nothing could be read,
 `membership_lines.py` the questions' lines, `membership_records.py` the
 records, `relation` and the surface table, `membership_rows.py` their
-table rows, `membership_queries.py` run-state and anchoring, homes and
-health, and `membership_portable.py` export and import. `location.py`
+table rows, `membership_queries.py` run-state, anchoring and
+homes, and `membership_portable.py` export and import. `location.py`
 captures where a caller stands, from files, and resolves it under a
 per-location lock, and `location_git.py` holds its readers: git's
 discovery and remotes, the `Capture` model and its token codec, the
@@ -2869,8 +2874,7 @@ directories), `githead.py` (HEAD and the ref it names, read from the
 repository files), `_paths.py` (whether one recorded path lies at or
 below another), `claude_paths.py` (where Claude Code keeps its files on
 this host, the one answer `init`, `doctor`, `posture` and
-`sandbox_settings` read, and the transcripts directory `recall_review`
-and `review_samples` read) and `_caches.py` (the cache registry). Nothing
+`sandbox_settings` read) and `_caches.py` (the cache registry). Nothing
 in this group imports a handler or the store, and
 a new cross-cutting concept belongs here, not in a cycle.
 
@@ -2912,10 +2916,16 @@ could leave the head naming a row the log no longer held, read as
 plain `fsync`. On macOS that does not force the drive's own cache
 (neither `F_FULLFSYNC` nor `PRAGMA fullfsync` is used), so a drive that
 loses or reorders its cache on power loss is outside the promise, the
-same level the head file and the key ring already have. A store whose
-WAL switch failed and that runs a rollback journal is also outside it:
-there the commit point is the journal's removal, which SQLite syncs
-into its directory only at `synchronous = EXTRA`.
+same level the head file and the key ring already have. On a file system
+without WAL the store runs a rollback journal, where the commit point is
+the journal's removal: that SQLite syncs into its directory only at
+`synchronous = EXTRA`, so the connection is set to that there.
+
+A step that fails takes back all it wrote and nothing else. The outermost
+call owns the transaction and each call inside it is a savepoint, the
+membership model's too, so a caller that catches a failure and goes on
+commits no part of what failed. An error that made SQLite end the whole
+transaction ends the caller's as well: every later write in it is refused.
 
 The `meta` table also says which builds may read and write the store
 (ENG-107; CONTRIBUTING.md has the contract): `schema_version`, the major
@@ -3045,7 +3055,7 @@ there first, sets each row's two columns from its body and scopes (only
 the rows whose text changes are written), rebuilds the FTS5 table from
 them (`'rebuild'`), sets `meta`, and appends one `index_rebuilt` control
 row naming why, both fingerprints and the counts. No record changes, and
-the fold applies no `index_rebuilt` row. The fold (`store_events.refold`)
+the fold applies no `index_rebuilt` row. The fold (`store_fold.refold`)
 spells the index text with this build's tokenizer as it replays, so it
 compares a row's `body_fts` and `scopes_fts` only while the log names that
 tokenizer, where an edit of the text alone reads as tampering; while
@@ -3122,7 +3132,6 @@ provides:
 ```text
 bettermemory try                   # offline staleness demo
 bettermemory init --client X       # register with a client (idempotent)
-bettermemory health                # the health report
 bettermemory tombstones list       # removed memories; restore, prune
 bettermemory rename-scope OLD NEW  # rename a scope everywhere
 bettermemory rollback --by-actor X # remove one actor's writes
@@ -3140,10 +3149,8 @@ bettermemory doctor                # read-only self-check of the install
 bettermemory security audit        # file modes, key, sandbox; sandbox, scan
 bettermemory config check          # the config's lines; path, show
 bettermemory completion bash       # a completion script; zsh, fish
-bettermemory eval                  # the three metrics, with CIs
-bettermemory review conflicts      # contradictions; misses, standing, samples, grade
-bettermemory recall review         # grade what the hooks showed; recall grade
-bettermemory capture review        # session capture's batches; undo, sample, grade
+bettermemory review conflicts      # contradictions; review standing: memories nobody called a rule
+bettermemory capture review        # session capture's batches; undo
 bettermemory project list          # projects; show, why, pending, answer, join, unjoin, new, init
 bettermemory memory move ID --project P  # re-home one record
 bettermemory membership migrate    # build the membership tables; export, import
@@ -3192,8 +3199,6 @@ the decision it serves:
   keeps tombstones when no `--older-than` is given (0: the flag is
   required).
 - `[scopes] allowed = []`: which scopes a write may carry.
-- `[scopes] typo_exceptions = []`: which look-alike scopes are the
-  owner's on purpose, so the health check stops flagging them.
 - `[policy] forbid_force = false`: whether the agent may skip the
   duplicate gates with `force=true`.
 - `[policy] forbid_acknowledge = []`: which gates the agent may not wave
@@ -3231,14 +3236,12 @@ the decision it serves:
 - `[membership] strict = false`: whether a join resting on shared
   history asks first.
 
-Since 9.0.0rc20 eleven `[behavior]` keys are fixed values, not
+Since 9.0.0rc20 eight `[behavior]` keys are fixed values, not
 settings (`config.FIXED_SETTINGS`): `default_max_results` (5),
 `recency_boost_half_life_days` (30.0), `conversational` (true),
-`search_mode` (`"hybrid"`), `heavily_used_min_applied` (3),
-`cold_endorsement_ratio_threshold` (0.0), `verification_stale_days`
-(30), `max_content_bytes` (1000000), `max_takeaway_bytes` (4096),
-`max_scopes_per_write` (64) and `min_content_tokens` (0). A config.toml
-or managed file that still carries one loads; the loader drops the line
+`search_mode` (`"hybrid"`), `verification_stale_days` (30),
+`max_content_bytes` (1000000), `max_scopes_per_write` (64) and
+`min_content_tokens` (0). A config.toml or managed file that still carries one loads; the loader drops the line
 unread and logs nothing, a managed line pins nothing, and only
 `bettermemory config check` names it, as a note that leaves the exit
 code 0, with the fixed value and, when the file's differs, that the

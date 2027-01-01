@@ -18,7 +18,7 @@ its ``id`` and ``project`` replaced; spelled by `enc`) and ``tables``
 model, on a log of ``[kind, payload text]`` rows numbered from 1 and the
 store id ``S1``. A step is ``s``, one of:
 
-- ``["settled", pid, tenant]``, ``["first", pid]``,
+- ``["settled", pid]``, ``["first", pid]``,
   ``["minted_on", pid, aliases, fetched]``,
   ``["declared", pid, q, clones, full]`` (clones as ``[id, project]``),
   ``["says", kind, payload text, at, own, [p, q]]`` and
@@ -118,7 +118,7 @@ def _call(m: Any, s: list[Any]) -> tuple[Any, Any]:
     stub = m._store
     f = s[0]
     if f == "settled":
-        return ma._settled(m, s[1], s[2]), None
+        return ma._settled(m, s[1]), None
     if f in ("first", "minted_on"):
         if f == "first":
             r = _set(ma._first_remotes(m, s[1]))
@@ -208,13 +208,13 @@ def _tables() -> dict[str, Any]:
         _p("P3"),
         _p("P4"),
         _p("P5", provisional="Q1"),
-        _p("P6", tenant="T"),
+        _p("P6"),
         _p("P7", parent="P1"),
         _p("P8", folder=1),
-        _p("P9", boundary=1),
+        _p("P9"),
         _p("P10", merged_into="P2"),
         _p("P11", merged_into="P1"),
-        _p("P12", tenant="T", provisional="Q1"),
+        _p("P12", provisional="Q1"),
     ]
     proposals = [
         _q("Q1", "first_sight", ["P1", "P2"]),
@@ -780,8 +780,8 @@ def _direct_cases() -> list[dict[str, Any]]:
         ["moved_into", "home_put", "{}", "P1", _F],
         mv(mine, "P1", _F, "home_puts"),
     ]
-    settled = [["settled", f"P{i}", t] for i in range(1, 13) for t in (None, "T")]
-    settled.append(["settled", "P99", None])
+    settled = [["settled", f"P{i}"] for i in range(1, 13)]
+    settled.append(["settled", "P99"])
     committed = [
         ["committed", None, 5, [3, 9, ["a"]]],
         ["committed", None, 0, [None, 0, None]],

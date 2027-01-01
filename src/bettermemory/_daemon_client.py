@@ -186,7 +186,7 @@ def hook_budget_seconds(event: str) -> float:
 #: signal, and how long it then waits again: the part of a stop the daemon
 #: bounds itself, `daemon.GRACEFUL_SHUTDOWN_SECONDS` (20 s for the
 #: requests in flight) plus `daemon.WORKERS_CLOSE_SECONDS` (10 s for the
-#: workers' join, both pools under one deadline), after which it
+#: workers' join, every pool under one deadline), after which it
 #: interrupts what still runs. A job in a step the interrupt does not
 #: reach (`UNINTERRUPTED_STEP_SECONDS`) holds the stop past that, and the
 #: daemon gives the lock back only once its workers have ended; the second
@@ -204,7 +204,14 @@ SHUTDOWN_TIMEOUT_SECONDS = 30.0
 #: pins it to those timeouts.
 UNINTERRUPTED_STEP_SECONDS = 20.0
 _POLL_SECONDS = 0.02
-_STDIN_CAP_BYTES = 1 << 20
+#: The most of the harness's stdin a hook reads. A payload carries the whole
+#: file a Write is about to make or a whole pasted log, so it is much more than
+#: what is posted: of a tool call only the fields the daemon reads, and of a
+#: long text its two ends (`_POSTED_TEXT_CHARS`).
+_STDIN_CAP_BYTES = 64 << 20
+#: The most characters of a prompt or a reply that go to the daemon. The probe
+#: reads the first and the last 1,000 of a prompt.
+_POSTED_TEXT_CHARS = 150_000
 _STATE_KEYS = ("pid", "port", "token", "version", "store", "started")
 
 #: The exit status of a daemon that found its store already served: another
@@ -229,9 +236,9 @@ def resolve_state_dir() -> Path:
     override = os.environ.get(STATE_DIR_ENV)
     if override:
         return Path(override).expanduser()
-    import platformdirs
+    from ._paths import app_folder
 
-    return Path(platformdirs.user_state_dir("bettermemory"))
+    return app_folder("state")
 
 
 def _folded_entry(directory: str, name: str, entries: list[str]) -> str | None:
@@ -1577,12 +1584,11 @@ def resolved_store_path() -> Path:
     is read here directly, expanded and resolved as the config reads it,
     and no config is loaded: a hook run with it set imports neither the
     config module nor what it imports. The variable unset, the config is
-    loaded and its rule decides, exactly as before.
+    loaded and its rule decides.
 
-    With the variable set, what a config load did here no longer happens.
-    A malformed config no longer stops a hook, or `bettermemory up`,
-    `down` or `status`, before they reach a running daemon. The default
-    config file is not created here (a daemon a hook or `up` starts loads
+    With the variable set, a malformed config stops no hook, no shim and no
+    `bettermemory up`, `down` or `status` from reaching a running daemon. The
+    default config file is not created here (a daemon a hook or `up` starts loads
     the config and creates it), and the config's notices, a store under a
     system directory or a key a release removed, are not logged here (that
     daemon logs them to its log file). A malformed config still stops a
@@ -1653,12 +1659,28 @@ def _read_stdin_payload() -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     if len(raw) > _STDIN_CAP_BYTES:
-        return {}
+        raise ValueError(f"the hook's input is over {_STDIN_CAP_BYTES >> 20} MB")
     try:
         payload = json.loads(raw.decode("utf-8", errors="replace") or "{}")
     except ValueError:
         return {}
-    return payload if isinstance(payload, dict) else {}
+    if not isinstance(payload, dict):
+        return {}
+    for name in ("prompt", "last_assistant_message"):
+        text = payload.get(name)
+        if not isinstance(text, str) or len(text) <= _POSTED_TEXT_CHARS:
+            continue
+        if name == "prompt":
+            # Pastes make a prompt long, and cut in two one has no end: they
+            # go whole, as the daemon would take them out.
+            from .owner_prompt import probe_text
+
+            text = probe_text(text, cut=False)
+        if len(text) > _POSTED_TEXT_CHARS:
+            half = _POSTED_TEXT_CHARS // 2
+            text = f"{text[:half]}\n{text[-half:]}"
+        payload[name] = text
+    return payload
 
 
 def _parse_hook_argv(argv: list[str]) -> tuple[str | None, dict[str, Any], bool]:
@@ -1800,18 +1822,6 @@ def _failure(exc: Exception) -> str:
     return f"{exc.__class__.__name__}: {exc}"
 
 
-#: The command the daemon names when it refuses an 8.x directory
-#: (`store_schema.refuse_unmigrated_v8`), and what a session is told of it.
-_MIGRATE = "`bettermemory migrate v8`"
-_NOT_IMPORTED = (
-    "[bettermemory] No memory is available in this session: the memories "
-    "bettermemory 8 kept are not imported into version 9 yet. Tell the user to "
-    f"close the other sessions and run {_MIGRATE} in a terminal (with the Claude "
-    "Code plugin: `uvx bettermemory@latest migrate v8`). Nothing is lost: the old "
-    "files are left as they are."
-)
-
-
 def _write_block(text: str) -> None:
     """Write `text` to stdout as UTF-8, whatever encoding Python gave the
     stream: to a pipe on Windows that is the computer's code page, which has
@@ -1886,7 +1896,8 @@ def hook_main(argv: list[str]) -> int:
     try:
         payload = _read_stdin_payload()
         payload.update(flags)
-        payload.setdefault("cwd", os.getcwd())
+        with contextlib.suppress(OSError):  # this process's folder may be gone
+            payload["cwd"] = payload.get("cwd") or os.getcwd()
         if event == "pre-tool" and not _pre_tool_worth_posting(payload):
             return 0
         _location_probe(payload)
@@ -1923,10 +1934,13 @@ def hook_main(argv: list[str]) -> int:
         reply = _membership_rounds(state, event, payload, reply)
     except Exception as exc:  # noqa: BLE001 - the hook contract is exit 0
         print(f"bettermemory hook {event}: {_failure(exc)}", file=sys.stderr)
-        said = getattr(exc, "error", None)
-        if event == "session-start" and not quiet and _MIGRATE in str(said):
-            # Stderr is shown to nobody when a hook ends with 0.
-            print(_NOT_IMPORTED)
+        if event == "session-start" and not quiet:
+            from ._store_refusal import no_memory_said
+
+            told = no_memory_said(exc)
+            if told is not None:
+                # Stderr is shown to nobody when a hook ends with 0.
+                _write_block(told)
         return 0
     # A hook's JSON for the harness (the Stop's capture instruction) is
     # printed even under --quiet, and alone: Claude Code reads stdout as

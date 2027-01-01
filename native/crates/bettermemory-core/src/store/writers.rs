@@ -295,7 +295,7 @@ fn py_value(v: &SqlValue, column: &'static str) -> Result<PyValue, RecordWriteEr
         SqlValue::Integer(i) => PyValue::int(i128::from(*i)),
         SqlValue::Real(f) => PyValue::Float(*f),
         SqlValue::Text(t) => PyValue::str(t),
-        SqlValue::Blob(_) => {
+        SqlValue::Blob(_) | SqlValue::NotText(_) => {
             return Err(RecordWriteError::NotPorted(WriterNotPorted::Blob(column)))
         }
     })
@@ -320,6 +320,110 @@ fn one_row(conn: &Connection, select: &str, key: &str) -> Result<Option<Row>, Re
         columns.push((name.clone(), sql_value(row.get_ref(i)?)?));
     }
     Ok(Some(Row { columns }))
+}
+
+/// What the log says of a row that a write is to keep.
+enum Stands {
+    /// What the row says, or nothing that can be checked here.
+    AsLogged,
+    /// This instead: the row was changed in the store's file.
+    Otherwise(Vec<(String, SqlValue)>),
+    /// Nothing: the row was put in the store's file.
+    Planted,
+}
+
+/// `is_planted` and `logged_instead` of the row `row` of `id`. Not under
+/// `strict_provenance`, which also distrusts what another machine's key
+/// signed before this one's: that is no reason to refuse its owner's edit.
+fn stands(
+    tx: &mut Transaction<'_>,
+    kind: &str,
+    id: &str,
+    row: &Row,
+) -> Result<Stands, RecordWriteError> {
+    let ring = tx.store_mut().ring();
+    let keys = super::keys::load_key_ring(&ring.keys_dir, &ring.store_id).map_err(|e| {
+        RecordWriteError::NotPorted(WriterNotPorted::Provenance(format!("the key ring: {e:?}")))
+    })?;
+    let source = super::provenance::ConnSource(tx.connection());
+    let reader = super::provenance::Provenance::new(&source, &keys, true, false)
+        .map_err(provenance_failed)?;
+    if reader
+        .row_stands(id, kind, row)
+        .map_err(provenance_failed)?
+        != Some(false)
+    {
+        return Ok(Stands::AsLogged);
+    }
+    let logged = reader
+        .logged_instead(id, kind, row)
+        .map_err(provenance_failed)?;
+    Ok(logged.map_or(Stands::Planted, Stands::Otherwise))
+}
+
+/// `is_planted`: was `row` put in the store's file, or changed there, around
+/// bettermemory?
+pub(super) fn is_planted(
+    tx: &mut Transaction<'_>,
+    kind: &str,
+    id: &str,
+    row: &Row,
+) -> Result<bool, RecordWriteError> {
+    Ok(!matches!(stands(tx, kind, id, row)?, Stands::AsLogged))
+}
+
+/// `_stands_planted`: [`is_planted`] of the memory `id`.
+fn stands_planted(tx: &mut Transaction<'_>, id: &str) -> Result<bool, RecordWriteError> {
+    let row = one_row(tx.connection(), "SELECT * FROM memories WHERE id = ?", id)?;
+    row.map_or(Ok(false), |row| is_planted(tx, "memory_put", id, &row))
+}
+
+/// `_refuse_unaccounted`: UnaccountedError for such a row, before each write
+/// that keeps what it says, since that would sign it.
+pub(super) fn refuse_unaccounted(
+    tx: &mut Transaction<'_>,
+    id: &str,
+) -> Result<(), RecordWriteError> {
+    if !stands_planted(tx, id)? {
+        return Ok(());
+    }
+    Err(refused(
+        "UnaccountedError",
+        format!(
+            "memory {id} does not stand as the store's log has it: it was put in, or changed, \
+             in the store's file around bettermemory. Nothing was written. Remove it with \
+             memory_remove; after one with restorable=True and a reason, `bettermemory \
+             tombstones restore {id}` brings it back as the log has it"
+        ),
+    ))
+}
+
+/// `_as_removed`: the tombstone row as the memory was removed. What was
+/// changed in the store's file since is as the log has it, and a row the log
+/// knows no removal of is refused.
+fn as_removed(tx: &mut Transaction<'_>, id: &str, row: Row) -> Result<Row, RecordWriteError> {
+    match stands(tx, "tombstone_put", id, &row)? {
+        Stands::AsLogged => Ok(row),
+        Stands::Otherwise(logged) => Ok(with_logged(row, logged)),
+        Stands::Planted => Err(refused(
+            "UnaccountedError",
+            format!(
+                "removed memory {id} was put in the store's file around bettermemory: the log \
+                 has no removal of it, so it isn't restored. Save what it says as a new memory \
+                 if you recognise it"
+            ),
+        )),
+    }
+}
+
+/// `row` with what the log has in its place.
+fn with_logged(mut row: Row, logged: Vec<(String, SqlValue)>) -> Row {
+    for (name, value) in logged {
+        if let Some(slot) = row.columns.iter_mut().find(|(column, _)| *column == name) {
+            slot.1 = value;
+        }
+    }
+    row
 }
 
 /// The `removed_reason` of the id's tombstone, as `str()` spells it in an
@@ -418,6 +522,9 @@ fn put_in(
         &id,
     )?;
     // `provenance or str(existing["provenance"])`, then `or LOCAL`.
+    if existing.is_some() && provenance.is_none() {
+        refuse_unaccounted(tx, &id)?;
+    }
     let mut label: Option<PyStr> = provenance.map(|p| unicode::cps(&p));
     let mut name: PyValue = filename.map_or(PyValue::None, PyValue::str);
     if let Some(row) = &existing {
@@ -515,7 +622,7 @@ fn tombstone_in(
     session: Option<&str>,
     now: Option<DateTime>,
 ) -> Result<Tombstone, RecordWriteError> {
-    let Some(row) = one_row(tx.connection(), MEMORY_ONE, memory_id)? else {
+    let Some(mut row) = one_row(tx.connection(), MEMORY_ONE, memory_id)? else {
         if let Some(gone) = removed_reason(tx.connection(), memory_id)? {
             let mut message = unicode::cps(&format!("memory {memory_id} was removed: "));
             message.extend(gone);
@@ -526,6 +633,11 @@ fn tombstone_in(
             unicode::cps(memory_id),
         ));
     };
+    // Of one that was changed in the store's file the tombstone keeps what the
+    // log says.
+    if let Stands::Otherwise(logged) = stands(tx, "memory_put", memory_id, &row)? {
+        row = with_logged(row, logged);
+    }
     let memory = rows::memory(&row).map_err(RecordWriteError::Record)?;
     let removed = match now {
         Some(t) => t,
@@ -931,6 +1043,7 @@ fn update_in(
         n.verified_absent_path_targets = c.verified_absent_path_targets.clone();
         n.claims = c.claims.clone();
         n.verified_head = c.verified_head.clone();
+        n.verified_blobs = c.verified_blobs.clone();
     }
     // An edit made from what was read before a forget would bring the link's
     // note back.
@@ -1313,6 +1426,7 @@ fn mark_verified_in(
             current_updated: existing.fields.updated,
         });
     }
+    refuse_unaccounted(tx, memory_id)?;
     let now = tx.wall_now()?;
     let dumped = existing.dump();
     let PyValue::Dict(items) = &dumped else {
@@ -1361,6 +1475,8 @@ fn mark_verified_in(
         set("claims", PyValue::List(py_list(v)?));
     }
     set("verified_head", head.clone());
+    // They belong to the stamp's commit, and no caller here reads the files.
+    set("verified_blobs", PyValue::None);
     let new = Memory::from_payload(&PyValue::Dict(items))
         .map_err(|e| write_error(home::record_refusal(e)))?;
     let row = one_row(
@@ -1422,6 +1538,13 @@ fn corroboration_in(
         if corroborated(tx, memory_id, s)? {
             return Ok(None);
         }
+    }
+    if stands_planted(tx, memory_id)? {
+        // A repetition vouches for nothing that somebody put into the file.
+        return Ok(match session {
+            Some(_) => None,
+            None => Some(existing),
+        });
     }
     let mut bumped = existing;
     bumped.corroborations = plus_one(&bumped.corroborations);
@@ -1769,12 +1892,11 @@ pub(super) fn relink(
 /// `_put_relinked` (706-741) inside `tx`: each record of `sources` (its
 /// id, then the record whose rows it puts back, in the mapping's order)
 /// put again unchanged with the relink mark, unless its label reads
-/// `unaccounted` or its rows carry fields this build does not define (a
-/// payload nested past the parser's limit there raises RecursionError and
-/// the transaction writes nothing), or it is no longer active. The labels
-/// are read once, before any put, on the transaction's own connection,
-/// verified under the ring's current key (the writer's), with the
-/// caller's `strict_provenance` and refold's ids. Returns the ids put.
+/// `unaccounted` or its rows carry fields this build does not define, or it
+/// is no longer active. The labels are read once, before any put, on the
+/// transaction's own connection, verified under the ring's current key (the
+/// writer's), with the caller's `strict_provenance` and refold's ids.
+/// Returns the ids put.
 ///
 /// In a paired store a record that was changed in the file is left as well:
 /// put again it would be in the log, and go to the other devices.
@@ -1809,10 +1931,8 @@ pub(crate) fn put_relinked(
         if label.is_some_and(|(_, l)| l == super::provenance::UNACCOUNTED) {
             continue;
         }
-        let unknown =
-            super::fold::unknown_record_fields_raising(tx.connection(), &PyValue::str(source_id))?
-                .map_err(py_failed)?;
-        if !unknown.is_empty() {
+        let source = PyValue::str(source_id);
+        if !super::fold::unknown_record_fields(tx.connection(), &source)?.is_empty() {
             continue;
         }
         let Some(row) = one_row(tx.connection(), MEMORY_ONE, source_id)? else {
@@ -1960,6 +2080,7 @@ fn restore_in(
             unicode::cps(memory_id),
         ));
     };
+    let row = as_removed(tx, memory_id, row)?;
     let memory = restored(&row, |_, _| Ok(()))?;
     let filename = py_value(column(&row, "filename")?, "filename")?;
     put_restored(tx, &ring, reads, &memory, filename, session)?;
@@ -2004,6 +2125,7 @@ fn restore_trimmed_in(
             format!("no tombstone with id {memory_id}"),
         ));
     };
+    let row = as_removed(tx, memory_id, row)?;
     let memory = restored(&row, |dead, items| {
         let gone = match trim.drop_claims {
             Some(v) => py_set(v)?,
@@ -2052,6 +2174,7 @@ fn restore_trimmed_in(
         }
         if trim.drop_verified_head.is_some_and(home::truthy) {
             set_field(items, "verified_head", PyValue::None);
+            set_field(items, "verified_blobs", PyValue::None);
         }
         Ok(())
     })?;

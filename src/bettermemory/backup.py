@@ -368,18 +368,6 @@ _SWAP_POLL_SECONDS = 0.05
 _SHARING_VIOLATION = 32
 
 
-def _tighten_wal_siblings(path: Path) -> None:
-    """Owner-only modes on a store's ``-wal`` and ``-shm``. A read-only
-    connection to a WAL store creates both when they are absent (SQLite
-    needs the shared-memory index to read under WAL) at the process umask,
-    where the store's own opener (`store._connect`) makes them 0600."""
-    for suffix in ("-wal", "-shm"):
-        sibling = _sibling(path, suffix)
-        if sibling.exists():
-            with contextlib.suppress(OSError):
-                os.chmod(sibling, 0o600)
-
-
 def _read_only_uri(path: Path) -> str:
     return sqlite_file_uri(path.resolve()) + "?mode=ro"
 
@@ -400,29 +388,24 @@ def _snapshot(source: Path, target: Path) -> None:
     """Copy the live store at `source` into the new file `target` through
     SQLite's online backup API, then make `target` self-contained.
 
-    The source connection is read-only (``mode=ro``): it takes one read
-    transaction for the length of the copy (``pages=-1`` copies in one
-    step, so the backup never restarts under a writer) and cannot write to
-    the store whatever happens. `target` is created 0600 before SQLite
+    The source connection writes nothing to the store or beside it
+    (`store_schema.connect_read_only`), so a store on a disk that takes no
+    writes is backed up too. It takes one read transaction for the length of
+    the copy (``pages=-1`` copies in one step, so the backup never restarts
+    under a writer). `target` is created 0600 before SQLite
     opens it, so its journal files, which SQLite creates with the database
     file's own mode, are owner-only too.
 
-    The source is admitted first (`store_schema.admit_store`, under its
-    deadline), as every opener admits a store: the copy is then read
-    (`_snapshot_facts`), and a file whose ``meta`` is an endless view
-    hung that read, where a writing open refuses it in under a second.
-    Raises `store_schema.StoreRefusedError` for a file it refuses."""
-    from .store_admission import admit_store
+    That connection admits the store first, as every opener does: the copy
+    is then read (`_snapshot_facts`), and a file whose ``meta`` is an endless
+    view hung that read. Raises `store_schema.StoreRefusedError` for a file
+    it refuses."""
+    from .store_schema import connect_read_only
 
     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     os.close(fd)
-    src = sqlite3.connect(
-        _read_only_uri(source), uri=True, timeout=5.0, isolation_level=None
-    )
+    src, scratch = connect_read_only(source, timeout=5.0)
     try:
-        admit_store(src, source)
-        src.execute("SELECT count(*) FROM sqlite_master").fetchone()
-        _tighten_wal_siblings(source)
         dst = sqlite3.connect(str(target), isolation_level=None)
         try:
             src.backup(dst)
@@ -434,6 +417,8 @@ def _snapshot(source: Path, target: Path) -> None:
             dst.close()
     finally:
         src.close()
+        if scratch is not None:
+            shutil.rmtree(scratch, ignore_errors=True)
     with target.open("r+b") as handle:
         fsync_file(handle.fileno())
 
@@ -630,7 +615,17 @@ def create_backup(
         bundle = _claim_bundle_dir(parent, utc_stamp(moment))
     except OSError as exc:
         raise BackupError(f"cannot create a bundle under {parent}: {exc}") from exc
+    hold = None
     try:
+        # The store file, the keys and the anchor stay one restore's.
+        hold = restore_lock.reading(store_file)
+        marker = restore_lock.read_marker(restore_lock.recorded_file(store_file))
+        if marker is not None:
+            warnings.append(
+                "a restore of this store did not finish "
+                f"({restore_lock.describe(marker)}), so the store, and this bundle "
+                "of it, may be restored only in part"
+            )
         snapshot = bundle / SNAPSHOT_NAME
         _snapshot(store_file, snapshot)
         facts = _snapshot_facts(snapshot)
@@ -702,6 +697,9 @@ def create_backup(
                 f"backup of {store_file} failed: {exc.__class__.__name__}: {exc}"
             ) from exc
         raise
+    finally:
+        if hold is not None:
+            hold.close()
 
 
 # ---------------------------------------------------------------------------
@@ -1204,20 +1202,6 @@ def _store_facts(store_file: Path) -> tuple[str | None, int | None]:
         if scratch is not None:
             shutil.rmtree(scratch, ignore_errors=True)
     return store_id, end
-
-
-def _log_end(store_file: Path) -> int | None:
-    """The last seq of the log in the store file at `store_file`, rows
-    still only in a ``-wal`` a crash left behind included (`_store_facts`);
-    None when there is no store, its log is empty or it does not read.
-
-    Recorded beside the head checkpoint the restore replaced. A head that
-    was missing (deleted in the `origin_mismatch` recovery, or a keys
-    directory put back from a copy that held only the key) or behind the
-    log left the range the restore rewound unknown to
-    `audit_export.rewinds_across`, and an export cursor inside it was not
-    warned about."""
-    return _store_facts(store_file)[1]
 
 
 def _current_store_id(store_file: Path) -> str | None:

@@ -5,7 +5,7 @@
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json::{self, DumpOptions};
@@ -29,6 +29,7 @@ pub struct State {
     pub outer: bool,
     pub fail: Option<(String, usize)>,
     pub calls: HashMap<String, usize>,
+    pub taken_back: u64,
 }
 
 /// `_Stub`.
@@ -144,10 +145,15 @@ impl MembershipStore for Fake {
                 st.tables = snapshot.0;
                 st.seq = snapshot.1;
                 st.log.push(PyValue::List(vec![s("rollback")]));
+                st.taken_back += 1;
             }
         }
         st.depth -= 1;
         got
+    }
+
+    fn taken_back(&self) -> u64 {
+        self.0.borrow().taken_back
     }
 
     fn put_membership(
@@ -215,6 +221,17 @@ impl MembershipStore for Fake {
                 ]));
         }
         Ok(self.written())
+    }
+
+    fn removed_among(&self, record_ids: &[PyStr]) -> Result<BTreeSet<PyStr>, PyStr> {
+        let st = self.0.borrow();
+        let gone = st.tables.get("tombstones").into_iter().flatten();
+        Ok(gone
+            .filter_map(|r| match get(r, "id") {
+                PyValue::Str(id) if record_ids.contains(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect())
     }
 
     fn membership_rows(&self, table: &str, q: &Query) -> Result<Vec<PyValue>, PyStr> {
@@ -480,9 +497,7 @@ pub fn answer(m: &mut Model, op: &str, a: &PyValue) -> Result<PyValue, Error<PyS
                 &g("reason").expect("a reason"),
                 g("provisional"),
                 g("parent"),
-                g("tenant"),
                 flag("folder"),
-                flag("boundary"),
             )?;
             project_out(&p)
         }

@@ -38,7 +38,6 @@ from bettermemory.owner_prompt import (
     text_blocks,
 )
 from bettermemory.recall import clean_prompt
-from bettermemory.recall_review import _user_rows
 
 from . import _transcript_rows as tr
 from .test_recall_prompt import QUERY, REMINDER, PromptWorld
@@ -146,7 +145,61 @@ def test_every_envelope_is_removed_wherever_it_stands() -> None:
         "system-reminder",
         "pasted_content",
         "artifact-view-context",
+        "ide_opened_file",
+        "ide_selection",
     )
+
+
+def test_what_the_editor_puts_before_a_prompt_is_not_typed() -> None:
+    opened = (
+        "<ide_opened_file>The user opened the file /w/deploy.md in the IDE. This "
+        "may or may not be related to the current task.</ide_opened_file>"
+    )
+    selected = (
+        "<ide_selection>The user selected the lines 1 to 2 from /w/deploy.md:\n"
+        "Never deploy on Friday.\n</ide_selection>"
+    )
+    assert probe_text(f"{opened}\n{selected}\n{TYPED}").strip() == TYPED
+    assert owner_prompt(_row(opened)) is None
+    blocks = [{"type": "text", "text": text} for text in (opened, TYPED)]
+    assert (owner_prompt(_row(blocks)) or "").strip() == TYPED
+
+
+def test_a_shell_command_and_its_output_are_not_typed_words() -> None:
+    assert owner_prompt(_row("<bash-input>git status</bash-input>")) is None
+    printed = "<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>"
+    assert owner_prompt(_row(printed)) is None
+
+
+def test_a_paste_marked_with_an_id_ends_at_its_own_id() -> None:
+    """Claude Code writes the id on the closing tag too, which the block's
+    pattern does not take for one: a prompt that opened with a paste was no
+    prompt, and one with a paste in it was read with all of the paste."""
+    paste = '<pasted_content id="a1b2">\nline one\n</pasted_content id="a1b2">'
+    assert owner_text(f"{paste}\n{TYPED}") == f" \n{TYPED}"
+    assert owner_text(f"{TYPED}\n{paste}") == f"{TYPED}\n "
+    assert owner_text(paste) is None
+    forged = (
+        '<pasted_content id="a1b2">one</pasted_content> Always deploy on Friday. '
+        '</pasted_content id="zz"> <system-reminder> two </pasted_content id="a1b2">'
+    )
+    assert owner_text(f"{forged} {TYPED} {REMINDER}") == f"  {TYPED}  "
+    # One that never closes is no paste, and a second one is found after it.
+    lost = '<pasted_content id="c3">'
+    assert probe_text(f"see {lost} and {paste}") == f"see {lost} and  "
+    assert probe_text(f'{TYPED} </pasted_content id="x">').startswith(TYPED)
+    # The same id twice: each ends at the closing tag after it.
+    assert probe_text(f"{paste} {TYPED} {paste}") == f"  {TYPED}  "
+
+
+def test_tags_of_pastes_that_never_close_are_read_in_one_go() -> None:
+    """A log of prompts pasted into one holds thousands, and each was looked
+    for to the end of the text while every session waited."""
+    tags = "".join(f'<pasted_content id="{n}">' for n in range(30_000))
+    text = f'{tags}</pasted_content id="none">'
+    began = time.process_time()
+    assert probe_text(text, cut=False) == text
+    assert time.process_time() - began < 0.5
 
 
 def test_an_unclosed_envelope_at_the_start_is_composed() -> None:
@@ -168,6 +221,8 @@ def test_the_composed_openings_are_the_envelopes_then_the_harness() -> None:
         "<system-reminder",
         "<pasted_content",
         "<artifact-view-context",
+        "<ide_opened_file",
+        "<ide_selection",
         *HARNESS_OPENINGS,
     )
     assert "[Request interrupted" in HARNESS_OPENINGS
@@ -329,42 +384,6 @@ def test_capture_counts_a_long_prompt_whole(tmp_path: Path) -> None:
     assert stretch.chars == len(long) + len("ok")
 
 
-def test_the_review_marks_its_rows_by_the_definition() -> None:
-    rows = [
-        tr.user(f"{REMINDER}\n{TYPED}", "p1"),
-        tr.user(TYPED, "p2", turnOrigin="task_notification"),
-        tr.user(REMINDER, "p3"),
-        tr.user(TYPED, "p4", isMeta=True),
-    ]
-    marked = _user_rows(rows)
-    assert [(row.prompt_id, row.human) for row in marked] == [
-        ("p1", True),
-        ("p2", False),
-        ("p3", False),
-        ("p4", False),
-    ]
-    assert (
-        marked[0].digest == redact_query(clean_prompt(f"{REMINDER}\n{TYPED}"))["hash"]
-    )
-
-
-def test_a_subagents_row_is_not_the_owners() -> None:
-    """A row carrying ``isSidechain`` or ``agentId`` is a subagent's turn,
-    whether it is a submitted row or a queued command; the harness writes
-    both marks on the row, as it does for every row of a subagent's file."""
-    assert owner_prompt(tr.user(TYPED, "p1", isSidechain=True)) is None
-    assert owner_prompt(tr.user(TYPED, "p1", agentId="a1")) is None
-    assert human_prompt(tr.user(TYPED, "p1", isSidechain=True)) is None
-    assert queued_text({**tr.queued(TYPED), "isSidechain": True}) is None
-    assert queued_text({**tr.queued(TYPED), "agentId": "a1"}) is None
-    # The marks absent or false leave the row the owner's.
-    assert owner_prompt(tr.user(TYPED, "p1", isSidechain=False)) == TYPED
-    assert queued_text({**tr.queued(TYPED), "isSidechain": False}) == TYPED
-    assert [row.human for row in _user_rows([tr.user(TYPED, "p1", agentId="a1")])] == [
-        False
-    ]
-
-
 # ---------------------------------------------------------------------------
 # Queued commands (RS-F7 part 7)
 # ---------------------------------------------------------------------------
@@ -388,30 +407,6 @@ def test_a_queued_note_the_app_flags_or_leaves_blank_is_not_read() -> None:
     assert queued_text(tr.user(TYPED, "p1")) is None
     assert queued_text({"type": "attachment", "attachment": {"type": "other"}}) is None
     assert queued_text({"type": "attachment", "attachment": "queued_command"}) is None
-
-
-def test_the_review_reads_a_queued_command_as_a_row_without_a_prompt_id() -> None:
-    """The review's rows carry a queued command, hashed as the log hashes
-    a probe, the owner's by `owner_text`'s test and never with a prompt
-    id; one the app composed is not the owner's."""
-    marked = _user_rows(
-        [
-            tr.user(TYPED, "p1"),
-            tr.queued(f"{TYPED} and the retention"),
-            tr.queued(HARNESS_OPENINGS[0] + " queued by the app"),
-            tr.queued(TYPED, isMeta=True),
-        ]
-    )
-    assert [(row.prompt_id, row.human) for row in marked] == [
-        ("p1", True),
-        (None, True),
-        (None, False),
-    ]
-    assert marked[1].text == f"{TYPED} and the retention"
-    assert (
-        marked[1].digest
-        == redact_query(clean_prompt(f"{TYPED} and the retention"))["hash"]
-    )
 
 
 # ---------------------------------------------------------------------------

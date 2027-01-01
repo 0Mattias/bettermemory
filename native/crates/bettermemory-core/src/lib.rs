@@ -50,55 +50,6 @@
 //! - [`admission_handle`]: `admission.Admission` as one stateful handle:
 //!   the homes rows read once per id across clones and `on`, the
 //!   surface's memoized answers, and the crate's admission traits over it;
-//! - [`health_summary`]: `health_summary.py` whole: the default health
-//!   answer and the answer naming sections;
-//! - [`health_model`]: the report model of `health.py`, whole in three
-//!   units: the dead-weight, contradiction and hook-telemetry predicates,
-//!   the applied tiers, and the per-memory, per-marker, per-scope and
-//!   per-actor report types with their `to_dict`; the actor slices, the
-//!   verification, commit-drift and cross-repo debt rollups, the
-//!   cold-endorsement predicate and bucket, and the silent-miss types;
-//!   unit 3 (`health_model::report`): the recommendation and provenance
-//!   types and `HealthReport` with its `to_dict`;
-//! - [`health_stats`]: the rollup arithmetic of `health.py`
-//!   (`health_stats.py`), its first unit: `_StatsAccumulator`, the one walk
-//!   over the event log, with `_parse_silent_miss_event` and the
-//!   `_AccumulatorRollups` record it freezes;
-//! - [`health_recommend`]: `health_recommend.py` whole: the
-//!   recommendations distilled from a finished `HealthReport`, each kind
-//!   at its floor with the reference's texts, counts and capped ids;
-//! - [`health_render`]: `health_render.py` whole: `render_text`, the
-//!   report as the plain text `bettermemory health` prints, and
-//!   `render_json`, its dict as indented JSON;
-//! - [`eval_model`]: the eval family's model (`eval_model.py`), its first
-//!   two units: the defaults, `RateCI` with the Wilson interval, the two
-//!   row types, the `--since` and `--until` parsing and the window, and
-//!   the silent-miss readers of one event; unit 2 (`eval_model::rules`):
-//!   the threshold and widening rule registries, the sweep row, the
-//!   replayable-audit walk, `_probe_query_display` and the widening
-//!   detail types; and its last two, unit 1b (`eval_model::split`): the
-//!   surfaces' split on each show's rule with the membership delta, and
-//!   unit 3 (`eval_model::tools`): the tool-usage tables and
-//!   `ToolUsageRow`;
-//! - [`eval`]: `eval.py`, its first four units: `EvalReport` with its
-//!   `to_dict`; `compute_eval` and `_eval_report`, the report from the
-//!   walk, the audit tally and the cold rows; (`eval::sweep`) the
-//!   threshold sweep, the logged misses replayed under each rule; and
-//!   (`eval::usage`) the admin-recorded classification, the tool-usage
-//!   rollup and the report document;
-//! - [`eval_render`]: the eval family's renderers (`eval_render.py`), its
-//!   first unit: `render_text` for the rate trio with the review and
-//!   surfaces sections and the helpers it calls; and unit eval_render-3a:
-//!   `render_threshold_sweep_text`, and (`eval_render::markdown`) the
-//!   markdown report's cell escape, rate cell, counted phrases,
-//!   denominator note and recall surfaces section with its rule split;
-//!   and unit eval_render-3b: `render_tool_usage_text`, and the markdown
-//!   report's own sections with `render_report_markdown`;
-//! - [`eval_rates`]: `eval_rates.py` whole, the steps of
-//!   `eval.compute_eval`: the one walk of the event log with its search
-//!   and use counts, the audit telemetry resolved against the
-//!   invalidation markers, and the cold-endorsement rows;
-//! - [`health_roots`]: `health_roots.py`'s estate progress cursor;
 //! - [`float_repr`]: Python's `float.__repr__`, and `format` with `'.Nf'`
 //!   and `'g'` (`format_fixed`, `format_general`);
 //! - [`datetime`]: the datetime spellings and readings (`fromisoformat`
@@ -197,12 +148,6 @@
 //!   records, the text one related entry shows, the roster line, and the
 //!   answers with their readers, teaching errors and two checks, and the
 //!   pure write decision, its replacement IDs and its event fields;
-//! - [`review_counters`]: `review_counters.py` whole: its tables, its
-//!   field readers, the three row readers of the event log (`IssuedRow`,
-//!   `DecidedRow`, `GradeRow`) and `is_review_row`; the review chains with
-//!   the closing rule, their window, the per-bucket tally (`_Tally`),
-//!   `_share`, `_median` and `_iso_week`; and the review report
-//!   (`ReviewReport`, `compute_review_report`) by client, model and week;
 //! - [`mirror_format`]: the v8 file names and frontmatter the mirror
 //!   writes (`mirror_format.py` whole);
 //! - [`lexicon`]: the search tokenizer and its fingerprint;
@@ -377,9 +322,8 @@
 //!   the digest's mark from a `MarkSource`, and the one per-store memo of
 //!   sixteen answers the three callers share (`digest_memo`);
 //! - [`use_reads`]: the store's reads of its `use` rows and its
-//!   conflicts (`store_index.py` 863-1027): `pending_conflict_pairs`, and
-//!   `contradicted_at` and `negative_uses` through the per-store memo
-//!   `UseReads`;
+//!   conflicts (`store_index.py`): `pending_conflict_pairs`, and
+//!   `contradicted_at` through the per-store memo `UseReads`;
 //! - [`doctor_model`]: the model of `bettermemory doctor`
 //!   (`doctor_model.py` whole): the statuses with their rank and exit
 //!   codes, `Finding`, `Check`, the context a later check reads,
@@ -426,7 +370,7 @@
 //! - [`membership`]: the membership model over its store trait, units 1
 //!   to 3 (its state and plumbing, the projects with merges followed, the
 //!   members index, the witness, file-binding and checkout reads; the
-//!   witness, remote, file-binding, boundary and checkout writes; the
+//!   witness, remote, file-binding and checkout writes; the
 //!   views and their liveness, continuity, the checkout of an object
 //!   store, the history readings), unit 2b (the machine rows and the
 //!   proposals) and unit 4a (the sighting of a known checkout,
@@ -440,7 +384,7 @@
 //!   `membership::rung` (`_token_now`, `_token_read`, `_by_object`,
 //!   `_rung_two` of `membership_resolve.py`), the ladder's plan and leaves
 //!   in `membership::ladder` (`_liveness_plan`, `prefetch_liveness`,
-//!   `_enclosing`, `_filed_tenant`, `_folder_became_repository`), first
+//!   `_enclosing`, `_folder_became_repository`), first
 //!   sight and the silent join in `membership::sight` (`_first_sight`,
 //!   `_join`, with the unbuilt rungs as the trait `SightRungs`), rungs 5
 //!   and 6 in `membership::ask` (`_content_candidates`, `_ask`, `_new`,
@@ -460,8 +404,7 @@
 //! - [`declare`]: `declare.py`'s `declaring_model`, the model a
 //!   declaration opens, with its token writer (`write_token`);
 //! - [`membership_declare`]: the declarations of `membership_declare.py`,
-//!   unit mdecl1: the project merge with its tenant carry (`_merge`,
-//!   `_merging_projects`, `Membership.merge`), `_absorb`, `_unmerge`,
+//!   unit mdecl1: the project merge (`_merge`, `Membership.merge`), `_absorb`, `_unmerge`,
 //!   and (`membership_declare::moves`) the declared checkout moves,
 //!   splits, part reparenting and record moves (`_rehome_checkout`,
 //!   `_move_checkout`, `_join_checkout`, `_split`, `parts_in`,
@@ -529,11 +472,6 @@
 //!   join, `hook_spans` and `runs_beside`, the worktree bridge
 //!   `bridged_session`, `joined_sessions`, the disabled-scope replay),
 //!   pure functions over the events, `event_joined` re-exported;
-//! - [`recall_counters`]: the recall surface's counters read off the
-//!   event log (`compute_surface_report`, the `surfaces` section of eval,
-//!   with its conversation join, re-show bounds and grades), and the
-//!   readers `is_surface_row`, `is_surface_show`, `surface_of`,
-//!   `shown_ids` and `session_of`;
 //! - [`recall_prompt`]: the prompt recall's turn, window, settlement,
 //!   probe and the `recall_held` and `prompt_recall` rows;
 //! - [`control_tokens`]: the chat-template delimiters a stored text may
@@ -683,7 +621,7 @@
 //! - [`verify_status`] and [`attribution`]: a memory's verification
 //!   staleness, and phrase-match attribution of memories to a reply;
 //! - [`response_rows`]: `ResponseBuilder`'s search and list serializers
-//!   (`hit_to_dict`, `summary_to_dict`, `tombstone_summary_to_dict`);
+//!   (`hit_to_dict`);
 //! - [`response_write`]: `ResponseBuilder`'s write and review shapes
 //!   (`committed`, `review`, `roster`, the similar and transient rows, the
 //!   origin and actor dicts);
@@ -733,16 +671,15 @@
 //! - [`response_reason`] and [`response_trust`]: the reason a row asks for
 //!   a check and the verdict with its objection, and the trust appliers
 //!   that rewrite a row's verdict from the store's trust rows;
-//! - [`response_rejections`]: the recent rejections of a hit or a shown
-//!   record (`attach_recent_negative_outcomes`, `recent_rejections`) over
-//!   the store's use-event reads;
+//! - [`marked_wrong`]: the memories a use marked wrong, which a hit and a
+//!   shown record say (`recall_admission.marked_wrong`);
 //! - [`response_objections`]: what a record's links object to a hit or a
 //!   shown record (`attach_link_annotations`, `_admitted_ids`,
 //!   `contradicting_ids`), the store and the admission as traits;
 //! - [`store_bind`]: the store's reads bound to `response_objections`'
 //!   `ObjectionStore` and the show's `ShowStore` over one store's
 //!   connection (`links_for_many`, `load_one`, `records_linking_to`,
-//!   `scopes_for`, `negative_uses`, `events_of_kinds`, `links_with_status`,
+//!   `scopes_for`, `contradicted_at`, `links_with_status`,
 //!   `has_key`), each crate read error mapped to the reference's class;
 //!   and the standing reads bound to `standing::reads::StandingStore` and
 //!   `in_force::LinkReader` (`StandingReads`: `body_of`, `standing_rows`,
@@ -759,12 +696,12 @@
 //!   request's width and mode, the `Hydrator`, the ranking front
 //!   (`handlers::search_request::front`: the session turn, the scope
 //!   checks, `_prior_session_boundary` with
-//!   `health_stats.find_prior_session_boundary`, `_candidate_pool`,
+//!   `sessions.find_prior_session_boundary`, `_candidate_pool`,
 //!   `_rank_pool`, the hits' dicts) with `_record_search`, the
 //!   top-hit expansion (`handlers::search_request::expand`),
 //!   `memory_search` whole with `_attach_hit_signals` and
 //!   `_attach_hit_relations` (`handlers::search_request::hits`), and
-//!   `handlers/show.py` whole (`memory_show` over its store, objections,
+//!   `handlers/show.py` (`memory_show` of one id over its store, objections,
 //!   session, recorder and commit legs as arguments);
 //! - `drift_host` (POSIX): the commit legs' drift passes over the host's
 //!   readers, the process's per-hit memo and the walk bound to
@@ -790,19 +727,17 @@
 //!   `cli::common::context`: the owner's open, `cli_context` and
 //!   `cli_recorder`, with the opener and the run at open as arguments) and
 //!   the CLI root (`cli::root`: the root parser and `main`'s dispatch over
-//!   command modules taken as trait objects), `bettermemory eval`'s
-//!   parser, flag checks and window plan (`cli::eval`, unit cli_eval-1a),
-//!   and `bettermemory log verify` on POSIX (`cli::log_cmd`,
+//!   command modules taken as trait objects), and `bettermemory log verify` on POSIX (`cli::log_cmd`,
 //!   `cli::log_verify`, with its test seam `verify_with` and stated
 //!   difference D1, ENG-320: a write between the private copy and the head
 //!   read ends with the kept-changing line);
-//! - [`origin_remote`]: a remote URL read into the triple `origin`
-//!   compares, with `urllib.parse.urlparse` as CPython 3.13.13 has it;
+//! - [`origin_remote`]: the one name a hosted repository's addresses share,
+//!   and `urllib.parse.urlparse` as CPython 3.13.13 has it;
 //! - [`credentials`]: the write gate's credential detectors, whole: the
 //!   vendor-prefixed shapes, the value gate, the generic keyword rule and
 //!   the URI password on the engine, and the spans, snippets and markers;
 //! - [`builder`]: the server builder's two pure schema scrubs
-//!   (`_strip_titles`, `_fold_nullable`) and the served surface
+//!   (`_strip_titles`, `_fold_types`) and the served surface
 //!   (`builder::surface`: the instructions, the five tools and their
 //!   schemas, the `initialize` result and its version negotiation);
 //! - [`jiter`]: pydantic-core 2.50.1's `from_json` (jiter 0.16.0's
@@ -890,6 +825,7 @@ pub mod admission;
 pub mod admission_handle;
 pub mod anchor;
 pub mod anchor_host;
+pub mod answer_size;
 pub mod argparse;
 pub mod attestation_paths;
 pub mod attribution;
@@ -919,6 +855,7 @@ pub mod datetime;
 pub mod declare;
 pub mod difflib;
 pub mod digest_reads;
+pub mod disk_answers;
 pub mod doctor_model;
 pub mod doctor_store;
 #[cfg(unix)]
@@ -926,10 +863,6 @@ pub mod drift_host;
 pub mod durability;
 pub mod entry;
 pub mod erasure;
-pub mod eval;
-pub mod eval_model;
-pub mod eval_rates;
-pub mod eval_render;
 pub mod event_hook;
 pub mod event_recorder;
 pub mod event_redact;
@@ -957,12 +890,6 @@ pub mod handler_update_edit;
 pub mod handler_write;
 pub mod handler_write_review;
 pub mod handlers;
-pub mod health_model;
-pub mod health_recommend;
-pub mod health_render;
-pub mod health_roots;
-pub mod health_stats;
-pub mod health_summary;
 pub mod history;
 pub mod history_record;
 pub mod history_render;
@@ -998,6 +925,7 @@ pub mod location_view;
 pub mod location_witness;
 pub mod log;
 pub mod machine;
+pub mod marked_wrong;
 pub mod mcp_call;
 pub mod mcp_http;
 pub mod mcp_message;
@@ -1023,7 +951,6 @@ pub mod origin_dates;
 pub mod origin_git;
 pub mod origin_gitfiles;
 pub mod origin_history;
-pub mod origin_match;
 pub mod origin_model;
 pub mod origin_patch;
 pub mod origin_pathspecs;
@@ -1041,7 +968,6 @@ pub mod pysyntax;
 pub mod pyvalue;
 pub mod recall;
 pub mod recall_brief;
-pub mod recall_counters;
 pub mod recall_prompt;
 pub mod recall_settle;
 pub mod recall_state;
@@ -1056,13 +982,11 @@ pub mod response_links;
 pub mod response_memo;
 pub mod response_objections;
 pub mod response_reason;
-pub mod response_rejections;
 pub mod response_render;
 pub mod response_rows;
 pub mod response_trust;
 pub mod response_write;
 pub mod review;
-pub mod review_counters;
 pub mod rules;
 pub mod scope_match;
 pub mod search;

@@ -83,6 +83,7 @@ fn the_other_checks_take_hostile_input_without_panic() {
                 normalize_for_compare: &|p: &[u32]| p.to_vec(),
                 path_exists: &|_: &[u32]| false,
                 absent_by_sparsity: &mut sparse,
+                unread: &|_: &[u32]| None,
             };
             let _ = unverifiable_at(&host, &p, &anchor, stored, &mut reads);
         }

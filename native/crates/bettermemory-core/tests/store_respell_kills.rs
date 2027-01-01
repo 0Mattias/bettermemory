@@ -17,7 +17,6 @@ use std::path::{Path, PathBuf};
 
 use bettermemory_core::lexicon::{native_tokenizer_fingerprint, python_tokenizer_fingerprint};
 use bettermemory_core::store::create::Fixed;
-use bettermemory_core::store::digest_mark::DigestMarkError;
 use bettermemory_core::store::open::{
     open_for_writing, open_for_writing_mut, open_for_writing_mut_with, Boundary, DigestOutcome,
     NotPorted, OpenError, WritableStore,
@@ -215,7 +214,7 @@ fn a_failed_re_spelling_does_not_fail_the_open_and_is_said_once() {
     let (_dir, c) = drifted(
         "kill-failed",
         "intact",
-        "UPDATE memories SET scopes_json = '5' WHERE rowid = 2;",
+        "UPDATE memories SET scopes_json = '[5]' WHERE rowid = 2;",
     );
     let before = kinds(&c);
     let first = open(&c);
@@ -263,10 +262,9 @@ fn the_re_spelling_comes_before_the_digest() {
 }
 
 #[test]
-fn a_held_back_read_fails_the_open_before_any_re_spelling() {
-    // The tokenizer's read raises after the upkeep (`plan.later`): the open
-    // fails with it, where a re-spelling run first would have failed
-    // inside and let the open through.
+fn a_row_nested_too_deep_names_no_tokenizer() {
+    // The `store_created` row names the store's then, this build's own, so
+    // the store opens and nothing is spelled anew.
     let deep = 100_000;
     let (_dir, c) = drifted(
         "kill-later",
@@ -278,26 +276,21 @@ fn a_held_back_read_fails_the_open_before_any_re_spelling() {
         ),
     );
     let before = kinds(&c);
-    let got = open_for_writing_mut(&c.join("memory.sqlite"), &c.join("keys"), &mut provider());
-    match got {
-        Err(e) => assert_eq!(e.class(), "RecursionError"),
-        Ok(store) => panic!("opened: {:?}", store.respell()),
-    }
+    open(&c).close().expect("close");
     assert_eq!(kinds(&c), before);
-    assert_eq!(meta(&c), STALE);
 }
 
 #[test]
-fn an_overflowing_digest_seq_is_not_swallowed() {
+fn an_overflowing_digest_seq_is_built_anew() {
     let (_dir, c) = drifted("kill-overflow", "intact", "");
     let store = open(&c);
     conn(&c)
         .execute_batch("UPDATE digest_state SET value = '9223372036854775808' WHERE key = 'seq';")
         .expect("sql");
-    assert_eq!(store.digest_mark(true), Err(DigestMarkError::Overflow));
-    assert_eq!(store.digest_mark(false), Err(DigestMarkError::Overflow));
-    assert_eq!(store.digest_sync(), Err(DigestMarkError::Overflow));
-    assert!(store.digest_warnings().is_empty());
+    let mark = store.digest_mark(true).expect("built");
+    assert!(mark.is_some());
+    assert_eq!(store.digest_mark(false), Ok(mark));
+    assert_eq!(store.digest_sync(), Ok(true));
     store.close().expect("close");
 }
 
@@ -414,19 +407,16 @@ fn scopes_join_as_python_joins_them() {
     let ok = |s: &str| String::from_utf32_lossy(&joined_scopes(&t(s)).expect(s));
     assert_eq!(ok("[\"a\", \"b-c\"]"), "a b-c");
     assert_eq!(ok("[]"), "");
-    assert_eq!(ok("{\"z\": 1, \"a\": 2, \"z\": 3}"), "z a");
-    assert_eq!(ok("\"ab\""), "a b");
+    for no_list in ["{\"z\": 1, \"a\": 2}", "\"ab\"", "5", "null", "nope"] {
+        assert_eq!(ok(no_list), "", "{no_list}");
+    }
     assert_eq!(
         String::from_utf32_lossy(&joined_scopes(&SqlValue::Null).expect("null")),
         ""
     );
     let class = |v: SqlValue| joined_scopes(&v).expect_err("raises").class();
-    assert_eq!(class(t("5")), "TypeError");
-    assert_eq!(class(t("null")), "TypeError");
     assert_eq!(class(t("[\"a\", null]")), "TypeError");
     assert_eq!(class(t("[[\"a\"]]")), "TypeError");
-    assert_eq!(class(t("nope")), "JSONDecodeError");
-    assert_eq!(class(SqlValue::Integer(5)), "TypeError");
     // `" ".join`'s text names the item by its index from 0.
     let said = |s: &str| joined_scopes(&t(s)).expect_err("raises").to_string();
     assert_eq!(
@@ -437,11 +427,10 @@ fn scopes_join_as_python_joins_them() {
         said("[[\"a\"]]"),
         "sequence item 0: expected str instance, list found"
     );
-    assert_eq!(said("5"), "can only join an iterable");
 }
 
 #[test]
-fn a_row_that_does_not_decode_names_its_column() {
+fn a_body_that_is_not_utf8_is_spelled_as_none() {
     let (_dir, c) = drifted("kill-decode", "intact", "");
     let mut store = open(&c);
     assert!(matches!(store.respell(), Respell::Rebuilt(_)));
@@ -449,11 +438,17 @@ fn a_row_that_does_not_decode_names_its_column() {
         .execute_batch("UPDATE memories SET body = CAST(X'ff61' AS TEXT) WHERE rowid = 2;")
         .expect("sql");
     let rows = kinds(&c).len();
-    let e = rebuild_index(&mut store, &mut provider(), respell::REBUILT_FOR_REPAIR)
-        .expect_err("refused");
-    assert_eq!(e.class(), "OperationalError");
-    assert_eq!(e.to_string(), "memories.body: Could not decode to UTF-8");
-    assert_eq!(kinds(&c).len(), rows);
+    let rebuilt = rebuild_index(&mut store, &mut provider(), respell::REBUILT_FOR_REPAIR)
+        .expect("rebuilt")
+        .expect("a rebuild");
+    assert_eq!(rebuilt.respelled, 1);
+    assert_eq!(kinds(&c).len(), rows + 1);
+    let spelled: String = conn(&c)
+        .query_row("SELECT body_fts FROM memories WHERE rowid = 2", [], |r| {
+            r.get(0)
+        })
+        .expect("row");
+    assert_eq!(spelled, "");
     store.close().expect("close");
 }
 

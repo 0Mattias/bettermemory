@@ -76,8 +76,8 @@ impl CaptureReads for Reads {
     fn probe_worktree_root(&mut self, cwd: &[u32]) -> Result<Root, Error> {
         Ok((Some(cwd.to_vec()), false, None))
     }
-    fn remote_url_and_alternates(&mut self, _: &[u32]) -> Result<Remote, Error> {
-        Ok((None, Vec::new(), false))
+    fn remote_url(&mut self, _: &[u32]) -> Result<Remote, Error> {
+        Ok((None, false))
     }
     fn branch(&mut self, _: &[u32]) -> Result<Option<PyStr>, Error> {
         Ok(None)

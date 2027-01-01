@@ -22,6 +22,12 @@ def row_key(spec: _MembershipTable, row: Mapping[str, Any]) -> str:
     return encoded_json([row[c] for c in spec.key])
 
 
+#: The text columns a row says something in, kept readable where the text
+#: has a byte UTF-8 does not. A column that holds a path or a name to compare
+#: is None instead: another spelling would be taken for the thing itself.
+_READABLE = frozenset({"name", "line", "reason", "evidence", "source", "principal"})
+
+
 def legacy_row(spec: _MembershipTable, row: Mapping[str, Any]) -> dict[str, Any] | None:
     if any(has_surrogates(row[c]) for c in spec.key):
         return None
@@ -31,7 +37,7 @@ def legacy_row(spec: _MembershipTable, row: Mapping[str, Any]) -> dict[str, Any]
             continue
         if column.endswith("_json"):
             out[column] = [] if isinstance(value, (list, tuple)) else {}
-        elif column in {"name", "line", "reason"} and isinstance(value, str):
+        elif column in _READABLE and isinstance(value, str):
             out[column] = utf8_text(value)
         else:
             out[column] = None

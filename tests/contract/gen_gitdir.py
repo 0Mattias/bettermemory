@@ -46,10 +46,10 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from bettermemory._fsutil import read_leading as _read
 from bettermemory.gitfile_rule import (
     _git_common,
     _git_read,
-    _read,
     _real,
     _real_to_last,
     _Unsettled,

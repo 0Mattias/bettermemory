@@ -12,7 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use bettermemory_core::fsdata::{Flavour, StdFs};
-use common::claims_oracle::{run, Replay};
+use common::claims_oracle::{run, Replay, READS};
 use common::jsonl;
 use common::parity::Ledger;
 use common::symbols::content;
@@ -105,19 +105,21 @@ fn claims_oracle_posix_every_case() {
         write_tree(case, &dir);
         let here = dir.to_str().unwrap().to_owned();
         let modules = Replay::of(case);
-        let got = run(case, &StdFs, Flavour::Posix, &here, &modules);
-        unlock(case, &dir);
-        let want = case["r"].as_array().expect("the answers");
-        assert_eq!(got.len(), want.len());
-        for (j, (got, want)) in got.iter().zip(want).enumerate() {
-            total += 1;
-            if got.as_ref() != Ok(want) {
-                failures.push(format!(
-                    "#{i} {}: native {got:?} reference {want}",
-                    case["q"][j]
-                ));
+        for (key, annotated) in READS {
+            let got = run(case, &StdFs, Flavour::Posix, &here, &modules, annotated);
+            let want = case[key].as_array().expect("the answers");
+            assert_eq!(got.len(), want.len());
+            for (j, (got, want)) in got.iter().zip(want).enumerate() {
+                total += 1;
+                if got.as_ref() != Ok(want) {
+                    failures.push(format!(
+                        "#{i} {key} {}: native {got:?} reference {want}",
+                        case["q"][j]
+                    ));
+                }
             }
         }
+        unlock(case, &dir);
         assert_eq!(*modules.misses.borrow(), 0, "#{i}: a text no file holds");
     }
     ledger.settle(total, &failures);

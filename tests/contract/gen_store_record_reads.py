@@ -7,7 +7,7 @@ The native build reads them in
 `standing_rows`, `records_linking_to`, `standing_candidate_ids`,
 `iter_memories` (through `load_all` and `iter_active`), `iter_memory_rows`,
 `get_tombstone`, `tombstone_links`, `iter_tombstones`,
-`iter_tombstone_rows`, `count_tombstones`, `load_many`, `list_summaries`,
+`iter_tombstone_rows`, `count_tombstones`, `load_many`,
 `load_tombstones`, `list_tombstones` and `load_tombstone`.
 
 Each function is called with a stand-in whose ``_conn`` is an in-memory
@@ -56,7 +56,11 @@ from bettermemory import store_digest, store_records
 from bettermemory.log import canonical_payload
 from bettermemory.models import Memory, TombstonedMemory, record_payload
 from bettermemory.search import fts_index_text
-from bettermemory.store_rows import _write_memory_row, _write_tombstone_row
+from bettermemory.store_rows import (
+    _write_memory_row,
+    _write_tombstone_row,
+    text_or_bytes,
+)
 from bettermemory.store_schema import MEMBERSHIP_SCHEMA, SCHEMA
 
 from . import gen_store_reads_seams as seams
@@ -106,6 +110,7 @@ class _Seat:
 def _connect(membership: bool) -> sqlite3.Connection:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
+    conn.text_factory = text_or_bytes
     conn.executescript(SCHEMA)
     if membership:
         conn.executescript(MEMBERSHIP_SCHEMA)
@@ -327,11 +332,16 @@ def _value(fn: str, value: Any) -> Any:
         ]
     if fn == "tombstone_links":
         return [value.type.value, value.target_id, value.note]
-    if fn in ("list_summaries", "list_tombstones"):
-        out = [value.id, list(value.scopes), value.summary, _iso(value.updated)]
-        if fn == "list_tombstones":
-            out += [_iso(value.removed), value.removed_reason, value.removed_session]
-        return out
+    if fn == "list_tombstones":
+        return [
+            value.id,
+            list(value.scopes),
+            value.summary,
+            _iso(value.updated),
+            _iso(value.removed),
+            value.removed_reason,
+            value.removed_session,
+        ]
     return value
 
 
@@ -573,7 +583,6 @@ def _cases() -> list[Case]:
     out.append(("main", [_mems(4, "body", BAD)], "load_all", []))
     out.append(("main", [], "load_many", [[u(4), u(77), u(4), u(1)]]))
     for scopes in (None, [], ["proj:x"], ["proj:y", "nope"], ["nope"]):
-        out.append(("main", [], "list_summaries", [scopes]))
         out.append(("main", [], "list_tombstones", [scopes]))
     # tombstones
     for fn in ("get_tombstone", "tombstone_links"):

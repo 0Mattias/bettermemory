@@ -45,6 +45,7 @@ suspect.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 
 
@@ -367,9 +368,11 @@ def _is_placeholder(v: str) -> bool:
 
     Exact allowlist membership, plus the digit-suffixed spellings sample
     configs actually use (changeme12345), plus values that decompose
-    entirely into placeholder words and digits (dummy_password_123).
+    entirely into placeholder words and digits (dummy_password_123). An
+    input method that types letters and digits at full width spells the same
+    placeholder, so the value is read at its plain width.
     """
-    lowered = v.lower()
+    lowered = unicodedata.normalize("NFKC", v).lower()
     if lowered in _PLACEHOLDER_VALUES:
         return True
     if _NUMBER_SUFFIX_RE.sub("", lowered) in _PLACEHOLDER_VALUES:

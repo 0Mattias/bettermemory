@@ -2,8 +2,8 @@
 //! nearest first, Q999 read as later than Q1000, the first of equal ids
 //! replaced, an answer that is not an accepted join counted, a second
 //! question opened, the walk going on past a question, the parent
-//! answered where it is the repository's own, the minted part's name,
-//! parent or tenant taken from the wrong place, and the root's or an
+//! answered where it is the repository's own, the minted part's name
+//! or parent taken from the wrong place, and the root's or an
 //! outside file read as nested.
 
 mod common;
@@ -35,18 +35,18 @@ fn k1() -> PyValue {
 
 fn projects() -> Vec<PyValue> {
     vec![
-        project("P1", None, Some("T1")),
-        project("P2", Some("P1"), None),
-        project("P3", None, None),
+        project("P1", None),
+        project("P2", Some("P1")),
+        project("P3", None),
     ]
 }
 
-fn a() -> (&'static str, &'static str, &'static str, bool) {
-    ("FA", "a", "/w/r/a", false)
+fn a() -> (&'static str, &'static str, &'static str) {
+    ("FA", "a", "/w/r/a")
 }
 
-fn b() -> (&'static str, &'static str, &'static str, bool) {
-    ("FB", "b", "/w/r/a/b", false)
+fn b() -> (&'static str, &'static str, &'static str) {
+    ("FB", "b", "/w/r/a/b")
 }
 
 /// `(parent, lines)` and the calls of `_subproject` over the case.
@@ -89,16 +89,15 @@ fn the_outermost_file_is_minted_first_and_parents_the_next() {
 }
 
 #[test]
-fn an_unnamed_file_takes_its_folder_s_basename_and_the_parent_s_tenant() {
+fn an_unnamed_file_takes_its_folder_s_basename() {
     let case = sub_case(
         &k1(),
-        &[("FA", "", "/w/r/alpha", false)],
+        &[("FA", "", "/w/r/alpha")],
         vec![("projects", projects())],
     );
     let (_, calls) = walk(&case);
     let minted = puts(&calls, "project");
     assert_eq!(col(&minted[0], "name"), s("alpha"));
-    assert_eq!(col(&minted[0], "tenant"), s("T1"));
     let bound = puts(&calls, "project_file");
     assert_eq!(
         col(&bound[0], "evidence"),
@@ -290,12 +289,7 @@ fn the_repository_s_own_project_is_no_parent() {
 fn the_root_and_files_outside_it_are_not_nested() {
     let case = sub_case(
         &k1(),
-        &[
-            ("FT", "t", "/w/rr", false),
-            b(),
-            a(),
-            ("FW", "w", "/w", false),
-        ],
+        &[("FT", "t", "/w/rr"), b(), a(), ("FW", "w", "/w")],
         Vec::new(),
     );
     let loc = location(&case);

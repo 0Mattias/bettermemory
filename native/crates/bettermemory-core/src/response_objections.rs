@@ -1,8 +1,7 @@
 //! What a record's links object to a search hit or a shown record
 //! (`_response.py` 1607-1743, 1897-1992): `ResponseBuilder.attach_link_annotations`,
-//! `_admitted_ids` and `contradicting_ids`. The store's two use-event reads
-//! are in [`ObjectionStore`] for `attach_recent_negative_outcomes` and
-//! `recent_rejections`, a later unit.
+//! `_admitted_ids` and `contradicting_ids`. The marks `marked_wrong` reads
+//! come through [`ObjectionStore`] too.
 //!
 //! Every store read is a method of [`ObjectionStore`] and the caller's
 //! LINKS admission is [`ObjectionAdmission`]; each answers `Result`, and
@@ -78,8 +77,7 @@ impl ObjectionAdmission for EveryRecord {
 pub type Admit<'a> = &'a mut dyn FnMut(&[PyStr]) -> Result<Vec<PyStr>, AdmissionError>;
 
 /// The store reads of `attach_link_annotations` and `contradicting_ids`,
-/// and the two use-event reads `recent_rejections` makes (`negative_uses`,
-/// `events_of_kinds`), which the unit porting it calls.
+/// and the marks of `marked_wrong`.
 pub trait ObjectionStore {
     /// `Store.links_for_many(ids)`.
     fn links_for_many(&mut self, ids: &[PyStr]) -> Result<LinkMap, ReadError>;
@@ -95,16 +93,11 @@ pub trait ObjectionStore {
     /// `Store.scopes_for(ids)`: the active ones among `ids` with their
     /// scopes.
     fn scopes_for(&mut self, ids: &[PyStr]) -> Result<Vec<(PyStr, Vec<PyStr>)>, ReadError>;
-    /// `Store.negative_uses(since)`.
-    fn negative_uses(&mut self, since: &DateTime) -> Result<Vec<Row>, ReadError>;
-    /// `Store.events_of_kinds(kinds, since=since, naming=naming)`;
-    /// `None` stands for the reference's `naming=None`, every record.
-    fn events_of_kinds(
-        &mut self,
-        kinds: &[&str],
-        since: &DateTime,
-        naming: Option<&[PyStr]>,
-    ) -> Result<Vec<Row>, ReadError>;
+    /// `Store.open_conflict_pairs()`: ``(a, b, pair id)`` for each open pair.
+    fn open_conflict_pairs(&mut self) -> Result<Vec<(PyStr, PyStr, PyStr)>, ReadError>;
+    /// `Store.contradicted_at(ids)`: when a use last marked each wrong, those
+    /// with no mark left out.
+    fn contradicted_at(&mut self, ids: &[PyStr]) -> Result<Vec<(PyStr, DateTime)>, ReadError>;
 }
 
 fn is_load_skip(e: &ReadError) -> bool {
@@ -519,6 +512,69 @@ fn linked_ids(
         .filter_map(|(rid, found)| {
             let kept: Vec<PyStr> = found.into_iter().filter(|o| readable.contains(o)).collect();
             (!kept.is_empty()).then_some((rid, kept))
+        })
+        .collect())
+}
+
+/// Per id, the open pairs it is in: each the other id and the pair's.
+pub type Disputes = Vec<(PyStr, Vec<(PyStr, PyStr)>)>;
+
+/// `_response_objections.disputing`: the [`Disputes`] of `ids`; ids in none
+/// are left out. A read
+/// that raises `OSError` or `sqlite3.Error` answers none.
+pub fn disputing(
+    store: &mut dyn ObjectionStore,
+    ids: &[PyStr],
+    admission: Option<&mut dyn ObjectionAdmission>,
+    excluded_scopes: &[PyStr],
+) -> Result<Disputes, Fault> {
+    let pairs = match store.open_conflict_pairs() {
+        Ok(pairs) => pairs,
+        Err(ReadError::Os | ReadError::Sqlite) => return Ok(Vec::new()),
+        Err(e) => return Err(Fault::Read(e)),
+    };
+    let mut found = Disputes::new();
+    for (a, b, pair) in pairs {
+        for (one, other) in [(&a, &b), (&b, &a)] {
+            if !ids.contains(one) {
+                continue;
+            }
+            let row = (other.clone(), pair.clone());
+            match found.iter_mut().find(|(id, _)| id == one) {
+                Some((_, rows)) => rows.push(row),
+                None => found.push((one.clone(), vec![row])),
+            }
+        }
+    }
+    let mut others = first_order(found.iter().flat_map(|(_, rows)| rows).map(|(o, _)| o));
+    if others.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Some(gate) = admission {
+        others = admitted_ids(gate, &others)?;
+    }
+    let scopes = if others.is_empty() {
+        Vec::new()
+    } else {
+        match store.scopes_for(&others) {
+            Ok(scopes) => scopes,
+            Err(ReadError::Os | ReadError::Sqlite) => return Ok(Vec::new()),
+            Err(e) => return Err(Fault::Read(e)),
+        }
+    };
+    let readable: HashSet<&PyStr> = scopes
+        .iter()
+        .filter(|(_, tags)| !tags.iter().any(|t| excluded_scopes.contains(t)))
+        .map(|(id, _)| id)
+        .collect();
+    Ok(found
+        .into_iter()
+        .filter_map(|(id, rows)| {
+            let kept: Vec<_> = rows
+                .into_iter()
+                .filter(|(other, _)| readable.contains(other))
+                .collect();
+            (!kept.is_empty()).then_some((id, kept))
         })
         .collect())
 }

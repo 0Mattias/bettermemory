@@ -198,8 +198,8 @@ fn a_read_never_made_again_is_killed() {
 }
 
 #[test]
-fn a_close_that_never_fails_is_killed() {
-    assert!(killed(Mutant::QuietClose) > 0);
+fn a_close_that_fails_changes_no_answer() {
+    assert_eq!(killed(Mutant::QuietClose), 0);
 }
 
 #[test]

@@ -1,8 +1,7 @@
 //! Cases a plausible wrong `Membership` writes unit (membership-2) fails:
 //! the witness bound and the oldest it keeps, the blob cap, the full-id
 //! test on the commit as given, the token and manifest a registration
-//! keeps, the order of its ids, a boundary that moves only the previous
-//! tenant's projects, and the common key a refresh takes.
+//! keeps, the order of its ids, and the common key a refresh takes.
 
 mod common;
 
@@ -27,17 +26,16 @@ fn d(items: Vec<(&str, PyValue)>) -> PyValue {
     )
 }
 
-fn project(id: &str, parent: Option<&str>, tenant: Option<&str>, boundary: bool) -> PyValue {
-    let o = |v: Option<&str>| v.map_or(PyValue::None, PyValue::str);
+fn project(id: &str) -> PyValue {
     d(vec![
         ("id", PyValue::str(id)),
         ("name", PyValue::str(id)),
         ("merged_into", PyValue::None),
         ("provisional", PyValue::None),
-        ("parent", o(parent)),
-        ("tenant", o(tenant)),
+        ("parent", PyValue::None),
+        ("tenant", PyValue::None),
         ("folder", PyValue::int(0)),
-        ("boundary", PyValue::int(i128::from(boundary))),
+        ("boundary", PyValue::int(0)),
         ("minted", PyValue::str("t")),
     ])
 }
@@ -104,7 +102,7 @@ fn the_constants() {
 #[test]
 fn the_bound_releases_the_seventeenth_oldest() {
     let mut m = over(vec![
-        ("projects", vec![project("P1", None, None, false)]),
+        ("projects", vec![project("P1")]),
         ("project_witnesses", witnesses(64)),
     ]);
     m.add_witness(&cps("P1"), &cps(&hex(1)), &cps("s"), None)
@@ -119,7 +117,7 @@ fn the_bound_releases_the_seventeenth_oldest() {
 #[test]
 fn at_the_bound_nothing_is_released() {
     let mut m = over(vec![
-        ("projects", vec![project("P1", None, None, false)]),
+        ("projects", vec![project("P1")]),
         ("project_witnesses", witnesses(63)),
     ]);
     m.add_witness(&cps("P1"), &cps(&hex(1)), &cps("s"), None)
@@ -129,7 +127,7 @@ fn at_the_bound_nothing_is_released() {
 
 #[test]
 fn at_most_eight_new_blobs_the_smallest() {
-    let mut m = over(vec![("projects", vec![project("P1", None, None, false)])]);
+    let mut m = over(vec![("projects", vec![project("P1")])]);
     let blobs: Vec<PyStr> = ["k", "a", "j", "b", "i", "c", "h", "d", "g", "e", "f", "a"]
         .iter()
         .map(|s| cps(s))
@@ -155,7 +153,7 @@ fn at_most_eight_new_blobs_the_smallest() {
 
 #[test]
 fn an_upper_case_commit_is_refused_and_writes_nothing() {
-    let mut m = over(vec![("projects", vec![project("P1", None, None, false)])]);
+    let mut m = over(vec![("projects", vec![project("P1")])]);
     let e = m.add_witness(&cps("P1"), &cps(&hex(10).to_uppercase()), &cps("s"), None);
     assert!(matches!(e, Err(Error::Raised(r)) if r.class == "ValueError"));
     assert!(table(&m, "project_witnesses").is_empty());
@@ -236,29 +234,6 @@ fn the_id_is_minted_before_the_view_number() {
         })
         .collect();
     assert_eq!(first, ["next_id", "next_number", "put", "put", "record"]);
-}
-
-#[test]
-fn a_boundary_moves_only_the_previous_tenants_projects() {
-    let mut m = over(vec![(
-        "projects",
-        vec![
-            project("P1", None, Some("T"), false),
-            project("P2", Some("P1"), Some("T"), false),
-            project("P3", Some("P2"), Some("P3"), true),
-            project("P4", Some("P3"), Some("P3"), false),
-        ],
-    )]);
-    m.make_boundary(&cps("P1"), None).unwrap();
-    let tenant = |m: &mut Model, id: &str| m.project(&cps(id)).unwrap().tenant;
-    assert_eq!(tenant(&mut m, "P1"), Some(cps("P1")));
-    assert_eq!(tenant(&mut m, "P2"), Some(cps("P1")));
-    assert_eq!(tenant(&mut m, "P3"), Some(cps("P3")));
-    assert_eq!(tenant(&mut m, "P4"), Some(cps("P3")));
-    m.lift_boundary(&cps("P1"), Some(&cps("OUT"))).unwrap();
-    assert_eq!(tenant(&mut m, "P1"), Some(cps("OUT")));
-    assert_eq!(tenant(&mut m, "P2"), Some(cps("OUT")));
-    assert_eq!(tenant(&mut m, "P4"), Some(cps("P3")));
 }
 
 #[test]

@@ -2335,50 +2335,6 @@ def test_a_dead_anchor_forks_once_per_attach_and_is_not_memoised(
             assert warm_calls == []
 
 
-def test_a_health_pass_walks_a_dead_anchor_once(
-    memory_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The health rollup resolves every memory in one pass and remembers
-    that pass's dead anchors, as a search does: three memories verified at
-    one missing anchor fork one walk, its names and then its commits alone,
-    both refused (ENG-220's review, round F), and nothing of it outlives
-    the pass."""
-    from bettermemory import health
-
-    repo = _repo(tmp_path)
-    names = [f"notes{i}.md" for i in range(3)]
-    _commit(repo, "seed", when=_T0, files={name: "a\n" for name in names})
-    store = Store(memory_dir)
-    caller = _caller(repo)
-    for i, name in enumerate(names):
-        _write(
-            store,
-            caller,
-            monkeypatch,
-            f"widget rule {i} lives in {repo / name}",
-            verified_head="b" * 40,
-        )
-    _commit(repo, "post", when=_T1, files={name: "b\n" for name in names})
-    memories = store.load_all()
-    calls: list[tuple[str, ...]] = []
-    real_run = subprocess.run
-
-    def spy(argv: Any, *args: Any, **kwargs: Any) -> Any:
-        calls.append(_git_args(argv))
-        return real_run(argv, *args, **kwargs)
-
-    for _ in range(2):
-        calls.clear()
-        with monkeypatch.context() as patch:
-            patch.setattr(subprocess, "run", spy)
-            report = health.compute_health(memories, [], caller_origin=caller, now=_NOW)
-            assert report.commit_drift_debt is not None
-            drifted = report.commit_drift_debt.total_drifted
-        assert drifted == 3
-        assert len(_walks(calls)) == 2
-    assert len(origin._WALK_MEMO) == 0
-
-
 # ---------------------------------------------------------------------------
 # The attribute files the patch stream reads
 # ---------------------------------------------------------------------------
@@ -3699,7 +3655,7 @@ def _root_in_range(
     return repo, caller, store.load_all(), memory_id
 
 
-@pytest.mark.parametrize("surface", ["claim hit", "attested hit", "health"])
+@pytest.mark.parametrize("surface", ["claim hit", "attested hit"])
 def test_the_walk_is_keyed_on_the_repository_config(
     surface: str,
     git_config_home: Path,
@@ -3714,31 +3670,18 @@ def test_the_walk_is_keyed_on_the_repository_config(
     setting the audit found still moves the walk's listing, so the hit
     counts 1 with it written and after it is removed. The walk memo and the
     per-hit key still carry the config's stamp: each write is walked again,
-    and the search and the health rollup, which share the walk memo, answer
-    as the cold code."""
-    from bettermemory import health
-
+    and the search answers as the cold code."""
     repo, caller, memories, memory_id = _root_in_range(
         tmp_path, memory_dir, monkeypatch, claim=surface == "claim hit"
     )
 
     def answer() -> Any:
-        if surface == "health":
-            report = health.compute_health(memories, [], caller_origin=caller, now=_NOW)
-            assert report.commit_drift_debt is not None
-            return report.commit_drift_debt.total_drifted
         out, _ = _attach(memories, caller, monkeypatch)
         return out
 
-    def count(answered: Any) -> Any:
-        return answered if surface == "health" else _drift(answered, memory_id)
-
-    def drifting(n: int) -> Any:
-        return n if surface == "health" else (n, "reachability")
-
     for _ in range(2):
         before = answer()
-    assert count(before) == drifting(1)
+    assert _drift(before, memory_id) == (1, "reachability")
 
     for command in (
         ("config", "log.showRoot", "false"),
@@ -3751,7 +3694,7 @@ def test_the_walk_is_keyed_on_the_repository_config(
             assert len(origin._WALK_MEMO) == walks + 1, "walked again"
         _caches.clear_all()
         uncached = answer()
-        assert count(uncached) == drifting(1), "the pin holds"
+        assert _drift(uncached, memory_id) == (1, "reachability"), "the pin holds"
         assert cached == uncached
 
 

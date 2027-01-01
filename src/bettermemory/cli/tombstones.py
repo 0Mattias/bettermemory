@@ -8,9 +8,10 @@ import sys
 from functools import partial
 from typing import Any
 
+from .._printable import printable
 from ..models import utcnow, validate_scope
 from .._response import isoformat
-from ._common import cli_context, cli_recorder
+from ._common import MAX_DAYS, cli_context, cli_recorder, read_only_context, typed_id
 
 
 def add_subparser(
@@ -53,6 +54,7 @@ def add_subparser(
     )
     trestore_parser.add_argument(
         "id",
+        type=typed_id,
         metavar="ID",
         help="Id of the tombstoned memory to restore.",
     )
@@ -131,34 +133,35 @@ def run(
         )
         return
     sub_parser.print_help()
+    raise SystemExit(2)
 
 
 def _cli_tombstones_list(
     *,
     json_out: bool,
     scopes: list[str] | None,
-    parser: Any = None,
+    parser: argparse.ArgumentParser,
 ) -> None:
-    """`bettermemory tombstones list` — print removed memories."""
+    """`bettermemory tombstones list`: print the removed memories, and the
+    facts held because what replaced them was removed. `tombstones restore`
+    puts either back, and no other command names the second kind."""
     import json as _json
 
-    ctx = cli_context()
-    store = ctx.store
+    from .. import standing as _standing
+    from ..models import first_summary_line
+
     if scopes:
-        # `validate_scope` raises ValueError on a malformed --scope
-        # (uppercase, spaces, illegal chars). Route it through
-        # `parser.error(...)` for a clean `bettermemory: error: …` + exit
-        # 2 instead of an uncaught traceback that leaks internal paths —
-        # mirroring `_cli_export`. The `parser is None` fallback (direct
-        # callers / tests) re-raises so programmatic callers still see the
-        # exception.
         try:
             scopes = [validate_scope(s) for s in scopes]
         except ValueError as exc:
-            if parser is not None:
-                parser.error(str(exc))
-            raise
+            parser.error(str(exc))
+    store = read_only_context(parser).store
     summaries = store.list_tombstones(scopes=scopes)
+    held = [
+        memory
+        for memory in store.get_many(sorted(_standing.uncovered_ids(store)))
+        if not scopes or set(scopes) & set(memory.scopes)
+    ]
 
     if json_out:
         sys.stdout.write(
@@ -174,6 +177,19 @@ def _cli_tombstones_list(
                         "removed_session": s.removed_session,
                     }
                     for s in summaries
+                ]
+                + [
+                    {
+                        "id": m.id,
+                        "scopes": m.scopes,
+                        "summary": first_summary_line(m.body),
+                        "created": isoformat(m.created),
+                        "removed": None,
+                        "removed_reason": None,
+                        "removed_session": None,
+                        "held": True,
+                    }
+                    for m in held
                 ],
                 indent=2,
             )
@@ -181,18 +197,28 @@ def _cli_tombstones_list(
         )
         return
 
-    if not summaries:
+    if summaries:
+        sys.stdout.write(f"Tombstones ({len(summaries)}):\n")
+    elif not held:
         sys.stdout.write("No tombstones.\n")
-        return
-
-    sys.stdout.write(f"Tombstones ({len(summaries)}):\n")
+    # A memory's own words and an agent's reason, so nothing in them reaches
+    # the terminal as a control sequence.
     for s in summaries:
         sess = s.removed_session or "<no session>"
-        sys.stdout.write(
+        removal = (
             f"  {s.id} [removed={isoformat(s.removed)}, "
-            f"session={sess}] {','.join(s.scopes)}: {s.summary}\n"
-            f"    reason: {s.removed_reason}\n"
+            f"session={sess}] {','.join(s.scopes)}: {s.summary}"
         )
+        sys.stdout.write(f"{printable(removal)}\n")
+        sys.stdout.write(f"{printable(f'    reason: {s.removed_reason}')}\n")
+    if held:
+        sys.stdout.write(
+            f"Held, because the memory that replaced them was removed ({len(held)}); "
+            "`tombstones restore ID` puts one back in force:\n"
+        )
+    for m in held:
+        line = f"  {m.id} {','.join(m.scopes)}: {first_summary_line(m.body)}"
+        sys.stdout.write(f"{printable(line)}\n")
 
 
 def _cli_tombstones_restore(
@@ -203,10 +229,7 @@ def _cli_tombstones_restore(
 ) -> None:
     """`bettermemory tombstones restore <id>` — un-tombstone a memory.
 
-    The CLI counterpart of the `memory_restore` MCP tool, so a user on the
-    lean default surface (`full_tool_surface = false`, where `memory_restore`
-    isn't registered) can still recover a removed memory. Wraps
-    `store.restore`, routing its KeyError-family failures (invalid/unknown id,
+    Wraps `store.restore`, routing its KeyError-family failures (invalid/unknown id,
     or an id that's already active) and the malformed-frontmatter / disk-error
     cases through `parser.error` for a clean `bettermemory: error: …` + exit 2
     instead of an uncaught traceback — mirroring `_cli_tombstones_list`. The
@@ -219,13 +242,17 @@ def _cli_tombstones_restore(
     from ..store_schema import absent_text
 
     from .. import standing as _standing
+    from ..admission import EVERY_RECORD
+    from ..in_force import in_force
     from ..handlers.restore import TrustStrip, restore_with_trust_check
+    from ..handlers.rules_broken import command_lines, rules_broken
     from ..handlers.slots import check_restore
     from .project_cmd import read_model
 
     ctx = cli_context()
     store = ctx.store
-    check = partial(check_restore, store, read_model(ctx))
+    model = read_model(ctx)
+    check = partial(check_restore, store, model)
     try:
         if _standing.uncovered_ids(store, [memory_id]):
             # Active, and held because its replacement was removed: nothing
@@ -235,7 +262,7 @@ def _cli_tombstones_restore(
                 check(memory)
                 _standing.bring_back(store, [memory_id])
         else:
-            # The same trust re-check the `memory_restore` MCP tool runs.
+            # What the record says is checked again before it comes back.
             memory, strip = restore_with_trust_check(store, memory_id, check=check)
     except (MemoryNotFoundError, NotTombstonedError) as exc:
         # A KeyError's str() is its message quoted, as a key is printed.
@@ -246,8 +273,7 @@ def _cli_tombstones_restore(
         if parser is not None:
             parser.error(str(exc))
         raise
-    # The same creation-side event the `memory_restore` MCP tool records:
-    # the provenance derivation at `index.rebuild` reads a restore as this
+    # A creation-side event: the provenance derivation at `index.rebuild` reads a restore as this
     # host re-admitting the record, and a restore that recorded nothing
     # read as unaccounted on the next rebuild.
     cli_recorder(ctx, attribution="cli_tombstones_restore").record(
@@ -260,20 +286,33 @@ def _cli_tombstones_restore(
     # A standing memory restored with nothing replacing it is held out of
     # force until an agent's memory_update reads it (ENG-200).
     held = bool(_standing.held_ids(store, [memory.id]))
+    broken = rules_broken(store, ctx.config, model, memory, restored=True)
+    newer = in_force(store, [memory.id], EVERY_RECORD)[memory.id]
     if json_out:
         payload: dict[str, Any] = {"id": memory.id, "scopes": memory.scopes}
         if strip.any:
             payload["trust_stripped"] = strip.to_dict()
         if held:
             payload["held"] = True
+        if broken:
+            payload["standing"] = broken
+        if newer.history:
+            payload["superseded_by"] = [newer.id]
         sys.stdout.write(_json.dumps(payload, indent=2) + "\n")
         return
     sys.stdout.write(f"Restored {memory.id} [{','.join(memory.scopes)}]\n")
+    if newer.history:
+        sys.stdout.write(
+            f"  {newer.id} replaced it and still does, so sessions are given that "
+            "one. If this one holds again, remove the other, or save it anew\n"
+        )
     if held:
         sys.stdout.write(
             "  held out of force until an agent reads it against the rules in "
             f'force: memory_update(id="{memory.id}", standing=<0 to 1>)\n'
         )
+    for line in command_lines(broken):
+        sys.stdout.write(f"  {line}\n")
     if strip.any:
         sys.stdout.write(
             f"  dropped {len(strip.claims)} claim(s) and "
@@ -296,7 +335,7 @@ def _cli_tombstones_prune(
     from ..store_forget import has_residue, leftover_ids
     from ..store_schema import PairedStoreError
 
-    ctx = cli_context()
+    ctx = read_only_context(parser) if dry_run else cli_context()
     days = (
         older_than_days
         if older_than_days is not None
@@ -314,6 +353,8 @@ def _cli_tombstones_prune(
             "explicit cutoff in days, or set "
             "`behavior.tombstone_retention_days` in config.toml."
         )
+    if days > MAX_DAYS:
+        parser.error(f"--older-than is at most {MAX_DAYS} days, got {days}")
     cutoff = timedelta(days=days)
 
     store = ctx.store
@@ -349,9 +390,8 @@ def _cli_tombstones_prune(
             f"Would delete {len(ids)} tombstone(s) older than {days} days:\n"
         )
         for t in candidates:
-            sys.stdout.write(
-                f"  {t.id} [removed={isoformat(t.removed)}]: {t.removed_reason}\n"
-            )
+            line = f"  {t.id} [removed={isoformat(t.removed)}]: {t.removed_reason}"
+            sys.stdout.write(f"{printable(line)}\n")
         sys.stdout.write("(Dry run — re-run without --dry-run to apply.)\n")
         return
 

@@ -31,7 +31,6 @@ fn long_texts_grow_linearly() {
     let p = ProjectFile {
         id: large.clone(),
         name: large,
-        boundary: true,
         path: cps("/x"),
     };
     // Every code point of the text is a scalar value.
@@ -43,7 +42,6 @@ fn surrogates_and_the_extremes_of_the_code_space() {
     let p = ProjectFile {
         id: vec![0x10FFFF, 0, 0x7F, 0xDFFF],
         name: Vec::new(),
-        boundary: false,
         path: Vec::new(),
     };
     assert_eq!(render(&p), None);

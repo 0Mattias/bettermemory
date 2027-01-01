@@ -513,7 +513,6 @@ impl<S: MembershipStore> Run<S> {
                 ("reason", PyValue::str(reason)),
                 ("provisional", provisional),
                 ("parent", PyValue::None),
-                ("tenant", PyValue::None),
             ],
         )?;
         Ok(pid)

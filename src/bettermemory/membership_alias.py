@@ -30,8 +30,8 @@ nothing a user said or a file binds stands against it:
   or on the alias expanded, is no such split: its remote re-spelled with
   an alias later merges nothing, as it would re-pointed at the URL, so a
   remote's spelling decides no merge;
-* P and Q are settled (`_settled`): neither provisional, a part, a folder
-  project or a boundary, both in the location's tenant; no question is
+* P and Q are settled (`_settled`): neither provisional, a part nor a folder
+  project; no question is
   open on a checkout of either where a sighting shows it (one on a
   retired checkout, on one of this machine's whose folder is gone, or on
   another machine's none of whose views was sighted for `RETIRE_AFTER`,
@@ -76,7 +76,7 @@ and the line names P and its undo (`membership_lines.line_alias_joined`).
 A first-sight question whose candidates the merge made one re-tallies at
 its next sighting (`membership_resolve._observe`), so a third clone asked
 between the two joins Q. A sighting the rule leaves as it is, is kept for
-the checkout's evidence (its project, tenant, HEAD, remotes and alias
+the checkout's evidence (its project, HEAD, remotes and alias
 keys) in this process (`_PASSED`), so a prompt at an alias clone that
 never joins reads nothing more after its first; while a question holds
 the join, which the sighting after its answer reads again, H is read
@@ -177,9 +177,7 @@ def _keep(memo: OrderedDict[Any, None], key: Any) -> None:
             memo.popitem(last=False)
 
 
-def rejoin(
-    self: Membership, k: Checkout, loc: Location, tenant: str | None
-) -> list[str]:
+def rejoin(self: Membership, k: Checkout, loc: Location) -> list[str]:
     """Merge the project of the known checkout `k`, sighted at `loc`,
     into the project its remotes, as git fetches them, name, under the
     rule of this module; the line that says so, or nothing."""
@@ -191,14 +189,13 @@ def rejoin(
         self._store.store_id,
         k.id,
         pid,
-        tenant,
         loc.head,
         tuple(sorted(loc.remote_keys)),
         tuple(sorted(aliases)),
     )
     if _kept(_PASSED, seen):
         return []
-    found = _target(self, k, pid, frozenset(fetched), aliases, tenant)
+    found = _target(self, k, pid, frozenset(fetched), aliases)
     if found is None:
         _keep(_PASSED, seen)
         return []
@@ -334,7 +331,6 @@ def _target(
     pid: str,
     fetched: frozenset[str],
     aliases: frozenset[str],
-    tenant: str | None,
 ) -> tuple[str, list[tuple[Proposal, Checkout]]] | None:
     """The project Q the rule merges P, the checkout `k`'s project
     `pid`, into, or None: every condition of the module but H, the
@@ -343,7 +339,7 @@ def _target(
     it (`_held` shows them, and nothing is merged while one is open).
     What the user declared is read before them, so a question is not
     said to hold a join a declaration holds (review R9 3)."""
-    if not _settled(self, pid, tenant):
+    if not _settled(self, pid):
         return None
     holders: dict[str, set[str]] = defaultdict(set)
     for row in self._store.membership_rows(
@@ -353,7 +349,7 @@ def _target(
         if q != pid and self.project(q).provisional is None:
             holders[q].add(str(row["remote_key"]))
     named = [q for q, keys in holders.items() if keys >= fetched]
-    if len(named) != 1 or not _settled(self, named[0], tenant):
+    if len(named) != 1 or not _settled(self, named[0]):
         return None
     q = named[0]
     held = self._checkouts_by_project([pid, q])
@@ -405,18 +401,12 @@ def _alias_clones(
     ]
 
 
-def _settled(self: Membership, pid: str, tenant: str | None) -> bool:
+def _settled(self: Membership, pid: str) -> bool:
     """Whether project `pid` is one a sighting's evidence may merge: no
-    question open on it, in the location's tenant, and no part, folder
-    project or boundary, which a declaration or a project file made."""
+    question open on it, and no part or folder project, which a
+    declaration or a project file made."""
     p = self.project(pid)
-    return (
-        p.provisional is None
-        and p.tenant == tenant
-        and p.parent is None
-        and not p.folder
-        and not p.boundary
-    )
+    return p.provisional is None and p.parent is None and not p.folder
 
 
 def _minted_on(

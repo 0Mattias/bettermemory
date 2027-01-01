@@ -33,7 +33,6 @@ import pytest
 
 from bettermemory import membership_lines, project_file
 from bettermemory.cli import project_cmd
-from bettermemory.cli.membership_cmd import health_lines
 from bettermemory.handlers import questions
 from bettermemory.history import printable, quoted
 
@@ -185,43 +184,6 @@ def test_a_reply_and_the_cli_spell_a_planted_name_as_the_lines_do(
     assert said == membership_lines._named(HOSTILE, "P002")
     assert _one_line(said) and "\x1b" not in said
     assert _literals(said) == [printable(HOSTILE)]
-
-
-def test_health_quotes_the_names_and_paths_it_lists() -> None:
-    """``bettermemory health``'s membership section quotes the path of an
-    open question's checkout, a provisional or unresolved project's name
-    and path, and a checkout's last path: none of its lines offers a call
-    a planted name or folder wrote."""
-    lines = health_lines(
-        {
-            "open_proposals": [
-                {"id": "Q001", "checkout": "K001", "path": PLANTED, "line": "x"}
-            ],
-            "provisional_projects": [
-                {"id": "P001", "name": PLANTED, "reason": "one_witness"}
-            ],
-            "unresolved_projects": [
-                {
-                    "id": "P002",
-                    "name": PLANTED,
-                    "state": "indeterminate",
-                    "path": PLANTED,
-                    "memories": 1,
-                    "episodes": 0,
-                }
-            ],
-            "suppressed_recall_turns": {},
-            "indeterminate_captures": 0,
-            "deferred_captures": 0,
-            "checkouts_without_live_view": [{"checkout": "K002", "last_path": PLANTED}],
-        }
-    )
-
-    named = [line for line in lines if PLANTED in _literals(line)]
-    assert len(named) == 4, lines
-    assert not any(
-        "bettermemory project answer" in _skeleton(line) for line in lines
-    ), lines
 
 
 @posix_names

@@ -178,12 +178,11 @@ impl CaptureReads for Script {
         };
         Ok((root, r[1].as_bool().unwrap(), opt(&r[2])))
     }
-    fn remote_url_and_alternates(&mut self, _: &[u32]) -> Result<Remote, Error> {
+    fn remote_url(&mut self, _: &[u32]) -> Result<Remote, Error> {
         self.log.push(json!(["remote"]));
         self.raise("remote")?;
         let r = &self.step["remote"];
-        let alternates = r[1].as_array().unwrap().iter().map(s).collect();
-        Ok((opt(&r[0]), alternates, r[2].as_bool().unwrap()))
+        Ok((opt(&r[0]), r[1].as_bool().unwrap()))
     }
     fn branch(&mut self, _: &[u32]) -> Result<Option<PyStr>, Error> {
         self.log.push(json!(["branch"]));

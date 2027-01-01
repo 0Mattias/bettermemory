@@ -50,6 +50,7 @@ fn the_events_are_read_only_for_a_truthy_session() {
             },
             current.as_deref(),
             None,
+            None,
         );
         assert_eq!(found, Ok(None));
     }
@@ -64,6 +65,7 @@ fn a_read_error_after_the_rows_is_raised() {
             Some("OperationalError")
         },
         Some(&cps("a")),
+        None,
         None,
     );
     assert_eq!(found, Err("OperationalError"));
@@ -103,6 +105,7 @@ fn equal_instants_keep_the_first_and_its_offset() {
             None
         },
         Some(&cps("a")),
+        None,
         None,
     )
     .expect("no error")
@@ -345,6 +348,7 @@ fn the_event_keeps_its_optional_keys_in_place() {
         nothing: None,
         since_prior_session: false,
         prior_boundary: None,
+        whole: &[],
     };
     let mut rec = sf::Rec {
         session: cps("s"),
@@ -379,6 +383,7 @@ fn the_event_keeps_its_optional_keys_in_place() {
         exclude_scopes: Some(&excluded),
         nothing: Some("no caller"),
         prior_boundary: Some(&boundary),
+        whole: &[],
         ..base
     };
     let mut rec = sf::Rec {
@@ -427,6 +432,7 @@ fn a_served_row_without_an_id_records_nothing() {
         nothing: None,
         since_prior_session: false,
         prior_boundary: None,
+        whole: &[],
     };
     let mut rec = sf::Rec {
         session: cps("s"),

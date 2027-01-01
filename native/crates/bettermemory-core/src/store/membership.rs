@@ -29,12 +29,12 @@ use super::rows::{
 };
 use super::tx::{Committed, Transaction};
 use super::write::{has_surrogates, WriteError, WriteNotPorted};
-use super::{sql_value, SqlValue};
+use super::{damaged_value, sql_value, SqlValue};
 use crate::json::{self, DumpOptions};
 use crate::log::LogRow;
 use crate::native_text::{encoded_json, utf8_text};
 use crate::pyvalue::{int_from_str, repr_str, PyStr, PyValue};
-use crate::records::rows::{load_json, Row};
+use crate::records::rows::{load_json, load_scopes, Row};
 use crate::unicode;
 
 /// A Python mapping's items, in its order.
@@ -100,7 +100,9 @@ fn sql_py(v: SqlValue) -> Result<PyValue, WriteError> {
         SqlValue::Integer(i) => PyValue::int(i128::from(i)),
         SqlValue::Real(f) => PyValue::Float(f),
         SqlValue::Text(t) => PyValue::str(&t),
-        SqlValue::Blob(_) => return Err(WriteError::NotPorted(WriteNotPorted::Value("bytes"))),
+        SqlValue::Blob(_) | SqlValue::NotText(_) => {
+            return Err(WriteError::NotPorted(WriteNotPorted::Value("bytes")))
+        }
     })
 }
 
@@ -207,11 +209,15 @@ fn surrogates_within(value: &PyValue, frame: usize) -> Result<bool, WriteError> 
     }
 }
 
+/// `store_native._READABLE`: the text columns a row says something in, kept
+/// readable where the text has a byte UTF-8 does not.
+const READABLE: [&str; 6] = ["name", "line", "reason", "evidence", "source", "principal"];
+
 /// `store_native.legacy_row`, as `put_membership` calls it: None when a
 /// key column's value holds a surrogate; else the row in its order with
 /// each value that holds one replaced: a `_json` column's by `[]` for a
-/// list or tuple and `{}` for anything else, a `name`, `line` or `reason`
-/// str by its `utf8_text`, any other by None. Its walk counts frames as
+/// list or tuple and `{}` for anything else, a [`READABLE`] column's str
+/// by its `utf8_text`, any other by None. Its walk counts frames as
 /// [`SURROGATE_FRAMES`] does, `legacy_row` beside `has_surrogates(row)`
 /// at frame 1 (each value at 2, a key column's at 3 under its generator),
 /// so a value the put's own walk never reached (a surrogate in an earlier
@@ -248,7 +254,7 @@ pub fn legacy_row(spec: &Spec, row: &PyValue) -> Result<Option<PyValue>, WriteEr
                 PyValue::List(Vec::new())
             }
             _ if name.ends_with("_json") => PyValue::Dict(Vec::new()),
-            PyValue::Str(text) if ["name", "line", "reason"].contains(&name.as_str()) => {
+            PyValue::Str(text) if READABLE.contains(&name.as_str()) => {
                 PyValue::str(&utf8_text(text))
             }
             _ => PyValue::None,
@@ -281,7 +287,7 @@ fn native_rows(
     let mut found = Vec::new();
     let mut rows = statement.query([spec.kind])?;
     while let Some(r) = rows.next()? {
-        let read = |i| sql_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"));
+        let read = |i| damaged_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"));
         let (key, text) = (read(0)?, read(1)?);
         let row = match &text {
             SqlValue::Null => None,
@@ -914,8 +920,8 @@ pub fn membership_log(
 /// `Store.declared_scopes(record_ids)` (`store_index.py` 842-861): `{id:
 /// scopes}` for the memories, then the episodes, of `record_ids` (each
 /// once, in its first place), read in batches of `_PROVENANCE_BATCH`.
-/// `scopes_json` is read as `_load_json(text, None)` (a text that is not
-/// JSON raises), only a list is kept, each scope as its `str()`, and an
+/// `scopes_json` is read as `_load_scopes(text)` (only a list is kept, and a
+/// text that is not JSON is none), each scope as its `str()`, and an
 /// episode's list replaces a memory's of the same id; an id in neither
 /// table is absent. An id holding a lone surrogate fails its batch's
 /// binding, as `sqlite3` binds it. Each row is read as the reference's
@@ -944,15 +950,11 @@ pub fn declared_scopes(
             let mut rows = statement.query(rusqlite::params_from_iter(params))?;
             let fetch = |r: &rusqlite::Row<'_>| {
                 let read =
-                    |i| sql_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"));
+                    |i| damaged_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"));
                 Ok((read(0)?, read(1)?))
             };
             let _: ControlFlow<()> = stepped_ahead(&mut rows, fetch, |(id, text)| {
-                let scopes = load_json(&text, PyValue::None).map_err(|e| WriteError::Refused {
-                    class: e.class(),
-                    text: None,
-                })?;
-                if let PyValue::List(items) = &scopes {
+                if let Some(items) = load_scopes(&text) {
                     let spelled = items
                         .iter()
                         .map(crate::pyvalue::py_str_limited)
@@ -965,6 +967,32 @@ pub fn declared_scopes(
                 }
                 Ok(ControlFlow::Continue(()))
             })?;
+        }
+    }
+    Ok(out)
+}
+
+/// `Store.removed_among(record_ids)`: those that are removed memories.
+pub fn removed_among(
+    conn: &Connection,
+    record_ids: &[PyStr],
+) -> Result<std::collections::BTreeSet<PyStr>, WriteError> {
+    let mut out = std::collections::BTreeSet::new();
+    for batch in record_ids.chunks(BATCH) {
+        if let Some(e) = batch.iter().find_map(|id| unencodable(id)) {
+            return Err(e);
+        }
+        let marks = vec!["?"; batch.len()].join(",");
+        let mut statement =
+            conn.prepare(&format!("SELECT id FROM tombstones WHERE id IN ({marks})"))?;
+        let params = batch
+            .iter()
+            .map(|id| unicode::to_string(id).unwrap_or_default());
+        let ids = statement.query_map(rusqlite::params_from_iter(params), |r| {
+            r.get::<_, String>(0)
+        })?;
+        for id in ids {
+            out.insert(unicode::cps(&id?));
         }
     }
     Ok(out)

@@ -53,8 +53,8 @@ def _row(index: int, kind: str, payload: str) -> LogRow:
     )
 
 
-def _verifier() -> Any:
-    return types.SimpleNamespace(verified=lambda row: _VERDICTS[row.seq % 3])
+def _check() -> Any:
+    return types.SimpleNamespace(stands=lambda row: _VERDICTS[row.seq % 3])
 
 
 def _base(row: LogRow) -> dict[str, Any]:
@@ -79,7 +79,7 @@ def _walk(rows: list[tuple[str, str]]) -> dict[str, Any]:
             payload=payload,
             base=_base(row),
             adjacent=adjacent,
-            verifier=_verifier(),
+            check=_check(),
         ).to_dict(diff=True)
         for i, (row, payload) in enumerate(found)
     ]
@@ -106,7 +106,7 @@ def _links(record_id: str, rows: list[tuple[str, str, str]]) -> dict[str, Any]:
                     subject=subject,
                     record_id=record_id,
                     links_by_source=links_by_source,
-                    verifier=_verifier(),
+                    check=_check(),
                 )
             ]
         )

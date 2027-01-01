@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
@@ -279,6 +280,22 @@ async def test_a_filed_pair_of_a_slot_asks_for_no_link_and_a_dismissed_one_is_qu
     assert again["status"] == "committed" and "conflicts_filed" not in again
 
 
+async def test_a_dismissed_pair_the_call_names_is_not_reported_as_filed(
+    h: Harness,
+) -> None:
+    port = await h.write("The billing service listens on port 9090 in every region.")
+    said: dict[str, Any] = {
+        "review": {"relation": {port["id"]: "conflict"}},
+        "scopes": ["key:load"],
+    }
+    first = await h.write("Billing load test runs against port 8088.", **said)
+    ConflictQueue(h.store).resolve(
+        first["conflicts_filed"][0]["pair_id"], status="dismissed", note="both hold"
+    )
+    again = await h.write("Billing load test runs against port 8099.", **said)
+    assert again["status"] == "committed" and "conflicts_filed" not in again
+
+
 # ---- a slot that came to hold several values --------------------------------
 
 PHASE_ONE = "Alpha rollout stands at phase one."
@@ -403,6 +420,33 @@ async def test_a_confirmed_hunch_is_told_how_to_become_a_fact(h: Harness) -> Non
     await call_tool(h.server, "memory_update", {"id": guess["id"], "category": "fact"})
     again = await h.write("The flaky login test is caused by the clock mock.")
     assert again["status"] == "duplicate" and "hunch" not in again["hint"]
+
+
+async def test_a_claim_about_the_user_stored_as_a_fact_is_replaced(h: Harness) -> None:
+    claim = "Robin prefers commit messages written in German."
+    fact = (await h.write(claim, acknowledge_user_claim=True))["id"]
+    res = await h.write(claim, category="user-inference")
+    assert res["status"] == "duplicate"
+    assert f'supersedes=["{fact}"]' in res["hint"]
+    done = await h.write(claim, category="user-inference", supersedes=[fact])
+    assert done["status"] == "committed"
+    again = await h.write(claim, category="user-inference")
+    assert again["status"] == "duplicate" and "supersedes" not in again["hint"]
+
+
+async def test_a_value_that_names_another_project_keeps_its_slot(h: Harness) -> None:
+    """The scope the refusal suggests makes it that project's value, and the
+    one the key holds here would stay beside it for good."""
+    await h.write("The shop takes cards through Stripe.", scopes=["projects:shop"])
+    held = (await h.write("The rewrite is at step one.", scopes=["key:status"]))["id"]
+    value = "The rewrite waits for the shop release."
+    res = await h.write(value, scopes=["key:status"])
+    assert res["status"] == "scope_mismatch"
+    assert "what the key holds here stays" in res["hint"]
+    done = await h.write(value, scopes=["key:status"], acknowledge_scope_mismatch=True)
+    assert done["id"] == held
+    plain = await h.write(value, scopes=["status"])
+    assert plain["status"] == "scope_mismatch" and "the key" not in plain["hint"]
 
 
 async def test_a_rule_stored_as_a_fact_is_told_how_to_become_one(h: Harness) -> None:

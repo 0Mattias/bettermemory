@@ -1,4 +1,4 @@
-{"count":121,"k":"header","walk":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","cccccccccccccccccccccccccccccccccccccccc","dddddddddddddddddddddddddddddddddddddddd","eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],[["dir/new.py",["cccccccccccccccccccccccccccccccccccccccc"]],["m.py",["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cccccccccccccccccccccccccccccccccccccccc"]],["p.txt",["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]],["u.py",["dddddddddddddddddddddddddddddddddddddddd"]],["z/old",["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"]]],true]}
+{"count":122,"k":"header","walk":["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","cccccccccccccccccccccccccccccccccccccccc","dddddddddddddddddddddddddddddddddddddddd","eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],[["dir/new.py",["cccccccccccccccccccccccccccccccccccccccc"]],["m.py",["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cccccccccccccccccccccccccccccccccccccccc"]],["p.txt",["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]],["u.py",["dddddddddddddddddddddddddddddddddddddddd"]],["z/old",["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"]]],true]}
 {"body":"","k":"anchors","kind":"plain","o":[],"vp":[]}
 {"body":"","k":"anchors","kind":"reference","o":["src/a.py","~/x/y.py"],"vp":["","src/a.py","$HOME/x/y.py","../up.py"]}
 {"body":"","k":"anchors","kind":"literal","o":["src/a.py","~/x/y.py"],"vp":["","src/a.py","$HOME/x/y.py","../up.py"]}
@@ -12,6 +12,7 @@
 {"body":"x.py y.pyc .hidden.rs a/.b.go foo.toolongext file.c","k":"anchors","kind":"plain","o":["x.py","y.pyc",".hidden.rs","a/.b.go","foo.toolongext","file.c"],"vp":[]}
 {"body":"dir/sub/ dir/f.py/ q/r.py.bak s/t.py.x path\\win.py ~x.py -a.py","k":"anchors","kind":"plain","o":["q/r.py.bak","s/t.py.x"],"vp":[]}
 {"body":"~/a.py ~/a.py /etc/hosts /etc/hosts","k":"anchors","kind":"plain","o":["~/a.py","/etc/hosts"],"vp":[]}
+{"body":"Makefile, build/Makefile, `Dockerfile` remakefile Makefile.am","k":"anchors","kind":"plain","o":["Makefile","build/Makefile","Dockerfile","Makefile.am"],"vp":[]}
 {"a":[],"c":[],"calls":[],"k":"count","o":null,"s":{},"since":"2026-01-01T10:00:00+00:00","top":null,"u":7,"w":null}
 {"a":["m.py"],"c":[],"calls":[["rp",null,["m.py"]]],"k":"count","o":7,"s":{"rp":null},"since":"2026-01-01T10:00:00+00:00","top":null,"u":7,"w":null}
 {"a":["../x"],"c":[],"calls":[["rp",null,["../x"]]],"k":"count","o":null,"s":{"rp":[]},"since":"2026-01-01T10:00:00+00:00","top":null,"u":7,"w":null}

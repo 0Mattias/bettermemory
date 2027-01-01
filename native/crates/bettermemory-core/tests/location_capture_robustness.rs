@@ -29,7 +29,6 @@ impl ProjectFiles for Many {
             name: cps("n"),
             directory: cps("/d"),
             path: cps("/d/bettermemory.toml"),
-            boundary: false,
         };
         Ok(Walk {
             files: vec![f; self.0],

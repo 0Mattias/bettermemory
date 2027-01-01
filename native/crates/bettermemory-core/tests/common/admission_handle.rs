@@ -48,7 +48,6 @@ pub fn projects(rows: &[PyValue]) -> Membership {
                 merged_into: val(field(r, "merged_into")),
                 provisional: val(field(r, "provisional")),
                 parent: val(field(r, "parent")),
-                tenant: val(field(r, "tenant")),
             })
             .collect(),
     )
@@ -169,7 +168,6 @@ fn home_spelled(h: &Home) -> PyValue {
             PyValue::List(named.iter().map(|c| s(c)).collect()),
         ),
         (PyValue::str("project"), text(&h.project)),
-        (PyValue::str("tenant"), text(&h.tenant)),
         (PyValue::str("unresolved"), PyValue::Bool(h.unresolved)),
     ])
 }

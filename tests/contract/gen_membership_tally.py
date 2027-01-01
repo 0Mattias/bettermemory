@@ -37,7 +37,6 @@ def _answer(t: Any) -> list[Any]:
         [list(v) for v in t.contradictions],
         list(map(list, t.rekey.items())),
         t.superseded,
-        t.dropped,
         [[k, sorted(v)] for k, v in t.held.items()],
     ]
 
@@ -97,7 +96,7 @@ def _cases() -> list[tuple[dict[str, Any], dict[str, Any]]]:
     ):
         ids = ["A", "B", "C", "D"]
         rows = tables | {
-            "projects": [_p(p, tenant="outside") for p in ["P", "X", "Y", *ids]],
+            "projects": [_p(p) for p in ["P", "X", "Y", *ids]],
             "project_witnesses": witnesses,
             "checkouts": [_k("K" + p, p) for p in ids],
             "checkout_views": [_v("K" + p, "/" + p, i) for i, p in enumerate(ids)],
@@ -108,7 +107,7 @@ def _cases() -> list[tuple[dict[str, Any], dict[str, Any]]]:
                 {
                     "loc": born,
                     "keys": ["local:/" + p for p in seed_order],
-                    "expect_dropped": ["P", *seed_order],
+                    "expect_cands": ["P", *seed_order],
                     "expect_holds": ["a" * 40],
                     "history": hist,
                     "exclude": ["X", "Y"],
@@ -118,7 +117,7 @@ def _cases() -> list[tuple[dict[str, Any], dict[str, Any]]]:
     cases.append(
         (
             {
-                "projects": [_p("Zeta", tenant="away"), _p("Alpha", tenant="away")],
+                "projects": [_p("Zeta"), _p("Alpha")],
                 "project_witnesses": [
                     _w("Alpha", "a" * 40, 1, "fp-a"),
                     _w("Zeta", "b" * 40, 2, "fp-z"),
@@ -130,7 +129,7 @@ def _cases() -> list[tuple[dict[str, Any], dict[str, Any]]]:
                     "fp": {"h0": "fp-z", "h1": "fp-a", "h2": None},
                     "parents": {"h0": ["h1"], "h1": ["h2"]},
                 },
-                "expect_dropped": ["Zeta", "Alpha"],
+                "expect_cands": ["Zeta", "Alpha"],
             },
         )
     )
@@ -381,7 +380,7 @@ def _placeholder_cases() -> list[tuple[dict[str, Any], dict[str, Any]]]:
             live=False,
             expect_rekey=[["Asked", "K"]],
         ),
-        case("boundary", False, {}, exclude=["Real"]),
+        case("left_out", False, {}, exclude=["Real"]),
         # Settled, and asked whether it is another project: no candidate beside
         # one; a copy of it is.
         case(None, True, copied | {"proposals": [_open("connected_later")]}),
@@ -414,7 +413,7 @@ def _seeded() -> list[Any]:
     projects = [k for k, _, _ in triples]
     remotes = frozenset(["local:/Right", "local:/Left", "url"])
     tables = {
-        "projects": [_p(p, tenant="away") for p in [*projects, "Right", "Left"]],
+        "projects": [_p(p) for p in [*projects, "Right", "Left"]],
         "project_witnesses": [_w(p, c, i, fp) for i, (p, c, fp) in enumerate(triples)],
         "checkouts": [_k("K" + p, p) for p in ("Right", "Left")],
         "checkout_views": [
@@ -447,8 +446,8 @@ def _seeded() -> list[Any]:
             )
         )
         model = mm.Membership(stub, "M1")  # type: ignore[arg-type]
-        t = resolve._tally(model, loc, None, excluded)
-        assert set(t.dropped) == {"Zulu", "Kappa", "Alpha", "Right", "Left"}
+        t = resolve._tally(model, loc, excluded)
+        assert set(t.cands) == {"Zulu", "Kappa", "Alpha", "Right", "Left"}
         assert [x[1] for x in stub.log if x[0] == "holds"] == [sorted(shas[:2])]
         out.append(
             dict(
@@ -500,9 +499,7 @@ def generate() -> dict[str, bytes]:
         fault = case.get("fail_read")
 
         def tally_once() -> Any:
-            return _answer(
-                resolve._tally(model, loc, case.get("tenant"), case.get("exclude", []))
-            )
+            return _answer(resolve._tally(model, loc, case.get("exclude", [])))
 
         try:
             if fault:
@@ -538,8 +535,8 @@ def generate() -> dict[str, bytes]:
             ]
         if "expect_rekey" in case:
             assert result[2] == case["expect_rekey"], (case, result)
-        if "expect_dropped" in case:
-            assert result[4] == case["expect_dropped"]
+        if "expect_cands" in case:
+            assert [c[0] for c in result[0]] == case["expect_cands"]
         if "expect_holds" in case:
             assert [call[1] for call in stub.log if call[0] == "holds"] == [
                 case["expect_holds"]

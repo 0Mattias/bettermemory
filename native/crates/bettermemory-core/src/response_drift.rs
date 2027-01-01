@@ -16,7 +16,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock};
 
 use crate::admission::DriftScope;
-use crate::attestation_paths::{commit_paths, Raised, Record};
+use crate::attestation_paths::{commit_paths, Raised, Record, Targets};
 use crate::caches;
 use crate::claims::literal::{governed_claim_paths, load_claims};
 use crate::claims::Claim;
@@ -43,10 +43,11 @@ use crate::verify_candidates::scan::UserHome;
 pub type Chain = Vec<Option<Stamp>>;
 
 /// `_DriftKey`: root, head, cwd, anchors, the record's raw claims, the
-/// verify instant, `verified_head`, the attribute files (the repository's
-/// and the governed files' chain) where a governed claim reads them, and
-/// the files beside the walk. Equal as the reference's tuple is: `since`
-/// by its instant, as aware datetimes compare.
+/// verify instant, `verified_head` with the ids of the texts the check
+/// kept beside it, the attribute files (the repository's and the governed
+/// files' chain) where a governed claim reads them, and the files beside
+/// the walk. Equal as the reference's tuple is: `since` by its instant, as
+/// aware datetimes compare.
 #[derive(Clone, Debug)]
 pub struct DriftKey {
     pub root: PyStr,
@@ -56,6 +57,8 @@ pub struct DriftKey {
     pub claims: Vec<PyStr>,
     pub since: DateTime,
     pub verified_head: Option<PyStr>,
+    /// `verified_blobs`, sorted by path; empty where the record has none.
+    pub verified_blobs: Targets,
     pub attributes: Option<(AttributeFiles, Chain)>,
     pub walk_files: WalkFiles,
 }
@@ -78,6 +81,7 @@ impl PartialEq for DriftKey {
             && self.claims == o.claims
             && instant(&self.since) == instant(&o.since)
             && self.verified_head == o.verified_head
+            && self.verified_blobs == o.verified_blobs
             && self.attributes == o.attributes
             && self.walk_files == o.walk_files
     }
@@ -99,6 +103,7 @@ impl Hash for DriftKey {
             .hash(h);
         instant(&self.since).hash(h);
         self.verified_head.hash(h);
+        self.verified_blobs.hash(h);
     }
 }
 
@@ -206,6 +211,7 @@ pub struct Row<'a> {
     /// `record.claims`, raw.
     pub claims: &'a [PyStr],
     pub verified_head: Option<&'a [u32]>,
+    pub verified_blobs: Option<&'a Targets>,
 }
 
 /// `resolve_hit_drift`'s arguments as `lookup` passes them.
@@ -564,6 +570,8 @@ impl<'m, S: DriftScope> DriftPass<'m, S> {
         if !governed.is_empty() && attributes.is_none() {
             return Ok(None);
         }
+        let mut verified_blobs = row.verified_blobs.cloned().unwrap_or_default();
+        verified_blobs.sort();
         Ok(Some(DriftKey {
             root,
             head,
@@ -572,6 +580,7 @@ impl<'m, S: DriftScope> DriftPass<'m, S> {
             claims: row.claims.to_vec(),
             since,
             verified_head: row.verified_head.map(<[u32]>::to_vec),
+            verified_blobs,
             attributes,
             walk_files: walk_files.clone(),
         }))

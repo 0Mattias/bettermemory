@@ -121,7 +121,6 @@ pub enum Relation {
     Unknown,
     GlobalNamed,
     Global,
-    OtherTenant,
     SameProject,
     SubProject,
     OtherProject,
@@ -133,7 +132,6 @@ impl Relation {
             Relation::Unknown => "unknown",
             Relation::GlobalNamed => "global_named",
             Relation::Global => "global",
-            Relation::OtherTenant => "other_tenant",
             Relation::SameProject => "same_project",
             Relation::SubProject => "sub_project",
             Relation::OtherProject => "other_project",
@@ -258,11 +256,19 @@ impl Val {
             ValueRef::Null => Val::Null,
             ValueRef::Integer(i) => Val::Int(i.to_string()),
             ValueRef::Real(f) => Val::Real(f),
-            // Python's sqlite3 raises OperationalError ("Could not decode
-            // to UTF-8") for text that is not UTF-8.
+            // `str` of a `store_rows.NotText` raises OperationalError.
             ValueRef::Text(b) => Val::Text(cps(std::str::from_utf8(b).map_err(|_| OPERATIONAL)?)),
             ValueRef::Blob(b) => Val::Blob(b.to_vec()),
         })
+    }
+
+    /// [`Val::from_ref`] of a native row's key or text: one that is not UTF-8
+    /// as its bytes, which name no row.
+    fn from_native(v: ValueRef<'_>) -> Result<Val, ModelError> {
+        match v {
+            ValueRef::Text(raw) if std::str::from_utf8(raw).is_err() => Ok(Val::Blob(raw.to_vec())),
+            v => Val::from_ref(v),
+        }
     }
 
     fn from_json(v: &PyValue) -> Option<Val> {
@@ -332,7 +338,6 @@ pub struct Project {
     pub merged_into: Val,
     pub provisional: Val,
     pub parent: Val,
-    pub tenant: Val,
 }
 
 /// A row before `str()`: what `membership_rows` returns.
@@ -343,7 +348,6 @@ struct RawRow {
     merged_into: Val,
     provisional: Val,
     parent: Val,
-    tenant: Val,
 }
 
 /// The projects table's columns, in order (`_MembershipTable`).
@@ -540,8 +544,8 @@ fn native_rows(conn: &Connection) -> Result<Vec<(Val, Option<RawRow>)>, ModelErr
     let mut found: Vec<(Val, Option<RawRow>)> = Vec::new();
     let mut slots: HashMap<DictKey, usize> = HashMap::new();
     while let Some(row) = rows.next().map_err(sql)? {
-        let key = Val::from_ref(row.get_ref(0).map_err(sql)?)?;
-        let text = Val::from_ref(row.get_ref(1).map_err(sql)?)?;
+        let key = Val::from_native(row.get_ref(0).map_err(sql)?)?;
+        let text = Val::from_native(row.get_ref(1).map_err(sql)?)?;
         let parsed = native_row(&key, &text)?;
         match slots.get(&key.dict_key()) {
             Some(&i) => found[i].1 = parsed,
@@ -765,7 +769,6 @@ fn native_row(key: &Val, text: &Val) -> Result<Option<RawRow>, ModelError> {
         merged_into: next(),
         provisional: next(),
         parent: next(),
-        tenant: next(),
     }))
 }
 
@@ -827,7 +830,6 @@ fn read_projects(conn: &Connection) -> Result<Projects, ModelError> {
             merged_into: next(),
             provisional: next(),
             parent: next(),
-            tenant: next(),
         });
     }
     if !native.is_empty() {
@@ -875,7 +877,6 @@ fn read_projects(conn: &Connection) -> Result<Projects, ModelError> {
             merged_into: r.merged_into,
             provisional: r.provisional,
             parent: r.parent,
-            tenant: r.tenant,
         });
     }
     Ok(projects)
@@ -893,7 +894,6 @@ pub struct Resolution {
     pub candidates: Vec<PyStr>,
     pub witnesses: Vec<(PyStr, Vec<PyStr>)>,
     pub chain: Vec<PyStr>,
-    pub tenant: Option<PyStr>,
     pub lines: Vec<PyStr>,
     pub rows: Vec<String>,
     pub remint_token: bool,
@@ -938,7 +938,7 @@ impl Resolution {
         let PyValue::Dict(items) = v else {
             return Err(ResolutionError("not an object".into()));
         };
-        const KNOWN: [&str; 12] = [
+        const KNOWN: [&str; 11] = [
             "outcome",
             "project",
             "checkout",
@@ -947,7 +947,6 @@ impl Resolution {
             "candidates",
             "witnesses",
             "chain",
-            "tenant",
             "lines",
             "rows",
             "remint_token",
@@ -1013,7 +1012,6 @@ impl Resolution {
             candidates: field_list(get("candidates"), "candidates")?,
             witnesses,
             chain: field_list(get("chain"), "chain")?,
-            tenant: field_opt(get("tenant"), "tenant")?,
             lines: field_list(get("lines"), "lines")?,
             rows,
             remint_token,
@@ -1027,7 +1025,6 @@ pub struct Home {
     /// The project it stands for now (merges followed).
     pub project: Val,
     pub chain: Vec<PyStr>,
-    pub tenant: Val,
     /// The provisional project of writes made where nothing could be read
     /// (decision B6).
     pub unresolved: bool,
@@ -1058,15 +1055,6 @@ pub fn relation(home: &Home, caller: &Resolution) -> Relation {
             }
         }
         return Relation::Global;
-    }
-    let caller_tenant = caller.tenant.as_ref().filter(|t| !t.is_empty());
-    let differ = match (home.tenant.truthy(), caller_tenant) {
-        (false, None) => false,
-        (true, Some(t)) => !home.tenant.is_text(t),
-        _ => true,
-    };
-    if differ {
-        return Relation::OtherTenant;
     }
     if *project == global {
         return Relation::OtherProject;
@@ -1132,7 +1120,6 @@ impl<'a> Admission<'a> {
         let mut home = Home {
             project: Val::Text(recorded.to_vec()),
             chain: Vec::new(),
-            tenant: Val::Null,
             unresolved: false,
             named: Vec::new(),
         };
@@ -1145,7 +1132,6 @@ impl<'a> Admission<'a> {
         }
         home.chain = self.model.chain_of(&home.project)?;
         if let Some(known) = self.model.lookup(&home.project) {
-            home.tenant = known.tenant.clone();
             home.unresolved = UNRESOLVED_STATES
                 .iter()
                 .any(|s| known.provisional.is_text(&cps(s)));
@@ -1257,7 +1243,7 @@ impl<'a> Admission<'a> {
             }
         }
         for text in lists {
-            let Ok(Some(scopes)) = pool::scope_list(&text) else {
+            let Some(scopes) = pool::scope_list(&text) else {
                 continue;
             };
             if out.global_rows.contains_key(&scopes) {

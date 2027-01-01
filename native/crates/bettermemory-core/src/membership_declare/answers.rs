@@ -196,19 +196,15 @@ impl<S: MembershipLog> Membership<S> {
             file_id,
             &part,
             &evidence,
-            decl.boundary,
             Some(&k.id),
             decl.directory.as_deref(),
         )?;
-        if !decl.boundary {
-            self.lift_boundary(&part, decl.outer_tenant.as_deref())?;
-        }
         Ok(part)
     }
 
     /// `_declare_subproject(decl, k, by)` (352-385): a new part, a
     /// sub-project of the declared target (merges followed) or else of
-    /// the checkout's project, in its tenant, with the file bound to it.
+    /// the checkout's project, with the file bound to it.
     pub fn declare_subproject(
         &mut self,
         decl: &Declaration,
@@ -232,15 +228,12 @@ impl<S: MembershipLog> Membership<S> {
             or(Some(&folder), &self.checkout_name(k)),
         )
         .to_vec();
-        let tenant = self.project(&parent)?.tenant;
         let sp = self.mint_project(
             &name,
             &cps("declared_subproject"),
             None,
             Some(parent),
-            tenant,
             is(&k.kind, FOLDER),
-            false,
         )?;
         let Some(command) = COMMANDS
             .iter()
@@ -258,7 +251,6 @@ impl<S: MembershipLog> Membership<S> {
             file_id,
             &sp.id,
             &evidence,
-            decl.boundary,
             Some(&k.id),
             decl.directory.as_deref(),
         )?;
@@ -395,28 +387,18 @@ impl<S: MembershipLog> Membership<S> {
                     }
                 }
             };
-            let tenant = self.project(&parent)?.tenant;
             let sp = self.mint_project(
                 &name,
                 &cps("declared_subproject"),
                 None,
                 Some(parent),
-                tenant,
-                false,
                 false,
             )?;
             let raw = str_of(pr.evidence.get("dir").unwrap_or(&PyValue::None))?;
             let evidence = joined(&[&init_new, &lit(" in "), &raw]);
             let dir = text_or_empty(&pr.evidence, "dir")?;
             let directory = Some(&dir[..]).filter(|d| !d.is_empty());
-            self.bind_file(
-                file_id,
-                &sp.id,
-                &evidence,
-                decl.boundary,
-                Some(&k.id),
-                directory,
-            )?;
+            self.bind_file(file_id, &sp.id, &evidence, Some(&k.id), directory)?;
             self.close(pr, &lit("new"), by, None)?;
             return Ok(sp.id);
         }
@@ -425,27 +407,13 @@ impl<S: MembershipLog> Membership<S> {
             let name = or(decl.name.as_deref(), &self.checkout_name(k)).to_vec();
             let own = self.split(k, &name, by)?;
             if let Some(file_id) = decl.file_id.as_deref() {
-                self.bind_file(
-                    file_id,
-                    &own,
-                    &init_new,
-                    decl.boundary,
-                    None,
-                    decl.directory.as_deref(),
-                )?;
+                self.bind_file(file_id, &own, &init_new, None, decl.directory.as_deref())?;
             }
             return Ok(own);
         }
         let p = self.project(&mine)?;
         if let Some(file_id) = decl.file_id.as_deref() {
-            self.bind_file(
-                file_id,
-                &mine,
-                &init_new,
-                decl.boundary,
-                None,
-                decl.directory.as_deref(),
-            )?;
+            self.bind_file(file_id, &mine, &init_new, None, decl.directory.as_deref())?;
         }
         self.close(pr, &lit("new"), by, None)?;
         if p.provisional.is_some() {

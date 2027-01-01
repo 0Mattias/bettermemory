@@ -20,11 +20,13 @@ FIFOs, ``m`` owner modes set last), with:
   raises SyntaxError, ValueError or RecursionError (the entry itself
   null where the file cannot be read): ``defs``, the names of the
   top-level `FunctionDef`, `AsyncFunctionDef` and `ClassDef` nodes, and
-  ``assigns``, each top-level `Assign` with one `Name` target as
-  ``[name, _canonical_repr(ast.literal_eval(value))]``, the second null
-  where that raises; a native test answers its own module read by
+  ``assigns``, each top-level `Assign` with one `Name` target, and each
+  `AnnAssign` of one with a value, as
+  ``[name, _canonical_repr(ast.literal_eval(value)), annotated]``, the
+  second null where that raises; a native test answers its own module read by
   these, looking the text it is given up by its digest;
-- ``r``: `check_claim`'s answer for each claim, null where it holds.
+- ``r``: `check_claim`'s answer for each claim, null where it holds, and
+  ``s`` the same with ``annotated=True``, as a stored claim is asked.
 
 Gates. ``claims_oracle.jsonl`` holds no link, mode or FIFO, no name a
 host folds or reads specially, and every path it names is inside the
@@ -74,13 +76,17 @@ def _bindings(path: Path) -> Any:
     assigns: list[list[Any]] = []
     for node in tree.body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
-            target = node.targets[0]
-            if isinstance(target, ast.Name):
-                try:
-                    value = claims._canonical_repr(ast.literal_eval(node.value))
-                except Exception:
-                    value = None
-                assigns.append([target.id, value])
+            target, bound, annotated = node.targets[0], node.value, False
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target, bound, annotated = node.target, node.value, True
+        else:
+            continue
+        if isinstance(target, ast.Name):
+            try:
+                value = claims._canonical_repr(ast.literal_eval(bound))
+            except Exception:
+                value = None
+            assigns.append([target.id, value, annotated])
     return {"h": digest, "v": {"defs": defs, "assigns": assigns}}
 
 
@@ -236,6 +242,11 @@ def _plain() -> Iterator[Case]:
     yield {"f": BASE, "w": "@/pkg/a.py", "q": ["x.py", "!x.py", "x.py::f"]}
     yield {"f": BASE, "w": "@/gone", "q": ["x.py", "!x.py", "x.py::f", "!a/b"]}
     yield {"f": BASE, "w": "@/gone/deeper", "q": ["x.py", "!x.py"]}
+    # A declared claim passes an annotated assignment over, a stored one
+    # reads it, and the last binding of either kind counts there.
+    typed = "P = 1\nP: int = 2\nQ: int = 3\nQ = 4\nR: int\nS: int = len\nR = 5\n"
+    asked = ["P = 1", "P = 2", "Q = 3", "Q = 4", "R = 5", "S = 1", "P", "Q", "S"]
+    yield {"f": {"t.py": typed}, "w": "@", "q": [f"t.py::{one}" for one in asked]}
     # An empty directory is occupied.
     yield {"f": {"a.py": ""}, "d": ["empty"], "w": "@", "q": ["empty", "!empty"]}
 
@@ -343,9 +354,9 @@ def _answer(case: Case, here: Path) -> dict[str, Any]:
     try:
         real = os.getcwd()
         root = Path(_root(case["w"], real) or "")
-        answers = [
-            claims.check_claim(claims.parse_claim(raw), root) for raw in case["q"]
-        ]
+        asked = [claims.parse_claim(raw) for raw in case["q"]]
+        answers = [claims.check_claim(claim, root) for claim in asked]
+        stored = [claims.check_claim(claim, root, annotated=True) for claim in asked]
     finally:
         os.chdir(saved)
         for rel in sorted(case.get("m", {}), key=len):
@@ -355,7 +366,7 @@ def _answer(case: Case, here: Path) -> dict[str, Any]:
     for rel, mode in case.get("m", {}).items():
         if (here / rel).is_file() and mode == 0:
             record["n"][rel] = None
-    record["r"] = answers
+    record["r"], record["s"] = answers, stored
     return record
 
 

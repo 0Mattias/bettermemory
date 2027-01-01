@@ -133,6 +133,9 @@ impl rs::SettleStore for Rows {
     fn events_of_kinds(&mut self, _: &[&str], _: &DateTime) -> Vec<PyValue> {
         self.0.clone()
     }
+    fn session_events_of_kinds(&mut self, _: &[u32], _: &[&str], _: &DateTime) -> Vec<PyValue> {
+        unreachable!()
+    }
     fn events_since(&mut self, _: &DateTime) -> Vec<PyValue> {
         self.0.clone()
     }

@@ -139,7 +139,7 @@ Within a major, all changes to the store schema are **additive only**: new nulla
 Two builds of one major meet on one store: the daemon keeps a newer daemon running beside an older client, and an older CLI writes the store directly. So a store records which builds may read it and which may write it, and every open checks (`store_versions.check_versions`). The vocabulary is two integers and a package version, each with one job; all four live in the store's `meta`:
 
 - `schema_version` (`SCHEMA_VERSION`): the major line's format. It moves only with a major release, and every build refuses a store whose value is above its own, including the builds from before this contract.
-- `schema_revision` (`SCHEMA_REVISION`, 8 since 9.0.0rc20): what the store holds within that format. A change to what a build writes raises it.
+- `schema_revision` (`SCHEMA_REVISION`, 9 since 9.0.0): what the store holds within that format. A change to what a build writes raises it.
 - `min_reader_revision` and `min_writer_revision`: the lowest revision that may read the store, and the lowest that may write it. `MIN_READER_REVISION` and `MIN_WRITER_REVISION` are what a store a build creates carries.
 - `engine_version`: the package version of the newest build that opened the store to write, in release order (`_daemon_client.version_key`, a local `+...` part left off). It names a build in messages; nothing gates on it.
 
@@ -155,7 +155,7 @@ What a change raises, decided by who could be misled by it:
 
 - A change older readers and writers both leave alone (a plain table, a nullable column or an index on columns that only newer builds read, as the next paragraph limits them) raises `schema_revision` only.
 - A change older writers would leave stale (a column or table every write must keep up, a value derived from fields an older writer edits) also raises `min_writer_revision` to the new revision: older builds still read the store and open it for reading only.
-- A change older readers would misread (a renamed, removed or redefined column, a changed fold for an existing log kind, a new log kind that mutates a table older builds fold, which their `log verify` would then read as tampered) also raises `min_reader_revision`. Within a major that is not allowed: it is a major release, which moves `SCHEMA_VERSION` too, so the builds from before this contract refuse the store as well.
+- A change older readers would misread (a renamed, removed or redefined column, a changed fold for an existing log kind, a new log kind that mutates a table older builds fold, which their `log verify` would then read as tampered) also raises `min_reader_revision`. A new value of a field the models check, such as a memory's category, is such a change: an older build refuses the record that holds it, and with it every search that reads the record, and its `log verify` reads the row as tampered. `hunch` came in before 9.0.0, so only the release candidates before it meet that. Within a major that is not allowed: it is a major release, which moves `SCHEMA_VERSION` too, so the builds from before this contract refuse the store as well.
 
 What a later build may add without raising `min_reader_revision` is decided by the older build's admission check (`store_admission.admit_store`, ENG-172), which every opener runs before it reads a value from the file and which is the boundary of what runs on its connection: a table, index, view or trigger runs SQL on that connection whenever the build reads or writes beside it, and the check refuses every object that could run SQL the file chose. It admits, beside its own schema:
 
@@ -277,9 +277,9 @@ Every major bump ships with:
 
 ## High-leverage contributions
 
-- Run `bettermemory eval` against your own usage and file anomalies.
-  The silent-miss threshold rule is calibrated on one user's data;
-  more distributions is the open question.
+- Run `python bench/surface_use.py` against your own store and tell us the
+  counts it prints: how much of what bettermemory shows by itself gets used
+  is known from one user's data.
 - Setup notes for MCP clients beyond the ones in
   [docs/clients.md](docs/clients.md).
 - Reports of stored memories that misled you in a way the verification

@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use super::patterns::{backtick_iter, bare_iter, domain_route_iter};
-use super::validate::{bounded_scan_text, is_lower, normalize_candidate, IndexError};
+use super::validate::{bounded_scan_text, is_lower, normalize_candidate};
 use super::MAX_PATHS_PER_BODY;
 use crate::unicode::is_space;
 
@@ -34,43 +34,24 @@ impl fmt::Display for HomeError {
     }
 }
 
-/// What `normalize_for_compare` answers instead of a text: `expanduser`'s
-/// `RuntimeError`, or a decline on a target that is not Unix, where the
-/// reference spells the text through `WindowsPath`, which is not ported.
+/// What `normalize_for_compare` answers instead of a text: a decline on a
+/// target that is not Unix, where the reference spells the text through
+/// `WindowsPath`, which is not ported.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompareError {
-    Home(HomeError),
     NotPorted,
 }
 
-/// What escapes `_scan_candidates`: `_normalize_candidate`'s `IndexError`
-/// or `expanduser`'s `RuntimeError`; or a decline on a target that is not
-/// Unix.
+/// What `scan_candidates` answers instead of candidates: a decline on a
+/// target that is not Unix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScanError {
-    Index(IndexError),
-    Home(HomeError),
     NotPorted,
 }
 
 impl From<CompareError> for ScanError {
-    fn from(e: CompareError) -> Self {
-        match e {
-            CompareError::Home(h) => ScanError::Home(h),
-            CompareError::NotPorted => ScanError::NotPorted,
-        }
-    }
-}
-
-impl From<IndexError> for ScanError {
-    fn from(e: IndexError) -> Self {
-        ScanError::Index(e)
-    }
-}
-
-impl From<HomeError> for ScanError {
-    fn from(e: HomeError) -> Self {
-        ScanError::Home(e)
+    fn from(CompareError::NotPorted: CompareError) -> Self {
+        ScanError::NotPorted
     }
 }
 
@@ -163,14 +144,36 @@ fn expand_part(
     Some(userhome[..end].to_vec())
 }
 
-/// `_normalize_for_compare`: `str(Path(raw).expanduser())` on POSIX, or
-/// `""` for an empty text. A `~` or `~user` first part (after empty and
-/// `.` parts are dropped, so `./~x` expands too) whose home is unknown,
-/// or whose home starts with `~`, is `Err(CompareError::Home)`: the
-/// reference catches only `OSError` and `ValueError`, so its
-/// `RuntimeError` propagates. A `~user` name `getpwnam` refuses with
+/// `str(Path(raw).expanduser())` on POSIX. A `~` or `~user` first part
+/// (after empty and `.` parts are dropped, so `./~x` expands too) whose
+/// home is unknown, or whose home starts with `~`, is the `RuntimeError`
+/// `Path.expanduser` raises. A `~user` name `getpwnam` refuses with
 /// `ValueError` answers `raw` unchanged, as the reference's handler does.
-/// A non-empty text on a target that is not Unix declines.
+pub fn expanded_path(
+    raw: &[u32],
+    home: Option<&[u32]>,
+    lookup: &mut UserLookup<'_>,
+) -> Result<Vec<u32>, HomeError> {
+    let (root, tail) = parse_posix(raw);
+    match tail.first() {
+        Some(first) if root == 0 && first.first() == Some(&TILDE) => {
+            let Some(homedir) = expand_part(first, home, lookup) else {
+                return Ok(raw.to_vec());
+            };
+            if homedir.first() == Some(&TILDE) {
+                return Err(HomeError);
+            }
+            let (hroot, mut htail) = parse_posix(&homedir);
+            htail.extend_from_slice(&tail[1..]);
+            Ok(format_posix(hroot, &htail))
+        }
+        _ => Ok(format_posix(root, &tail)),
+    }
+}
+
+/// `_normalize_for_compare`: [`expanded_path`], `raw` itself where that
+/// raises, or `""` for an empty text. A non-empty text on a target that is
+/// not Unix declines.
 pub fn normalize_for_compare(
     raw: &[u32],
     home: Option<&[u32]>,
@@ -182,21 +185,7 @@ pub fn normalize_for_compare(
     if cfg!(not(unix)) {
         return Err(CompareError::NotPorted);
     }
-    let (root, tail) = parse_posix(raw);
-    match tail.first() {
-        Some(first) if root == 0 && first.first() == Some(&TILDE) => {
-            let Some(homedir) = expand_part(first, home, lookup) else {
-                return Ok(raw.to_vec());
-            };
-            if homedir.first() == Some(&TILDE) {
-                return Err(CompareError::Home(HomeError));
-            }
-            let (hroot, mut htail) = parse_posix(&homedir);
-            htail.extend_from_slice(&tail[1..]);
-            Ok(format_posix(hroot, &htail))
-        }
-        _ => Ok(format_posix(root, &tail)),
-    }
+    Ok(expanded_path(raw, home, lookup).unwrap_or_else(|HomeError| raw.to_vec()))
 }
 
 /// `str.strip()`: Python's whitespace off both ends.
@@ -238,8 +227,13 @@ pub fn scan_candidates(
         return Err(ScanError::NotPorted);
     }
     let body = bounded_scan_text(body);
+    // A dotted folder in a path (`/opt/node-v20.11/etc`) is no domain.
+    let folder = |start: usize| {
+        body[..start].ends_with(&[SLASH]) && !body[..start].ends_with(&[SLASH, SLASH])
+    };
     let routes: HashSet<&[u32]> = domain_route_iter(body)
         .iter()
+        .filter(|h| !folder(h.start))
         .map(|h| &body[h.group_start..h.group_end])
         .collect();
     let mut candidates: Vec<Candidate> = Vec::new();
@@ -247,7 +241,7 @@ pub fn scan_candidates(
     let mut masked = body.to_vec();
     for hit in backtick_iter(body) {
         let raw = py_strip(&body[hit.group_start..hit.group_end]);
-        if let Some(normalized) = normalize_candidate(raw)? {
+        if let Some(normalized) = normalize_candidate(raw) {
             if !is_route(&normalized, &routes) {
                 let key = normalize_for_compare(&normalized, home, lookup)?;
                 if let std::collections::hash_map::Entry::Vacant(slot) = index_of.entry(key) {
@@ -263,7 +257,7 @@ pub fn scan_candidates(
     }
     for hit in bare_iter(&masked) {
         let raw = &masked[hit.group_start..hit.group_end];
-        let Some(normalized) = normalize_candidate(raw)? else {
+        let Some(normalized) = normalize_candidate(raw) else {
             continue;
         };
         if is_route(&normalized, &routes) {

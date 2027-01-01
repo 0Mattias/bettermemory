@@ -683,7 +683,7 @@ _REMOTES: list[tuple[str, list[Any]]] = [
     ("/w/app", [{"repo": "  https://h.example/o/r  "}]),
     # ENG-265's leaf: records naming no repository give no key.
     ("/w/app", [{"repo": "https://a.example/o/r"}, {"branch": "main"}, None]),
-    # ENG-355: a scheme starting with U+017F or U+212A reads as one.
+    # A scheme starting with U+017F or U+212A is none, as git reads it.
     ("/w/app", [{"repo": "\u017fsh://host/o/r"}, {"repo": "\u212ax://Host2/O/R"}]),
     ("/w/app", [{"repo": "https://H\u00d6ST/\u00d6/R.GIT"}]),
     ("/w/app", [{"repo": "user@host:path/to.git"}, {"repo": "a@b@host:x"}]),

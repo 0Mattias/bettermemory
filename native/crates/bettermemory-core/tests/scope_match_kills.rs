@@ -277,9 +277,15 @@ fn the_home_is_probed_once_and_only_for_a_re_cased_root() {
     );
     let (got, log) = tabled(&[], |p| roots_of(&by[2..], Some(&home), p));
     assert_eq!((got.unwrap().len(), log.len()), (1, 0));
-    // No home: the RuntimeError comes first, even for no scopes.
-    let (got, _) = tabled(&[], |p| roots_of(&[], None, p));
-    assert!(matches!(got, Err(ScopeError::Home(_))));
+    // No home: no root is it, and only `/` is dropped.
+    let by = [by[1].clone(), (cps("projects:r"), vec![(cps("/"), 1)])];
+    let (got, log) = tabled(&[HOME], |p| roots_of(&by, None, p));
+    assert_eq!(
+        (got.unwrap(), log.len()),
+        (pairs(&[("projects:b", "/hd/U")]), 0)
+    );
+    let (got, log) = tabled(&[HOME], |p| home_alias(&cps("/hd/U/x"), None, p));
+    assert_eq!((got, log.len()), (Ok(None), 0));
 }
 
 #[test]

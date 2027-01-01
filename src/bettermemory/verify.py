@@ -184,6 +184,7 @@ from .verify_anchoring import (
     PathDriftReport,
     detect_path_drift,
     holds_commit,
+    path_drift_or_failed,
 )
 from .verify_anchoring import (
     _absent_by_sparsity as _absent_by_sparsity,
@@ -201,6 +202,7 @@ from .verify_candidates import (
 from .verify_candidates import (
     _ANCHORS as _ANCHORS,
     _CANDIDATES as _CANDIDATES,
+    _CITED_FILE_RE as _CITED_FILE_RE,
     _DOMAIN_ROUTE_RE as _DOMAIN_ROUTE_RE,
     _MAX_ANCHORED_CITATION_STATS as _MAX_ANCHORED_CITATION_STATS,
     _MAX_ANCHOR_CITATIONS as _MAX_ANCHOR_CITATIONS,
@@ -208,7 +210,6 @@ from .verify_candidates import (
     _MAX_PATH_LENGTH as _MAX_PATH_LENGTH,
     _PLACEHOLDER_PATHS as _PLACEHOLDER_PATHS,
     _PLACEHOLDER_PREFIXES as _PLACEHOLDER_PREFIXES,
-    _RELATIVE_CITATION_RE as _RELATIVE_CITATION_RE,
     _body_key as _body_key,
     _clear_body_parses as _clear_body_parses,
     _extract_candidates as _extract_candidates,
@@ -337,7 +338,7 @@ def commit_drift_anchor_paths(
     2. absolute/`~` path candidates cited in the body (the same
        extractor path drift uses, `_extract_candidates`);
     3. repo-relative citations (`src/x.py:12`, `docs/y.md`,
-       `CHANGELOG.md`) via `_RELATIVE_CITATION_RE` — the dominant
+       `CHANGELOG.md`, `Makefile`) via `_CITED_FILE_RE` — the dominant
        citation style in real bodies, invisible to path drift (nothing
        to stat without a root) but first-class here (the origin repo IS
        the root).
@@ -401,7 +402,7 @@ def _anchor_paths(body: str, attested: tuple[str, ...]) -> tuple[str, ...]:
         for path, _, _ in _extract_candidates(body):
             _add(path)
         relative_added = 0
-        for match in _RELATIVE_CITATION_RE.finditer(_bounded_scan_text(body)):
+        for match in _CITED_FILE_RE.finditer(_bounded_scan_text(body)):
             if relative_added >= _MAX_ANCHOR_CITATIONS:
                 break
             cited = match.group(1)
@@ -945,17 +946,16 @@ def resolve_commit_drift_count(
     The shared policy step behind all four commit-drift surfaces
     (memory_search's expanded top hit via `compute_commit_drift`, the
     per-hit fold in `_response.attach_commit_drift_counts`, which
-    memory_show reads too through `verdict.memory_verdict`, and the two
-    memory_health rollups). Keeping the decision in one function is what
-    keeps the surfaces in lockstep — the historical failure mode here is
-    one surface learning a policy refinement the others didn't. That is
-    why `claims` lives on THIS signature too: a count-only surface (the
-    health rollups) passes the memory's claims and gets the same
-    claim-narrowed number the display surfaces show, just without the
-    per-claim detail (`resolve_commit_drift` is the richer entry point
-    over the same core). A count computed without the memory's claims
-    is a DIFFERENT policy, and the moment one surface computes it, the
-    loudest freshness signal disagrees with the quietest.
+    memory_show reads too through `verdict.memory_verdict`). Keeping the
+    decision in one function is what keeps the surfaces in lockstep — the
+    historical failure mode here is one surface learning a policy refinement
+    the others didn't. That is why `claims` lives on THIS signature too: a
+    count-only surface passes the memory's claims and gets the same
+    claim-narrowed number the display surfaces show, just without the per-claim
+    detail (`resolve_commit_drift` is the richer entry point over the same
+    core). A count computed without the memory's claims is a DIFFERENT policy,
+    and the moment one surface computes it, the loudest freshness signal
+    disagrees with the quietest.
 
     Returns:
 
@@ -1050,8 +1050,8 @@ def resolve_commit_drift_count(
         # its removal commit keeps it in the log — so it still counts as real.
         return None
     # EXACT author-date count via the same `bisect_right` boundary the
-    # unfiltered count uses (`compute_commit_drift` and the search / health
-    # rollups all bisect `commit_author_timestamps`). Both counts now live in
+    # unfiltered count uses (`compute_commit_drift` and the search both
+    # bisect `commit_author_timestamps`). Both counts now live in
     # author-date space, so the path-filtered count is a strict subset of the
     # unfiltered commits and can never exceed `unfiltered` — no min() clamp is
     # needed. The clamp only ever bounded the previous COMMITTER-date filter,
@@ -1125,9 +1125,8 @@ def _quiescent_drift_applicable(
     per-hit search surface (`_response.attach_commit_drift_counts`)
     runs THIS classification on its own quiescent branch and omits the
     count where the signal does not apply — an affirmative 0 there is
-    read exactly as memory_show's clean/0 is. The health rollups
-    (`_compute_commit_drift_debt`, the curation ``drifted`` count) do
-    not need it: they report only ``count > 0`` rows and totals, so a
+    read exactly as memory_show's clean/0 is. A rollup would
+    not need it if it reported only ``count > 0`` rows and totals, so a
     quiescent memory contributes nothing whether or not the signal
     applies — there is no affirmative 0 for a classification to
     correct, and running the log per caught-up memory on a store-wide
@@ -1268,8 +1267,8 @@ def compute_commit_drift(
     to advise.
 
     The count uses author timestamps + ``bisect_right`` — the same date
-    source and strictly-greater boundary that memory_search and
-    memory_health use — so all three surfaces agree on the same memory.
+    source and strictly-greater boundary that memory_search
+    uses — so both surfaces agree on the same memory.
     The prior implementation counted via ``git rev-list --since`` (committer
     date, inclusive whole-second), which disagreed with the other two
     after a rebase (committer date rewritten, author date preserved) and
@@ -1372,9 +1371,8 @@ def _narrow_commit_drift(
         # path-filtered log (`commit_author_timestamps_touching_
         # pathspecs`) would otherwise EACH pay a `git rev-parse
         # --show-toplevel` fork+exec on a hot read path (every expanded
-        # search top hit). Mirrors the batch surfaces
-        # (`health._compute_commit_drift_debt`,
-        # `_response.attach_commit_drift_counts`), which already thread
+        # search top hit). Mirrors the batch surface
+        # (`_response.attach_commit_drift_counts`), which already threads
         # a once-resolved toplevel. None is tolerated (the resolvers
         # re-derive, preserving the exact conservative fallback), but
         # with `commit_author_timestamps` having just answered, git is
@@ -1469,7 +1467,7 @@ def resolve_hit_drift(
         # strictly greater than `since`; len - idx is the count of
         # commits strictly after the verify timestamp.
         # Equal-timestamp commits are not counted as drift,
-        # matching the health rollup's semantics. The search read the
+        # as `compute_commit_drift` counts them. The search read the
         # history before its first hit and stopped where none applies, so
         # only a pass that reads it here can meet the None; an unread one
         # reads every author-date hit unread.
@@ -1485,8 +1483,7 @@ def resolve_hit_drift(
     # here. None means the anchors all escape this repo: the
     # signal is not applicable, and the caller omits the field.
     #
-    # The `count > 0` guard mirrors `compute_commit_drift` +
-    # `health._compute_commit_drift_debt` (the four anchor-narrowing
+    # The `count > 0` guard mirrors `compute_commit_drift` (the anchor-narrowing
     # sites must gate identically). It is no longer a CORRECTNESS
     # guard: `resolve_commit_drift_count` now counts the path-filtered
     # commits on AUTHOR date (`git log --format=%aI`) with the same
@@ -1814,14 +1811,19 @@ def staleness_verdict_from_report(
     """The product's verdict for a record from its path report and commit
     leg: each path signal taken from the report as every read surface
     takes it. Callers holding a `PathDriftReport` (memory_show's verdict,
-    the rot bench) compose it here rather than restating the keywords."""
-    return compute_staleness_verdict(
+    the rot bench) compose it here rather than restating the keywords. A
+    report whose read failed says nothing of the record, so it is not fresh
+    on it."""
+    verdict = compute_staleness_verdict(
         verification=verification,
         path_drift_missing=len(path_drift.claim_anchored_missing),
         commit_drift_count=commit_drift_count,
         cited_missing=len(path_drift.missing),
         attested_absent_present=len(path_drift.present_but_attested_absent),
     )
+    if path_drift.failed and verdict == "fresh":
+        return "spot_check_recommended"
+    return verdict
 
 
 __all__ = [
@@ -1847,6 +1849,7 @@ __all__ = [
     "compute_verification_status",
     "detect_path_drift",
     "holds_commit",
+    "path_drift_or_failed",
     "resolve_commit_drift",
     "resolve_commit_drift_count",
     "staleness_verdict_from_report",

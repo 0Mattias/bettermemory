@@ -14,6 +14,7 @@ branch the bench corpus never contains
 
 from __future__ import annotations
 
+import ast
 import errno
 import os
 import shutil
@@ -25,7 +26,9 @@ from typing import Any
 import pytest
 
 from bettermemory.claims import (
+    MAX_CLAIM_LEN,
     MAX_CLAIMS,
+    _parsed_module,
     Claim,
     build_binding_index,
     check_claim,
@@ -33,6 +36,7 @@ from bettermemory.claims import (
     governed_claim_paths,
     claim_level_drift,
     claim_paths,
+    claim_reason_is_indeterminate,
     claims_gone_false,
     load_claims,
     parse_claim,
@@ -149,6 +153,22 @@ def test_parse_claims_deduplicates_after_normalization() -> None:
 def test_parse_claims_enforces_count_cap() -> None:
     with pytest.raises(ValueError, match="capped"):
         parse_claims([f"file{i}.py" for i in range(MAX_CLAIMS + 1)])
+
+
+def test_a_claim_is_no_longer_than_the_cap_as_it_is_kept() -> None:
+    """Each line break is kept as two characters. A claim over the cap in
+    that form was stored, then dropped at every read, so its memory read
+    fresh whatever the file said."""
+    raw = 'm.py::HELP="""' + "ab\n" * 330 + '"""'
+    kept = parse_claim(raw).render()
+    assert len(raw) < MAX_CLAIM_LEN < len(kept)
+    with pytest.raises(ValueError, match=r"as it is kept.*alone \(`m\.py`\)"):
+        parse_claims([raw])
+    # One that an earlier version stored is read.
+    assert [c.render() for c in load_claims([kept])] == [kept]
+    widest = parse_claim("m.py::N='" + "\U000e0001" * 1014 + "'").render()
+    assert [c.render() for c in load_claims([widest])] == [widest]
+    assert load_claims(["m.py::N='" + "x" * 20_000 + "'"]) == []
 
 
 def test_load_claims_skips_invalid_entries() -> None:
@@ -373,9 +393,32 @@ def test_oracle_accepts_unordered_literals_in_any_spelling(tree: Path) -> None:
     assert _reason(tree, "pkg/unordered.py::LABELS={'a': 1, 'b': 2}") is None
 
 
-def test_oracle_first_binding_wins_on_rebound_name(tree: Path) -> None:
-    assert _reason(tree, "pkg/mod.py::REBOUND='first'") is None
-    assert _reason(tree, "pkg/mod.py::REBOUND='second'") is not None
+def test_a_name_bound_twice_holds_its_last_value(tree: Path) -> None:
+    assert _reason(tree, "pkg/mod.py::REBOUND='second'") is None
+    reason = _reason(tree, "pkg/mod.py::REBOUND='first'")
+    assert reason is not None and "is currently `'second'`" in reason
+
+
+def test_a_file_is_read_in_its_own_encoding(tree: Path) -> None:
+    """A byte order mark did not parse, and the bytes of an old encoding were
+    quoted back as the value the file holds."""
+    marked, old, named = (tree / "pkg" / f"{n}.py" for n in ("bom", "old", "named"))
+    marked.write_bytes(b"\xef\xbb\xbfN = 1\r\ndef f(): ...\r\n")
+    old.write_bytes("CITY = 'Málaga'\nN = 1\n".encode("cp1252"))
+    named.write_bytes("# coding: latin-1\nCITY = 'Málaga'\n".encode("latin-1"))
+    assert _reason(tree, "pkg/bom.py::N=1") is None
+    assert _reason(tree, "pkg/bom.py::f") is None
+    assert _reason(tree, "pkg/named.py::CITY='Málaga'") is None
+    assert _reason(tree, "pkg/old.py::N=1") is None
+    reason = _reason(tree, "pkg/old.py::CITY='Málaga'")
+    assert reason is not None and claim_reason_is_indeterminate(reason)
+
+
+@pytest.mark.parametrize("value", ["1e999", "...", "(1, -1e999)"])
+def test_a_value_no_literal_spells_is_refused(value: str) -> None:
+    """It was stored as `inf` or `Ellipsis`, which no read took back."""
+    with pytest.raises(ValueError, match="cannot be kept"):
+        parse_claim(f"pkg/mod.py::X={value}")
 
 
 def test_oracle_refuses_annotated_assignment_as_literal(tree: Path) -> None:
@@ -924,7 +967,6 @@ def test_a_claim_follows_symlinks_because_resolution_does(tmp_path: Path) -> Non
 
 
 def test_a_contradiction_is_never_reported_as_indeterminate(tmp_path: Path) -> None:
-    from bettermemory.claims import claim_reason_is_indeterminate
 
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "mod.py").write_text("TIMEOUT = 30\n")
@@ -951,7 +993,6 @@ def test_every_could_not_read_reason_carries_the_marker(tmp_path: Path) -> None:
     that failed after the stat did: each is the marker, by name, so the
     verify refusal and the restore strip can tell "the tree contradicts
     this" from "the tree could not be read for this"."""
-    from bettermemory.claims import claim_reason_is_indeterminate
 
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "mod.py").write_text("def handler(): pass\n")
@@ -980,7 +1021,7 @@ def test_every_could_not_read_reason_carries_the_marker(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_only_a_name_the_tree_contradicts_has_gone_false(tmp_path: Path) -> None:
+def test_only_what_the_tree_contradicts_has_gone_false(tmp_path: Path) -> None:
     (tmp_path / "a.py").write_text("N = 2\ndef f(): ...\n")
     (tmp_path / "broken.py").write_text("N = (\n")
     stored = [
@@ -992,21 +1033,78 @@ def test_only_a_name_the_tree_contradicts_has_gone_false(tmp_path: Path) -> None
         "broken.py::N=1",
         "!a.py",
     ]
+    gone = str(tmp_path / "gone.py")
     assert claims_gone_false([("m", stored, tmp_path)]) == {
         "m": [
-            "a.py::N=1: `N` in 'a.py' is currently `2`, not `1`",
-            "a.py::g: `g` is not a top-level def/class in 'a.py'",
+            ("a.py::N=1: `N` in 'a.py' is currently `2`, not `1`", None),
+            ("a.py::g: `g` is not a top-level def/class in 'a.py'", None),
+            ("gone.py::N=1: the file is gone", gone),
+            ("gone.py: the file is gone", gone),
         ]
     }
+    # A sparse checkout leaves files out that are not gone.
+    left_out = claims_gone_false([("m", stored, tmp_path)], left_out=lambda _: True)
+    assert not any(found.gone for found in left_out["m"])
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "the disk could not be read",
+        "does not parse as Python",
+        "is too large to AST-check",
+        "names after `::` are checked only in Python files",
+    ],
+)
+def test_a_value_that_reads_like_a_reason_is_still_a_value(
+    tmp_path: Path, value: str
+) -> None:
+    (tmp_path / "a.py").write_text(f"E = {value!r}\n")
+    reason = check_claim(parse_claim("a.py::E='retry later'"), tmp_path)
+    assert reason is not None and not claim_reason_is_indeterminate(reason)
+    found = claims_gone_false([("m", ["a.py::E='retry later'"], tmp_path)])
+    assert [said.said for said in found["m"]] == [
+        f"a.py::E='retry later': `E` in 'a.py' is currently `{value!r}`, "
+        "not `'retry later'`"
+    ]
 
 
 def test_one_call_reads_a_bounded_amount_of_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "a.py").write_text("N = 2\n")
     monkeypatch.setattr("bettermemory.claims._GONE_FALSE_BYTES", 10)
-    asked = [(name, ["a.py::N=1"], tmp_path) for name in ("one", "two")]
-    assert list(claims_gone_false(asked)) == ["one"]
+    monkeypatch.setattr("bettermemory.claims._SETTLED_NS", 0)
+    for name in ("a", "b"):
+        (tmp_path / f"{name}.py").write_text("N = 2\n")
+        os.utime(tmp_path / f"{name}.py", (1, 1))
+    asked = [(name, [f"{name}.py::N=1"], tmp_path) for name in ("a", "b")]
+    assert list(claims_gone_false(asked)) == ["a"]
+    # What was asked is kept, so the next read gets to the rest.
+    assert list(claims_gone_false(asked)) == ["a", "b"]
+
+
+def test_every_claim_on_one_file_is_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The file is parsed once for all of them, and read though it is larger
+    than the whole amount: the later claims read as true when each one was
+    charged the file's size."""
+    monkeypatch.setattr("bettermemory.claims._GONE_FALSE_BYTES", 10)
+    read: list[Path] = []
+
+    def reading(target: Path, rel_path: str) -> ast.Module | str:
+        read.append(target)
+        return _parsed_module(target, rel_path)
+
+    monkeypatch.setattr("bettermemory.claims._parsed_module", reading)
+    names = [f"V{i}" for i in range(12)]
+    (tmp_path / "a.py").write_text("".join(f"{name} = 1\n" for name in names))
+    asked = [(name, [f"a.py::{name}=2"], tmp_path) for name in names[:-2]]
+    asked.append(("m", [f"a.py::{name}=2" for name in names[-2:]], tmp_path))
+    found = claims_gone_false(asked)
+    assert list(found) == [*names[:-2], "m"]
+    assert len(found["m"]) == 2
+    assert len(read) == 1
 
 
 def test_a_file_is_parsed_again_only_when_it_changed(
@@ -1021,14 +1119,14 @@ def test_a_file_is_parsed_again_only_when_it_changed(
     monkeypatch.setattr("bettermemory.claims._SETTLED_NS", 0)
     read: list[str] = []
 
-    def reading(claim: Claim, root: Path) -> str | None:
-        read.append(claim.render())
-        return check_claim(claim, root)
+    def reading(target: Path, rel_path: str) -> ast.Module | str:
+        read.append(rel_path)
+        return _parsed_module(target, rel_path)
 
-    monkeypatch.setattr("bettermemory.claims.check_claim", reading)
+    monkeypatch.setattr("bettermemory.claims._parsed_module", reading)
     asked = [("m", ["a.py::N=2"], tmp_path)]
     for _ in range(3):
         assert claims_gone_false(asked) == {}
-    assert read == ["a.py::N=2"]
+    assert read == ["a.py"]
     module.write_text("N = 3\n")
     assert list(claims_gone_false(asked)) == ["m"]

@@ -1247,6 +1247,7 @@ def test_the_hooks_note_names_every_hook_the_plugin_ships() -> None:
     events = set(json.loads(manifest.read_text(encoding="utf-8"))["hooks"])
     named = {
         "SessionStart": "session brief",
+        "SubagentStart": "rules for subagents",
         "UserPromptSubmit": "prompt recall",
         "Stop": "turn-end settlement",
         "PreToolUse": "rule check",

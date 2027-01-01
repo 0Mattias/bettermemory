@@ -6,6 +6,6 @@
 {"i":{"t":"dict","v":[[{"t":"str","v":"source"},{"t":"str","v_cps":[115,56575]}]]},"k":"origin","o":"{\"source\": \"s\\udcff\"}"}
 {"i":{"t":"dict","v":[[{"t":"str","v":"cwd"},{"t":"str","v_cps":[56575]}],[{"t":"str","v":"branch"},{"t":"str","v":"ok"}]]},"k":"origin","o":"{\"cwd\": null, \"branch\": \"ok\", \"source\": \"process-cwd\", \"cwd_bytes_base64\": \"/w==\"}"}
 {"i":{"t":"dict","v":[[{"t":"str","v":"cwd"},{"t":"str","v_cps":[97,98,99,56575,100]}],[{"t":"str","v":"repo"},{"t":"str","v_cps":[97,98,56575]}]]},"k":"origin","o":"{\"cwd\": null, \"repo\": null, \"source\": \"process-cwd\", \"cwd_bytes_base64\": \"YWJj/2Q=\", \"repo_bytes_base64\": \"YWL/\"}"}
-{"e":"UnicodeEncodeError","i":{"t":"dict","v":[[{"t":"str","v":"cwd"},{"t":"str","v_cps":[47,55296]}]]},"k":"origin"}
-{"e":"UnicodeEncodeError","i":{"t":"dict","v":[[{"t":"str","v":"branch"},{"t":"str","v_cps":[56447]}]]},"k":"origin"}
-{"e":"UnicodeEncodeError","i":{"t":"dict","v":[[{"t":"str","v":"cwd"},{"t":"str","v_cps":[47,111,107,56575]}],[{"t":"str","v":"branch"},{"t":"str","v_cps":[57343]}]]},"k":"origin"}
+{"i":{"t":"dict","v":[[{"t":"str","v":"cwd"},{"t":"str","v_cps":[47,55296]}]]},"k":"origin","o":"{\"cwd\": null, \"source\": \"process-cwd\"}"}
+{"i":{"t":"dict","v":[[{"t":"str","v":"branch"},{"t":"str","v_cps":[56447]}]]},"k":"origin","o":"{\"branch\": null, \"source\": \"process-cwd\"}"}
+{"i":{"t":"dict","v":[[{"t":"str","v":"cwd"},{"t":"str","v_cps":[47,111,107,56575]}],[{"t":"str","v":"branch"},{"t":"str","v_cps":[57343]}]]},"k":"origin","o":"{\"cwd\": null, \"branch\": null, \"source\": \"process-cwd\", \"cwd_bytes_base64\": \"L29r/w==\"}"}

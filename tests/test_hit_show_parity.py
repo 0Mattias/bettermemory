@@ -103,17 +103,17 @@ async def test_a_removed_contradicting_record_objects_nowhere(
 async def test_a_contradiction_the_caller_cannot_see_objects_nowhere(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, direction: str
 ) -> None:
-    """A contradicting record in a tenant the caller is not admitted to:
+    """A contradicting record in another project:
     neither surface objects, and neither reason names it."""
     rid = lab.write("root", "the lanternfish deploy window is tuesday")
     if direction == "to":
         hidden = lab.write(
             "client",
-            "a tenant's private objection",
+            "the client's own objection",
             links=[MemoryLink(type="contradicts", target_id=rid)],
         )
     else:
-        hidden = lab.write("client", "a tenant's private objection")
+        hidden = lab.write("client", "the client's own objection")
         record = lab.store.load_one(rid)
         lab.store.update(
             record.model_copy(
@@ -123,16 +123,7 @@ async def test_a_contradiction_the_caller_cannot_see_objects_nowhere(
         lab.store.mark_verified(rid)
     monkeypatch.chdir(lab.places["root"])
     server = build_server(config=lab.config, store=lab.store, state=SessionState())
-    loaded: list[str] = []
-    real_load = Store.load_one
-
-    def spy(self: Store, record_id: str) -> Any:
-        loaded.append(record_id)
-        return real_load(self, record_id)
-
-    monkeypatch.setattr(Store, "load_one", spy)
     hit, shown = await _read(server, rid, "lanternfish deploy window")
-    assert hidden not in loaded
     _agree(hit, shown)
     assert hit["staleness_verdict"] == "fresh"
     assert hidden not in hit.get("reason", "")
@@ -142,7 +133,8 @@ async def test_a_contradiction_the_caller_cannot_see_objects_nowhere(
 
 async def test_supersessions_do_not_hide_a_contradiction(server: Any) -> None:
     """A hit superseded three times that also contradicts a record still
-    asks for a check, as its show does."""
+    lists it, and reads as replaced, as its show does: going by what replaced
+    it comes before settling what it disagreed with."""
     rid = await _write(server, "the heron gateway retries three times")
     newer = [
         await _write(server, f"replacement number {n} for queue depth")
@@ -155,26 +147,24 @@ async def test_supersessions_do_not_hide_a_contradiction(server: Any) -> None:
     hit, shown = await _read(server, rid, "heron gateway retries")
     _agree(hit, shown)
     assert sorted(hit["superseded_by"]) == sorted(newer)
-    assert hit["staleness_verdict"] == "spot_check_recommended"
-    assert rival in hit["reason"]
+    assert hit["staleness_verdict"] == "replaced"
+    assert all(source in hit["reason"] for source in newer)
     assert hit["contradicts"] == [rival]
 
 
-async def test_a_recent_rejection_asks_until_a_later_use_applies_it(
-    server: Any,
-) -> None:
+async def test_a_mark_as_wrong_asks_until_the_memory_is_changed(server: Any) -> None:
     rid = await _write(server, "the heron gateway retries three times")
-    await call_tool(
-        server, "memory_record_use", {"memory_ids": [rid], "outcome": "ignored"}
-    )
+    for outcome in ("contradicted", "applied"):
+        await call_tool(
+            server, "memory_record_use", {"memory_ids": [rid], "outcome": outcome}
+        )
     hit, shown = await _read(server, rid, "heron gateway retries")
     _agree(hit, shown)
     assert hit["staleness_verdict"] == "spot_check_recommended"
-    assert "ignored" in hit["reason"]
+    assert "A use marked it wrong" in hit["reason"]
 
-    await call_tool(
-        server, "memory_record_use", {"memory_ids": [rid], "outcome": "applied"}
-    )
+    text = "the heron gateway retries four times now"
+    await call_tool(server, "memory_update", {"id": rid, "content": text})
     hit, shown = await _read(server, rid, "heron gateway retries")
     _agree(hit, shown)
     assert hit["staleness_verdict"] == "fresh"
@@ -249,7 +239,7 @@ async def test_a_stamped_row_on_a_store_without_its_key_is_required(
 
 async def test_a_stamped_unaccounted_row_is_required(server: Any, store: Store) -> None:
     """A stamp on a row the log does not account for may be planted: it
-    requires a check, and the reason says a check does not clear it."""
+    requires a check, and the reason says that none of it is kept."""
     rid = await _write(server, "the heron gateway retries three times")
     await call_tool(server, "memory_verify", {"id": rid})
     # The row's pointer into the log is gone, as on a row a hand planted.
@@ -259,7 +249,7 @@ async def test_a_stamped_unaccounted_row_is_required(server: Any, store: Store) 
     assert "last_verified_at" in shown
     _agree(hit, shown)
     assert hit["staleness_verdict"] == "spot_check_required"
-    assert "memory_update(id, verified=True) does not clear" in hit["reason"]
+    assert "No edit or check of it is kept" in hit["reason"]
 
 
 async def test_a_row_with_no_trust_row_reads_provenance_null(

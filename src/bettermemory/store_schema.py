@@ -110,7 +110,14 @@ SCHEMA_VERSION = 1
 # own like the rest. They are empty until a device is paired, so the
 # minimums stay where they are here too, and pairing raises them to 8: a
 # revision 7 build would bring back a memory another device forgot.
-SCHEMA_REVISION = 8
+#
+# Revision 9 adds what a record says in its signed row alone: the files a
+# check found uncommitted (`models.SIGNED_ONLY_FIELDS`). An earlier build
+# passes it over when it reads and refuses to change such a record, so the
+# minimums stay where they are. It reads and writes ``emptied`` rows too
+# (`store_usage`), and the first one raises both to 9, as an ``erased`` row
+# does to 7.
+SCHEMA_REVISION = 9
 MIN_READER_REVISION = 1
 MIN_WRITER_REVISION = 5
 
@@ -151,7 +158,6 @@ LOCAL = "local"
 IMPORTED = "imported"
 SYNCED = "synced"
 UNACCOUNTED = "unaccounted"
-PROVENANCE_LABELS = frozenset({LOCAL, IMPORTED, SYNCED, UNACCOUNTED})
 _WRITABLE_PROVENANCE = frozenset({LOCAL, IMPORTED, SYNCED})
 
 # The tables a replay of the log reproduces, and the log kinds that
@@ -346,6 +352,9 @@ _MEMBERSHIP_SPECS: dict[str, _MembershipTable] = {
                 "merged_into",
                 "provisional",
                 "parent",
+                # `tenant` and `boundary` say nothing any more
+                # (`membership_rows._project_row`); the log of a release
+                # candidate's store has rows with both.
                 "tenant",
                 "folder",
                 "boundary",
@@ -596,10 +605,9 @@ class TrustRow(NamedTuple):
 
 @dataclass(frozen=True)
 class EpisodeVolume:
-    """How big the journal is: the growth gauge the health report
-    carries. ``prunable_sessions`` counts the sessions whose newest
-    episode is past the TTL, which the next ``prune_episode_sessions``
-    takes."""
+    """How big the journal is: its growth gauge. ``prunable_sessions`` counts
+    the sessions whose newest episode is past the TTL, which the next
+    ``prune_episode_sessions`` takes."""
 
     sessions: int
     episodes: int
@@ -1118,6 +1126,12 @@ class TombstonedError(KeyError):
 class ForgottenError(KeyError):
     """The id is one the store was told to forget (`Store.forget`), so no
     write puts a record under it again."""
+
+
+class UnaccountedError(ValueError):
+    """The record does not stand as the store's log has it: it was put in, or
+    changed, in the store's file around bettermemory. A write that keeps what
+    it says is refused, since that would sign it."""
 
 
 class NotTombstonedError(KeyError):

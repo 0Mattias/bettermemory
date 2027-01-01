@@ -11,8 +11,9 @@
 //! KeyError, TypeError, pydantic's ValidationError) is a `payload_invalid`
 //! problem whose detail is the first line of `str(exc)`, at most 200
 //! characters; what is applied before the raise stays applied, as in the
-//! reference, which has no savepoint per row. Anything else the reference
-//! raises out of `refold` is [`FoldError::Raised`] with its class.
+//! reference, which has no savepoint per row. A payload whose value no
+//! column takes, or whose field has another shape, has the name of the
+//! exception as its detail.
 //!
 //! Then each folded and membership table is read on both sides over the
 //! columns the reference's schema gives it (`_table_rows`), keyed by its key
@@ -40,8 +41,8 @@ use super::rows::{
     SPECS, VERIFICATION_LISTS,
 };
 use super::{
-    bytes_repr, log_row, sql_value, KeyLoader, SqlValue, StoreError, StoreFile, LOAD_TRIES,
-    LOG_SELECT, VERIFY_BATCH,
+    any_text, bytes_repr, damaged_value, log_row_any, sql_value, KeyLoader, SqlValue, StoreError,
+    StoreFile, LOAD_TRIES, LOG_SELECT, VERIFY_BATCH,
 };
 use crate::json::{self, LoadError};
 use crate::lexicon;
@@ -663,7 +664,7 @@ fn scopes_inner(scopes_text: &str) -> &str {
 /// The fields `models.Memory` defines (`Memory.model_fields`); the
 /// write fixture records the reference's list and the golden test holds
 /// this one to it.
-pub const MEMORY_FIELDS: [&str; 22] = [
+pub const MEMORY_FIELDS: [&str; 24] = [
     "id",
     "created",
     "updated",
@@ -683,6 +684,8 @@ pub const MEMORY_FIELDS: [&str; 22] = [
     "verified_absent_path_targets",
     "claims",
     "verified_head",
+    "verified_blobs",
+    "valid_until",
     "links",
     "corroborations",
     "last_corroborated",
@@ -692,7 +695,7 @@ pub const MEMORY_FIELDS: [&str; 22] = [
 /// (`TombstonedMemory.model_fields`): [`MEMORY_FIELDS`] less the links and
 /// the corroborations, which a tombstone's row keeps beside the record,
 /// and with the removal's three.
-pub const TOMBSTONE_FIELDS: [&str; 22] = [
+pub const TOMBSTONE_FIELDS: [&str; 24] = [
     "id",
     "created",
     "updated",
@@ -712,35 +715,116 @@ pub const TOMBSTONE_FIELDS: [&str; 22] = [
     "verified_absent_path_targets",
     "claims",
     "verified_head",
+    "verified_blobs",
+    "valid_until",
     "removed",
     "removed_reason",
     "removed_session",
 ];
+
+/// `_memory_columns`: a memory's row but for its index text and its pointer
+/// into the log.
+fn memory_map(memory: &Memory, payload: &PyValue) -> Result<HashMap<String, PyValue>, Fail> {
+    let provenance = provenance(payload)?;
+    check_targets(&memory.fields)?;
+    let row = memory.row().map_err(py_fail)?;
+    let mut names: Vec<&str> = records::RECORD_COLUMNS.to_vec();
+    names.extend(records::MEMORY_ROW_COLUMNS);
+    let mut map = named(&names, row);
+    map.insert("filename".into(), get(payload, "filename").clone());
+    map.insert("provenance".into(), provenance);
+    Ok(map)
+}
+
+/// `_tombstone_columns`: a tombstone's row but for its pointer into the log.
+fn tombstone_map(dead: &Tombstone, payload: &PyValue) -> Result<HashMap<String, PyValue>, Fail> {
+    let provenance = provenance(payload)?;
+    let links = get(payload, "links");
+    let links = if truthy(links) {
+        links.clone()
+    } else {
+        PyValue::List(Vec::new())
+    };
+    if !matches!(links, PyValue::List(_)) {
+        return Err(Fail::Caught("TypeError", "links must be a list".into()));
+    }
+    let filename = get(payload, "filename").clone();
+    let given = get(payload, "corroborations");
+    let corroborations = if truthy(given) {
+        py_int(given)?
+    } else {
+        PyValue::int(0)
+    };
+    let last_corroborated = get(payload, "last_corroborated").clone();
+    check_targets(&dead.fields)?;
+    let row = dead.row().map_err(py_fail)?;
+    let mut names: Vec<&str> = records::RECORD_COLUMNS.to_vec();
+    names.extend(records::TOMBSTONE_ROW_COLUMNS);
+    let mut map = named(&names, row);
+    map.insert("filename".into(), filename);
+    map.insert("provenance".into(), provenance);
+    map.insert("links_json".into(), json_text(&links)?);
+    map.insert("corroborations".into(), corroborations);
+    map.insert("last_corroborated".into(), last_corroborated);
+    Ok(map)
+}
+
+/// `LOGGED_COLUMNS`: the columns of [`as_logged`], in its order.
+pub(super) fn logged_columns(kind: &str) -> impl Iterator<Item = &'static str> {
+    let columns: &'static [&'static str] = match kind == "memory_put" {
+        true => &MEMORY_COLUMNS,
+        false => &TOMBSTONE_COLUMNS,
+    };
+    let beside = ["body_fts", "scopes_fts", "log_mac"];
+    columns.iter().copied().filter(move |c| !beside.contains(c))
+}
+
+/// `_as_logged`: the columns of the row that a put of `kind` with `payload`
+/// writes, less its index text, which a new tokenizer spells anew, and the
+/// pointer itself. None for a record a later build wrote with fields of its
+/// own, whose columns this one can't tell, and for a payload that puts
+/// nothing.
+pub(super) fn as_logged(kind: &str, payload: &PyValue) -> Option<Vec<(String, SqlValue)>> {
+    let is_memory = kind == "memory_put";
+    let (key, fields): (_, &[&str]) = match is_memory {
+        true => ("memory", &MEMORY_FIELDS),
+        false => ("tombstone", &TOMBSTONE_FIELDS),
+    };
+    let given = payload.get(key)?;
+    let PyValue::Dict(items) = given else {
+        return None;
+    };
+    let is_known = |name: &PyValue| {
+        matches!(name, PyValue::Str(name) if unicode::to_string(name)
+            .is_some_and(|name| fields.contains(&name.as_str())))
+    };
+    if !items.iter().all(|(name, _)| is_known(name)) {
+        return None;
+    }
+    let mut map = match is_memory {
+        true => memory_map(&Memory::from_payload(given).ok()?, payload).ok()?,
+        false => tombstone_map(&Tombstone::from_payload(given).ok()?, payload).ok()?,
+    };
+    logged_columns(kind)
+        .map(|name| {
+            let value = bind(&map.remove(name).unwrap_or(PyValue::None)).ok()?;
+            let value = match value {
+                Value::Null => SqlValue::Null,
+                Value::Integer(i) => SqlValue::Integer(i),
+                Value::Real(x) => SqlValue::Real(x),
+                Value::Text(t) => SqlValue::Text(t),
+                Value::Blob(b) => SqlValue::Blob(b),
+            };
+            Some((name.to_owned(), value))
+        })
+        .collect()
+}
 
 /// `store_rows._unknown_record_fields`: sorted, without repeats.
 pub(crate) fn unknown_record_fields(
     conn: &Connection,
     id: &PyValue,
 ) -> rusqlite::Result<Vec<PyStr>> {
-    Ok(unknown_fields_of(conn, id, false)?.unwrap_or_default())
-}
-
-/// [`unknown_record_fields`] as the reference's relink meets it: a
-/// payload nested past the parser's limit raises RecursionError, which
-/// `_unknown_record_fields` does not catch (it catches ValueError and
-/// AttributeError), so the call leaves with it (`Ok(Err)`).
-pub(crate) fn unknown_record_fields_raising(
-    conn: &Connection,
-    id: &PyValue,
-) -> rusqlite::Result<Result<Vec<PyStr>, PyError>> {
-    unknown_fields_of(conn, id, true)
-}
-
-fn unknown_fields_of(
-    conn: &Connection,
-    id: &PyValue,
-    raise_deep: bool,
-) -> rusqlite::Result<Result<Vec<PyStr>, PyError>> {
     let id = bind(id).map_err(|_| rusqlite::Error::InvalidQuery)?;
     let mut statement = conn.prepare(
         "SELECT kind, payload FROM log WHERE mac IN (\
@@ -759,12 +843,11 @@ fn unknown_fields_of(
         let Ok(Some(payload)) = row.get::<usize, Option<String>>(1) else {
             continue;
         };
-        // `json.loads(payload).get(key)`: a payload that does not parse, or
-        // is not an object, is passed over (ValueError, AttributeError).
-        let value = match json::loads(&unicode::cps(&payload)) {
-            Ok(value @ PyValue::Dict(_)) => value,
-            Err(PyError::RecursionError) if raise_deep => return Ok(Err(PyError::RecursionError)),
-            _ => continue,
+        // `json.loads(payload).get(key)`: a payload that does not parse, is
+        // nested past the parser's limit or is not an object is passed over
+        // (ValueError, RecursionError, AttributeError).
+        let Ok(value @ PyValue::Dict(_)) = json::loads(&unicode::cps(&payload)) else {
+            continue;
         };
         let Some(PyValue::Dict(record)) = value.get(key) else {
             continue;
@@ -783,7 +866,7 @@ fn unknown_fields_of(
         }
     }
     unknown.sort();
-    Ok(Ok(unknown))
+    Ok(unknown)
 }
 
 /// `UnknownFieldsError`'s text.
@@ -973,12 +1056,7 @@ impl<'c> Applier<'c> {
             "memory_put" => {
                 let memory = Memory::from_payload(item(payload, "memory")?).map_err(record_fail)?;
                 self.refuse_unknown(&PyValue::Str(memory.fields.id.clone()), kind)?;
-                let provenance = provenance(payload)?;
-                check_targets(&memory.fields)?;
-                let row = memory.row().map_err(py_fail)?;
-                let mut names: Vec<&str> = records::RECORD_COLUMNS.to_vec();
-                names.extend(records::MEMORY_ROW_COLUMNS);
-                let mut map = named(&names, row);
+                let mut map = memory_map(&memory, payload)?;
                 // In the fold the index text is spelled once per row the
                 // replay leaves, after it (`fill_index_text`): a later put
                 // of the same id overwrites it, and nothing else reads it.
@@ -1003,8 +1081,6 @@ impl<'c> Applier<'c> {
                 };
                 map.insert("body_fts".into(), body_fts);
                 map.insert("scopes_fts".into(), scopes_fts);
-                map.insert("filename".into(), get(payload, "filename").clone());
-                map.insert("provenance".into(), provenance);
                 map.insert("log_mac".into(), mac);
                 self.exec(&self.memory_upsert, &ordered(&MEMORY_COLUMNS, map))?;
                 let id = PyValue::Str(memory.fields.id.clone());
@@ -1047,34 +1123,7 @@ impl<'c> Applier<'c> {
                 let dead =
                     Tombstone::from_payload(item(payload, "tombstone")?).map_err(record_fail)?;
                 self.refuse_unknown(&PyValue::Str(dead.fields.id.clone()), kind)?;
-                let provenance = provenance(payload)?;
-                let links = get(payload, "links");
-                let links = if truthy(links) {
-                    links.clone()
-                } else {
-                    PyValue::List(Vec::new())
-                };
-                if !matches!(links, PyValue::List(_)) {
-                    return Err(Fail::Caught("TypeError", "links must be a list".into()));
-                }
-                let filename = get(payload, "filename").clone();
-                let given = get(payload, "corroborations");
-                let corroborations = if truthy(given) {
-                    py_int(given)?
-                } else {
-                    PyValue::int(0)
-                };
-                let last_corroborated = get(payload, "last_corroborated").clone();
-                check_targets(&dead.fields)?;
-                let row = dead.row().map_err(py_fail)?;
-                let mut names: Vec<&str> = records::RECORD_COLUMNS.to_vec();
-                names.extend(records::TOMBSTONE_ROW_COLUMNS);
-                let mut map = named(&names, row);
-                map.insert("filename".into(), filename);
-                map.insert("provenance".into(), provenance);
-                map.insert("links_json".into(), json_text(&links)?);
-                map.insert("corroborations".into(), corroborations);
-                map.insert("last_corroborated".into(), last_corroborated);
+                let mut map = tombstone_map(&dead, payload)?;
                 map.insert("log_mac".into(), mac);
                 self.exec(&self.tombstone_upsert, &ordered(&TOMBSTONE_COLUMNS, map))
             }
@@ -1289,11 +1338,7 @@ fn cell(v: ValueRef<'_>) -> Result<Cell, FoldError> {
         ValueRef::Null => Cell::Null,
         ValueRef::Integer(i) => Cell::Int(i),
         ValueRef::Real(f) => Cell::Real(f),
-        ValueRef::Text(t) => Cell::Text(
-            std::str::from_utf8(t)
-                .map_err(|_| FoldError::Raised("OperationalError"))?
-                .to_owned(),
-        ),
+        ValueRef::Text(t) => Cell::Text(any_text(t)),
         ValueRef::Blob(b) => Cell::Blob(b.to_vec()),
     })
 }
@@ -1320,11 +1365,9 @@ fn row_digest(row: &rusqlite::Row<'_>, count: usize) -> Result<[u8; 32], FoldErr
         let v = row.get_ref(i).map_err(StoreError::from)?;
         let c = match v {
             ValueRef::Text(t) => {
-                let t =
-                    std::str::from_utf8(t).map_err(|_| FoldError::Raised("OperationalError"))?;
                 h.update([3]);
                 h.update((t.len() as u64).to_le_bytes());
-                h.update(t.as_bytes());
+                h.update(t);
                 continue;
             }
             ValueRef::Blob(b) => {
@@ -1369,7 +1412,7 @@ fn table_rows(
 ) -> Result<Rows, FoldError> {
     let columns: Vec<&String> = known
         .iter()
-        .filter(|c| have.contains(c) && c.as_str() != "rowid" && !skip.contains(&c.as_str()))
+        .filter(|c| c.as_str() != "rowid" && !skip.contains(&c.as_str()))
         .collect();
     if columns.is_empty() {
         return Err(FoldError::Raised("OperationalError"));
@@ -1383,7 +1426,12 @@ fn table_rows(
                 .ok_or(FoldError::Raised("IndexError"))
         })
         .collect::<Result<_, _>>()?;
-    let list: Vec<&str> = columns.iter().map(|c| c.as_str()).collect();
+    // A column the live table lacks (a store an earlier build made) reads as
+    // the null the next writing open gives it.
+    let list: Vec<&str> = columns
+        .iter()
+        .map(|c| if have.contains(c) { c.as_str() } else { "NULL" })
+        .collect();
     let mut statement = conn
         .prepare(&format!("SELECT {} FROM {table}", list.join(", ")))
         .map_err(StoreError::from)?;
@@ -1438,16 +1486,15 @@ pub(super) fn stored_fingerprint(conn: &Connection) -> Result<Option<PyStr>, Sto
         // (`json.detect_encoding`: UTF-8 with or without a BOM, UTF-16,
         // UTF-32), and raises TypeError for a number. Bytes that do not
         // decode are a ValueError, read as a payload that names none.
-        let text = match sql_value(row.get_ref(1)?)? {
+        let text = match damaged_value(row.get_ref(1)?)? {
             SqlValue::Null => None,
             SqlValue::Text(t) => Some(unicode::cps(&t)),
-            SqlValue::Blob(b) => super::provenance::decode_json_bytes(&b),
+            SqlValue::Blob(b) | SqlValue::NotText(b) => super::provenance::decode_json_bytes(&b),
             SqlValue::Integer(_) | SqlValue::Real(_) => return Err(PyError::TypeError.into()),
         };
         let payload = match text.as_deref().map(json::loads_detailed) {
             None => None,
             Some(Ok(v)) => Some(v),
-            Some(Err(LoadError::Recursion)) => return Err(PyError::RecursionError.into()),
             Some(Err(_)) => None,
         };
         if let Some(PyValue::Str(value)) = payload.as_ref().and_then(|p| p.get(key)) {
@@ -1493,13 +1540,6 @@ struct Live {
     present: Result<Vec<String>, FoldError>,
     fingerprint: Result<Option<PyStr>, FoldError>,
     tables: Vec<Result<Rows, FoldError>>,
-}
-
-fn text_ok(v: ValueRef<'_>) -> Result<(), FoldError> {
-    if let ValueRef::Text(t) = v {
-        std::str::from_utf8(t).map_err(|_| FoldError::Raised("OperationalError"))?;
-    }
-    Ok(())
 }
 
 /// The live store's shape, read before a pass's final snapshot so the
@@ -1563,9 +1603,7 @@ fn begun_scratch() -> Result<(Scratch, Vec<Vec<String>>), FoldError> {
 
 impl StoreFile {
     /// The rows after `after`, at most [`FOLD_BATCH`], in seq order, in
-    /// one statement; the mutation rows kept. As Python's sqlite3 fetches
-    /// every column of every row, text that is not UTF-8 in any of them is
-    /// OperationalError.
+    /// one statement; the mutation rows kept.
     fn read_log_batch(&self, after: i64) -> Result<Batch, FoldError> {
         let mut statement = self
             .conn()
@@ -1587,9 +1625,6 @@ impl StoreFile {
                 row.get_ref(i)
                     .map_err(|e| FoldError::from(StoreError::from(e)))
             };
-            for i in 1..7 {
-                text_ok(get(i)?)?;
-            }
             let seq = match get(0)? {
                 ValueRef::Integer(i) => i,
                 _ => return Err(FoldError::Raised("TypeError")),
@@ -2077,7 +2112,7 @@ impl OneRead<'_, '_> {
             let mut rows = statement.query(rusqlite::params![after, self.batch])?;
             let mut out = Vec::new();
             while let Some(row) = rows.next()? {
-                out.push(log_row(row)?);
+                out.push(log_row_any(row)?);
             }
             Ok(out)
         })
@@ -2137,6 +2172,10 @@ impl LogSource for OneRead<'_, '_> {
             self.snapshot()?;
         }
         Ok(self.erased.borrow_mut().take().unwrap_or_default())
+    }
+
+    fn between(&self, first: i64, last: i64) -> Result<Vec<LogRow>, StoreError> {
+        self.timed(|| self.store.between(first, last))
     }
 
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {
@@ -2303,6 +2342,10 @@ fn compare(
     })
 }
 
+/// The detail of a payload nested past what the parser reads
+/// (`store_fold._TOO_DEEP`).
+const TOO_DEEP: &str = "nested too deep to read";
+
 /// Parse a batch's payloads on every core (up to 8), then apply them in
 /// seq order. The payload text is not kept beside its value: a refused
 /// one is read again for its message.
@@ -2339,11 +2382,13 @@ fn apply_batch(
                 "ValueError",
                 "payload is not an object".into(),
             )),
-            Err(LoadError::Recursion) => Err(Fail::Raised("RecursionError")),
+            Err(LoadError::Recursion) => Err(Fail::Caught("RecursionError", TOO_DEEP.into())),
             Err(_) => {
                 let text = unicode::cps(payload);
                 Err(match json::decode_failure(&text) {
-                    Some(json::DecodeFailure::Recursion) => Fail::Raised("RecursionError"),
+                    Some(json::DecodeFailure::Recursion) => {
+                        Fail::Caught("RecursionError", TOO_DEEP.into())
+                    }
                     Some(f) => Fail::Caught("JSONDecodeError", f.message(&text)),
                     None => Fail::Raised("JSONDecodeError"),
                 })
@@ -2356,7 +2401,13 @@ fn apply_batch(
                 kind: kind.clone(),
                 detail: first_line(&message),
             }),
-            Err(Fail::Raised(class)) => return Err(FoldError::Raised(class)),
+            // A value no column takes, or a field of another shape: only an
+            // edit makes one, and it must not end the check of the rest.
+            Err(Fail::Raised(class)) => problems.push(PayloadProblem {
+                seq: *seq,
+                kind: kind.clone(),
+                detail: class.into(),
+            }),
         }
     }
     Ok(())

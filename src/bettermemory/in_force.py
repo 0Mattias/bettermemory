@@ -231,6 +231,10 @@ def in_force(
 
     out: dict[str, InForce] = {}
     for asked in dict.fromkeys(ids):
+        if not inbound[asked]:
+            # Most records: nothing replaces or extends them.
+            out[asked] = InForce(asked, asked, None, None, held=asked in held)
+            continue
         target = head(asked)
         stands = tuple(
             (source, at)

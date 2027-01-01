@@ -5,7 +5,7 @@ for a SIEM (`bettermemory.audit_export`); `log anchor` takes one of those
 anchors (`bettermemory.anchor`); `log accept-history` accepts a replaced
 history on the record (`bettermemory.key_lifecycle.accept_history`).
 
-Every command here but `accept-history` is read-only: the store opens
+Every command here but the last is read-only: the store opens
 with ``read_only=True``, so a missing key is reported and never replaced,
 and nothing is written into the log being read, nor to the file or
 beside it (`store_schema.connect_read_only`). `accept-history` changes
@@ -45,11 +45,15 @@ def _add_verify_parser(
         "is held at all, nothing here can check the row: the origin reads "
         "unverifiable, and so does the log, until the key is filed back "
         "(`bettermemory key import`). `bettermemory log accept-history --yes` "
-        "accepts a replaced history on purpose, on the record. Prints a "
+        "accepts a replaced history on purpose, on the record. Safe to run "
+        "while sessions write: everything is read as of one moment. Prints a "
         "report and exits 0 only when every check passes; "
-        "1 when the log is tampered or cannot be verified (an anchor or an "
-        "origin that no longer matches is tampering); 2 when there is no "
-        "store or an anchor file cannot be read."
+        "1 when the log is tampered (an anchor or an origin that no longer "
+        "matches is tampering); 2 when there is no store or an anchor file "
+        "cannot be read; 3 when nothing wrong was found and yet not "
+        "everything could be checked: a key that is not held here, a missing "
+        "head, no anchor given for this store, or a store or config file "
+        "that cannot be read."
     )
     verify = log_sub.add_parser("verify", help=verify_text, description=verify_text)
     verify.add_argument(
@@ -67,7 +71,8 @@ def _add_verify_parser(
             "object, or JSON Lines of them): the log must still hold each "
             "anchor's seq with the same MAC and the same chain digest. A "
             "failed anchor adds the problem anchor_mismatch. An anchor of "
-            "another store is listed as other_store and changes nothing. "
+            "another store is listed as other_store and checks nothing here: "
+            "when every anchor given is one, the log reads unverifiable. "
             "Repeat for several files. Without it the report is unchanged."
         ),
     )
@@ -223,18 +228,17 @@ def _add_accept_history_parser(
 def add_subparser(
     sub: argparse._SubParsersAction[argparse.ArgumentParser],
 ) -> argparse.ArgumentParser:
-    """Register the ``log`` subparser and its ``verify``, ``export`` and
-    ``anchor`` commands."""
+    """Register the ``log`` subparser and its commands."""
     help_text = (
         "The bettermemory 9 store's hash-chained log. `log verify` checks "
         "every row's MAC against the key kept outside the store, the chain "
         "between rows, the head checkpoint against the last row, the origin "
         "anchor against the row where this host's history begins, and every "
         "table against a replay of the log. Exit 0 when the log verifies, "
-        "1 when it is tampered or cannot be verified. `log export` writes "
+        "1 when it is tampered, 3 when that cannot be told. `log export` writes "
         "the log as JSON Lines for an audit pipeline, `log anchor` takes an "
-        "anchor to keep off this host for `log verify --anchor`, and `log "
-        "accept-history` accepts a replaced history on the record."
+        "anchor to keep off this host for `log verify --anchor`, and "
+        "`log accept-history` accepts a replaced history on the record."
     )
     parser = sub.add_parser("log", help=help_text, description=help_text)
     log_sub = parser.add_subparsers(dest="log_cmd")
@@ -372,6 +376,11 @@ def _open_read_only(parser: argparse.ArgumentParser, *, exit_code: int = 2) -> S
     return open_read_only(parser, path, exit_code=exit_code)
 
 
+#: `log verify`'s exit codes, by its report's status. A script can tell a
+#: log that was changed from one that nothing here can judge.
+VERIFY_EXIT = {"ok": 0, "tampered": 1, "unverifiable": 3}
+
+
 def _cli_log_verify(
     *,
     json_out: bool,
@@ -386,6 +395,7 @@ def _cli_log_verify(
         merge_into_report,
     )
     from ..history import history_replaced
+    from ..store_fold import StoreKeptChangingError
 
     # Read every anchor before the store: a file that is not one is a
     # usage error, reported before any work and never as a verdict.
@@ -396,8 +406,9 @@ def _cli_log_verify(
         except AnchorFileError as exc:
             parser.error(str(exc))
     # A config or store file that cannot be read is a log that cannot be
-    # verified: exit 1, as before, with the reason instead of a traceback.
-    store = _open_read_only(parser, exit_code=1)
+    # verified, which is no verdict on it.
+    unverifiable = VERIFY_EXIT["unverifiable"]
+    store = _open_read_only(parser, exit_code=unverifiable)
     try:
         report = store.log_verify()
         # The rows that say the history was replaced, each kind in its
@@ -411,9 +422,11 @@ def _cli_log_verify(
             merge_into_report(
                 report, check_anchors(store.conn, store.store_id, anchors)
             )
+    except StoreKeptChangingError as exc:
+        parser.exit(unverifiable, f"{parser.prog}: {exc}\n")
     except sqlite3.DatabaseError as exc:
         parser.exit(
-            1,
+            unverifiable,
             f"{parser.prog}: {store.path} cannot be read whole ({exc}), so its "
             "log is not verified: the file is damaged, or its disk is failing. "
             "`bettermemory backup restore BUNDLE --yes` puts a backup in its "
@@ -425,7 +438,7 @@ def _cli_log_verify(
         sys.stdout.write(json.dumps(report, indent=2) + "\n")
     else:
         sys.stdout.write(render_report(report))
-    raise SystemExit(0 if report["status"] == "ok" else 1)
+    raise SystemExit(VERIFY_EXIT[report["status"]])
 
 
 def _output_path(parser: argparse.ArgumentParser, name: str) -> Path:
@@ -545,24 +558,37 @@ def _parse_kinds(parser: argparse.ArgumentParser, raw: str | None) -> list[str] 
     return kinds
 
 
-def _blackhole_stdout() -> None:
-    """Point stdout's descriptor at /dev/null after the reader went away,
-    so the interpreter's own flush at exit does not fail again and
-    overrule the exit code (the recipe from the `signal` docs' SIGPIPE
-    note; the hook client points `sys.stdout` at a /dev/null file object
-    instead). Silent when stdout has no real descriptor (a capture object,
-    an embedding host)."""
-    try:
-        fd = sys.stdout.fileno()
-        devnull = os.open(os.devnull, os.O_WRONLY)
-    except (AttributeError, OSError, ValueError):
-        return
-    try:
-        os.dup2(devnull, fd)
-    except OSError:
-        pass
-    finally:
-        os.close(devnull)
+def _refuse_unknown_kinds(
+    parser: argparse.ArgumentParser, store: Store, kinds: list[str] | None
+) -> None:
+    """Refuse a ``--kinds`` name that no build of this one's knows and no row
+    of this log carries: the export would come out empty and exit 0, which a
+    scheduled job reads as nothing new. A later build's kinds are known by
+    their rows."""
+    from difflib import get_close_matches
+
+    from ..events import MEASUREMENT_KINDS, STATE_KINDS
+    from ..log import CONTROL_KINDS
+    from ..store import MEMBERSHIP_EVENT_KINDS, MUTATION_KINDS
+
+    known = {
+        *STATE_KINDS,
+        *MEASUREMENT_KINDS,
+        *CONTROL_KINDS,
+        *MEMBERSHIP_EVENT_KINDS,
+        *MUTATION_KINDS,
+    }
+    for kind in kinds or ():
+        if kind in known:
+            continue
+        held = {
+            str(row[0]) for row in store.conn.execute("SELECT DISTINCT kind FROM log")
+        }
+        if kind in held:
+            continue
+        close = get_close_matches(kind, sorted(known | held), n=1)
+        hint = f"; did you mean {close[0]}?" if close else ""
+        parser.error(f"--kinds: {kind!r} is no kind of log row{hint}")
 
 
 def _cli_log_export(
@@ -592,20 +618,16 @@ def _cli_log_export(
     if out is not None:
         _refuse_store_files(parser, out, store)
     try:
+        _refuse_unknown_kinds(parser, store, kinds)
         if out is None:
-            try:
-                summary = export(
-                    store,
-                    sys.stdout.write,
-                    since_seq=since,
-                    until_seq=until,
-                    kinds=kinds,
-                    include_bodies=args.include_bodies,
-                )
-                sys.stdout.flush()
-            except BrokenPipeError:
-                _blackhole_stdout()
-                raise SystemExit(1) from None
+            summary = export(
+                store,
+                sys.stdout.write,
+                since_seq=since,
+                until_seq=until,
+                kinds=kinds,
+                include_bodies=args.include_bodies,
+            )
         else:
             try:
                 with _owner_only_output(out) as handle:

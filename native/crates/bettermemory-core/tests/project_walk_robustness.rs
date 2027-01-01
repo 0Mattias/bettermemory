@@ -41,7 +41,6 @@ fn walk_once(fs: &MemFs, cwd: &[u32]) -> Duration {
         Ok(Found::File(ProjectFile {
             id: cps("bmp_0123456789ABCDEFGHJKMNPQRS"),
             name: cps("n"),
-            boundary: false,
             path: path.to_vec(),
         }))
     };
@@ -134,7 +133,6 @@ fn a_long_name_and_odd_random_bytes() {
         &Root,
         &cps("d"),
         &name,
-        true,
         false,
         &[0xff; 17],
     )
@@ -149,7 +147,6 @@ fn a_long_name_and_odd_random_bytes() {
         &cps("d"),
         &lone,
         false,
-        false,
         &[0; 17],
     );
     assert_eq!(got.unwrap_err(), Fault::Encode);
@@ -159,7 +156,6 @@ fn a_long_name_and_odd_random_bytes() {
         &Root,
         &cps("d"),
         &cps("n"),
-        false,
         false,
         &[0; 3],
     );

@@ -127,7 +127,7 @@
 {"at":430,"cap":null,"f":"ch","log":"s430 r64 s451 r1024 s469 r64","pk":0,"r":null,"w":"two entries that name each other"}
 {"at":469,"cap":4194304,"f":"ch","log":"s469 r64 s471 r1024 s430 r64 s451 r1024","pk":0,"r":null,"w":"the same from the other"}
 {"at":489,"cap":null,"f":"ch","log":"s489 r64 s510 r1024","pk":0,"r":null,"w":"a base listed past the index's 64-bit table"}
-{"at":528,"cap":null,"f":"ch","log":"s528 r64 s549 r1024","pk":0,"r":["x","OverflowError"],"w":"a base listed at 2**63"}
+{"at":528,"cap":null,"f":"ch","log":"s528 r64 s549 r1024","pk":0,"r":null,"w":"a base listed at 2**63"}
 {"at":567,"cap":null,"f":"ch","log":"s567 r64 s588 r1024 s1000000 r64","pk":0,"r":null,"w":"a base listed past the pack's end"}
 {"at":606,"cap":4194304,"f":"ch","log":"s606 r64 s610 r1024 s12 r64","pk":0,"r":[3,[[610,"15","c"],[13,"a",null]]],"w":"a delta of 21 bytes, its check wrong: the head reads"}
 {"at":642,"cap":4194304,"f":"ch","log":"s642 r64 s646 r1024","pk":0,"r":["z",-3],"w":"a delta of 20 bytes, its check wrong: the head's read meets it"}
@@ -190,7 +190,7 @@
 {"f":"li","r":[[0,5],[2,34]],"raw":"4559a8a575391170efc3c06ffb82504c6db6a0d5","w":"in the first and the last","xs":[5,4,0]}
 {"f":"li","r":[],"raw":"754ca08fab4ca2cf128f184a33c1016a45d161b4","w":"in no pack","xs":[0,4,5]}
 {"f":"li","r":[],"raw":"bf89d79935145c5135777c8c9649496e72f893da","w":"listed past the 64-bit table in both: left out","xs":[0,4]}
-{"f":"li","r":[[0,1099511627776],[1,9223372036854775808]],"raw":"d60e65d5ccb3134903079fd8769dc6efc6b7d3ec","w":"a 64-bit offset","xs":[4,0]}
+{"f":"li","r":[[0,1099511627776]],"raw":"d60e65d5ccb3134903079fd8769dc6efc6b7d3ec","w":"a 64-bit offset","xs":[4,0]}
 {"f":"li","r":[],"raw":"93c985b7168198bef099dab57b9b12eee406ba27","w":"no pack","xs":[]}
 {"f":"li","r":[],"raw":"93c985b7168198bef099dab57b9b12eee406ba","w":"a name cut short","xs":[0]}
 {"f":"li","r":["x","IndexError"],"raw":"","w":"an empty name","xs":[0,4]}
@@ -208,7 +208,7 @@
 {"f":"sw","n":4000,"rule":"stream","seed":2,"sha":"99140306b2c9ed26657637c70131cfb65f08c68b7a12d8184cfa24784bfed88f"}
 {"f":"sw","n":4000,"rule":"stream","seed":3,"sha":"d49ee8b3fe94e09c47e5148a89efaa9b2a8298b251eceb6b29f31a1ef74143e9"}
 {"f":"sw","n":4000,"rule":"stream","seed":4,"sha":"e1fab01bc6c10b13274078a6c9106987b699f9926d3ff6e2538f7bc50439c943"}
-{"f":"sw","n":1500,"rule":"chain","seed":11,"sha":"d2e300fe68940d48cb545e769e13d844002b68ffdd869976254c16e8524c149a"}
-{"f":"sw","n":1500,"rule":"chain","seed":12,"sha":"56250a750e4ffd280413254324ff83b5556e440f3e0b1ca7893a1d13b2da85e2"}
-{"f":"sw","n":1500,"rule":"chain","seed":13,"sha":"f50fcf18755216612b11fceffb2be4665c3118cbe8519dff19f4a56c1152b7e8"}
-{"f":"sw","n":1500,"rule":"chain","seed":14,"sha":"d10b6d3b80e5e25f4b07a89006d309280bd77f0f133b65c586383d6c304efeef"}
+{"f":"sw","n":1500,"rule":"chain","seed":11,"sha":"b41a7178e2615ae2e7227f658b7a7639d186702e8d9b9c784d826f07734a3831"}
+{"f":"sw","n":1500,"rule":"chain","seed":12,"sha":"6593ca181063bdf1d8b8c0477210378f6429dc3d7fd3a515f95f310866b3429d"}
+{"f":"sw","n":1500,"rule":"chain","seed":13,"sha":"7a468e9088aca362102d0d282c33db868bba8ba83564473021eec4d8728bee4e"}
+{"f":"sw","n":1500,"rule":"chain","seed":14,"sha":"a64b6192d9e98bc5fb1ca36ad5e0a82fe9fe5d624324436e245430e5558b9376"}

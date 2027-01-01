@@ -12,16 +12,27 @@ use crate::membership_lines::named as line_named;
 use crate::membership_records::records::Project;
 use crate::membership_rows::{project_from, project_row};
 use crate::pyvalue::{PyStr, PyValue};
-use crate::unicode::{casefold, cps};
+use crate::unicode::{casefold, cps, is_word};
 
 fn is_global(id: &[u32]) -> bool {
     id.iter().copied().eq(GLOBAL.chars().map(u32::from))
 }
 
+/// `_unmarked(name)`: a name as a scope can write it, a hyphen for each run
+/// of marks and none at the ends.
+fn unmarked(name: &[u32]) -> PyStr {
+    let words = name.split(|&c| !is_word(c) || c == u32::from(b'_'));
+    let words: Vec<&[u32]> = words.filter(|w| !w.is_empty()).collect();
+    words.join(&u32::from(b'-'))
+}
+
 impl<S: MembershipStore> Membership<S> {
-    /// `_all_projects()` (425-432): read once until the next call.
+    /// `_all_projects()`: read once until the next call, or until the store
+    /// takes a transaction back, whose projects the kept rows may name.
     pub fn all_projects(&mut self) -> Result2<&mut ProjectMap, S::Error> {
-        if self.projects.is_none() {
+        let taken_back = self.store.taken_back();
+        if self.projects.is_none() || self.taken_back != taken_back {
+            self.taken_back = taken_back;
             let mut map = ProjectMap::default();
             for r in self.read("projects", &Query::default())? {
                 let id = str_of(column(&r, "id")?)?;
@@ -84,7 +95,8 @@ impl<S: MembershipStore> Membership<S> {
     }
 
     /// `named(scopes)` (465-483): the projects (merges followed) whose
-    /// name, case-folded, a `projects:<name>` scope gives.
+    /// name, case-folded, a `projects:<name>` scope gives as it is or with
+    /// `-` for each run of marks.
     pub fn named(&mut self, scopes: &[PyStr]) -> Result2<BTreeSet<PyStr>, S::Error> {
         let prefix = cps(PROJECT_SCOPE);
         let wanted: BTreeSet<PyStr> = scopes
@@ -98,7 +110,10 @@ impl<S: MembershipStore> Membership<S> {
         let hits: Vec<PyStr> = self
             .all_projects()?
             .values()
-            .filter(|p| wanted.contains(&casefold(&p.name)))
+            .filter(|p| {
+                let name = casefold(&p.name);
+                wanted.contains(&name) || wanted.contains(&unmarked(&name))
+            })
             .map(|p| p.id.clone())
             .collect();
         let mut out = BTreeSet::new();
@@ -169,73 +184,37 @@ impl<S: MembershipStore> Membership<S> {
         Ok(())
     }
 
-    /// `_mint_project(name, ...)` (544-578).
-    #[allow(clippy::too_many_arguments)]
+    /// `_mint_project(name, ...)`.
     pub fn mint_project(
         &mut self,
         name: &[u32],
         reason: &[u32],
         provisional: Option<PyStr>,
         parent: Option<PyStr>,
-        tenant: Option<PyStr>,
         folder: bool,
-        boundary: bool,
-    ) -> Result2<Project, S::Error> {
-        self.mint_apart(
-            name,
-            reason,
-            provisional,
-            parent,
-            tenant,
-            folder,
-            boundary,
-            &[],
-        )
-    }
-
-    /// `_mint_project(name, ..., apart=)`: the row keeps the projects this
-    /// one was kept apart from (`apart_from`).
-    #[allow(clippy::too_many_arguments)]
-    pub fn mint_apart(
-        &mut self,
-        name: &[u32],
-        reason: &[u32],
-        provisional: Option<PyStr>,
-        parent: Option<PyStr>,
-        tenant: Option<PyStr>,
-        folder: bool,
-        boundary: bool,
-        apart: &[PyStr],
     ) -> Result2<Project, S::Error> {
         let pid = self
             .store
             .next_membership_id("projects", "P")
             .map_err(Error::Store)?;
         let p = Project {
-            id: pid.clone(),
+            id: pid,
             name: name.to_vec(),
             merged_into: None,
             provisional: provisional.clone(),
             parent: parent.clone(),
-            tenant: if boundary { Some(pid) } else { tenant },
             folder,
-            boundary,
             minted: self.stamp()?,
         };
         self.put_project(p.clone())?;
         let opt = |v: &Option<PyStr>| v.clone().map_or(PyValue::None, PyValue::Str);
-        let mut payload = vec![
+        let payload = vec![
             ("project", PyValue::Str(p.id.clone())),
             ("name", PyValue::Str(p.name.clone())),
             ("reason", PyValue::Str(reason.to_vec())),
             ("provisional", opt(&provisional)),
             ("parent", opt(&parent)),
-            ("tenant", opt(&p.tenant)),
         ];
-        if !apart.is_empty() {
-            let apart = apart.iter().cloned().map(PyValue::Str).collect();
-            payload.push(("apart", PyValue::List(apart)));
-        }
         self.event("project_minted", payload)?;
         Ok(p)
     }

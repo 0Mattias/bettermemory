@@ -8,7 +8,8 @@ session brief, prompt recall and the rule check read the record as any
 other. Confirming is a terminal act: it refuses unless stdin and stdout
 are both a terminal, prints the body, and confirms only when the id is
 typed back, so the session that wrote the memory cannot confirm it in
-passing. An agent with a pseudo-terminal can still drive it; that is
+passing. The value of a ``key:`` slot stood beside the one from before,
+which it then replaces. An agent with a pseudo-terminal can still drive it; that is
 defense in depth, not a boundary (SECURITY.md).
 """
 
@@ -19,7 +20,8 @@ import json
 import sys
 from typing import Any, TextIO
 
-from ._common import cli_context, cli_recorder
+from .._printable import printable
+from ._common import cli_context, cli_recorder, read_only_context, typed_id
 
 HELP = (
     "Review the memories written in a session that read outside content "
@@ -49,14 +51,14 @@ def add_subparser(
     confirming = outside_sub.add_parser(
         "confirm", help=confirm_help, description=confirm_help
     )
-    confirming.add_argument("id", metavar="ID", help="The memory's id.")
+    confirming.add_argument("id", type=typed_id, metavar="ID", help="The memory's id.")
     return parser
 
 
 def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> None:
     """Dispatch ``bettermemory outside``."""
     if args.outside_cmd == "list":
-        _list(json_out=args.json)
+        _list(json_out=args.json, parser=sub_parser)
         return
     if args.outside_cmd == "confirm":
         code = confirm(args.id, stdin=sys.stdin, stdout=sys.stdout)
@@ -64,6 +66,7 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
             raise SystemExit(code)
         return
     sub_parser.print_help()
+    raise SystemExit(2)
 
 
 def _first_line(body: str, limit: int = 100) -> str:
@@ -71,10 +74,10 @@ def _first_line(body: str, limit: int = 100) -> str:
     return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
-def _list(*, json_out: bool) -> None:
+def _list(*, json_out: bool, parser: argparse.ArgumentParser) -> None:
     from ..outside_input import pending
 
-    store = cli_context().store
+    store = read_only_context(parser).store
     labels = pending(store)
     rows: list[dict[str, Any]] = []
     for memory in store.load_many(sorted(labels)):
@@ -94,16 +97,21 @@ def _list(*, json_out: bool) -> None:
         print("No memories are waiting for your confirmation.")
         return
     for row in rows:
-        print(f"{row['id']}  after {', '.join(row['tools'])}")
-        print(f"    {row['summary']}")
+        print(printable(f"{row['id']}  after {', '.join(row['tools'])}"))
+        print(printable(f"    {row['summary']}"))
 
 
 def confirm(memory_id: str, *, stdin: TextIO, stdout: TextIO) -> int:
     """Confirm one waiting memory; the exit code. 2 without a terminal on
-    both ends, for an id that is not active, or when the typed id does not
-    match; 0 when confirmed or when nothing waits on the id."""
+    both ends, for an id that is not active, when the typed id does not
+    match, or when the memory is not the one printed any more; 0 when
+    confirmed or when nothing waits on the id."""
+    from ..handlers.slots import beside
+    from ..models import LinkType, MemoryLink
     from ..outside_input import confirm as _confirm
     from ..outside_input import withheld
+    from ..store_returned import LINK_CAP
+    from .project_cmd import read_model
 
     if not (stdin.isatty() and stdout.isatty()):
         print(
@@ -122,16 +130,46 @@ def confirm(memory_id: str, *, stdin: TextIO, stdout: TextIO) -> int:
     if label is None:
         print(f"{memory_id} is not waiting for confirmation.", file=stdout)
         return 0
-    print(f"Written after: {', '.join(label.tools) or 'an outside tool'}", file=stdout)
+    # What outside content may have put there: a control sequence in it could
+    # hide from the owner what they are asked to confirm.
+    after = printable(", ".join(label.tools) or "an outside tool")
+    print(f"Written after: {after}", file=stdout)
     print("", file=stdout)
-    print(memory.body, file=stdout)
+    for line in memory.body.split("\n"):
+        print(printable(line), file=stdout)
     print("", file=stdout)
+    before = beside(ctx.store, read_model(ctx), memory)
+    for held in before:
+        said = printable(_first_line(held.body))
+        print(f"It takes the place of {held.id}: {said}", file=stdout)
+        print("", file=stdout)
     print("Type the id to confirm, anything else to cancel: ", end="", file=stdout)
     stdout.flush()
-    if stdin.readline().strip() != memory_id:
+    if typed_id(stdin.readline().strip()) != memory_id:
         print("Not confirmed.", file=stdout)
         return 2
-    _confirm(cli_recorder(ctx, attribution="cli_outside_confirm"), memory_id)
+    links = [
+        MemoryLink(
+            type=LinkType.SUPERSEDES, target_id=held.id, note="confirmed by the user"
+        )
+        for held in before
+    ]
+    with ctx.store.batch():
+        # The session that wrote it can rewrite it while the user reads.
+        now = next(iter(ctx.store.load_many([memory_id])), None)
+        if now is None or now.updated != memory.updated:
+            print(
+                "Not confirmed: the memory was changed or removed while you read "
+                "it. Run this again to read it as it is now.",
+                file=stdout,
+            )
+            return 2
+        _confirm(cli_recorder(ctx, attribution="cli_outside_confirm"), memory_id)
+        if links:
+            ctx.store.update(
+                memory.model_copy(update={"links": [*memory.links, *links][:LINK_CAP]}),
+                preserve_verification=True,
+            )
     print(f"Confirmed {memory_id}.", file=stdout)
     return 0
 

@@ -83,6 +83,7 @@ PLACEHOLDER = frozenset(
         "several_projects",
         "token_shared_no_commit",
         "file_names_other_history",
+        # Asked by a release candidate only: a store can still hold one.
         "boundary",
     }
 )
@@ -149,20 +150,16 @@ CONTENT_MATCH = 0.9
 #: commit-less repository matching three empty projects asks naming them,
 #: one matching four is new and names the count.
 CONTENT_MAX = 3
-#: A checkout unseen this long leaves health (decision D15,
-#: `retire_quiet`), and another machine's checkout whose views were last
-#: sighted this long ago shows its questions at no sighting
-#: (`membership_shared._unseen`, ENG-215): they are asked where a live
-#: checkout of their project is sighted, and hold no alias clone's join.
-#: A sighting undoes a retirement (`_touch_view`) and keeps its view's
-#: sighting fresh, so an early one costs a health line, or a question
-#: asked at another checkout of its project, and a late one keeps a dead
-#: checkout listed and its questions where no sighting shows them longer
-#: (ENG-160).
+#: Another machine's checkout whose views were last sighted this long ago
+#: (the value is decision D15's) shows its questions at no sighting
+#: (`membership_shared._unseen`, ENG-215): they are asked where a live checkout of their project is
+#: sighted, and hold no alias clone's join. A sighting keeps its view's
+#: stamp fresh, so an early one costs a question asked at another checkout
+#: of its project, and a late one keeps a dead checkout's questions where
+#: no sighting shows them longer (ENG-160).
 RETIRE_AFTER = timedelta(days=180)
 #: How stale a view's last sighting may get before a sighting writes it
-#: again: only health's retirement and `_unseen` read it, at
-#: `RETIRE_AFTER`, so a sighting at a known
+#: again: only `_unseen` reads it, at `RETIRE_AFTER`, so a sighting at a known
 #: path writes nothing more often. A day is 1/180 of `RETIRE_AFTER`, and a
 #: prompt at a known path writes its view once a day, not each prompt
 #: (ENG-160). Measured (macOS): a steady resolution at a known path took
@@ -240,7 +237,7 @@ EXPORT_WITNESSES = 16
 # What a name begins with that the native build keeps among the ids of
 # project files: the name another of the owner's devices knows the project
 # by (`store::projects`). No file holds one.
-SYNC_NAMES = ("sync:", "heard:", "waits:")
+SYNC_NAMES = ("sync:", "heard:")
 IMPORT_ONE_WITNESS = "import_one_witness"
 IMPORT_CONTRADICTION = "import_contradiction"
 IMPORT_SEVERAL = "import_several_projects"
@@ -258,7 +255,6 @@ GLOBAL_RELATION = "global"
 #: records, and global records naming only other projects or none 0.12.
 GLOBAL_NAMED = "global_named"
 OTHER_PROJECT = "other_project"
-OTHER_TENANT = "other_tenant"
 UNKNOWN = "unknown"
 
 # The surfaces of design 3.5.
@@ -380,14 +376,13 @@ class InitStamp(NamedTuple):
 @dataclass(frozen=True)
 class ProjectFileRef:
     """A ``bettermemory.toml`` the capture found at the cwd or above: its
-    id, name, boundary switch, directory and path, and the directory's
+    id, name, directory and path, and the directory's
     own object where it was read."""
 
     id: str
     name: str
     dir: str
     path: str
-    boundary: bool = False
     object_key: ObjectKey | None = None
 
 
@@ -588,7 +583,7 @@ class Location:
     @property
     def enclosing_files(self) -> tuple[ProjectFileRef, ...]:
         """Project files above the repository's root (or above a folder
-        checkout's own file): workspaces and tenant boundaries."""
+        checkout's own file): workspaces."""
         if self.kind == FOLDER:
             return self.files[1:]
         if self.root is None:
@@ -749,9 +744,7 @@ class Project:
     merged_into: str | None
     provisional: str | None
     parent: str | None
-    tenant: str | None
     folder: bool
-    boundary: bool
     minted: str
 
 
@@ -768,7 +761,7 @@ class ProjectFile:
 class Home:
     """A record's home (design 2.1) as `relation` reads it: the project
     it belongs to now (merges followed), that project's chain (itself and
-    its parents) and tenant, the checkout it was written in, the rule
+    its parents), the checkout it was written in, the rule
     that decided it and when. ``recorded_project`` is the project the
     row names. ``unresolved`` is set while that project is the
     provisional project of writes made where nothing could be read
@@ -784,7 +777,6 @@ class Home:
     decided: str
     recorded_project: str
     chain: tuple[str, ...] = ()
-    tenant: str | None = None
     unresolved: bool = False
     named: frozenset[str] = frozenset()
 
@@ -830,11 +822,7 @@ class Declaration:
     names the project enclosing that folder as the caller's resolution
     there found it (the nearest bound file above the folder, else the
     checkout's project; decision D13), and ``replaced`` the id of the file
-    an ``init_rebind`` replaced, when it could be read. ``boundary`` is
-    the flag of the file an ``init`` wrote: the project the file binds
-    becomes a tenant (B9), and an ``init_rebind`` whose fresh file lacks it
-    lifts the project's boundary (B12), returning it to ``outer_tenant``,
-    the tenant around the folder."""
+    an ``init_rebind`` replaced, when it could be read."""
 
     action: str
     principal: str
@@ -845,8 +833,6 @@ class Declaration:
     name: str | None = None
     directory: str | None = None
     record: str | None = None
-    boundary: bool = False
-    outer_tenant: str | None = None
     replaced: str | None = None
     said: str | None = None
 
@@ -858,7 +844,7 @@ class Resolution:
     caller's project (a sub-project where a nested file names one;
     ``global`` outside any project; None when nothing was readable);
     ``chain`` that project, its parents and the folder projects around
-    it, nearest first; ``tenant`` the nearest boundary on it.
+    it, nearest first.
     ``witnesses`` are the codes each candidate showed, ``rows`` the
     sequence numbers of the log rows this resolution wrote, ``lines``
     the session's first output. ``remint_token`` asks the caller to give
@@ -872,7 +858,6 @@ class Resolution:
     candidates: tuple[str, ...] = ()
     witnesses: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     chain: tuple[str, ...] = ()
-    tenant: str | None = None
     lines: tuple[str, ...] = ()
     rows: tuple[int, ...] = ()
     remint_token: bool = False
@@ -912,36 +897,6 @@ class Why:
     rule: str | None
     rows: tuple[LogRow, ...]
     text: str
-
-
-@dataclass(frozen=True)
-class UnresolvedProject:
-    """A provisional project of decision B6, as health lists it among the
-    open questions: the writes made at `path` while nothing could be read
-    there, waiting for the resolution that settles them."""
-
-    project: str
-    name: str
-    state: str
-    checkout: str | None
-    path: str | None
-    memories: int
-    episodes: int
-
-
-@dataclass(frozen=True)
-class Health:
-    """The membership section of health (design 8.10). ``unresolved``
-    lists the provisional projects of decision B6 with their record
-    counts, beside the open proposals; ``provisional`` holds the others."""
-
-    open_proposals: tuple[Proposal, ...]
-    provisional: tuple[Project, ...]
-    suppressed_turns: Mapping[str, int]
-    indeterminate: int
-    deferred: int
-    without_live_view: tuple[str, ...]
-    unresolved: tuple[UnresolvedProject, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -992,8 +947,7 @@ class PortableIdentity:
     """A project as another store can recognise it (design 8.7, E27): its
     bound file ids, its oldest and newest witness commits (at most
     `EXPORT_WITNESSES`), its remote keys (a ``local:`` key names a path and
-    never travels), its display name, whether it is a folder project or a
-    boundary, and the position of its parent in the same document. No
+    never travels), its display name, whether it is a folder project, and the position of its parent in the same document. No
     local id (P001, K003) and no path."""
 
     name: str
@@ -1001,7 +955,6 @@ class PortableIdentity:
     witnesses: tuple[str, ...] = ()
     remotes: tuple[str, ...] = ()
     folder: bool = False
-    boundary: bool = False
     parent: int | None = None
 
     def to_json(self) -> dict[str, Any]:
@@ -1011,7 +964,6 @@ class PortableIdentity:
             "witnesses": list(self.witnesses),
             "remotes": list(self.remotes),
             "folder": self.folder,
-            "boundary": self.boundary,
             "parent": self.parent,
         }
 
@@ -1046,7 +998,6 @@ class PortableIdentity:
             witnesses=tuple(dict.fromkeys(witnesses))[:WITNESS_BOUND],
             remotes=tuple(sorted(remotes)),
             folder=_flag(raw, "folder"),
-            boundary=_flag(raw, "boundary"),
             parent=parent,
         )
 
@@ -1061,7 +1012,9 @@ class PortableIdentity:
                 "witnesses": list(self.witnesses),
                 "remotes": sorted(self.remotes),
                 "folder": self.folder,
-                "boundary": self.boundary,
+                # A release candidate put this in the digest: without it no
+                # export it wrote would be known again.
+                "boundary": False,
             },
             sort_keys=True,
         )
@@ -1117,8 +1070,7 @@ def relation(home: Home, caller: Resolution) -> str:
     could be read where the caller is; ``global_named`` for a record
     written outside any project whose scopes name a project on the
     caller's chain (`Home.named`), ``global`` for any other record written
-    outside any project; ``other_tenant`` when the two sit on different
-    sides of a boundary; ``same_project`` when the home's project is on
+    outside any project; ``same_project`` when the home's project is on
     the caller's chain (its project, a sub-project's parents, the
     workspaces around it); ``sub_project`` when it is a sub-project of
     the caller's; ``other_project`` otherwise, and for every project
@@ -1131,8 +1083,6 @@ def relation(home: Home, caller: Resolution) -> str:
         ):
             return GLOBAL_NAMED
         return GLOBAL_RELATION
-    if (home.tenant or None) != (caller.tenant or None):
-        return OTHER_TENANT
     if caller.project == GLOBAL:
         return OTHER_PROJECT
     if home.project in caller.chain:
@@ -1201,7 +1151,10 @@ def _flavour(path: str) -> _PathModule:
     written on Windows is read on macOS and the reverse, and a view on
     one machine is extended by a path recorded on another), so the
     spelling of the path decides, never the platform this runs on: a
-    POSIX path extended on Windows stays a POSIX path."""
+    POSIX path extended on Windows stays a POSIX path. One that starts at
+    ``/`` is a POSIX path, whatever its names hold (`_paths`)."""
+    if path.startswith("/"):
+        return posixpath
     if "\\" in path or _DRIVE_PATH.match(path):
         return ntpath
     return posixpath

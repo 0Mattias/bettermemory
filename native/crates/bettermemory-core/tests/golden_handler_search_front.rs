@@ -46,8 +46,10 @@ fn prior(row: &Value) {
         .collect();
     let current = row["current"].as_str().map(cps);
     let harness = row["harness"].as_str().map(cps);
-    let found = find_prior_session_boundary(over(&events), current.as_deref(), harness.as_deref())
-        .expect("no read error");
+    let at = row.get("now").map(|_| now(row));
+    let found =
+        find_prior_session_boundary(over(&events), current.as_deref(), harness.as_deref(), at)
+            .expect("no read error");
     assert_eq!(
         found.map(|d| d.isoformat()),
         row["boundary"].as_str().map(str::to_owned),
@@ -174,6 +176,7 @@ fn front_row(row: &Value, opened: &sf::Opened, at: DateTime) {
             .and_then(Value::as_bool)
             .unwrap_or(false),
         prior_boundary: front.prior_boundary.as_ref(),
+        whole: &[],
     };
     record_search(&mut ran.rec, &served, &front.hits, &ev).expect("the event");
     let event: Vec<Value> = ran.rec.rows.iter().map(|(k, f)| row_json(k, f)).collect();

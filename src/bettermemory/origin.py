@@ -33,7 +33,7 @@ use separate stores via the project-scoped resolution rule
 
 The repository files read without a git process (the config reader, the
 index's ``.gitmodules`` entry, the drift memos' file signatures) live in
-`origin_gitfiles`, the remote URL parser in `origin_remote` and the
+`origin_gitfiles`, the login's removal in `origin_remote` and the
 `Origin` model in `origin_model`; this module re-exports every name of
 theirs a caller reads.
 """
@@ -42,20 +42,17 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 import subprocess
 import threading
 import time
 from collections import OrderedDict
 import dataclasses
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 from typing import TypeAlias
 
 from . import _git as _git_runner
 from . import _caches, githead, gitfile_rule, identity, origin_history
-from ._location_probe import path_gone
 from .location_git import (  # the config the cache is kept against
     legacy_remote_stamps,
     machine_config_reads,
@@ -105,9 +102,6 @@ from .origin_history import Walked as Walked
 # The model lives in `origin_model`, which imports nothing from here.
 from .origin_model import Origin as Origin
 
-# The remote URL parser lives in `origin_remote`, which imports nothing
-# from here; `_parse_remote` stays importable from here for the tests.
-from .origin_remote import _parse_remote as _parse_remote
 from .origin_remote import without_login
 
 log = logging.getLogger("bettermemory.origin")
@@ -168,8 +162,7 @@ def capture(cwd: Path | None = None, *, source: str | None = None) -> Origin:
     began less than `ORIGIN_CACHE_SECONDS` ago, by the monotonic clock and
     by the wall clock, and the directory's `_capture_signature` reads as it
     did then; no git runs. The Origin is built from them as from fresh
-    answers, with this call's `source`, and the remote's alternates are
-    registered the same way, so the result is the uncached one field for
+    answers, with this call's `source`, so the result is the uncached one field for
     field, private attributes included. A capture is kept only when every
     probe ran and the signature read the same before and after them, which
     a HEAD moved away and back while they ran does not (git rewrote HEAD).
@@ -202,7 +195,6 @@ def capture(cwd: Path | None = None, *, source: str | None = None) -> Origin:
     signature = _capture_signature(resolved, reuse=entry is None)
     keep = False
     repo_url: str | None
-    repo_url_alternates: tuple[str, ...]
     if (
         entry is not None
         and 0.0 <= started - entry.captured_at < ORIGIN_CACHE_SECONDS
@@ -212,20 +204,17 @@ def capture(cwd: Path | None = None, *, source: str | None = None) -> Origin:
         cached = entry.origin
         worktree_root, indeterminate = cached.worktree_root, cached.git_indeterminate
         refusal = None  # a refused capture is indeterminate, never kept
-        repo_url, repo_url_alternates = cached.repo, entry.alternates
+        repo_url = cached.repo
         branch = cached.branch
     else:
         unanswered = _UNANSWERED.count
         worktree_root, indeterminate, refusal = _probe_worktree_root(resolved)
         repo_url = None
-        repo_url_alternates = ()
         # A root read from the files of a repository git refused comes back
         # indeterminate: git refuses the remote and the branch there too.
         answered = worktree_root is not None and not indeterminate
         if answered:
-            repo_url, repo_url_alternates, remote_unread = (
-                _git_remote_url_and_alternates(resolved)
-            )
+            repo_url, remote_unread = _git_remote_url(resolved)
             indeterminate = indeterminate or remote_unread
         branch = _git_branch(resolved) if answered else None
         # Kept only when every probe ran and nothing the signature covers
@@ -246,24 +235,14 @@ def capture(cwd: Path | None = None, *, source: str | None = None) -> Origin:
         source=source,
     )
     # Root and canonical remote probes can be unanswered independently.
-    # Optional branch and alternate reads do not replace a verified identity.
+    # An optional branch read does not replace a verified identity.
     origin._git_indeterminate = indeterminate
     origin._git_refusal = refusal
-    if repo_url is not None:
-        # Register the remote's other official spellings (raw multi-URL
-        # values, unexpanded insteadOf aliases) so `repos_match` can keep
-        # recognizing stored origins captured under the pre-3.10
-        # `git config --get` idiom — see `_CALLER_REPO_ALTERNATES`. Also
-        # carried on the returned Origin (private, never persisted) for
-        # callers that hold the object.
-        _register_caller_alternates(repo_url, repo_url_alternates)
-        origin._repo_url_alternates = repo_url_alternates
     if keep:
         _remember(
             cwd_str,
             _OriginEntry(
                 origin=origin.model_copy(),
-                alternates=repo_url_alternates,
                 signature=signature,
                 captured_at=started,
                 captured_wall=started_wall,
@@ -315,7 +294,7 @@ def capture_caller(cwd: Path | None = None) -> Origin:
 #: How long a capture answers for its directory, in seconds from the moment
 #: it began: ten minutes, so a session-start hook that fires alone, long
 #: after the burst of calls before it, reuses the capture instead of paying
-#: the four probes. The ten minutes run on both clocks: `time.monotonic`,
+#: the three probes. The ten minutes run on both clocks: `time.monotonic`,
 #: which stands still while the machine sleeps, and `time.time`, so a
 #: capture expires when either says they have passed, and when the wall
 #: clock reads before the capture began. Every lookup still checks the
@@ -344,20 +323,18 @@ ORIGIN_CACHE_SECONDS = 600.0
 # with a remote, with what its signature reads, so the cap holds the cache
 # under 1 MB. One entry per directory a caller captures from (a workspace,
 # a hook's cwd); an evicted one costs its next capture the probes (one
-# process outside a repository, four in a checkout).
+# process outside a repository, three in a checkout).
 _ORIGIN_CACHE_CAP = 256
 
 
 @dataclass(frozen=True)
 class _OriginEntry:
     """One capture, kept for the directory it was taken in: the Origin the
-    probes returned (a copy no caller holds), the alternates registered for
-    its remote, the directory's `_capture_signature` as read before and
+    probes returned (a copy no caller holds), the directory's `_capture_signature` as read before and
     after the probes, and the `time.monotonic` and `time.time` readings at
     which the capture began."""
 
     origin: Origin
-    alternates: tuple[str, ...]
     signature: githead.Signature
     captured_at: float
     captured_wall: float
@@ -479,217 +456,8 @@ _UNANSWERED = _Unanswered()
 
 
 # ---------------------------------------------------------------------------
-# Repo equality — what "same project" means for the auto-scope filter
-# ---------------------------------------------------------------------------
-
-# Process-local registry of the alternate official spellings of remotes
-# `capture()` has recorded, keyed by the URL it returned. Why this exists:
-# releases v1.4.1–v3.9.0 captured `origin.repo` via `git config --get
-# remote.origin.url`, which returns the LAST value of a multi-valued key
-# and the RAW (unexpanded) spelling of an insteadOf alias; the current
-# capture idiom (`git remote get-url origin`) returns the FIRST value
-# with aliases expanded. Stores written under the old idiom therefore
-# hold spellings the new capture never produces, and `(host, owner,
-# name)` parsing can't reconcile them: a push-mirror URL is a genuinely
-# different triple, and a raw alias like `gh:owner/repo` parses with the
-# alias as the host. Without a bridge, every such stored memory silently
-# fails `repos_match` against its own project forever (migrate only
-# backfills origin-LESS memories). The registry carries every official
-# spelling of the caller's OWN remote — verbatim from the caller's git
-# config — so `repos_match` can recognize an old-idiom stored spelling
-# without reverting the forward capture semantics. The never-widen
-# invariant holds: only spellings git itself reports for the caller's
-# remote are merged, never a guess. Keyed by the captured URL because
-# that exact string is what the surface filters thread through as
-# `current_repo` (`caller_origin.repo`); process-local and never
-# persisted, so the on-disk format is untouched. Bounded FIFO so a
-# long-lived server hopping across many repos can't grow it unboundedly.
-# The daemon's workers capture on their own threads, so the lock makes the
-# check, the eviction and the store one step: two registrations past the
-# cap otherwise read the same oldest key, and the second pop raised
-# KeyError out of `capture` (or, had it tolerated the miss, the registry
-# grew past its cap). A lookup is one dict read and takes no lock. An
-# entry, a remote and one other spelling, measured about 250 bytes, so the
-# cap of 32 holds it near 8 KB; one per remote a caller captured in, and
-# every capture registers its remote again, cached or not, so an evicted
-# remote's spellings return with the next capture in its checkout.
-_CALLER_REPO_ALTERNATES: dict[str, tuple[str, ...]] = {}
-_CALLER_REPO_ALTERNATES_CAP = 32
-_CALLER_REPO_ALTERNATES_LOCK = threading.Lock()
-
-
-def _register_caller_alternates(repo_url: str, alternates: tuple[str, ...]) -> None:
-    """Record (or refresh) the alternate spellings captured for `repo_url`.
-
-    Registering an empty tuple is meaningful — it clears a stale entry
-    after the remote's extra URLs were removed from git config.
-    """
-    with _CALLER_REPO_ALTERNATES_LOCK:
-        if (
-            repo_url not in _CALLER_REPO_ALTERNATES
-            and len(_CALLER_REPO_ALTERNATES) >= _CALLER_REPO_ALTERNATES_CAP
-        ):
-            # FIFO eviction — dicts preserve insertion order.
-            _CALLER_REPO_ALTERNATES.pop(next(iter(_CALLER_REPO_ALTERNATES)), None)
-        _CALLER_REPO_ALTERNATES[repo_url] = alternates
-
-
-def repos_match(
-    memory_repo: str | None,
-    current_repo: str | None,
-    *,
-    caller_alternates: tuple[str, ...] | None = None,
-) -> bool:
-    """True if a memory whose origin.repo is `memory_repo` belongs to a
-    caller whose current repo is `current_repo`.
-
-    Equality is normalized: `git@github.com:owner/repo.git` and
-    `https://github.com/owner/repo` and `https://github.com/owner/repo.git`
-    all describe the same project. We compare on `(host, owner, name)`
-    rather than raw URL strings.
-
-    A null `memory_repo` is "global" — matches any current_repo. A null
-    `current_repo` (caller is not in a repo) also matches any
-    `memory_repo` since we have no project boundary to enforce.
-
-    `caller_alternates` are additional official spellings of the
-    CALLER's remote. When omitted, the spellings `capture()` registered
-    for `current_repo` in this process are consulted (see
-    `_CALLER_REPO_ALTERNATES`). A memory matching ANY spelling of the
-    caller's own remote belongs to the caller's project — this keeps
-    stores written under the pre-3.10 capture idiom (last URL of a
-    multi-valued remote, raw insteadOf alias) from silently going dark
-    under auto-scope after the switch to `git remote get-url`.
-    Deliberately asymmetric: alternates apply to the caller side only,
-    because the caller's git config is where the evidence comes from.
-    """
-    if memory_repo is None or current_repo is None:
-        return True
-    if _spellings_match(memory_repo, current_repo):
-        return True
-    if caller_alternates is None:
-        caller_alternates = _CALLER_REPO_ALTERNATES.get(current_repo, ())
-    return any(
-        alternate != current_repo and _spellings_match(memory_repo, alternate)
-        for alternate in caller_alternates
-    )
-
-
-def _spellings_match(memory_repo: str, current_repo: str) -> bool:
-    """Single-spelling comparison — the pre-alternates `repos_match` core."""
-    parsed_a = _parse_remote(memory_repo)
-    parsed_b = _parse_remote(current_repo)
-    if parsed_a is None or parsed_b is None:
-        # Unparseable on either side — fall back to raw equality so we
-        # don't let opaque URLs through under "global" by mistake. An older
-        # row can hold the login the capture leaves out.
-        return without_login(memory_repo) == without_login(current_repo)
-    # Compare host/owner/name case-insensitively. GitHub treats user/org
-    # names as case-insensitive; in practice GitLab and Bitbucket too.
-    a = tuple(s.lower() for s in parsed_a)
-    b = tuple(s.lower() for s in parsed_b)
-    return a == b
-
-
-def worktrees_match(memory_worktree: str | None, caller_worktree: str | None) -> bool:
-    """rc3's worktree test over the origin columns, kept for the
-    rc3_admitted shadow column (design 8.11); no delivery decides by it."""
-    if memory_worktree is None or caller_worktree is None:
-        return True
-    if memory_worktree == caller_worktree:
-        return True
-    if _primary_root_of(caller_worktree) == memory_worktree:
-        return True
-    return _worktree_root_is_gone(memory_worktree)
-
-
-def _worktree_root_is_gone(worktree: str) -> bool:
-    """Whether the OS positively reported that nothing exists at
-    `worktree`, as `worktrees_match` reads it for the rc3_admitted shadow
-    column (design 8.11): `_location_probe.path_gone`, the one reading of
-    that answer membership and location share, whose comments give each
-    errno and Windows code it takes as gone. Every other error, a share
-    that does not answer among them, cannot tell, which holds the
-    isolation boundary rather than opening it."""
-    try:
-        os.stat(worktree)
-    except ValueError:
-        # `os.stat` rejected the string before the OS ever saw it (an
-        # embedded NUL, an un-encodable surrogate). Nothing can live at
-        # a path this process cannot even ask about, so this is an
-        # answer, not a refusal to answer.
-        return True
-    except OSError as exc:
-        if path_gone(exc):
-            return True
-        # Indeterminate. Log it: "my project's memories went dark" and
-        # "a stale mount is quietly widening auto-scope" are both
-        # invisible from the outside, and this is the only place that
-        # sees the errno.
-        log.debug(
-            "cannot determine whether worktree root %s still exists (%s); "
-            "keeping worktree isolation in force",
-            worktree,
-            exc,
-        )
-        return False
-    return False
-
-
-@lru_cache(maxsize=64)
-def _primary_root_of(worktree: str) -> str | None:
-    """The primary checkout root of a linked worktree (None for a
-    primary checkout, a bare path or anything unreadable), as
-    `worktrees_match` reads it for the rc3_admitted shadow column."""
-    gitfile = Path(worktree) / ".git"
-    try:
-        if not gitfile.is_file():
-            return None
-        content = gitfile.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return None
-    m = re.search(r"^gitdir:\s*(.+)$", content, re.MULTILINE)
-    if m is None:
-        return None
-    gitdir = m.group(1).strip()
-    for marker in ("/.git/worktrees/", "\\.git\\worktrees\\"):
-        idx = gitdir.find(marker)
-        if idx != -1:
-            try:
-                return str(Path(gitdir[:idx]).resolve())
-            except OSError:
-                return gitdir[:idx]
-    return None
-
-
-def should_include_for_caller(
-    memory_origin: Origin | None,
-    caller_repo: str | None,
-    *,
-    caller_worktree_root: str | None = None,
-    caller_repo_alternates: tuple[str, ...] | None = None,
-) -> bool:
-    """rc3's membership test over the origin columns, kept to compute
-    the rc3_admitted shadow column (design 8.11); every delivery decides
-    through `membership_records.admitted` instead (design 3.5)."""
-    memory_repo = memory_origin.repo if memory_origin else None
-    if not repos_match(
-        memory_repo, caller_repo, caller_alternates=caller_repo_alternates
-    ):
-        return False
-    memory_worktree = memory_origin.worktree_root if memory_origin else None
-    return worktrees_match(memory_worktree, caller_worktree_root)
-
-
-# ---------------------------------------------------------------------------
 # Git helpers — shell out, swallow failures
 # ---------------------------------------------------------------------------
-
-
-def _log_subcommand(args: tuple[str, ...]) -> str:
-    """The subcommand in a git argv, for failure log lines
-    (`_git.subcommand`)."""
-    return _git_runner.subcommand(args)
 
 
 def unanswered_git_calls() -> int:
@@ -758,8 +526,8 @@ def _git_result(
     capture of the folder is kept, so the next one reads the record.
     Where the state directory refuses the record (the audit warns of it,
     `location_audit`), the follow stays unrecorded and every capture there
-    asks git: four processes, 37 ms (median of 40) against 0.6 ms for a
-    kept capture, on the author's machine. That cost is left unbounded: a
+    asks git, in three processes, where a kept capture takes 0.6 ms on the
+    author's machine. That cost is left unbounded: a
     capture kept across it would have to see the records' folder in its
     signature, outside the repository's files and under the filesystem's
     clock tick, and one kept past a record that refuses the folder is the
@@ -889,10 +657,8 @@ def _identity_result(cwd: Path, *args: str) -> subprocess.CompletedProcess[str] 
     return result
 
 
-def _git_remote_url_and_alternates(
-    cwd: Path,
-) -> tuple[str | None, tuple[str, ...], bool]:
-    """Canonical fetch URL, its raw aliases, and whether the identity was unread.
+def _git_remote_url(cwd: Path) -> tuple[str | None, bool]:
+    """Canonical fetch URL, and whether the identity was unread.
 
     get-url selects the first URL and expands insteadOf. A failed origin
     probe is not evidence that origin is absent: only a successful remote
@@ -905,34 +671,23 @@ def _git_remote_url_and_alternates(
     name = "origin"
     result = _identity_result(cwd, "remote", "get-url", name)
     if result is None:
-        return None, (), True
+        return None, True
     if result.returncode:
         listed = _identity_result(cwd, "remote")
         if listed is None or listed.returncode:
-            return None, (), True
+            return None, True
         names = listed.stdout.removesuffix("\n").split("\n")
         if not names[0]:
-            return None, (), False
+            return None, False
         if name in names:
-            return None, (), True
+            return None, True
         name = names[0]
         result = _identity_result(cwd, "remote", "get-url", name)
         if result is None or result.returncode:
-            return None, (), True
+            return None, True
     # get-url adds one LF; spaces and other bytes belong to the URL.
     url = without_login(result.stdout.removesuffix("\n"))
-    if not url:
-        return None, (), False
-    raw = _identity_result(cwd, "config", "--null", "--get-all", f"remote.{name}.url")
-    if raw is None or raw.returncode:
-        return url, (), False
-    seen: set[str] = {url}
-    alternates: list[str] = []
-    for candidate in map(without_login, raw.stdout.split("\0")):
-        if candidate and candidate not in seen:
-            seen.add(candidate)
-            alternates.append(candidate)
-    return url, tuple(alternates), False
+    return url or None, False
 
 
 def _git_branch(cwd: Path) -> str | None:
@@ -1033,13 +788,6 @@ def _agreed(cwd: Path, toplevel: str) -> bool:
     return False
 
 
-def _git_worktree_root(cwd: Path) -> str | None:
-    """The worktree root alone, for callers that treat "could not ask"
-    and "not a repository" the same way (doctor's attestation-anchor
-    scoping declines on either)."""
-    return _probe_worktree_root(cwd)[0]
-
-
 def is_full_commit_sha(value: object) -> bool:
     """Whether `value` is a complete lowercase commit hash — 40 hex
     characters for SHA-1 repositories, 64 for SHA-256 ones. The one
@@ -1057,7 +805,7 @@ def repo_toplevel(cwd: Path | None) -> Path | None:
 
     Returns the resolved absolute root, or None when git can't answer
     (cwd is None, git not on PATH, not a repo, unresolvable output).
-    Split out so batch callers (the health rollups walk many memories
+    Split out so batch callers (a walk over many memories
     against ONE repo) can resolve the root once and thread it through
     `resolve_repo_pathspecs(..., toplevel=...)` instead of paying a
     ``rev-parse`` fork+exec per memory.
@@ -1280,7 +1028,7 @@ def commit_reachable(cwd: Path | None, sha: str) -> bool | None:
 # where its names met it, or why it was given up where the listing met it
 # too or failed at an anchor the repository holds (`origin_history.
 # unwalked`: ``TIMEOUT``, ``ERROR``). Each costs a 5 s bound or two, which every
-# call in that minute would pay again: a health rollup walks each verified
+# call in that minute would pay again: a walk over a store reads each verified
 # head again on every call, with no per-row memo (ENG-220's review, round
 # E). It is served as the pass's `walked` serves it, counted as a timeout
 # again, so a caller keeps nothing from it past its own timeout memo; a
@@ -1859,11 +1607,8 @@ __all__ = [
     "ReachableWalk",
     "repo_toplevel_and_head",
     "repo_toplevel",
-    "repos_match",
     "resolve_repo_pathspecs",
-    "should_include_for_caller",
     "toplevel_and_head_from_files",
     "unanswered_git_calls",
     "walk_files_signature",
-    "worktrees_match",
 ]

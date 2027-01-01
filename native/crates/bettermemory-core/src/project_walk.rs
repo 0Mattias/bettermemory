@@ -95,7 +95,7 @@ impl Walk {
     }
 
     fn file_eq(&self, a: &ProjectFile, b: &ProjectFile) -> bool {
-        a.id == b.id && a.name == b.name && a.boundary == b.boundary && self.same(&a.path, &b.path)
+        a.id == b.id && a.name == b.name && self.same(&a.path, &b.path)
     }
 
     fn at_root(&self, file: &ProjectFile) -> bool {
@@ -166,14 +166,6 @@ impl Walk {
             return self.folder();
         }
         self.nested().first().copied().or_else(|| self.root())
-    }
-
-    /// `boundaries`.
-    pub fn boundaries(&self) -> Vec<&ProjectFile> {
-        self.files()
-            .into_iter()
-            .filter(|file| file.boundary)
-            .collect()
     }
 
     /// `placement(file)`; a file not on the walk raises ValueError.
@@ -431,16 +423,14 @@ pub trait WriteEffects {
     fn fsync_dir(&self, path: &[u32]);
 }
 
-/// `write(directory, name=name, boundary=boundary, rebind=rebind)`, with
+/// `write(directory, name=name, rebind=rebind)`, with
 /// the random bytes `mint_id` reads.
-#[allow(clippy::too_many_arguments)]
 pub fn write<W: WriteEffects + ?Sized>(
     effects: &W,
     flavour: Flavour,
     process: &dyn Process,
     folder: &[u32],
     name: &[u32],
-    boundary: bool,
     rebind: bool,
     urandom: &[u8],
 ) -> Result<ProjectFile, Fault> {
@@ -459,7 +449,6 @@ pub fn write<W: WriteEffects + ?Sized>(
     let project = ProjectFile {
         id: unicode::cps(&id),
         name: name.to_vec(),
-        boundary,
         path: join(flavour, &folder, &[&unicode::cps(PROJECT_FILE_NAME)]),
     };
     let body = render(&project).ok_or(Fault::Encode)?;

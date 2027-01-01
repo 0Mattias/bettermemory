@@ -70,7 +70,6 @@ impl ErrorReason {
 pub struct ProjectFile {
     pub id: PyStr,
     pub name: PyStr,
-    pub boundary: bool,
     pub path: PyStr,
 }
 
@@ -175,9 +174,6 @@ pub fn render(project: &ProjectFile) -> Option<Vec<u8>> {
         let mut line: PyStr = key.chars().map(u32::from).collect();
         line.extend(toml_string(value));
         lines.push(line);
-    }
-    if project.boundary {
-        lines.push("boundary = true".chars().map(u32::from).collect());
     }
     let mut text = lines.join(&u32::from(b'\n'));
     text.push(u32::from(b'\n'));
@@ -407,15 +403,9 @@ pub fn from_table(flavour: Flavour, path: &[u32], data: &toml::Table) -> Found {
         let detail = text("[project] name holds control characters or line breaks");
         return Found::Error(error(path, ErrorReason::NameMalformed, detail));
     }
-    let boundary = match table.get("boundary") {
-        None => false,
-        Some(Value::Boolean(b)) => *b,
-        Some(_) => return wrong("[project] boundary is not true or false"),
-    };
     Found::File(ProjectFile {
         id,
         name,
-        boundary,
         path: path.to_vec(),
     })
 }

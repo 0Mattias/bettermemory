@@ -6,8 +6,8 @@ The native build binds them in
 `response_objections::ObjectionStore` and `handlers::show::ShowStore`) and
 ports `links_for_many` in ``store/index_reads.rs``. This pins them to the
 reference's `Store.links_for_many`, `load_one`, `records_linking_to`,
-`scopes_for`, `negative_uses`, `events_of_kinds`, `links_with_status` and
-`has_key`.
+`scopes_for`, `contradicted_at`, `links_with_status` and
+`can_verify`.
 
 Each case calls them on a stand-in whose ``_conn`` is an in-memory SQLite
 connection (``sqlite3.Row`` rows) holding the reference's schema, as
@@ -22,7 +22,7 @@ own copy of the schema. A case is ``{"case", "sql", "calls", "out"}``:
 ``sql`` runs on a fresh copy before the calls (odd values the writers
 never store: a BLOB link value, a text that is not UTF-8, a scope list
 that is not a list), then every call runs on ONE stand-in, so
-`negative_uses`' per-store memo carries from call to call.
+`contradicted_at`'s per-store memo carries from call to call.
 
 An answer is ``{"ok": value}``; a raise is ``{"raised": class, "family":
 family}``, the family being the one the objection reads' ``except``
@@ -30,16 +30,15 @@ clauses catch it as (``MemoryNotFound``, ``Tombstoned``, ``Os``,
 ``Sqlite``, or ``["Other", class]``), with ``"text": str(exc)`` for
 MemoryNotFoundError and TombstonedError, whose texts reach the show's
 refusal. Link rows are ``[type, other id, note]``, a BLOB value
-``{"bytes": hex}``. Events are their ``json.dumps`` text. A record is
+``{"bytes": hex}``. The marks are sorted. A record is
 its canonical payload text. An argument holding a lone surrogate is
 ``{"cps": [...]}``; no case loads one (the refusal's text would hold
 its ``repr``, whose run of backslashes the host-fact guard reads as a
 UNC path; `store_bind_reads_robustness` holds it). The stand-in has no key: `trust_rows` answers None
-and ``has_key`` False (the trust half is `store_provenance`'s, pinned by
+and ``can_verify`` False (the trust half is `store_provenance`'s, pinned by
 ``store_provenance.jsonl``).
 
-Every ``since`` is aware, so no answer reads the machine's zone (the
-native test's local-offset closure is never asked). The ``sweep`` case
+The ``sweep`` case
 reads 1,011 ids over 3,000 links made by one SQL statement both sides
 run, and records the answer's count and SHA-256 (`_sweep_digest`).
 
@@ -59,14 +58,12 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from datetime import datetime
 from typing import Any, cast
 from unittest import mock
 
 from bettermemory import (
     standing,
     store_digest,
-    store_events,
     store_index,
     store_provenance,
     store_records,
@@ -113,16 +110,12 @@ class _Seat:
     """The attributes the reads touch, the reference's own functions."""
 
     links_for_many = store_index.links_for_many
-    negative_uses = store_index.negative_uses
     load_one = store_records.load_one
     _active_or_raise = store_records._active_or_raise
     records_linking_to = store_records.records_linking_to
     scopes_for = Store.scopes_for
-    events_of_kinds = store_events.events_of_kinds
-    _window_floor = store_events._window_floor
-    _event_from_raw = Store._event_from_raw
     links_with_status = store_provenance.links_with_status
-    has_key = False
+    can_verify = False
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._conn = conn
@@ -304,18 +297,14 @@ def _call(seat: _Seat, call: list[Any]) -> Any:
         return [rr._value(fn, m) for m in found]
     if fn == "scopes_for":
         return [[k, v] for k, v in Store.scopes_for(store, args[0]).items()]
-    if fn == "negative_uses":
-        events = store_index.negative_uses(store, datetime.fromisoformat(args[0]))
-        return json.dumps(events)
-    if fn == "events_of_kinds":
-        since = datetime.fromisoformat(args[1])
-        rows = store_events.events_of_kinds(store, args[0], since=since, naming=args[2])
-        return json.dumps(list(rows))
+    if fn == "contradicted_at":
+        marks = store_index.contradicted_at(store, args[0])
+        return sorted([k, v.isoformat()] for k, v in marks.items())
     if fn == "links_with_status":
         outbound, inbound, trust = store_provenance.links_with_status(store, args[0])
         return [_rows(outbound), _rows(inbound), trust]
-    if fn == "has_key":
-        return seat.has_key
+    if fn == "can_verify":
+        return seat.can_verify
     raise ValueError(fn)
 
 
@@ -345,8 +334,6 @@ def _link_row(source: int, kind: str, target: str, note: str) -> str:
 def _cases() -> list[Case]:
     u = ulid
     every = [u(n) for n in (1, 2, 3, 4, 5, 6, 7, 9, 10, 11)]
-    since = "2001-02-01T00:00:00+00:00"
-    later = "2001-02-12T00:00:00+00:00"
     out: list[Case] = [
         (
             "links",
@@ -470,35 +457,16 @@ def _cases() -> list[Case]:
             [["scopes_for", [u(2)]]],
         ),
         (
-            "uses",
+            "marks",
             [],
             [
-                ["negative_uses", since],
-                ["negative_uses", later],
-                ["negative_uses", "2000-01-01T00:00:00+00:00"],
-                ["negative_uses", "2001-02-14T13:00:00+01:00"],
-                ["negative_uses", "2002-01-01T00:00:00+00:00"],
+                ["contradicted_at", [u(6), u(7)]],
+                ["contradicted_at", [u(7), u(77)]],
+                ["contradicted_at", []],
             ],
         ),
-        ("uses_empty_log", ["DELETE FROM log"], [["negative_uses", since]]),
-        (
-            "events",
-            [],
-            [
-                ["events_of_kinds", ["use"], since, None],
-                ["events_of_kinds", ["recall", "use", "use"], since, None],
-                ["events_of_kinds", ["use"], later, [u(6)]],
-                ["events_of_kinds", ["use", "recall"], since, [u(6), u(7)]],
-                ["events_of_kinds", ["use"], since, []],
-                ["events_of_kinds", [], since, None],
-                ["events_of_kinds", ["use"], "2003-01-01T00:00:00+00:00", None],
-            ],
-        ),
-        (
-            "events_gone",
-            ["DROP TABLE log"],
-            [["events_of_kinds", ["use"], since, None]],
-        ),
+        ("marks_empty_log", ["DELETE FROM log"], [["contradicted_at", [u(6)]]]),
+        ("marks_gone", ["DROP TABLE log"], [["contradicted_at", [u(6)]]]),
         (
             "show",
             [],
@@ -507,7 +475,7 @@ def _cases() -> list[Case]:
                 ["links_with_status", u(6)],
                 ["links_with_status", u(7)],
                 ["links_with_status", u(77)],
-                ["has_key"],
+                ["can_verify"],
             ],
         ),
     ]

@@ -2,10 +2,8 @@
 
 Recording and importing events (`record_event`, `import_event`,
 `record_migration`, `record_capture`), the event reads (`iter_events`,
-`events_of_kinds`, `events_since`), and the log itself (`log_rows`,
-`refold`, the replay that applies every mutation row through
-`_apply_mutation` into a scratch database, and `log_verify`). Each method
-is a function of `self: Store` that `Store` binds by name. It logs as
+`events_of_kinds`, `events_since`), and the log's rows (`log_rows`; the
+check of them is `store_fold`). Each method is a function of `self: Store` that `Store` binds by name. It logs as
 `bettermemory.store`. It imports `store_schema` and `store_rows`, and
 `store` only for type checking.
 """
@@ -21,8 +19,6 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from pydantic import ValidationError
-
 from .erasure import without_forgotten
 from .events import _redact_event_fields, named_event_fields
 from .identity import Actor
@@ -33,27 +29,12 @@ from .log import (
     canonical_payload,
     is_erased,
     iter_rows,
-    verify_chain,
 )
 from .store_schema import (
-    FOLDED_TABLES,
     IMPORTED_FROM_V8,
-    MEMBERSHIP_SCHEMA,
-    MEMBERSHIP_TABLES,
-    MUTATION_KINDS,
-    SCHEMA,
     _NOT_TELEMETRY,
 )
-from .store_index import tokenizer_drift
-from .store_rows import (
-    INDEX_TEXT_COLUMNS,
-    _apply_mutation,
-    _event_from_columns,
-    _iso,
-    _key_label,
-    _table_rows,
-    event_import_payload,
-)
+from .store_rows import _event_from_columns, _iso, event_import_payload
 
 if TYPE_CHECKING:
     from .store import Store
@@ -128,7 +109,8 @@ def record_event(
     """One telemetry row. ``query`` and ``probe_query`` are redacted to
     a hash, a short preview and a length before the row is signed, as
     the v8 recorder redacted them. One that names a memory the store has
-    forgotten keeps no free text (`erasure.without_forgotten`). With ``best_effort`` a storage
+    forgotten keeps no free text, and one about it nothing
+    (`erasure.without_forgotten`). With ``best_effort`` a storage
     failure is logged and swallowed, so a measurement never fails the
     tool call it describes; without it the failure is raised. A write
     another writer's lock refused (`_busy`) is tried up to ``attempts``
@@ -159,7 +141,7 @@ def record_event(
     for attempt in range(1, tries + 1):
         try:
             with _waiting_until(self, deadline), self._transaction() as tx:
-                kept = without_forgotten(tx, payload, self._forgotten_ids)
+                kept = without_forgotten(tx, kind, payload, self._forgotten_ids)
                 return self._append(tx, kind, kept, session=session)
         except (sqlite3.Error, OSError, RuntimeError) as exc:
             if attempt < tries and _busy(exc) and _time_left(deadline):
@@ -359,8 +341,7 @@ def events_of_kinds(
     every row that names one in any field, and possibly a row that holds
     the same characters elsewhere, so the reader still decides what a row
     says. SQLite makes the test before a row is parsed, which is what a
-    reader of a few records' events over a long window pays for (a
-    search's rejection notes, thirty days of ``use`` rows). An empty
+    reader of a few records' events over a long window pays for. An empty
     `naming` reads nothing."""
     names = sorted(set(kinds))
     if not names:
@@ -392,11 +373,12 @@ def events_of_kinds(
 
 
 def session_events_of_kinds(
-    self: Store, session: str, kinds: Collection[str]
+    self: Store, session: str, kinds: Collection[str], *, since: datetime | None = None
 ) -> Iterator[dict[str, Any]]:
     """The telemetry rows of `kinds` recorded under `session`, in log
     order, whenever they were stamped: what a session's recall state
-    is rebuilt from. Read through `log_by_session`, named by ``INDEXED
+    is rebuilt from. `since` keeps the ones `events_of_kinds` would, before
+    any is parsed. Read through `log_by_session`, named by ``INDEXED
     BY`` because the planner otherwise takes the kind index and compares
     the session on every row the log holds of those kinds. A store
     without the index (schema step 6 has not run on it) refuses the
@@ -405,16 +387,20 @@ def session_events_of_kinds(
     if not names:
         return
     placeholders = ",".join("?" * len(names))
+    held, values = "", [session, *names]
+    if since is not None:
+        held = "AND ts >= ? "
+        values.append(_iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19])
     hinted = (
         "SELECT seq, ts, session, kind, payload, prev_mac, mac "
         "FROM log INDEXED BY log_by_session "
-        f"WHERE session = ? AND kind IN ({placeholders}) ORDER BY seq"
+        f"WHERE session = ? AND kind IN ({placeholders}) {held}ORDER BY seq"
     )
     try:
-        rows = self._conn.execute(hinted, (session, *names))
+        rows = self._conn.execute(hinted, values)
     except sqlite3.OperationalError:
         rows = self._conn.execute(
-            hinted.replace(" INDEXED BY log_by_session", ""), (session, *names)
+            hinted.replace(" INDEXED BY log_by_session", ""), values
         )
     for raw in rows:
         event = self._event_from_raw(raw)
@@ -502,7 +488,7 @@ def events_known_to(
 def body_at(self: Store, memory_id: str, seq: int, *, since: datetime) -> str | None:
     """The memory's text as it stood at the log row `seq`, off the last
     ``memory_put`` of it up to there, or None where the log has none from
-    `since` on or a forget erased it."""
+    `since` on, a forget erased it or the row does not read."""
     cut = _iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")[:19]
     floor = self._window_floor(cut)
     if floor is None:
@@ -512,7 +498,10 @@ def body_at(self: Store, memory_id: str, seq: int, *, since: datetime) -> str | 
         "AND instr(payload, ?) > 0 ORDER BY seq DESC",
         (floor, seq, memory_id),
     ):
-        memory = json.loads(raw["payload"]).get("memory")
+        try:
+            memory = json.loads(raw["payload"]).get("memory")
+        except (ValueError, AttributeError, RecursionError):
+            return None
         # A memory that links to this one names it too.
         if isinstance(memory, dict) and memory.get("id") == memory_id:
             body = memory.get("body")
@@ -612,140 +601,22 @@ def iter_events_backward(self: Store) -> Iterator[dict[str, Any]]:
             yield event
 
 
+def iter_events_by_stamp_backward(self: Store) -> Iterator[dict[str, Any]]:
+    """The telemetry rows by their stamps, the latest first, read through
+    `log_by_ts`: a reader that stops early parses only the rows it took,
+    whatever the log's length. The stamps are compared as text, so rows of
+    one second may come in either order when their spellings differ."""
+    for raw in self._conn.execute(
+        "SELECT seq, ts, session, kind, payload, prev_mac, mac FROM log "
+        "ORDER BY ts DESC"
+    ):
+        event = self._event_from_raw(raw)
+        if event is not None:
+            yield event
+
+
 # -- the log ------------------------------------------------------------
 
 
 def log_rows(self: Store, since_seq: int = 0) -> list[LogRow]:
     return list(iter_rows(self._conn, since_seq))
-
-
-def refold(self: Store) -> dict[str, Any]:
-    """Replay every mutation row into a scratch database and compare
-    each folded table with the live one. ``unaccounted`` lists live
-    rows the replay does not produce (planted or edited), ``missing``
-    the replayed rows the live table lacks (deleted). A row whose
-    payload cannot be applied is reported as ``payload_invalid`` and
-    skipped. The membership tables are folded by the same replay and
-    reported under ``membership``, table by table; a membership table
-    the live store lacks (a read-only store an earlier build created)
-    reads as empty.
-
-    The replay spells each memory's index text (`INDEX_TEXT_COLUMNS`)
-    with this build's tokenizer, so the live rows' text is compared only
-    while the signed log names that tokenizer (the last `index_rebuilt`
-    row, else `store_created`: `store_index.stored_fingerprint`): then an
-    edit of the text alone reads as one of the row. While it names another
-    (a store an older build wrote, before its owner's open re-spells it,
-    `store_index.rebuild_index`), the two columns are left out on both
-    sides, so a tokenizer change never reads as tampering (ENG-100). The
-    FTS5 index itself is no table the fold compares: `doctor`'s `index`
-    check and `backup verify` read it against the rows."""
-    scratch = sqlite3.connect(":memory:", isolation_level=None)
-    scratch.row_factory = sqlite3.Row
-    problems: list[dict[str, Any]] = []
-    try:
-        scratch.executescript(SCHEMA)
-        scratch.executescript(MEMBERSHIP_SCHEMA)
-        scratch.execute("BEGIN")
-        for row in iter_rows(self._conn):
-            if row.kind not in MUTATION_KINDS or is_erased(row.payload):
-                # A forgotten memory's rows put nothing: whether they may
-                # be erased at all is the chain's to say (`log.row_stands`).
-                continue
-            try:
-                payload = json.loads(row.payload)
-                if not isinstance(payload, dict):
-                    raise TypeError("payload is not an object")
-                _apply_mutation(scratch, row.kind, payload, log_mac=row.mac)
-            except (ValueError, KeyError, TypeError, ValidationError) as exc:
-                problems.append(
-                    {
-                        "seq": row.seq,
-                        "kind": row.kind,
-                        "problem": "payload_invalid",
-                        "detail": str(exc).splitlines()[0][:200],
-                    }
-                )
-        scratch.execute("COMMIT")
-        tables: dict[str, Any] = {}
-        membership: dict[str, Any] = {}
-        diverged = bool(problems)
-        present = {
-            str(r[0])
-            for r in self._conn.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table'"
-            )
-        }
-        spelled_elsewhere = tokenizer_drift(self._conn) is not None
-        for table in (*FOLDED_TABLES, *MEMBERSHIP_TABLES):
-            skip = (
-                INDEX_TEXT_COLUMNS if spelled_elsewhere and table == "memories" else ()
-            )
-            live = _table_rows(self._conn, table, skip=skip) if table in present else {}
-            folded = _table_rows(scratch, table, skip=skip)
-            unaccounted = sorted(
-                (_key_label(table, k) for k, v in live.items() if folded.get(k) != v),
-                key=str,
-            )
-            missing = sorted(
-                (_key_label(table, k) for k in folded if k not in live), key=str
-            )
-            if unaccounted or missing:
-                diverged = True
-            report = tables if table in FOLDED_TABLES else membership
-            report[table] = {
-                "unaccounted": unaccounted,
-                "missing": missing,
-                "rows": len(live),
-            }
-        # In place: a connection `reopen` made shares this set, and a
-        # worker may read it meanwhile. Add first, then drop the rest:
-        # each step is one call on the set, and between them it holds
-        # every id still unaccounted, never fewer.
-        found = set(tables["memories"]["unaccounted"])
-        self._unaccounted_memory_ids.update(found)
-        self._unaccounted_memory_ids.intersection_update(found)
-        return {
-            "status": "diverged" if diverged else "ok",
-            "tables": tables,
-            "membership": membership,
-            "problems": problems,
-        }
-    finally:
-        scratch.close()
-
-
-def log_verify(self: Store) -> dict[str, Any]:
-    """The chain report merged with the fold: ``tampered`` when a row
-    fails its MAC, the chain breaks, the head names a row the log no
-    longer has, the origin anchor no longer matches it, or a table
-    differs from the fold; ``unverifiable`` when a segment's key or
-    the head is absent; ``ok`` otherwise. ``origin`` is the anchor
-    check (`log.OriginCheck.to_dict`)."""
-    chain = verify_chain(
-        self._conn, keyring=self._keyring, current_fingerprint=self.key_fingerprint
-    ).to_dict()
-    fold = self.refold()
-    problems = list(chain["problems"]) + list(fold["problems"])
-    problems.sort(key=lambda p: (int(p["seq"]), str(p["problem"])))
-    status = chain["status"]
-    if fold["status"] != "ok":
-        status = "tampered"
-    return {
-        "status": status,
-        "path": str(self._path),
-        "store_id": self._store_id,
-        "key_fingerprint": self.key_fingerprint,
-        "rows": chain["rows"],
-        **({"erased": chain["erased"]} if "erased" in chain else {}),
-        "segments": chain["segments"],
-        "head": chain["head"],
-        "origin": chain["origin"],
-        "problems": problems,
-        "fold": {
-            "status": fold["status"],
-            "tables": fold["tables"],
-            "membership": fold["membership"],
-        },
-        "unaccounted_ids": list(fold["tables"]["memories"]["unaccounted"]),
-    }

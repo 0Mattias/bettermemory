@@ -30,7 +30,7 @@ new session in the same project, and it knows.
 
 It adds the MCP server ([`.mcp.json`](.mcp.json)), the memory policy as
 a skill ([`skills/bettermemory/SKILL.md`](skills/bettermemory/SKILL.md)),
-and hooks on four events ([`hooks/hooks.json`](hooks/hooks.json)). The
+and hooks on five events ([`hooks/hooks.json`](hooks/hooks.json)). The
 SessionStart hook prints your rules and the project's current values
 whole; the UserPromptSubmit hook prints pointers, never bodies.
 All of them run the plugin's own version of bettermemory. A hook that
@@ -40,7 +40,9 @@ and never blocks the turn.
 - SessionStart: the session brief, in at most 6,000 characters: every rule
   that applies in the project, the project's current values (the memories
   in a `key:` scope), then up to eight recent memories by their first
-  sentences. `[behavior] session_brief = false` turns it off.
+  sentences. After a compaction and in a resumed session, the rules alone.
+  `[behavior] session_brief = false` turns it off.
+- SubagentStart: the rules, for each subagent.
 - UserPromptSubmit: up to three pointers to this project's memories
   that match the prompt. `[behavior] prompt_recall` takes `project`
   (the default), `everywhere` or `off`.
@@ -52,7 +54,10 @@ and never blocks the turn.
   the worktree, the stored rules on where such files go are shown to the
   model once, and the repeated call goes through. Before a call that
   reads outside content (the web, another MCP server), it notes that the
-  session has read some, which labels a memory written afterwards.
+  session has read some. What that session saves afterwards, your own
+  rules too, waits for you: a search finds it, but no session opens with
+  it until you run `uvx bettermemory@latest outside confirm ID` in a
+  terminal (`uvx bettermemory@latest outside list` names what waits).
 
 ## Troubleshooting
 
@@ -63,6 +68,10 @@ uvx bettermemory@latest doctor
 It checks the setup and gives a fix for anything that's wrong. If the tools
 still don't appear, `claude mcp list` says whether Claude Code can reach
 bettermemory.
+
+If the tools fail in one window only and both of these say all is well, that
+window has lost its connection. Close it and open it again. Your memories are
+safe; only what that window tried to save in the meantime is missing.
 
 ## Uninstall
 

@@ -2,8 +2,7 @@
 //! plan read before the resolution's transaction (`_liveness_plan`,
 //! 519-595), its prefetch into the model's live map
 //! (`prefetch_liveness`, 598-651), the folder projects above a
-//! repository (`_enclosing`, 722-770), the tenant a root file names
-//! (`_filed_tenant`, 773-783) and the folder checkout `git init` turned
+//! repository (`_enclosing`, 722-770) and the folder checkout `git init` turned
 //! into a repository (`_folder_became_repository`, 896-951), with
 //! `Location.enclosing_files`, `Location.main_root` and
 //! `Location.main_file` (`membership_records.py`).
@@ -55,8 +54,8 @@ pub type Planned<'a, S> =
         Option<&Checkout>,
     ) -> Result2<(Vec<PyStr>, Vec<Checkout>), <S as MembershipStore>::Error>;
 
-/// `_enclosing`'s answer: the chain nearest first, the tenant, the lines.
-pub type Enclosing = (Vec<PyStr>, Option<PyStr>, Vec<PyStr>);
+/// `_enclosing`'s answer: the chain nearest first, the lines.
+pub type Enclosing = (Vec<PyStr>, Vec<PyStr>);
 
 /// What one read of a view's liveness gives: its state, the question a
 /// client must answer first, or another raise (left to the transaction).
@@ -130,16 +129,6 @@ pub fn main_file(loc: &Location) -> Option<&ProjectFileRef> {
     enclosing_files(loc)
         .into_iter()
         .find(|f| same_path(&f.dir, &main))
-}
-
-/// The repository's own project files (`_declares_boundary`): the one at
-/// its root, then the one at the main working tree's around a linked
-/// worktree, each where it says ``boundary = true``. None for a folder.
-pub fn boundary_files(loc: &Location) -> impl Iterator<Item = &ProjectFileRef> {
-    let of_repository = loc.kind != Some(Kind::Folder);
-    let own = root_file(loc).filter(|_| of_repository);
-    let main = main_file(loc).filter(|_| of_repository);
-    own.into_iter().chain(main).filter(|f| f.boundary)
 }
 
 /// `json.loads(row.payload)` of a membership log row.
@@ -442,7 +431,7 @@ impl<S: MembershipStore> Membership<S> {
 
     /// `_enclosing(loc)` (722-770): the folder projects above the
     /// repository, nearest first, each bound from its file at first
-    /// sight; the nearest boundary among them; and the lines shown.
+    /// sight, and the lines shown.
     ///
     /// The files inside the main working tree around a linked worktree are
     /// no workspaces and are passed over, bound or not (ENG-441): the one at
@@ -451,7 +440,6 @@ impl<S: MembershipStore> Membership<S> {
     /// checkout's.
     pub fn enclosing(&mut self, loc: &Location) -> Result2<Enclosing, S::Error> {
         let mut chain: Vec<PyStr> = Vec::new();
-        let mut tenant: Option<PyStr> = None;
         let mut lines: Vec<PyStr> = Vec::new();
         let main = main_root(loc);
         let mut outer = enclosing_files(loc);
@@ -460,22 +448,8 @@ impl<S: MembershipStore> Membership<S> {
             if main.as_ref().is_some_and(|m| inside(&f.dir, m)) {
                 continue;
             }
-            let pid = match self.bound_by(&f.id)? {
-                Some((pid, imported)) => {
-                    if imported && f.boundary && self.project(&pid)?.boundary {
-                        // An import made the boundary before its file was here:
-                        // what is in the folder goes inside now, as at a file's
-                        // first sight, and the binding says so from here on.
-                        self.take_inside(&pid, Some(&f.dir), tenant.as_deref())?;
-                        let evidence = [&cps("first sight of "), &f.path[..]].concat();
-                        self.bind_file(&f.id, &pid, &evidence, false, None, Some(&f.dir))?;
-                        if self.checkouts_of(&pid)?.is_empty() {
-                            self.keep_folder(loc, &outer[..=depth], &pid)?;
-                        }
-                    }
-                    lines.extend(self.file_flag(f, &pid)?);
-                    pid
-                }
+            let pid = match self.file_binding_read(&f.id)? {
+                Some(pid) => pid,
                 None => {
                     let name = if f.name.is_empty() {
                         basename(&f.dir)
@@ -483,102 +457,19 @@ impl<S: MembershipStore> Membership<S> {
                         f.name.clone()
                     };
                     let reason = cps("folder_file_first_sight");
-                    let p = self.mint_project(
-                        &name,
-                        &reason,
-                        None,
-                        chain.last().cloned(),
-                        tenant.clone(),
-                        true,
-                        false,
-                    )?;
+                    let p = self.mint_project(&name, &reason, None, chain.last().cloned(), true)?;
                     let mut evidence = cps("first sight of ");
                     evidence.extend_from_slice(&f.path);
-                    self.bind_file(&f.id, &p.id, &evidence, f.boundary, None, Some(&f.dir))?;
+                    self.bind_file(&f.id, &p.id, &evidence, None, Some(&f.dir))?;
                     self.keep_folder(loc, &outer[..=depth], &p.id)?;
-                    lines.push(line_folder_project(&f.dir, &p.name, f.boundary));
+                    lines.push(line_folder_project(&f.dir, &p.name));
                     p.id
                 }
             };
-            let pid = self.canon(&pid)?;
-            chain.push(pid.clone());
-            if self.project(&pid)?.boundary {
-                tenant = Some(pid);
-            }
+            chain.push(self.canon(&pid)?);
         }
         chain.reverse();
-        Ok((chain, tenant, lines))
-    }
-
-    /// `_filed_tenant(loc, tenant)` (773-783): the boundary project a
-    /// repository's root file is bound to, else `tenant`.
-    pub fn filed_tenant(
-        &mut self,
-        loc: &Location,
-        tenant: Option<PyStr>,
-    ) -> Result2<Option<PyStr>, S::Error> {
-        let rf = if loc.kind == Some(Kind::Folder) {
-            None
-        } else {
-            root_file(loc)
-        };
-        let Some(rf) = rf else {
-            return Ok(tenant);
-        };
-        match self.file_binding_read(&rf.id)? {
-            Some(bound) if self.project(&bound)?.boundary => Ok(Some(bound)),
-            _ => Ok(tenant),
-        }
-    }
-
-    /// `_main_tenant(loc, tenant)`: `_filed_tenant` at the first sight of a
-    /// linked worktree inside its main working tree, by the file at the main
-    /// root, where no file of its own is bound (ENG-441).
-    pub fn main_tenant(
-        &mut self,
-        loc: &Location,
-        tenant: Option<&[u32]>,
-    ) -> Result2<Option<PyStr>, S::Error> {
-        let outer = tenant.map(<[u32]>::to_vec);
-        let Some(mf) = main_file(loc) else {
-            return Ok(outer);
-        };
-        if let Some(rf) = root_file(loc) {
-            if self.file_binding_read(&rf.id)?.is_some() {
-                return Ok(outer);
-            }
-        }
-        match self.file_binding_read(&mf.id)? {
-            Some(bound) if self.project(&bound)?.boundary => Ok(Some(bound)),
-            _ => Ok(outer),
-        }
-    }
-
-    /// `_declares_boundary(loc)`: whether one of the repository's own
-    /// project files says ``boundary = true`` and is bound to no project
-    /// yet. The project it will name is a tenant no known project sits in,
-    /// so at first sight none is a candidate (ENG-441).
-    pub fn declares_boundary(&mut self, loc: &Location) -> Result2<bool, S::Error> {
-        let mut found = false;
-        for f in boundary_files(loc) {
-            found |= self.file_binding_read(&f.id)?.is_none();
-        }
-        Ok(found)
-    }
-
-    /// `_seen_in(project_id, folders)`: whether a checkout of the project was
-    /// last seen here in one of `folders`, live or not. Its `git_dir` does not
-    /// count: that is where it was first seen, and it may have moved since.
-    pub fn seen_in(&mut self, project_id: &[u32], folders: &[PyStr]) -> Result2<bool, S::Error> {
-        let machine = self.machine.clone();
-        for k in self.checkouts_of(project_id)? {
-            if let Some(v) = k.views_on(&machine).last() {
-                if folders.iter().any(|d| inside(&v.path, d)) {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
+        Ok((chain, lines))
     }
 
     /// `_of_store(loc)`: this machine's checkouts recorded in `loc`'s
@@ -788,7 +679,7 @@ impl<S: MembershipLog> Membership<S> {
             evidence.extend_from_slice(&mf.dir);
             (pid.to_vec(), evidence)
         };
-        self.bind_file(&mf.id, &to, &evidence, mf.boundary, None, Some(&mf.dir))
+        self.bind_file(&mf.id, &to, &evidence, None, Some(&mf.dir))
     }
 
     /// `_repositorys(project_id, store)`: whether the project is one
@@ -825,28 +716,6 @@ impl<S: MembershipLog> Membership<S> {
             Ok(ControlFlow::Break(()))
         })?;
         Ok(found)
-    }
-
-    /// `_passed_wall(loc, project_id)`: the tenant the project sits in, where
-    /// a file inside the main working tree around a linked worktree, which
-    /// `_enclosing` passes over, declares it.
-    pub fn passed_wall(
-        &mut self,
-        loc: &Location,
-        project_id: &[u32],
-    ) -> Result2<Option<PyStr>, S::Error> {
-        let Some(main) = main_root(loc) else {
-            return Ok(None);
-        };
-        let Some(tenant) = self.project(project_id)?.tenant else {
-            return Ok(None);
-        };
-        for f in enclosing_files(loc) {
-            if inside(&f.dir, &main) && self.file_binding_read(&f.id)?.as_ref() == Some(&tenant) {
-                return Ok(Some(tenant));
-            }
-        }
-        Ok(None)
     }
 
     /// `_split_off(project_id)`: whether `project new` made the project (its
@@ -956,33 +825,10 @@ impl<S: MembershipLog> Membership<S> {
         Ok(found)
     }
 
-    /// `_apart_from(project_id)`: the projects this one matched at its first
-    /// sight, and only the boundary its own file declares kept it apart
-    /// from, merges followed.
-    pub fn apart_from(&mut self, project_id: &[u32]) -> Result2<BTreeSet<PyStr>, S::Error> {
-        let mut apart: Vec<PyStr> = Vec::new();
-        let log = Rc::clone(&self.store);
-        log_each(&*log, Some(&["project_minted"]), None, |row| {
-            let payload = payload_of(&row.payload)?;
-            if !matches!(payload.get("project"), Some(PyValue::Str(p)) if p == project_id) {
-                return Ok(ControlFlow::Continue(()));
-            }
-            if let Some(PyValue::List(pids)) = payload.get("apart") {
-                apart.extend(pids.iter().filter_map(|p| match p {
-                    PyValue::Str(p) => Some(p.clone()),
-                    _ => None,
-                }));
-            }
-            Ok(ControlFlow::Break(()))
-        })?;
-        apart.iter().map(|p| self.canon(p)).collect()
-    }
-
     /// `_split_before(loc, pid)`: the main checkout's project, where a client
     /// from before ENG-441 took the file at the main root for a workspace's
     /// and so split it from the linked worktree's, `pid`. None where the
-    /// split was asked for (`project new`) and where the two are in different
-    /// tenants.
+    /// split was asked for (`project new`).
     pub fn split_before(
         &mut self,
         loc: &Location,
@@ -994,8 +840,7 @@ impl<S: MembershipLog> Membership<S> {
         let Some(bound) = self.file_binding_read(&mf.id)?.filter(|b| b != pid) else {
             return Ok(None);
         };
-        let theirs = self.project(&bound)?;
-        if !theirs.folder || theirs.tenant != self.project(pid)?.tenant {
+        if !self.project(&bound)?.folder {
             return Ok(None);
         }
         let mut held = false;
